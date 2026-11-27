@@ -54,42 +54,49 @@ const CMMotion = (() => {
   };
   quiet(2500); // arranque: el primer render de todo no se anima
 
-  // ── 1. Entrada en cascada de sección (HUD C2) ──────────────────────
-  // Sin fantasma de salida (2026-11-24: el clon de la sección vieja no copiaba el scroll de #app y tapaba la nueva): el cambio es instantáneo.
-  // Cada tarjeta visible (≤8) recibe en --cx-d su delay (0 ms + 50 ms por pieza, tope 200 ms) y styles.css (card-cascade, solo bajo html.mo-in)
-  // la enciende con el destello de su --card-accent. La tarjeta NUNCA está invisible: el destello va sobre contenido ya visible. Las de bajo el pliegue no se escalonan.
-  const MAX_ENTER = 8, CX_BASE = 0, CX_STEP = 50, CX_CAP = 200;
+  // ── 1. Entrada en cascada de sección (HUD C2, fiel a la maqueta) ─────
+  // Sin fantasma de salida (2026-11-24: el clon de la sección vieja no copiaba el scroll de #app y tapaba la nueva).
+  // Pieza por pieza, como la maqueta pero más corta (la sección tiene que verse enseguida):
+  //   cabecera (título, frase, tira de KPIs): entra desde la izquierda (-12 px, 320 ms), 55 ms entre piezas;
+  //   tarjetas visibles (≤8): suben 16 px con el borde y el brillo del color de la sección (card-cascade en styles.css),
+  //   desde los 110 ms y 55 ms entre una y otra (tope 385 ms); a los ~230 ms de arrancar cada una ya está opaca.
+  // Las de bajo el pliegue no se escalonan (las revela el scroll). Un re-render posterior no re-anima: .cx-in se quita al terminar.
+  const MAX_ENTER = 8, HD_STEP = 55, HD_MS = 320, CX_BASE = 110, CX_STEP = 55, CX_CAP = 385, CX_MS = 620;
+  const HD_SEL = ':scope > .page-header, :scope > .tab-header, :scope > .affirmation-strip, :scope > .kpi-strip';
   function enterPanel(panel) {
     quiet(700);
-    if (panel && panel.id === 'tab-vida') renderTendencias(canAnimate());   // tarjeta Tendencias (D5): se dibuja al entrar a Vida
-    if (!panel || !canAnimate()) return 0;
-    const t = tok(), vh = window.innerHeight || document.documentElement.clientHeight;
+    const vida = !!panel && panel.id === 'tab-vida';   // tarjeta Tendencias (D5): se dibuja al entrar a Vida
+    if (!panel || !canAnimate()) { if (vida) renderTendencias(false); return 0; }
+    const vh = window.innerHeight || document.documentElement.clientHeight;
     // La cascada aplica SOLO a los nodos presentes ahora: .cx-in (con su --cx-d) se quita al terminar; un re-render posterior no re-anima.
     clearTimeout(panel._cxT);
     panel.querySelectorAll('.card.cx-in').forEach(c => { c.classList.remove('cx-in'); c.style.removeProperty('--cx-d'); });
-    void panel.offsetWidth;
-    const els = [];
-    for (const el of panel.querySelectorAll('.kpi-strip, .card')) {
+    if (panel._hdA) panel._hdA.forEach(a => a.cancel());
+    const hd = [], els = [];
+    for (const el of panel.querySelectorAll(HD_SEL)) { const r = el.getBoundingClientRect(); if (r.width && r.height && r.top < vh) hd.push(el); }
+    for (const el of panel.querySelectorAll('.card')) {
       if (els.length >= MAX_ENTER) break;
-      if (el.classList.contains('card') && el.parentElement && el.parentElement.closest('.card')) continue; // tarjeta anidada
+      if (el.parentElement && el.parentElement.closest('.card')) continue; // tarjeta anidada
       if (el.classList.contains('sr-armed') && !el.classList.contains('sr-in')) continue; // bajo el pliegue: la revela el scroll
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height || r.top > vh * 0.92) continue;
       els.push(el);
     }
-    const cx = [];
-    els.forEach((el, i) => {
-      const d = Math.min(CX_CAP, CX_BASE + i * CX_STEP);
-      if (el.classList.contains('card')) { el.style.setProperty('--cx-d', d + 'ms'); el.classList.add('cx-in'); cx.push(el); }
-      else el.animate(
-        [{ opacity: .55, transform: `translateY(${t.rise}px)` }, { opacity: 1, transform: 'translateY(0)' }],
-        { duration: t.base, delay: d, easing: t.ease, fill: 'backwards' }
-      );
-    });
-    if (cx.length) panel._cxT = setTimeout(() => cx.forEach(c => { c.classList.remove('cx-in'); c.style.removeProperty('--cx-d'); }), CX_CAP + 800);   // 700 ms de la animación más larga + margen
-    // Totales: descifrado completo al entrar (descifrar.js; los k-val del kpi-strip los maneja jarvis-intel con el mismo helper).
-    for (const el of panel.querySelectorAll(NUM_SEL)) if (el.getClientRects().length) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
-    drawSparks(panel);
+    panel._hdA = hd.map((el, i) => el.animate(
+      [{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }],
+      { duration: HD_MS, delay: i * HD_STEP, easing: 'ease-out', fill: 'backwards' }));
+    els.forEach((el, i) => { el.style.setProperty('--cx-d', Math.min(CX_CAP, CX_BASE + i * CX_STEP) + 'ms'); el.classList.add('cx-in'); });
+    const cx = els;
+    if (cx.length) panel._cxT = setTimeout(() => cx.forEach(c => { c.classList.remove('cx-in'); c.style.removeProperty('--cx-d'); }), CX_CAP + CX_MS + 150);   // la animación más larga + margen
+    // Lo que mide o dibuja (Tendencias, totales que se descifran, mini gráficos) arranca después del primer cuadro pintado: así no frena
+    // la aparición de la sección, y en ese cuadro sus tarjetas/tira todavía están en opacidad 0 (la cascada), así que no se ve el cambio.
+    requestAnimationFrame(() => setTimeout(() => {
+      if (!panel.classList.contains('active')) return;   // ya se fue a otra sección
+      if (vida) renderTendencias(true);
+      // Totales: descifrado completo al entrar (descifrar.js; los k-val del kpi-strip los maneja jarvis-intel con el mismo helper).
+      for (const el of panel.querySelectorAll(NUM_SEL)) if (el.getClientRects().length) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
+      drawSparks(panel);
+    }, 0));
     return els.length;
   }
 

@@ -219,15 +219,16 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
    tarjetas (opacity + translateY, máx. 8) la hace motion.js con WAAPI sobre los nodos existentes en
    switchTab: así un re-render por datos (saveState) nunca vuelve a animarlas, como sí hacía el CSS. */
 .tab-panel.active { display: block; animation: tab-fade-in 160ms var(--ease-out) both; }
-/* Cambio de sección en dos tiempos (switchTab): la vieja baja a .55 sin desaparecer (tab-out) mientras se renderiza la nueva, que entra desde ese mismo .55 → nunca un cuadro vacío. */
+/* Cambio de sección en dos tiempos (switchTab): la vieja baja a .3 sin desaparecer (tab-out) mientras se arma la nueva, que entra desde ese mismo .3 → nunca un cuadro vacío.
+   Las piezas de la nueva (cabecera y tarjetas) además entran en cascada (motion.js enterPanel). */
 @keyframes tab-fade-in {
-  from { opacity: .55; }
+  from { opacity: .3; }
   to   { opacity: 1; }
 }
-.tab-panel.tab-out { animation: tab-fade-out 100ms var(--ease-out) both; pointer-events: none; }
-@keyframes tab-fade-out {
-  from { opacity: 1; }
-  to   { opacity: .55; }
+.tab-panel.tab-out { animation: tab-fade-out 140ms ease-in both; pointer-events: none; }
+@keyframes tab-fade-out {   /* maqueta C2: lo viejo se apaga rápido y baja un poco; no llega a 0 (si el render tarda, la sección vieja sigue a la vista) */
+  from { opacity: 1; transform: none; }
+  to   { opacity: .3; transform: translateY(8px); }
 }
 
 /* ── Bottom Nav ── */
@@ -7397,14 +7398,16 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 @keyframes card-title-flash {
   0%   { color: #fff; text-shadow: 0 0 16px var(--card-accent); }
 }
-/* HUD C2 — cascada: motion.js pone en --cx-d el delay de cada tarjeta visible (0 ms + 50 ms por pieza, tope 200 ms); las de bajo el pliegue no lo tienen.
-   Aplica SOLO a las tarjetas que tiene .cx-in (enterPanel la pone en las presentes al entrar y la quita al terminar): un re-render por datos no re-anima nada.
-   Solo destello de borde/brillo: la tarjeta nunca arranca en opacity 0 ni desplazada (2026-11-24: con delays largos la sección se veía vacía). No afecta Sortable ni el colapso de .card-body. */
+/* HUD C2 — cascada fiel a la maqueta: cada tarjeta visible sube 16 px y aparece con el borde y el brillo del color de su sección,
+   que se apagan solos (keyframes de la maqueta: opaca y quieta al 55 %, ease-out). motion.js pone en --cx-d el delay (110 ms + 55 ms por tarjeta,
+   tope 385 ms); las de bajo el pliegue no lo tienen. Aplica SOLO a las tarjetas con .cx-in (enterPanel la pone al entrar y la quita al terminar):
+   un re-render por datos no re-anima nada. 620 ms (la maqueta: 760 ms) para que la sección se vea completa enseguida.
+   Sin el scale(.94) de la maqueta: el descifrado mide el ancho real de un dígito al arrancar y con la tarjeta escalada el número cambiaba de ancho. */
 @keyframes card-cascade {
-  0%   { opacity: 1; transform: none; border-color: var(--card-accent); box-shadow: 0 0 0 1px var(--card-accent), 0 0 26px var(--card-accent), inset 0 0 22px color-mix(in srgb, var(--card-accent) 22%, transparent); }
-  45%  { opacity: 1; transform: none; border-color: var(--card-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--card-accent) 70%, transparent), 0 0 18px color-mix(in srgb, var(--card-accent) 55%, transparent); }
+  0%   { opacity: 0; transform: translateY(16px); border-color: var(--card-accent); box-shadow: 0 0 0 1px var(--card-accent), 0 0 26px var(--card-accent); }
+  55%  { opacity: 1; transform: none; border-color: var(--card-accent); box-shadow: 0 0 0 1px var(--card-accent), 0 0 18px var(--card-accent); }
 }
-.tab-panel.active .card.cx-in { animation: card-cascade .7s var(--cx-d, 0s) cubic-bezier(.2,.8,.2,1) backwards; }
+.tab-panel.active .card.cx-in { animation: card-cascade .62s var(--cx-d, 0s) ease-out backwards; }
 .tab-panel.active .card.cx-in .card { animation: card-ignite .45s cubic-bezier(.2,.8,.2,1) backwards; }
 .tab-panel.active .card.cx-in::after { animation: card-brk-pop .45s calc(var(--cx-d, 0s) + .1s) cubic-bezier(.2,1.4,.4,1) backwards; }
 .tab-panel.active .card.cx-in > .card-title { animation: card-title-flash .5s calc(var(--cx-d, 0s) + .08s) ease-out backwards; }

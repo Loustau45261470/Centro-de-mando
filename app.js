@@ -1399,6 +1399,7 @@ window.listarArchivos = async function () {
 
 // ── Re-render current tab after remote sync ───────────────
 function _reRenderAll() {
+  _tabRenderVer++;   // las demás secciones se re-renderizan al volver a entrar (switchTab)
   updateDayProgress();
   buildTickerAlerts();
   renderGoals();
@@ -1772,6 +1773,28 @@ window.addEventListener('load', () => _navGlow(document.querySelector('.nav-btn.
 // 2.º, ya pintado eso, se hace el cambio de verdad con todo el render; la nueva entra desde la opacidad a la que quedó la vieja (tab-fade-in).
 // Así nunca hay un cuadro sin sección visible ni se queda congelada la pantalla vieja sin señal. Programático / reduced-motion: inmediato.
 let _swSeq = 0;
+// Secciones ya armadas: al volver a una sección cuyo contenido no cambió desde su último render completo, no se re-renderiza
+// (era lo que tardaba 0,2-0,7 s por cambio en escritorio y 1,5-4 s en un celular). _tabRenderVer sube con cada guardado
+// (saveState, envuelto acá sin tocar su lógica) y cada vez que se aplica lo que llega de otro dispositivo (_reRenderAll);
+// además se re-renderiza igual si cambió el día o pasaron más de TAB_VIGENCIA_MS (lo que depende de la hora).
+let _tabRenderVer = 0;
+const _tabRenderMarca = {}, TAB_VIGENCIA_MS = 5 * 60 * 1000;
+const _tabClave = () => _tabRenderVer + '|' + getActiveDate();
+function _tabMarcar(tab) { _tabRenderMarca[tab] = { k: _tabClave(), t: Date.now() }; }
+function _tabVigente(tab) { const m = _tabRenderMarca[tab]; return !!m && m.k === _tabClave() && Date.now() - m.t < TAB_VIGENCIA_MS; }
+const _saveStateSinMarca = saveState;
+saveState = function () { _tabRenderVer++; return _saveStateSinMarca.apply(this, arguments); };
+// Sección que no se re-renderiza: los números grandes de su tira de KPIs se descifran igual al entrar (los dibujos CSS se repiten solos al mostrarse).
+// El descifrado arranca después del primer cuadro pintado (cada uno mide su número: no frena la aparición); en ese cuadro la tira
+// todavía está entrando desde opacidad 0 (cascada de motion.js), así que no se ve el cambio.
+function _kpiReentrar(ks) {
+  if (!ks) return;
+  ks.classList.add('kpi-enter');
+  ks.querySelectorAll('.k-val').forEach(el => el.classList.add('k-pop'));
+  requestAnimationFrame(() => setTimeout(() => {
+    if (window.cmDescifrar && ks.closest('.tab-panel.active')) ks.querySelectorAll('.k-val').forEach(el => cmDescifrar(el, el.textContent, { full: true }));
+  }, 0));
+}
 function _tabNav(tab, btn) {
   _navGlow(btn, true);
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1781,7 +1804,8 @@ function switchTab(tab, btn) {
   const seq = ++_swSeq, ev = window.event;
   const vieja = document.querySelector('.tab-panel.active'), nueva = document.getElementById('tab-' + tab);
   document.querySelectorAll('.tab-panel.tab-out').forEach(p => p.classList.remove('tab-out'));
-  if (!(ev && ev.type === 'click') || !vieja || !nueva || vieja === nueva || (window.CMMotion && CMMotion.reduced())) return _switchTabNow(tab, btn, false);
+  // Sección ya armada (no hay render que esperar): el cambio va en el mismo cuadro del click, sin la fase intermedia.
+  if (!(ev && ev.type === 'click') || !vieja || !nueva || vieja === nueva || (window.CMMotion && CMMotion.reduced()) || _tabVigente(tab)) return _switchTabNow(tab, btn, false);
   _tabNav(tab, btn);
   vieja.classList.add('tab-out');
   let hecho = false;
@@ -1797,20 +1821,25 @@ function _switchTabNow(tab, btn, navHecha) {
   btn.classList.add('active');
   currentTab = tab;
   if (!chartsInited[tab]) { initChartsForTab(tab); chartsInited[tab] = true; }
-  renderQObjForTab(tab);
-  if (tab === 'vida')         { renderTabHeader('vidaHeaderMeta'); }
-  if (tab === 'salud')        { renderSaludTab(); renderSleepTracker(); renderTabHeader('saludHeaderMeta'); }
-  if (tab === 'finanzas')     { renderFinanzasTab(); }
-  if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); renderTabHeader('conocimientoHeaderMeta'); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
-  if (tab === 'ia')           { renderTabHeader('iaHeaderMeta'); }
-  const _ks = document.getElementById('kpi-' + tab); if (_ks) delete _ks.dataset.kpiInit; // re-dispara count-up al entrar
-  if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
-  renderHabitsCard(tab);
-  checkAchievements();
-  if (typeof renderProyectos === 'function') renderProyectos(tab);
-  renderReminders(tab);
-  if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
-  if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
+  const _ks = document.getElementById('kpi-' + tab);
+  if (_tabVigente(tab)) _kpiReentrar(_ks);   // nada cambió desde el último render de esta sección: se muestra lo ya armado
+  else {
+    renderQObjForTab(tab);
+    if (tab === 'vida')         { renderTabHeader('vidaHeaderMeta'); }
+    if (tab === 'salud')        { renderSaludTab(); renderSleepTracker(); renderTabHeader('saludHeaderMeta'); }
+    if (tab === 'finanzas')     { renderFinanzasTab(); }
+    if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); renderTabHeader('conocimientoHeaderMeta'); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
+    if (tab === 'ia')           { renderTabHeader('iaHeaderMeta'); }
+    if (_ks) delete _ks.dataset.kpiInit; // re-dispara count-up al entrar
+    if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
+    renderHabitsCard(tab);
+    checkAchievements();
+    if (typeof renderProyectos === 'function') renderProyectos(tab);
+    renderReminders(tab);
+    if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
+    if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
+    _tabMarcar(tab);
+  }
   if (window.CMMotion) CMMotion.enterPanel(_panel);   // entrada escalonada + count-up de totales (motion.js)
   requestAnimationFrame(() => { armScrollReveal(); _armTooltips(document.getElementById('tab-' + tab)); });
 }

@@ -1,4 +1,5 @@
 // HUD C2 — cascada al cambiar de sección (motion.js enterPanel + styles.css card-cascade; sin fantasma de salida desde 2026-11-24).
+// 2026-11-26: fiel a la maqueta — las tarjetas entran desde opacidad 0 (suben 16 px con el brillo de la sección), escalonadas y rápidas.
 'use strict';
 const fs = require('fs');
 const { test, expect } = require('./support/fixtures');
@@ -18,7 +19,7 @@ test.describe('cascada C2', () => {
       const delays = await page.evaluate((t) => [...document.querySelectorAll(`#tab-${t} .card`)].map((c) => c.style.getPropertyValue('--cx-d')).filter(Boolean), tab);
       expect(delays.length).toBeGreaterThan(0);
       expect(Math.min(...delays.map(parseFloat))).toBeGreaterThanOrEqual(0);
-      expect(Math.max(...delays.map(parseFloat))).toBeLessThanOrEqual(200);
+      expect(Math.max(...delays.map(parseFloat))).toBeLessThanOrEqual(385);
       await page.waitForTimeout(1500);
       expect(await page.evaluate(() => document.documentElement.classList.contains('mo-in'))).toBe(false);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${tab}-${vw}-fin.png` });
@@ -31,21 +32,25 @@ test.describe('cascada C2', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('regresión lentitud: click -> tarjetas visibles al instante, ninguna con opacity < 1 en ningun cuadro y sin fantasma', async ({ cmPage: page, consoleErrors }) => {
+  test('regresión lentitud: click -> la primera tarjeta opaca en <1 s y todas en <1,5 s desde que la sección está activa (headless sin GPU: ~7 cuadros/s), sin fantasma', async ({ cmPage: page, consoleErrors }) => {
     await irA(page, 'finanzas');
     await page.waitForTimeout(1800);
     const r = await page.evaluate(() => new Promise((ok) => {
-      const t0 = performance.now(), S = [];
+      const t0 = performance.now(), S = []; let tAct = null;
       document.querySelector('.nav-btn[data-tab="conocimiento"]').click();
       const tick = () => {
-        const t = performance.now() - t0, vis = [...document.querySelectorAll('#tab-conocimiento .card')].filter((c) => !c.classList.contains('sr-armed') && c.getBoundingClientRect().width && c.getBoundingClientRect().top < innerHeight);
-        S.push({ t, n: vis.length, min: vis.length ? Math.min(...vis.map((c) => +getComputedStyle(c).opacity)) : 1, ghosts: document.querySelectorAll('body > .tab-panel').length });
-        if (t < 500) requestAnimationFrame(tick); else ok({ S });
+        const t = performance.now() - t0, p = document.getElementById('tab-conocimiento');
+        if (tAct == null && p.classList.contains('active')) tAct = t;
+        const vis = [...p.querySelectorAll('.card')].filter((c) => !c.classList.contains('sr-armed') && !(c.parentElement && c.parentElement.closest('.card')) && c.getBoundingClientRect().width && c.getBoundingClientRect().top < innerHeight);
+        if (tAct != null) S.push({ t: t - tAct, n: vis.length, ops: vis.map((c) => +getComputedStyle(c).opacity), ghosts: document.querySelectorAll('body > .tab-panel').length });
+        if (t < 2200) requestAnimationFrame(tick); else ok({ S });
       };
       requestAnimationFrame(tick);
     }));
     expect(r.S.some((x) => x.n > 0)).toBe(true);
-    expect(Math.min(...r.S.map((x) => x.min)), 'ninguna tarjeta visible con opacity < 1').toBeGreaterThanOrEqual(0.99);
+    const primeraOpaca = r.S.find((x) => x.ops.some((o) => o >= 0.99)), todasOpacas = r.S.find((x) => x.n > 0 && x.ops.every((o) => o >= 0.99));
+    expect(primeraOpaca && primeraOpaca.t, 'la primera tarjeta ya opaca').toBeLessThan(1000);
+    expect(todasOpacas && todasOpacas.t, 'todas las tarjetas visibles opacas').toBeLessThan(1500);
     expect(Math.max(...r.S.map((x) => x.ghosts)), 'sin fantasma').toBe(0);
     expect(consoleErrors).toEqual([]);
   });

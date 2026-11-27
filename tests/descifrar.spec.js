@@ -86,7 +86,9 @@ test.describe('descifrar · con movimiento', () => {
     await sembrar(cmPage);
     const r = await cmPage.evaluate(() => new Promise((ok) => {
       document.querySelector('.nav-btn[data-tab="finanzas"]').click();          // arranca el descifrado completo
-      setTimeout(() => {                                                          // a mitad de la animación
+      // a mitad de la animación: el descifrado de entrada arranca después del primer cuadro pintado (motion.js), se espera a que esté corriendo
+      const enCurso = (f, n = 0) => { const el = document.getElementById('nwTotal'); if ((el._dx && el.textContent !== el._dx.final) || n > 120) f(); else setTimeout(() => enCurso(f, n + 1), 25); };
+      enCurso(() => {
         const antes = document.getElementById('nwTotal').textContent;
         document.getElementById('txnName').value = 'Gasto de ejemplo';
         document.getElementById('txnType').value = 'expense';
@@ -96,7 +98,7 @@ test.describe('descifrar · con movimiento', () => {
         const n0 = S.transactions.length;
         addTransaction();
         setTimeout(() => ok({ n0, n1: S.transactions.length, antes, total: document.getElementById('nwTotal').textContent, cash: document.getElementById('nwCash').textContent, ex: fmtMoney(calcNetWorth(), 'USD'), exc: fmtMoney(calcCash(), 'USD'), role: document.getElementById('nwTotal').getAttribute('role') }), 2400);
-      }, 200);
+      });
     }));
     expect(r.n1).toBe(r.n0 + 1);
     expect(r.total).toBe(r.ex);

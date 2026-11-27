@@ -38,18 +38,22 @@ test.describe('motion · con movimiento', () => {
     await espiarAnimate(cmPage);
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
     await expect(cmPage.locator('#tab-finanzas')).toHaveClass(/active/);
-    const entrada = await cmPage.evaluate(() => window.__anim.filter((a) => /\bcard\b|kpi-strip/.test(a.cls)));
-    expect(entrada.length, 'tarjetas animadas al entrar').toBeGreaterThan(0);
-    expect(entrada.length, 'tope de tarjetas animadas').toBeLessThanOrEqual(8);
+    // 2026-11-26 (C2 fiel a la maqueta): la cabecera (título, frase, tira de KPIs) entra por WAAPI desde la izquierda, 55 ms entre piezas;
+    // las tarjetas entran por CSS (.cx-in + --cx-d, card-cascade) — ver transicion-perf.spec.js (e).
+    const entrada = await cmPage.evaluate(() => window.__anim.filter((a) => /page-header|tab-header|affirmation-strip|kpi-strip/.test(a.cls)));
+    expect(entrada.length, 'piezas de cabecera animadas al entrar').toBeGreaterThan(0);
+    expect(entrada.length, 'tope de piezas').toBeLessThanOrEqual(4);
     const delays = entrada.map((a) => a.delay);
-    expect(delays[0], 'cascada C2: arranca sin demora (sin fantasma de salida)').toBeLessThanOrEqual(50);
-    for (let i = 1; i < delays.length; i++) expect(delays[i] - delays[i - 1], 'escalonado C2 <= 50 ms (tope 200 ms)').toBeLessThanOrEqual(50);
-    expect(Math.max(...delays)).toBeLessThanOrEqual(200);
+    expect(delays[0], 'cascada C2: arranca sin demora (sin fantasma de salida)').toBe(0);
+    for (let i = 1; i < delays.length; i++) expect(delays[i] - delays[i - 1], 'escalonado C2: 55 ms').toBe(55);
     for (const a of entrada) {
-      expect(a.dur, 'duración de entrada').toBeLessThanOrEqual(300);
-      expect(a.kf).toContain('translateY');
+      expect(a.dur, 'duración de entrada').toBeLessThanOrEqual(320);
+      expect(a.kf).toContain('translateX');
       expect(a.kf).not.toMatch(/width|height|top|left|box-shadow/);
     }
+    const cx = await cmPage.evaluate(() => [...document.querySelectorAll('#tab-finanzas .card.cx-in')].length);
+    expect(cx, 'tarjetas en cascada').toBeGreaterThan(0);
+    expect(cx, 'tope de tarjetas animadas').toBeLessThanOrEqual(8);
     // Termina sola: nada queda animando
     await expect.poll(() => cmPage.evaluate(`${FINITAS('#tab-finanzas', '.card, .kpi-strip')}.length`), { timeout: 3000 }).toBe(0);
 
