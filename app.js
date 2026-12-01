@@ -1775,15 +1775,75 @@ window.addEventListener('load', () => _navGlow(document.querySelector('.nav-btn.
 let _swSeq = 0;
 // Secciones ya armadas: al volver a una sección cuyo contenido no cambió desde su último render completo, no se re-renderiza
 // (era lo que tardaba 0,2-0,7 s por cambio en escritorio y 1,5-4 s en un celular). _tabRenderVer sube con cada guardado
-// (saveState, envuelto acá sin tocar su lógica) y cada vez que se aplica lo que llega de otro dispositivo (_reRenderAll);
-// además se re-renderiza igual si cambió el día o pasaron más de TAB_VIGENCIA_MS (lo que depende de la hora).
+// (saveState, envuelto acá sin tocar su lógica) y cada vez que se aplica lo que llega de otro dispositivo (_reRenderAll): si no
+// subió, la sección está vigente sin mirar nada más; si subió, se compara lo que la sección leyó (firma, ver abajo).
+// Además se re-renderiza igual si cambió el día o pasaron más de TAB_VIGENCIA_MS (lo que depende de la hora).
+// Por sección (2.º paso): mientras se dibuja, S pasa por un Proxy que SOLO anota qué partes lee (clave de primer nivel, o clave de
+// segundo nivel en los objetos simples: habitTrackers.vida, goals.<fecha>…). Tras un guardado, una sección sigue vigente si todo lo
+// que leyó vale lo mismo (se compara su JSON): tildar un hábito de Vida ya no obliga a redibujar Finanzas. Si la sección recorre
+// las claves de S (Object.keys de todo) o S fue reemplazado en medio del dibujo, se redibuja siempre (sin firma).
 let _tabRenderVer = 0;
 const _tabRenderMarca = {}, TAB_VIGENCIA_MS = 5 * 60 * 1000;
-const _tabClave = () => _tabRenderVer + '|' + getActiveDate();
-function _tabMarcar(tab) { _tabRenderMarca[tab] = { k: _tabClave(), t: Date.now() }; }
-function _tabVigente(tab) { const m = _tabRenderMarca[tab]; return !!m && m.k === _tabClave() && Date.now() - m.t < TAB_VIGENCIA_MS; }
+const _DEP_SEP = '\u0001';
+function _depsRastrear(fn, acc) {
+  const raw = S, deps = (acc && acc.deps) || new Set(), subs = new Map();
+  let todo = !!(acc && acc.todo);
+  const plano = v => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+  const sub = (k, obj) => {
+    const c = subs.get(k); if (c && c.t === obj) return c.p;
+    const nota = k2 => { if (typeof k2 === 'string') deps.add(k + _DEP_SEP + k2); };
+    const p = new Proxy(obj, {
+      get(t, k2, rc) { nota(k2); return Reflect.get(t, k2, rc); },
+      has(t, k2) { nota(k2); return Reflect.has(t, k2); },
+      getOwnPropertyDescriptor(t, k2) { nota(k2); return Reflect.getOwnPropertyDescriptor(t, k2); },
+      ownKeys(t) { deps.add(k); return Reflect.ownKeys(t); },
+    });
+    subs.set(k, { t: obj, p }); return p;
+  };
+  const px = new Proxy(raw, {
+    get(t, k, rc) { const v = Reflect.get(t, k, rc); if (typeof k !== 'string') return v; if (plano(v)) return sub(k, v); deps.add(k); return v; },
+    has(t, k) { if (typeof k === 'string') deps.add(k); return Reflect.has(t, k); },
+    getOwnPropertyDescriptor(t, k) { if (typeof k === 'string') deps.add(k); return Reflect.getOwnPropertyDescriptor(t, k); },
+    ownKeys(t) { todo = true; return Reflect.ownKeys(t); },
+  });
+  const prev = _depsActivo; _depsActivo = { px, raw };
+  S = px;
+  try { fn(); } finally { _depsActivo = prev; if (S === px) S = raw; else todo = true; }   // si algo reemplazó S en medio (sync), no se pisa y no hay firma
+  return { deps, todo };
+}
+function _depValor(p) {
+  const i = p.indexOf(_DEP_SEP);
+  if (i < 0) return JSON.stringify(S[p]);
+  const o = S[p.slice(0, i)];
+  return JSON.stringify(o && typeof o === 'object' ? o[p.slice(i + 1)] : o);
+}
+function _depsFirma(r) { if (r.todo) return null; const f = new Map(); r.deps.forEach(p => f.set(p, _depValor(p))); return f; }
+function _tabMarcar(tab, r) { _tabRenderMarca[tab] = { dia: getActiveDate(), t: Date.now(), ver: _tabRenderVer, firma: _depsFirma(r), r }; }
+function _tabVigente(tab) {
+  const m = _tabRenderMarca[tab];
+  if (!m || m.dia !== getActiveDate() || Date.now() - m.t >= TAB_VIGENCIA_MS) return false;
+  if (m.ver === _tabRenderVer) return true;
+  if (!m.firma) return false;
+  for (const [p, v] of m.firma) if (_depValor(p) !== v) return false;
+  m.ver = _tabRenderVer;   // hubo guardados, pero nada de lo que esta sección muestra cambió
+  return true;
+}
+// Algo de la sección que se dibuja más tarde (bajo el pliegue, finanzas.js): suma lo que lee a la firma de la sección.
+function _tabRastrearTarde(tab, fn) {
+  const m = _tabRenderMarca[tab];
+  if (!m || !m.r) { fn(); return; }
+  const r = _depsRastrear(fn, m.r);
+  m.r = r; m.firma = m.firma && !r.todo ? (r.deps.forEach(p => { if (!m.firma.has(p)) m.firma.set(p, _depValor(p)); }), m.firma) : null;
+}
 const _saveStateSinMarca = saveState;
-saveState = function () { _tabRenderVer++; return _saveStateSinMarca.apply(this, arguments); };
+let _depsActivo = null;   // rastreo en curso: saveState guarda el S real (su JSON.stringify no cuenta como "leer todo")
+saveState = function () {
+  _tabRenderVer++;
+  const a = _depsActivo;
+  if (!a || S !== a.px) return _saveStateSinMarca.apply(this, arguments);
+  S = a.raw;
+  try { return _saveStateSinMarca.apply(this, arguments); } finally { if (S === a.raw) S = a.px; }
+};
 // Sección que no se re-renderiza: los números grandes de su tira de KPIs se descifran igual al entrar (los dibujos CSS se repiten solos al mostrarse).
 // El descifrado arranca después del primer cuadro pintado (cada uno mide su número: no frena la aparición); en ese cuadro la tira
 // todavía está entrando desde opacidad 0 (cascada de motion.js), así que no se ve el cambio.
@@ -1822,23 +1882,29 @@ function _switchTabNow(tab, btn, navHecha) {
   currentTab = tab;
   if (!chartsInited[tab]) { initChartsForTab(tab); chartsInited[tab] = true; }
   const _ks = document.getElementById('kpi-' + tab);
-  if (_tabVigente(tab)) _kpiReentrar(_ks);   // nada cambió desde el último render de esta sección: se muestra lo ya armado
-  else {
+  // Livianos y de dependencias amplias (recordatorios lee todo lo que tiene fecha, incluidos los hábitos de todas las secciones;
+  // proyectos vive fuera de S): se dibujan siempre al entrar (~20 ms) y no cuentan para decidir si la sección está vigente.
+  const _livianos = () => {
     renderQObjForTab(tab);
-    if (tab === 'vida')         { renderTabHeader('vidaHeaderMeta'); }
-    if (tab === 'salud')        { renderSaludTab(); renderSleepTracker(); renderTabHeader('saludHeaderMeta'); }
-    if (tab === 'finanzas')     { renderFinanzasTab(); }
-    if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); renderTabHeader('conocimientoHeaderMeta'); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
-    if (tab === 'ia')           { renderTabHeader('iaHeaderMeta'); }
-    if (_ks) delete _ks.dataset.kpiInit; // re-dispara count-up al entrar
-    if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
-    renderHabitsCard(tab);
-    checkAchievements();
+    renderTabHeader(tab + 'HeaderMeta');
     if (typeof renderProyectos === 'function') renderProyectos(tab);
     renderReminders(tab);
-    if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
-    if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
-    _tabMarcar(tab);
+  };
+  if (_tabVigente(tab)) { _livianos(); _kpiReentrar(_ks); }   // lo pesado no cambió desde el último render: se muestra lo ya armado
+  else {
+    const deps = _depsRastrear(() => {
+      if (tab === 'salud')        { renderSaludTab(); renderSleepTracker(); }
+      if (tab === 'finanzas')     { renderFinanzasTab({ diferir: true }); }
+      if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
+      if (_ks) delete _ks.dataset.kpiInit; // re-dispara count-up al entrar
+      if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
+      renderHabitsCard(tab);
+      if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
+      if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
+    });
+    _livianos();
+    checkAchievements();   // lee todo S y no dibuja la sección: fuera del rastreo
+    _tabMarcar(tab, deps);
   }
   if (window.CMMotion) CMMotion.enterPanel(_panel);   // entrada escalonada + count-up de totales (motion.js)
   requestAnimationFrame(() => { armScrollReveal(); _armTooltips(document.getElementById('tab-' + tab)); });

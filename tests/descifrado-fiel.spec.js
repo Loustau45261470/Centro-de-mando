@@ -45,7 +45,7 @@ const muestrear = (page, sel, accion) => page.evaluate(({ sel, accion }) => new 
     cuadros.push({ t: performance.now() - t0, txt: e.textContent, w: e.getBoundingClientRect().width, spans });
     if (box && !flash) flash = box.classList.contains('dx-up') ? 'up' : box.classList.contains('dx-down') ? 'down' : '';
     const t = performance.now() - t0;
-    if ((t > 600 && !e._dx) || t > 8000) ok({ cuadros, final: e.textContent, kids: e.children.length, color: getComputedStyle(e).color, flash });
+    if ((t > 600 && !e._dx && cuadros.some((q) => q.spans.length)) || t > 8000) ok({ cuadros, final: e.textContent, kids: e.children.length, color: getComputedStyle(e).color, flash });   // la entrada arranca tras el primer cuadro pintado (motion.js): se espera a que haya corrido
     else requestAnimationFrame(f);
   })();
 }), { sel, accion });

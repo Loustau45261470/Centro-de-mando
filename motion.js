@@ -90,11 +90,13 @@ const CMMotion = (() => {
     if (cx.length) panel._cxT = setTimeout(() => cx.forEach(c => { c.classList.remove('cx-in'); c.style.removeProperty('--cx-d'); }), CX_CAP + CX_MS + 150);   // la animación más larga + margen
     // Lo que mide o dibuja (Tendencias, totales que se descifran, mini gráficos) arranca después del primer cuadro pintado: así no frena
     // la aparición de la sección, y en ese cuadro sus tarjetas/tira todavía están en opacidad 0 (la cascada), así que no se ve el cambio.
+    const tot = new Map([...panel.querySelectorAll(NUM_SEL)].map(el => [el, el._dx ? el._dx.final : el.textContent]));   // valor al entrar
     requestAnimationFrame(() => setTimeout(() => {
       if (!panel.classList.contains('active')) return;   // ya se fue a otra sección
       if (vida) renderTendencias(true);
       // Totales: descifrado completo al entrar (descifrar.js; los k-val del kpi-strip los maneja jarvis-intel con el mismo helper).
-      for (const el of panel.querySelectorAll(NUM_SEL)) if (el.getClientRects().length) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
+      // Si en el medio se escribió un valor nuevo (guardar, sync), ese ya hizo su propio descifrado: no se lo vuelve a cifrar.
+      for (const [el, v0] of tot) if (el.isConnected && el.getClientRects().length && (el._dx ? el._dx.final : el.textContent) === v0) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
       drawSparks(panel);
     }, 0));
     return els.length;

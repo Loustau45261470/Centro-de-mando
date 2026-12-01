@@ -30,14 +30,47 @@ test.describe('cambio de sección sin re-render innecesario', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('(b) un guardado en otra sección la vuelve a renderizar', async ({ cmPage: page }) => {
+  test('(b) un guardado que cambia algo que Finanzas muestra la vuelve a renderizar; uno que no, no', async ({ cmPage: page }) => {
     await irA(page, 'finanzas'); await irA(page, 'vida');
     await contar(page);
-    await page.evaluate(() => saveState());
+    await page.evaluate(() => saveState());                                   // guardado sin cambios de Finanzas
     await irA(page, 'finanzas');
-    expect(await llamadas(page)).toBe(1);
+    expect(await llamadas(page), 'guardado sin cambios de Finanzas').toBe(0);
+    await irA(page, 'vida');
+    await page.evaluate(() => { S.accounts[0].name = 'Cuenta editada en otra sección'; saveState(); });
+    await irA(page, 'finanzas');
+    expect(await llamadas(page), 'cambió una cuenta').toBe(1);
+    await expect(page.locator('#accountList')).toContainText('Cuenta editada en otra sección');
     await irA(page, 'vida'); await irA(page, 'finanzas');
     expect(await llamadas(page), 'y la siguiente vuelta ya no').toBe(1);
+  });
+
+  test('(b2) tildar un hábito de Vida no obliga a redibujar Finanzas, pero Vida sí se redibuja al volver', async ({ cmPage: page }) => {
+    await page.evaluate(() => { if (!S.habitTrackers.vida.length) S.habitTrackers.vida.push({ id: 'hz1', name: 'Hábito de ejemplo', days: {} }); });
+    await irA(page, 'finanzas'); await irA(page, 'vida'); await irA(page, 'finanzas');
+    await contar(page);
+    await page.evaluate(() => { window.__rv = 0; const o = window.renderHabitsCard; window.renderHabitsCard = function (s) { if (s === 'vida') window.__rv++; return o.apply(this, arguments); }; });
+    await page.evaluate(() => { const h = S.habitTrackers.vida[0], d = getActiveDate(); setHabitDay('vida', h.id, d, 'done'); });
+    await irA(page, 'vida');
+    expect(await page.evaluate(() => window.__rv), 'Vida se redibuja (cambió lo que muestra)').toBe(1);
+    await irA(page, 'finanzas');
+    expect(await llamadas(page), 'Finanzas sigue armada').toBe(0);
+  });
+
+  test('(b3) al entrar, Finanzas no dibuja lo que vive en un overlay cerrado; la tarjeta de la pestaña sí', async ({ cmPage: page }) => {
+    await page.evaluate(() => {
+      window.__n = { act: 0, cred: 0 };
+      const a = window.renderActivity, c = window.renderCredit;
+      window.renderActivity = function () { window.__n.act++; return a.apply(this, arguments); };
+      window.renderCredit = function () { window.__n.cred++; return c.apply(this, arguments); };
+    });
+    await irA(page, 'finanzas');
+    const r = await page.evaluate(() => ({ n: { ...window.__n }, oculto: !document.getElementById('activityList').getClientRects().length }));
+    expect(r.oculto, 'el historial vive en un overlay cerrado').toBe(true);
+    expect(r.n).toEqual({ act: 0, cred: 1 });
+    // cualquier otro llamado (guardar, sync) dibuja todo en el acto
+    await page.evaluate(() => { window.__n = { act: 0, cred: 0 }; renderFinanzasTab(); });
+    expect(await page.evaluate(() => window.__n)).toEqual({ act: 1, cred: 1 });
   });
 
   test('(c) lo que llega de otro dispositivo se ve: con la sección a la vista y al volver a una que estaba armada', async ({ cmPage: page }) => {

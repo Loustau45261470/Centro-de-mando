@@ -47,7 +47,7 @@ test.describe('mini gráficos D5', () => {
       if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${tab}-${vw}-mid.png` }); }
       const llamadas = await page.evaluate(() => window.__sk.slice());
       expect(llamadas.some((c) => c.tag === 'svg' && /clipPath/.test(c.kf) && c.dur >= 600 && c.dur <= 900), 'clip 600-900 ms').toBe(true);
-      await page.waitForTimeout(1100);
+      await expect.poll(() => vivas(page, tab), { timeout: 5000 }).toBe(0);   // el dibujo arranca tras el primer cuadro pintado: se espera a que termine
       expect(await vivas(page, tab), 'nada queda animando').toBe(0);
       expect(await page.evaluate((t) => document.querySelectorAll(`#tab-${t} .k-tip`).length, tab), 'el punto se retira').toBe(0);
       expect(await page.evaluate((t) => getComputedStyle(document.querySelector(`#tab-${t} svg.k-spark`)).clipPath, tab), 'trazo completo').toBe('none');

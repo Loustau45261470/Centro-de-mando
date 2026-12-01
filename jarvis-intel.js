@@ -304,7 +304,10 @@
         return;
       }
       el.classList.add('k-pop');
-      if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true });
+      // Arranca después del primer cuadro pintado: cada descifrado mide su número (fuerza un layout) y eso, hecho 4 veces en el
+      // mismo render, era el 90 % del costo de esta tarjeta al entrar a la sección (50-95 ms). En ese cuadro la tira todavía entra
+      // desde opacidad 0 (cascada de motion.js), así que no se ve el cambio.
+      if (window.cmDescifrar) requestAnimationFrame(() => setTimeout(() => { if (el.isConnected) cmDescifrar(el, el.textContent, { full: true }); }, 0));
     });
   }
 

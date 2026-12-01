@@ -127,23 +127,45 @@ function snapshotNW() {
   S.accountHistory = S.accountHistory.filter(h => h.date >= cutoffStr);
 }
 
-function renderFinanzasTab() {
+// opts.diferir (solo al entrar a la sección, switchTab): las piezas que hoy no se muestran (viven en un overlay cerrado: Presupuesto,
+// Historial, Fondos) se dibujan cuando aparecen (IntersectionObserver), no en el mismo cuadro del cambio de sección.
+// Cualquier otro llamado (guardar un gasto, sync…) dibuja todo en el acto, como siempre.
+const _finDiferidas = new Map();   // contenedor → función de render pendiente
+const _finIO = ('IntersectionObserver' in window) ? new IntersectionObserver(ents => {
+  for (const e of ents) {
+    if (!e.isIntersecting || !_finDiferidas.has(e.target)) continue;
+    const fn = _finDiferidas.get(e.target);
+    _finDiferidas.delete(e.target); _finIO.unobserve(e.target);
+    if (typeof _tabRastrearTarde === 'function') _tabRastrearTarde('finanzas', fn); else fn();   // suma lo que lee a la firma de la sección
+  }
+}, { rootMargin: '300px 0px' }) : null;
+function _finParte(id, fn, diferir) {
+  const el = document.getElementById(id);
+  if (_finDiferidas.has(el)) { _finDiferidas.delete(el); _finIO.unobserve(el); }
+  if (!diferir || !_finIO || !el) return fn();
+  // Solo lo que no se muestra (overlay cerrado): lo que está en la pestaña, aunque quede bajo el pliegue, se dibuja ahora porque
+  // su alto entra en la alineación de columnas (alinear-columnas.js) y diferirlo descuadraba Actividad/Presupuesto.
+  if (el.getClientRects().length) return fn();
+  _finDiferidas.set(el, fn); _finIO.observe(el);
+}
+function renderFinanzasTab(opts) {
+  const dif = !!(opts && opts.diferir);
   ensureTxnCategories();
   cardsCatchUp();   // gastos y pagos de tarjeta que ya tocan (idempotente)
   pfCatchUp();   // antes de renderActivity: las acreditaciones de meses cerrados son transacciones
   fillTxnCategorySelect('txnCategory', document.getElementById('txnCategory')?.value);
   renderTabHeader('finanzasHeaderMeta');
   renderAccounts();
-  renderCredit();
+  _finParte('creditBody', renderCredit, dif);
   // renderDebtFlow();  // Deuda sacada de la pantalla (index.html ya no tiene #debt-flow-card); la función y los datos siguen. Vuelve en una futura sección de estadísticas.
   renderMonthFlow();
-  renderWishlist();
-  renderWishTop5();
-  renderPurchaseFunds();
-  renderActivity();
+  _finParte('wishList', renderWishlist, dif);
+  _finParte('wishTop5Body', renderWishTop5, dif);
+  _finParte('fundsList', renderPurchaseFunds, dif);
+  _finParte('activityList', renderActivity, dif);
   renderFinObjectives();
-  renderBudget();
-  renderBudgetSummary();
+  _finParte('budgetBody', renderBudget, dif);
+  _finParte('budgetSummaryBody', renderBudgetSummary, dif);
   if (nwPieInst) updateNWCharts();
 }
 
