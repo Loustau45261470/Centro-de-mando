@@ -1031,7 +1031,12 @@ function openCardModal(id) {
   document.getElementById('cardLimit').value = c ? c.limit : '';
   document.getElementById('cardCloseDay').value = c ? c.closeDay : '';
   document.getElementById('cardDueDay').value = c ? c.dueDay : '';
-  document.getElementById('cardOpeningUsed').value = c ? c.openingUsed : '';
+  // Al editar se muestra lo que la tarjeta debe HOY (cardUsed), no el saldo de apertura; saveCard solo ajusta si el usuario lo cambió.
+  const usedHoy = c ? cardUsed(c) : '';
+  document.getElementById('cardOpeningUsed').value = usedHoy;
+  document.getElementById('cardOpeningUsed').dataset.shown = String(usedHoy);
+  document.getElementById('cardOpeningUsedLabel').textContent = c ? 'Lo que debés hoy en esta tarjeta' : 'Lo que ya usaste hoy (queda pendiente de pago)';
+  document.getElementById('cardOpeningUsedHelp').style.display = c ? '' : 'none';
   document.getElementById('cardPlanZ').checked = !!(c && c.planZ);
   document.getElementById('cardPayAccount').innerHTML = _ccAccountOptions(c && c.payAccountId, '— Todavía no elijo —');
   document.getElementById('cardErr').textContent = '';
@@ -1049,7 +1054,7 @@ function saveCard() {
   const closeDay = Number(document.getElementById('cardCloseDay').value);
   const dueDay = Number(document.getElementById('cardDueDay').value);
   const usedRaw = document.getElementById('cardOpeningUsed').value.trim();
-  const openingUsed = usedRaw === '' ? 0 : Number(usedRaw);
+  let openingUsed = usedRaw === '' ? 0 : Number(usedRaw);
   const payAccountId = document.getElementById('cardPayAccount').value;
   const planZ = document.getElementById('cardPlanZ').checked;
   const okDay = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
@@ -1057,9 +1062,17 @@ function saveCard() {
   if (!(limit > 0) || !isFinite(limit)) return err('El límite tiene que ser mayor a cero');
   if (!okDay(closeDay)) return err('El día de cierre tiene que ser un número del 1 al 31');
   if (!okDay(dueDay)) return err('El día de vencimiento tiene que ser un número del 1 al 31');
-  if (!(openingUsed >= 0) || !isFinite(openingUsed)) return err('Lo que ya usaste no puede ser negativo');
+  if (!isFinite(openingUsed)) return err('Escribí un número en lo que debés hoy');
   if (!Array.isArray(S.cards)) S.cards = [];
   const id = document.getElementById('cardId').value;
+  const prev = id ? S.cards.find(c => c.id === id) : null;
+  if (prev) {
+    // Editar: el campo es lo que se debe hoy. Solo si el usuario lo cambió se ajusta la apertura para que cardUsed quede en lo escrito
+    // (puede quedar negativa; así se corrige un usado negativo). Si no, openingUsed no se toca.
+    const shown = document.getElementById('cardOpeningUsed').dataset.shown;
+    const sameAsShown = usedRaw === '' || shown !== undefined && Math.round(openingUsed * 100) === Math.round(Number(shown || 0) * 100);
+    openingUsed = sameAsShown ? (+prev.openingUsed || 0) : (+prev.openingUsed || 0) + openingUsed - cardUsed(prev);
+  } else if (!(openingUsed >= 0)) return err('Lo que ya usaste no puede ser negativo');
   const data = { name, limit: Math.round(limit * 100) / 100, closeDay, dueDay, openingUsed: Math.round(openingUsed * 100) / 100 };
   const existing = id ? S.cards.find(c => c.id === id) : null;
   if (existing && _cardHasCharges(existing.id) && (closeDay !== existing.closeDay || dueDay !== existing.dueDay)) {
@@ -1593,6 +1606,36 @@ function updateCardChargePreview() {
     <div class="cc-pv-title">Qué pagás</div><ul class="cc-chg-list">${cuotas}</ul>${gasto}`;
 }
 
+// Vencimientos que esta compra haría pagar solos AL INSTANTE (vencen hoy o antes y la tarjeta tiene cuenta de pago).
+// Simula con pendingDues antes y después, igual que applyCardAutoPayments. Devuelve lo que se sumaría por vencimiento. El id de la
+// compra simulada tiene que ser un uid() real: con arranque, el motor decide por el momento de registro que lleva el id.
+function _ccInstantAutoPays(ch) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const acc = card && card.payAccountId && (S.accounts || []).find(a => a.id === card.payAccountId);
+  if (!window.CMTarjetas || !card || !acc) return { acc: null, rows: [] };
+  const old = _txnEditChargeId ? (S.cardCharges || []).find(c => c.id === _txnEditChargeId) : null;
+  // Edición: solo importa si cambia la fecha o la tarjeta (lo demás ya estaba aceptado).
+  if (old && old.date === ch.date && old.cardId === ch.cardId) return { acc, rows: [] };
+  const today = getActiveDate();
+  const base = (S.cardCharges || []).filter(c => !(old && c.id === old.id));
+  const dues = Array.isArray(S.cardDues) ? S.cardDues : [];
+  const pend = (charges) => CMTarjetas.pendingDues(card, charges, '1900-01-01', today, dues, S.cardPayments);
+  const before = new Map(pend(base).map(d => [d.dueDate, d.amount]));
+  const rows = pend([...base, { ...ch, id: ch.id || uid() }])
+    .map(d => ({ dueDate: d.dueDate, amount: _ccRound(d.amount - (before.get(d.dueDate) || 0)) }))
+    .filter(r => r.amount > 0);
+  return { acc, rows };
+}
+
+// true = seguir guardando. Pregunta solo si la compra se pagaría sola de inmediato.
+function _ccConfirmAutoPay(ch) {
+  const { acc, rows } = _ccInstantAutoPays(ch);
+  if (!rows.length) return true;
+  const total = _ccRound(rows.reduce((t, r) => t + r.amount, 0));
+  const venc = rows.map(r => `${_ccDate(r.dueDate)} (${_ccPesos(r.amount)})`).join(', ');
+  return confirm(`Con esta fecha, ${rows.length === 1 ? 'el vencimiento' : 'los vencimientos'} del ${venc} ya ${rows.length === 1 ? 'pasó' : 'pasaron'}, así que se van a pagar solos ahora: se descuentan ${_ccPesos(total)} de "${acc.name}" y el usado de la tarjeta no sube.\n\n¿Está bien la fecha? Aceptá para guardar igual o cancelá para revisarla.`);
+}
+
 // Guardar de un gasto cuyo medio de pago es una tarjeta (lo llama addTransaction).
 function _saveTxnCardCharge() {
   // Doble clic: la segunda llamada llega con el formulario ya cerrado y no hace nada.
@@ -1606,6 +1649,7 @@ function _saveTxnCardCharge() {
     return;
   }
   errEl.textContent = '';
+  if (!_ccConfirmAutoPay(ch)) return;   // cancelar = no se guarda nada y el formulario queda como estaba
   if (_txnEditChargeId) return _saveEditedCardCharge(ch);
   _rememberTxnAccount();
   ch.id = uid();
