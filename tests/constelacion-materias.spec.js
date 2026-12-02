@@ -98,7 +98,7 @@ for (const [nombre, ancho, alto, wd, vbW] of [['horizontal en computadora', 1280
     await expect(info).toContainText('2° año');
     await expect(info).toContainText('En curso o con final');
     await expect(info).toContainText('Final: 10/02/2027');
-    await expect(info).toContainText('Necesita:');
+    await expect(info).toContainText('Para cursar:');
     await expect(card.locator('.cmz-nd.cmz-sel')).toHaveCount(1);
     // fecha del plan (mes) como respaldo, y bloqueada sin fecha
     await cmPage.locator('.cmz-nd[data-code="60-4310"]').click();
@@ -107,7 +107,7 @@ for (const [nombre, ancho, alto, wd, vbW] of [['horizontal en computadora', 1280
     await expect(info).toContainText('Bloqueada: faltan correlativas');
     await expect(info).toContainText('Final: sin fecha');
     await card.screenshot({ path: process.env.CMZ_CAP ? `${process.env.CMZ_CAP}/mapa-${ancho}-seleccion.png` : undefined, animations: 'disabled' }).catch(() => {});
-    await info.locator('b').click();   // tocar el panel no limpia la selección
+    await info.locator('b').first().click();   // tocar el panel no limpia la selección
     await expect(card.locator('.cmz-nd.cmz-sel')).toHaveCount(1);
     await card.locator('.cmz-cnt').click();   // tocar afuera de un nodo sí
     await expect(card.locator('.cmz-nd.cmz-sel')).toHaveCount(0);
@@ -165,5 +165,48 @@ test('constelación: no está en Conocimiento ni se dibuja hasta abrir el Plan d
   await expect(cmPage.locator('.cmz-info button')).toHaveCount(0);
   await cmPage.evaluate(() => CMOverlay.close('ov-carrera'));
   expect(await cmPage.evaluate(() => getComputedStyle(document.querySelector('.cmz-nd.s-cu .cmz-rg')).animationName)).toBe('none');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('constelación: distingue "para cursar" de "para rendir" y regularizada de aprobada (panel, líneas y leyenda)', async ({ cmPage, consoleErrors }) => {
+  for (const [ancho, alto] of [[1280, 800], [390, 1900]]) {
+    await cmPage.setViewportSize({ width: ancho, height: alto });
+    await armar(cmPage);
+    await irAConocimiento(cmPage);
+    const card = cmPage.locator('#cmz-card'), info = card.locator('.cmz-info');
+    // 45-750 pide REGULARIZADA 60-510 para cursar y APROBADA 60-510 para rendir; 60-510 está solo regularizada.
+    await cmPage.locator('.cmz-nd[data-code="45-750"]').click();
+    await expect(info.locator('b', { hasText: 'Para cursar:' })).toHaveCount(1);
+    await expect(info.locator('b', { hasText: 'Para rendir el final:' })).toHaveCount(1);
+    const html = await info.innerHTML();
+    const cursar = html.split('<b>Para cursar:</b>')[1].split('<br>')[0], rendir = html.split('<b>Para rendir el final:</b>')[1].split('<br>')[0];
+    expect(cursar).toContain('regularizada ✓');   // cumple regularizada
+    expect(cursar).not.toContain('aprobada');
+    expect(rendir).toContain('aprobada ✗');       // no alcanza con regularizada para rendir
+    expect(rendir).not.toContain('regularizada');
+    // Líneas: una de cada tipo entre 60-510 y 45-750, paralelas y con trazo distinto
+    const tipos = await cmPage.evaluate(() => {
+      const a = CORR_SUBJECTS.findIndex((s) => s.code === '60-510'), b = CORR_SUBJECTS.findIndex((s) => s.code === '45-750');
+      return [...document.querySelectorAll('.cmz-ed')].filter((l) => l.dataset.rq).map((l) => l.dataset.rq + ':' + getComputedStyle(l).strokeDasharray).filter((x, i, arr) => arr.indexOf(x) === i).concat([a >= 0 && b >= 0 ? 'ok' : 'no']);
+    });
+    expect(tipos).toContain('rq-r:5px, 4px');
+    expect(tipos.some((t) => t.startsWith('rq-f:1px'))).toBe(true);
+    expect(tipos.some((t) => t.startsWith('rq-a:none'))).toBe(true);
+    expect(await card.locator('.cmz-ed.rq-r.hl').count()).toBeGreaterThanOrEqual(1);
+    expect(await card.locator('.cmz-ed.rq-f.hl').count()).toBeGreaterThanOrEqual(1);
+    // Aprobada para cursar + final de otra: 5-300 pide APROBADA 60-510 (✗, solo regular) y regularizada 0-100 para cursar
+    await cmPage.locator('.cmz-nd[data-code="5-300"]').click();
+    const h2 = await info.innerHTML();
+    expect(h2.split('<b>Para cursar:</b>')[1].split('<br>')[0]).toMatch(/Der\w*[^<]*: aprobada ✗|aprobada ✗/);
+    // Leyenda de líneas
+    await expect(card.locator('.cmz-leg-ln')).toContainText('aprobada para cursar');
+    await expect(card.locator('.cmz-leg-ln')).toContainText('regularizada para cursar');
+    await expect(card.locator('.cmz-leg-ln')).toContainText('aprobada para rendir');
+    expect(await sinScrollH(cmPage)).toBe(true);
+    await cmPage.locator('.cmz-nd[data-code="45-750"]').click();
+    await card.screenshot({ path: `C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/fid-mapa/mapa-req-${ancho}.png`, animations: 'disabled' }).catch(() => {});
+    await cmPage.locator('.cmz-nd[data-code="45-750"]').click();   // deselecciona (la selección sobrevive entre vueltas)
+    await cmPage.evaluate(() => CMOverlay.close('ov-carrera'));
+  }
   expect(consoleErrors).toEqual([]);
 });

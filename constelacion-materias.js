@@ -47,12 +47,13 @@ const Constelacion = (() => {
     });
     EDGES = [];
     N.forEach(n => {
-      const cods = new Set();
-      n.subj.reqCursar.forEach(r => cods.add(r[1]));
-      n.subj.reqRendir.forEach(c => cods.add(c));
-      cods.forEach(c => {
+      // Por cada correlativa se guarda QUÉ pide: para cursar ('R' regularizada / 'A' aprobada) y/o para rendir (rend: final aprobado).
+      const req = {};
+      n.subj.reqCursar.forEach(r => { (req[r[1]] = req[r[1]] || {}).cur = r[0] === 'Regularizada' ? 'R' : 'A'; });
+      n.subj.reqRendir.forEach(c => { (req[c] = req[c] || {}).rend = true; });
+      Object.keys(req).forEach(c => {
         if (idx[c] == null || idx[c] === n.i) return;
-        n.padres.push(idx[c]); N[idx[c]].hijos.push(n.i); EDGES.push([idx[c], n.i]);
+        n.padres.push(idx[c]); N[idx[c]].hijos.push(n.i); EDGES.push([idx[c], n.i, req[c].cur || null, !!req[c].rend]);
       });
     });
     // Orden dentro de cada año: promedio de la posición de sus correlativas (menos cruces de líneas).
@@ -143,7 +144,7 @@ const Constelacion = (() => {
 
   // ══════════ DOM ══════════
   let root = null, svg = null, info = null, bar = null, cnt = null, btnVer = null;
-  let nodos = [], aristas = [], datos = null, firma = '', construido = null, sel = -1, sucio = false;
+  let nodos = [], aristas = [], LINEAS = [], datos = null, firma = '', construido = null, sel = -1, sucio = false;
 
   function esqueleto(wrap) {
     wrap.innerHTML = `<div class="card cmz" id="cmz-card">
@@ -153,6 +154,7 @@ const Constelacion = (() => {
       <div class="cmz-cnt"></div>
       <div class="cmz-info" aria-live="polite"></div>
       <div class="cmz-leg"><span><i class="l-pe"></i>pendiente</span><span><i class="l-cu"></i>en curso o con final</span><span><i class="l-ap"></i>aprobada</span><span><i class="l-bl"></i>bloqueada</span></div>
+      <div class="cmz-leg cmz-leg-ln"><span><i class="l-ln l-ca"></i>aprobada para cursar</span><span><i class="l-ln l-cr"></i>regularizada para cursar</span><span><i class="l-ln l-rf"></i>aprobada para rendir</span></div>
     </div>`;
     root = wrap.firstElementChild;
     svg = root.querySelector('svg'); info = root.querySelector('.cmz-info');
@@ -185,7 +187,16 @@ const Constelacion = (() => {
         h += `<text class="cmz-yn" x="14" y="${b.top + 4 + b.h / 2}">${b.y}°</text>`;
       });
     }
-    h += EDGES.map(e => `<line class="cmz-ed" x1="${G.P[e[0]].x.toFixed(1)}" y1="${G.P[e[0]].y.toFixed(1)}" x2="${G.P[e[1]].x.toFixed(1)}" y2="${G.P[e[1]].y.toFixed(1)}"/>`).join('');
+    // Una línea por tipo de requisito: continua = aprobada para cursar, rayada = regularizada para cursar, punteada = aprobada para rendir el final.
+    // Si una correlativa pide las dos cosas se dibujan dos líneas paralelas.
+    LINEAS = [];
+    EDGES.forEach((e, k) => {
+      const a = G.P[e[0]], b = G.P[e[1]], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, doble = e[2] && e[3];
+      const nx = -(b.y - a.y) / L * 1.8, ny = (b.x - a.x) / L * 1.8;
+      const linea = (cls, sg) => { LINEAS.push(k); h += `<line class="cmz-ed ${cls}" data-rq="${cls}" x1="${(a.x + sg * nx).toFixed(1)}" y1="${(a.y + sg * ny).toFixed(1)}" x2="${(b.x + sg * nx).toFixed(1)}" y2="${(b.y + sg * ny).toFixed(1)}"/>`; };
+      if (e[2]) linea(e[2] === 'R' ? 'rq-r' : 'rq-a', doble ? -1 : 0);
+      if (e[3]) linea('rq-f', doble ? 1 : 0);
+    });
     h += N.map(n => `<g class="cmz-nd" tabindex="0" role="button" data-i="${n.i}" data-code="${esc(n.code)}" transform="translate(${G.P[n.i].x.toFixed(1)} ${G.P[n.i].y.toFixed(1)})"><circle class="cmz-hit" r="15"/><circle class="cmz-rg" r="${R}"/><circle class="cmz-c" r="${R}"/><path class="cmz-tk" d="M-3.4 0l2.6 2.6 4.2-5"/><text y="${G.P[n.i].ly}">${esc(n.corto)}</text></g>`).join('');
     svg.innerHTML = h;
     svg.setAttribute('viewBox', `0 0 ${G.W} ${G.H}`);
@@ -204,9 +215,9 @@ const Constelacion = (() => {
       g.setAttribute('class', 'cmz-nd s-' + st + (i === sel ? ' cmz-sel' : '') + (rel.has(i) ? ' cmz-rel' : ''));
       g.setAttribute('aria-label', N[i].nombre + ': ' + ESTADOS[st]);
     });
-    EDGES.forEach((e, k) => {
-      const on = datos[e[0]].st === 'ap';
-      aristas[k].setAttribute('class', 'cmz-ed' + (on ? ' on' : '') + (on && datos[e[1]].st !== 'ap' ? ' live' : '') + (sel >= 0 && (e[0] === sel || e[1] === sel) ? ' hl' : ''));
+    LINEAS.forEach((k, j) => {
+      const e = EDGES[k], on = datos[e[0]].st === 'ap';
+      aristas[j].setAttribute('class', 'cmz-ed ' + aristas[j].dataset.rq + (on ? ' on' : '') + (on && datos[e[1]].st !== 'ap' ? ' live' : '') + (sel >= 0 && (e[0] === sel || e[1] === sel) ? ' hl' : ''));
     });
     root.classList.toggle('cmz-hs', sel >= 0);
     const c = { ap: 0, cu: 0, pe: 0, bl: 0 };
@@ -219,15 +230,30 @@ const Constelacion = (() => {
 
   function detalle(i) {
     const n = N[i], d = datos[i], C = Correlativas;
-    const cumple = (tipo, code) => (tipo === 'Aprobada' || tipo === 'Aprobada-OR') ? C.estado(code) === 'aprobada' : (C.estado(code) === 'regular' || C.estado(code) === 'aprobada');
     const corto = code => { const k = N.find(x => x.code === code); return k ? k.corto : code; };
-    const need = n.subj.reqCursar.length
-      ? n.subj.reqCursar.map(([t, c]) => `<span class="${cumple(t, c) ? 'ok' : 'no'}">${esc(corto(c))}${t === 'Regularizada' ? ' (regularizada)' : ''} ${cumple(t, c) ? '✓' : '✗'}</span>`).join(', ')
-      : 'ninguna';
+    const mark = ok => ok ? '✓' : '✗';
+    // Para cursar: cada requisito dice si pide REGULARIZADA o APROBADA (final); el cumplimiento lo decide el evaluador de correlativas.js.
+    const cur = [], rc = n.subj.reqCursar;
+    for (let k = 0; k < rc.length; k++) {
+      const [t, c] = rc[k];
+      if (t === 'Aprobada-OR') {
+        const grupo = [];
+        while (k < rc.length && rc[k][0] === 'Aprobada-OR') grupo.push(rc[k++]);
+        k--;
+        const ok = C.evalReqCursar(grupo);
+        cur.push(`<span class="${ok ? 'ok' : 'no'}">una aprobada de: ${esc(grupo.map(g => corto(g[1])).join(' o '))} ${mark(ok)}</span>`);
+      } else {
+        const ok = C.evalReqCursar([[t, c]]);
+        cur.push(`<span class="${ok ? 'ok' : 'no'}">${esc(corto(c))}: ${t === 'Regularizada' ? 'regularizada' : 'aprobada'} ${mark(ok)}</span>`);
+      }
+    }
+    const rend = n.subj.reqRendir.map(c => { const ok = C.evalCorrelativasRendir([c]); return `<span class="${ok ? 'ok' : 'no'}">${esc(corto(c))}: aprobada ${mark(ok)}</span>`; });
+    const cursar = cur.length ? cur.join(' · ') : 'sin requisitos';
+    const rendir = rend.length ? rend.join(' · ') : 'sin requisitos';
     const hs = n.hijos.map(h => N[h].corto);
     const habilita = hs.length ? esc(hs.slice(0, 6).join(', ')) + (hs.length > 6 ? ' y ' + (hs.length - 6) + ' más' : '') : 'ninguna';
     const fin = d.st === 'ap' || d.st === 'ex' ? '' : `<br>Final: ${d.fecha ? esc(d.fecha) : 'sin fecha'}`;
-    return `<b>${esc(n.nombre)}</b> · ${n.anio}° año · ${ESTADOS[d.st]}${fin}<br>Necesita: ${need}<br>Habilita: ${habilita}`;
+    return `<b>${esc(n.nombre)}</b> · ${n.anio}° año · ${ESTADOS[d.st]}${fin}<br><b>Para cursar:</b> ${cursar}<br><b>Para rendir el final:</b> ${rendir}<br>Habilita: ${habilita}`;
   }
 
   function elegir(i) { sel = sel === i ? -1 : i; pintar(); }
