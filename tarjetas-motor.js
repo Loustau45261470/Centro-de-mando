@@ -102,10 +102,16 @@ const CMTarjetas = (() => {
   }
 
   // Usado = openingUsed + Σ cargos − Σ pagos (con arranque: solo los posteriores). Es el cálculo de cardUsed (finanzas.js).
+  // Con arranque, de un cargo no cuentan las cuotas que vencían antes del día del arranque (ya estaban en la foto o ya
+  // se pagaron): así el Usado coincide con lo que queda por vencer (dueTotals las saltea por la misma regla).
   function used(card, charges, payments) {
     const sum = (arr, ok) => (Array.isArray(arr) ? arr : [])
       .filter(x => x && x.cardId === card.id && ok(x)).reduce((s, x) => s + (+x.amount || 0), 0);
-    return Math.round(((+card.openingUsed || 0) + sum(charges, c => chargeCounts(card, c)) - sum(payments, p => paymentCounts(card, p))) * 100) / 100;
+    const day = resetDayOf(card);
+    const viejas = !day ? 0 : (Array.isArray(charges) ? charges : [])
+      .filter(c => c && c.cardId === card.id && chargeCounts(card, c))
+      .reduce((s, c) => s + installmentSchedule(card, c).filter(q => q.dueDate < day).reduce((a, q) => a + q.amount, 0), 0);
+    return Math.round(((+card.openingUsed || 0) - viejas + sum(charges, c => chargeCounts(card, c)) - sum(payments, p => paymentCounts(card, p))) * 100) / 100;
   }
 
   // Día de cierre/vencimiento: entero 1..31 (el UI guarda enteros; '27' se rechaza).
@@ -254,45 +260,62 @@ const CMTarjetas = (() => {
   // del pago (como en el resumen del banco). Si ese vencimiento no tiene nada pendiente (o no le alcanza), lo que sobra
   // pasa al siguiente vencimiento con saldo, y así sucesivamente, en orden cronológico de pagos ("arrastre"): así, con arranque,
   // la suma de lo pendiente del calendario sigue igualando al Usado. Excepción: una tarjeta SIN arranque no conoce sus
-  // vencimientos viejos, así que un pago de un vencimiento que la app no tiene cargado no se arrastra a los que sí tiene.
+  // vencimientos viejos, así que un pago de un vencimiento que la app no tiene cargado no se arrastra a los que sí tiene
+  // (salvo los pagos marcados favor:true, plata que quedó a favor al borrar una compra pagada: esos se arrastran siempre).
+  // Con arranque, además:
+  //   · lo que el automático no cubrió (compra cargada tarde en un resumen ya pagado) queda pendiente: se ve, pero no se cobra
+  //     solo (su key ya existe). Un pago manual posterior lo cubre antes que nada.
+  //   · lo que el automático pagó de más (la compra se borró o achicó) sigue como un pago fechado ese día: saldo a favor.
+  //   · un pago que no encuentra lugar más adelante cubre lo más viejo que falte.
+  // Un automático anulado (anulado:true, amount 0: se deshizo y la plata volvió a la cuenta) deja su vencimiento pendiente,
+  // con o sin arranque, y tampoco se vuelve a cobrar solo.
+  // Se calcula siempre sobre todos los vencimientos (la imputación no depende de toISO) y se recorta al final.
   // Mismas filas que dueTotals con amount = lo que falta y paidAmount = lo ya cubierto; los vencimientos ya cubiertos no salen.
   function pendingDues(card, charges, fromISO, toISO, dues, payments) {
-    if (!parseISO(fromISO)) return [];
-    const all = dueTotals(card, charges, '1900-01-01', toISO, dues);
-    const autoBy = new Map(), manuals = [];
+    if (!parseISO(fromISO) || !parseISO(toISO)) return [];
+    const all = dueTotals(card, charges, '1900-01-01', '2999-12-31', dues);
+    const autoBy = new Map(), anul = new Set(), manuals = [];
     (Array.isArray(payments) ? payments : []).forEach(p => {
       if (!p || !paymentCounts(card, p)) return;
       const c = Math.round((+p.amount || 0) * 100);
       // El automático se reconoce por la key (ya trae la tarjeta), igual que antes; el manual, por cardId.
-      if (typeof p.key === 'string' && p.key.startsWith(`auto:${card.id}:`)) autoBy.set(p.key, (autoBy.get(p.key) || 0) + c);
-      else if (p.cardId === card.id && !(typeof p.key === 'string' && p.key.startsWith('auto:')) && parseISO(p.date) && c > 0) {
-        manuals.push({ date: p.date, id: String(p.id || ''), cents: c });
+      if (typeof p.key === 'string' && p.key.startsWith(`auto:${card.id}:`)) {
+        autoBy.set(p.key, (autoBy.get(p.key) || 0) + (p.anulado === true ? 0 : c));
+        if (p.anulado === true) anul.add(p.key);
+      } else if (p.cardId === card.id && !(typeof p.key === 'string' && p.key.startsWith('auto:')) && parseISO(p.date) && c > 0) {
+        manuals.push({ date: p.date, id: String(p.id || ''), cents: c, favor: p.favor === true });
       }
     });
+    const reset = hasReset(card);
     const rows = all.map(r => {
-      const total = Math.round(r.amount * 100), auto = autoBy.get(`auto:${card.id}:${r.dueDate}`);
+      const key = `auto:${card.id}:${r.dueDate}`, total = Math.round(r.amount * 100), auto = autoBy.get(key);
       // Cuánto pueden cubrir los pagos manuales: lo que el automático no cerró.
-      return { r, total, auto, room: auto === undefined ? total : Math.max(0, total - auto), applied: 0 };
+      // open = lo que no cubre el automático queda pendiente (con arranque, o si el automático se anuló).
+      return { r, total, auto, open: auto === undefined || reset || anul.has(key), room: auto === undefined ? total : Math.max(0, total - auto), applied: 0 };
+    });
+    if (reset) autoBy.forEach((c, key) => {   // lo pagado de más por el automático corre como un pago de ese día
+      const due = key.slice(key.lastIndexOf(':') + 1), x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
+      if (over > 0 && parseISO(due)) manuals.push({ date: due, id: key, cents: over, favor: false });
     });
     manuals.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const reset = hasReset(card);
+    const take = (x, m) => { const t = Math.min(m.rem, x.room - x.applied); if (t > 0) { x.applied += t; m.rem -= t; } };
     manuals.forEach(m => {
-      let rem = m.cents;
-      if (!reset) {
+      m.rem = m.cents;
+      // 1) lo que quedó pendiente de un resumen ya pagado (o anulado) y vencido antes del pago: no se cobra solo, se cubre primero
+      for (const x of rows) if (m.rem > 0 && x.auto !== undefined && x.open && x.r.dueDate < m.date) take(x, m);
+      if (!reset && !m.favor) {
         const first = upcomingDueDates(card, m.date, 1)[0];
         if (!first || !rows.some(x => x.r.dueDate === first)) return;   // vencimiento que la app no tiene: el pago no se arrastra
       }
-      for (let i = 0; i < rows.length && rem > 0; i++) {
-        const x = rows[i];
-        if (x.r.dueDate < m.date) continue;
-        const take = Math.min(rem, x.room - x.applied);
-        if (take > 0) { x.applied += take; rem -= take; }
-      }
+      // 2) el vencimiento de su ciclo y los siguientes
+      for (const x of rows) { if (m.rem <= 0) break; if (x.r.dueDate >= m.date) take(x, m); }
+      // 3) con arranque (o plata a favor): lo que sobra cubre lo más viejo que falte
+      if (reset || m.favor) for (const x of rows) { if (m.rem <= 0) break; take(x, m); }
     });
     const out = [];
     rows.forEach(x => {
-      const left = x.auto !== undefined ? 0 : x.total - x.applied;
-      if (x.r.dueDate >= fromISO && left > 0) out.push({ ...x.r, amount: left / 100, paidAmount: (x.total - left) / 100 });
+      const left = x.open ? x.total - (x.auto || 0) - x.applied : 0;
+      if (x.r.dueDate >= fromISO && x.r.dueDate <= toISO && left > 0) out.push({ ...x.r, amount: left / 100, paidAmount: (x.total - left) / 100 });
     });
     return out;
   }

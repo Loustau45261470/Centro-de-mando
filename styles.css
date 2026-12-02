@@ -6885,6 +6885,23 @@ input:focus, select:focus, textarea:focus {
 .cc-due-paid { color: var(--ts); font-size: var(--fs-12-5); }
 .cc-due-card { padding: 8px 0 10px; border-bottom: 1px solid var(--border); }
 .cc-due-card .cc-name { font-size: var(--fs-13); }
+/* Lista Pagos por tarjeta, saldo a favor, vencidos sin pagar y la ventana de borrar una compra ya pagada (finanzas.js) */
+.cc-favor { color: var(--ok); }
+.cc-due-venc b { color: var(--warn); }
+.cc-pays { margin-top: 8px; font-size: var(--fs-13); color: var(--ts); }
+.cc-pays summary { cursor: pointer; color: var(--accent); font-size: var(--fs-12-5); }
+.cc-pays-bar { display: flex; justify-content: flex-end; margin: 6px 0; }
+.cc-pay-list { list-style: none; margin: 0; padding: 0; }
+.cc-pay { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+.cc-pay-txt { flex: 1; min-width: 0; }
+.cc-pay-main { display: flex; justify-content: space-between; gap: 8px; }
+.cc-pay-main b { color: var(--tp); font-family: var(--mono); }
+.cc-pay-sub { font-size: var(--fs-12-5); color: var(--tt); overflow-wrap: anywhere; }
+.cc-pay-undo { flex: none; }
+.cc-pay-off .cc-pay-main, .cc-pay-off .cc-pay-main b { color: var(--tt); font-family: inherit; }
+.cc-del-txt p { margin: 0 0 10px; font-size: var(--fs-13); color: var(--ts); line-height: 1.45; overflow-wrap: anywhere; }
+.cc-del-actions { flex-wrap: wrap; }
+.cc-del-actions .btn { flex: 1 1 130px; }
 .cc-sec { margin-top: 10px; padding: 12px 0 6px; border-top: 1px solid var(--border); font-size: var(--fs-13); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ts); }
 .cc-hint { margin-top: 6px; font-size: var(--fs-12-5); color: var(--tt); overflow-wrap: anywhere; }
 .cc-hint-top { margin: 0 0 14px; }

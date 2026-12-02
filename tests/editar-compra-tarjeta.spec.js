@@ -6,7 +6,7 @@
 const { test, expect } = require('./support/fixtures');
 const { abrirTarjetas, cerrarTarjetas, abrirCompraDesdeMovimientos, llenarCompra, guardarCompra } = require('./support/tarjetas-ui');
 
-const PAGADA = 'Esta compra ya tiene cuotas pagadas: no se puede editar. Podés borrarla y cargarla de nuevo.';
+const PAGADA = 'Esta compra ya tiene cuotas pagadas: no se puede editar ni pasar a otra tarjeta.';
 const HOY = '2026-10-27';
 
 async function preparar(page, hoy = HOY) {

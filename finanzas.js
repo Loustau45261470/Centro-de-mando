@@ -655,24 +655,46 @@ function applyCardAutoPayments() {
 // Vencimientos pagados, como keys auto:<tarjeta>:<vencimiento>: los que tienen su pago automático y los que ya
 // quedaron cubiertos enteros por pagos a mano ("Registrar pago de resumen", adelantos) — mismo cálculo que el
 // calendario (pendingDues). Lo usan la barra de Compras y la vista Cuotas (cuotas.js): un solo criterio.
+// Un pago automático anulado (se deshizo desde Pagos) no cuenta como pagado. Con arranque, un resumen pagado solo al que
+// después se le cargó una compra tarde queda con algo pendiente: lo pagado se reparte entre lo que ya estaba (la deuda del
+// arranque y las compras en el orden en que se cargaron) y la key va por compra: auto:<tarjeta>:<vencimiento>|<compra>.
+// Las cuotas de una compra que vencían antes del arranque también van por compra: ya estaban en la foto del arranque.
 function _ccCuotasPagadasKeys() {
   const pays = Array.isArray(S.cardPayments) ? S.cardPayments : [];
-  const keys = new Set(pays.map(p => p && p.key));
+  const keys = new Set(pays.filter(p => p && !p.anulado).map(p => p.key));
   if (!window.CMTarjetas) return keys;
   const charges = Array.isArray(S.cardCharges) ? S.cardCharges : [];
   const dues = Array.isArray(S.cardDues) ? S.cardDues : [];
+  const cents = n => Math.round(n * 100);
   (Array.isArray(S.cards) ? S.cards : []).forEach(card => {
-    const pend = new Set(CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).map(d => d.dueDate));
-    CMTarjetas.dueTotals(card, charges, '1900-01-01', '2999-12-31', dues)
-      .forEach(d => { if (!pend.has(d.dueDate)) keys.add(`auto:${card.id}:${d.dueDate}`); });
+    const pend = new Map(CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).map(d => [d.dueDate, cents(d.amount)]));
+    const reset = CMTarjetas.resetDayOf(card);
+    const mine = reset ? charges.filter(c => c && c.cardId === card.id && CMTarjetas.chargeCounts(card, c))
+      .sort((a, b) => (CMTarjetas.idTs(a.id) || 0) - (CMTarjetas.idTs(b.id) || 0) || (a.id < b.id ? -1 : 1))
+      .map(ch => [ch, CMTarjetas.installmentSchedule(card, ch)]) : [];
+    CMTarjetas.dueTotals(card, charges, '1900-01-01', '2999-12-31', dues).forEach(d => {
+      const key = `auto:${card.id}:${d.dueDate}`;
+      if (!pend.has(d.dueDate)) { keys.add(key); return; }
+      keys.delete(key);
+      const auto = pays.find(p => p && p.key === key && !p.anulado && p.amount > 0);
+      if (!reset || !auto) return;
+      let paid = cents(d.amount) - pend.get(d.dueDate) - cents(d.debtAmount || 0);
+      mine.forEach(([ch, sched]) => sched.forEach(q => {
+        if (q.dueDate !== d.dueDate) return;
+        if (paid < cents(q.amount)) { paid = -1; return; }   // en orden de carga: la primera que no entra corta
+        paid -= cents(q.amount); keys.add(`${key}|${ch.id}`);
+      }));
+    });
+    mine.forEach(([ch, sched]) => sched.forEach(q => { if (q.dueDate < reset) keys.add(`auto:${card.id}:${q.dueDate}|${ch.id}`); }));
   });
   return keys;
 }
-function _ccCuotasEstados(sched, paidKeys, cardId, today) {
+const _ccCuotaPagada = (keys, cardId, due, chargeId) => keys.has(`auto:${cardId}:${due}`) || (!!chargeId && keys.has(`auto:${cardId}:${due}|${chargeId}`));
+function _ccCuotasEstados(sched, paidKeys, cardId, today, chargeId) {
   const mes = today.slice(0, 7);
   let primera = true;
   return sched.map(q => {
-    if (paidKeys.has(`auto:${cardId}:${q.dueDate}`)) return 'pagada';
+    if (_ccCuotaPagada(paidKeys, cardId, q.dueDate, chargeId)) return 'pagada';
     const st = (primera || q.dueDate.slice(0, 7) <= mes) ? 'corriente' : 'futura';
     primera = false;
     return st;
@@ -690,10 +712,10 @@ function _ccChargeHtml(ch) {
   const card = (S.cards || []).find(c => c.id === ch.cardId);
   const paidKeys = _ccCuotasPagadasKeys();
   const sched = card ? CMTarjetas.installmentSchedule(card, ch) : [];
-  const barra = card && CMTarjetas.chargeCounts(card, ch) ? _ccCuotasBarraHtml(sched, _ccCuotasEstados(sched, paidKeys, ch.cardId, getActiveDate())) : '';
+  const barra = card && CMTarjetas.chargeCounts(card, ch) ? _ccCuotasBarraHtml(sched, _ccCuotasEstados(sched, paidKeys, ch.cardId, getActiveDate(), ch.id)) : '';
   const exp = CMTarjetas.expenseSchedule(ch);
   const parte = ch.z ? 'Parte' : 'Cuota';
-  const cuotas = sched.map(q => `<li>${sched.length === 1 ? 'Pago único' : `${parte} ${q.n} de ${sched.length}`} · vence el ${_ccDate(q.dueDate)} · ${_ccPesos(q.amount)}${paidKeys.has(`auto:${ch.cardId}:${q.dueDate}`) ? ' · <span class="cc-paid">pagada</span>' : ''}</li>`).join('');
+  const cuotas = sched.map(q => `<li>${sched.length === 1 ? 'Pago único' : `${parte} ${q.n} de ${sched.length}`} · vence el ${_ccDate(q.dueDate)} · ${_ccPesos(q.amount)}${_ccCuotaPagada(paidKeys, ch.cardId, q.dueDate, ch.id) ? ' · <span class="cc-paid">pagada</span>' : ''}</li>`).join('');
   let gasto;
   if (ch.cover) {
     gasto = `No cuenta como gasto: la cubre ${escHtml(_coverWho(ch))}.`;
@@ -860,8 +882,9 @@ function renderCardsOverlay() {
     const dues = window.CMTarjetas
       ? CMTarjetas.pendingDues(c, S.cardCharges || [], today, '2999-12-31', Array.isArray(S.cardDues) ? S.cardDues : [], S.cardPayments).slice(0, 2)
       : [];
-    if (!dues.length) return '';
-    return `<div class="cc-due-card" data-card-id="${escHtml(c.id)}"><div class="cc-name">${escHtml(c.name)}</div>${
+    const venc = _ccVencidosHtml(c, today);
+    if (!dues.length && !venc) return '';
+    return `<div class="cc-due-card" data-card-id="${escHtml(c.id)}"><div class="cc-name">${escHtml(c.name)}</div>${venc}${
       dues.map(d => `<div class="cc-due">A pagar el ${_ccDM(d.dueDate)}: <b>${_ccPesos(d.amount)}</b>${d.paidAmount > 0 ? ` <span class="cc-due-paid">· ya adelantaste ${_ccPesos(d.paidAmount)}</span>` : ''}</div>`).join('')}</div>`;
   }).join('');
   pCal.innerHTML = (filterHtml ? `<div class="cc-pane-bar">${filterHtml}</div>` : '') + dueCards + _ccCalendarHtml(today, shown);
@@ -894,13 +917,94 @@ function renderCardsOverlay() {
         <span>Límite <b class="cc-limit">${_creditPesos(c.limit)}</b></span>
       </div>
       <div class="cc-meta">Cierra el día ${c.closeDay} · Vence el día ${c.dueDay}${pct > 100 ? ' · <b class="cc-over">Te pasaste del límite</b>' : ''}</div>
+      ${_ccFavorHtml(c, used)}
       ${payHtml}
+      ${_ccPagosHtml(c)}
     </div>`;
   }).join('');
   pTarj.innerHTML = `<div class="cc-pane-bar">
       <button class="btn btn-primary btn-sm" onclick="openCardModal()">+ Tarjeta</button>
       <button class="btn btn-ghost btn-sm" onclick="openCardPaymentModal()">Registrar pago de resumen</button>
     </div>${rows}`;
+}
+
+// Saldo a favor de una tarjeta (pagaste de más o borraste una compra ya pagada): se descuenta solo de lo próximo que debas.
+// Solo donde el cálculo lo arrastra de verdad: tarjetas con arranque, o plata marcada "a favor" al borrar una compra.
+function _ccFavorHtml(card, used) {
+  if (!(used < 0) || !window.CMTarjetas) return '';
+  const carry = CMTarjetas.hasReset(card) || (S.cardPayments || []).some(p => p && p.cardId === card.id && p.favor === true && +p.amount > 0);
+  return carry ? `<div class="cc-meta cc-favor">Tenés ${_ccPesos(-used)} a favor: se descuenta de lo próximo que tengas que pagar.</div>` : '';
+}
+
+// Vencimientos ya pasados que siguen sin pagar: lo que se cargó tarde en un resumen ya pagado, o un pago automático deshecho.
+// Esos no se cobran solos (su pago ya está registrado): se pagan con "Registrar pago de resumen".
+function _ccVencidosHtml(card, today) {
+  if (!window.CMTarjetas) return '';
+  const pays = S.cardPayments || [];
+  const ayer = localStr(new Date(new Date(today + 'T12:00:00').getTime() - 864e5));
+  const venc = CMTarjetas.pendingDues(card, S.cardCharges || [], '1900-01-01', ayer, Array.isArray(S.cardDues) ? S.cardDues : [], pays)
+    .filter(d => CMTarjetas.hasReset(card) || pays.some(p => p && p.anulado && p.key === `auto:${card.id}:${d.dueDate}`));
+  if (!venc.length) return '';
+  const cerrado = d => pays.some(p => p && p.key === `auto:${card.id}:${d.dueDate}`);
+  return venc.slice(0, 3).map(d => `<div class="cc-due cc-due-venc">Vencido el ${_ccDM(d.dueDate)} sin pagar: <b>${_ccPesos(d.amount)}</b>${cerrado(d) ? ' <span class="cc-due-paid">· no se cobra solo</span>' : ''}</div>`).join('')
+    + (venc.length > 3 ? `<div class="cc-due cc-due-venc">y ${venc.length - 3} vencimientos más sin pagar</div>` : '');
+}
+
+// Lista "Pagos" de cada tarjeta (pestaña Tarjetas): fecha, monto, cuenta y si fue automático o a mano, con Deshacer.
+const _ccPagosAbiertos = new Set();   // qué listas quedaron abiertas (se redibuja todo el panel en cada cambio)
+function _ccPagosToggle(el) { if (el.open) _ccPagosAbiertos.add(el.dataset.cardId); else _ccPagosAbiertos.delete(el.dataset.cardId); }
+function _ccPagoTipo(p) {
+  if (p.kind === 'refund') return 'Reintegro';
+  if (String(p.key || '').startsWith('auto:')) return p.via === 'cuotas' ? 'Desde Cuotas' : 'Automático';
+  return p.favor ? 'A favor (compra borrada)' : 'A mano';
+}
+function _ccPagosHtml(card) {
+  const pays = (S.cardPayments || []).filter(p => p && p.cardId === card.id && (+p.amount > 0 || p.anulado))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const accName = id => { const a = (S.accounts || []).find(x => x.id === id); return a ? a.name : (id ? 'cuenta borrada' : 'sin cuenta'); };
+  const rows = pays.map(p => {
+    const viejo = window.CMTarjetas && !CMTarjetas.paymentCounts(card, p);
+    const sub = p.kind === 'refund' ? 'Reintegro de una compra · se quita desde la compra'
+      : `${_ccPagoTipo(p)} · ${escHtml(accName(p.accountId))}${viejo ? ' · anterior al arranque' : ''}`;
+    const btn = p.anulado || p.kind === 'refund' || viejo ? ''
+      : `<button type="button" class="btn btn-ghost btn-sm cc-pay-undo" onclick="undoCardPayment('${escHtml(p.id)}')" aria-label="Deshacer el pago del ${_ccDate(p.date)} de ${_ccPesos(p.amount)}">Deshacer</button>`;
+    return `<li class="cc-pay${p.anulado ? ' cc-pay-off' : ''}" data-pay-id="${escHtml(p.id)}">
+      <div class="cc-pay-txt"><div class="cc-pay-main"><span>${_ccDate(p.date)}</span><b>${p.anulado ? 'Deshecho' : _ccPesos(p.amount)}</b></div><div class="cc-pay-sub">${sub}</div></div>${btn}</li>`;
+  }).join('');
+  return `<details class="cc-pays" data-card-id="${escHtml(card.id)}"${_ccPagosAbiertos.has(card.id) ? ' open' : ''} ontoggle="_ccPagosToggle(this)">
+    <summary>Pagos${pays.length ? ` (${pays.length})` : ''}</summary>
+    <div class="cc-pays-bar"><button type="button" class="btn btn-ghost btn-sm" onclick="openCardPaymentModal('${escHtml(card.id)}')">Registrar pago</button></div>
+    ${rows ? `<ul class="cc-pay-list">${rows}</ul>` : '<p class="cc-hint">Todavía no hay pagos de esta tarjeta.</p>'}
+  </details>`;
+}
+
+// Deshacer un pago de resumen. A mano: la plata vuelve a su cuenta y el pago se borra. Automático: la plata vuelve y el pago
+// queda en $0 marcado anulado (no se borra: si no, se cobraría solo de nuevo); ese vencimiento vuelve a figurar pendiente.
+// Uno hecho desde Cuotas que todavía no venció se borra, como el deshacer de Cuotas: se paga solo el día del vencimiento.
+function undoCardPayment(id) {
+  const p = (S.cardPayments || []).find(x => x && x.id === id);
+  if (!p || p.anulado || !(+p.amount > 0)) return;
+  const card = (S.cards || []).find(c => c.id === p.cardId);
+  if (p.kind === 'refund') { showToast('Este reintegro se quita desde su compra (editala o borrala)', 4500); return; }
+  if (card && window.CMTarjetas && !CMTarjetas.paymentCounts(card, p)) { showToast('Ese pago es anterior al arranque de la tarjeta: ya está en el saldo de arranque', 4500); return; }
+  const auto = String(p.key || '').startsWith('auto:');
+  const today = getActiveDate();
+  const borrar = !auto || (p.via === 'cuotas' && p.date > today);
+  const acc = _ccAccounts().find(a => a.id === p.accountId);
+  let msg = `¿Deshacer el pago del ${_ccDate(p.date)} de ${_ccPesos(p.amount)}?`;
+  msg += acc ? ` Los ${_ccPesos(p.amount)} vuelven a "${acc.name}".`
+    : `\n\nOjo: la cuenta de ese pago ya no existe (o ya no es en pesos), así que la plata NO vuelve a ninguna cuenta. Si hace falta, ajustá el saldo a mano.`;
+  msg += !auto ? `\n\nLo que debés en ${card ? card.name : 'la tarjeta'} sube ${_ccPesos(p.amount)}.`
+    : borrar ? `\n\nEl resumen del ${_ccDate(p.date)} se va a pagar solo ese día, como cualquier otro.`
+    : `\n\nEl vencimiento del ${_ccDate(p.date)} vuelve a figurar sin pagar y NO se cobra solo: cuando lo pagues, registralo con "Registrar pago de resumen".`;
+  if (!confirm(msg)) return;
+  const monto = p.amount;
+  if (acc) acc.balance = _ccRound(acc.balance + monto);
+  if (borrar) S.cardPayments = S.cardPayments.filter(x => x !== p);
+  else { p.amount = 0; p.anulado = true; }
+  snapshotNW(); saveState(); renderFinanzasTab();
+  if (window.CMCuotas && document.getElementById('cq-host')) CMCuotas.render();
+  showToast(acc ? `Pago deshecho: ${_ccPesos(monto)} volvieron a "${acc.name}"` : 'Pago deshecho (la plata no volvió a ninguna cuenta)', 4500);
 }
 
 // ── Deuda y flujo (etapa 10) ──
@@ -1643,19 +1747,42 @@ function _ccInstantAutoPays(ch) {
   const dues = Array.isArray(S.cardDues) ? S.cardDues : [];
   const pend = (charges) => CMTarjetas.pendingDues(card, charges, '1900-01-01', today, dues, S.cardPayments);
   const before = new Map(pend(base).map(d => [d.dueDate, d.amount]));
+  const keys = new Set((S.cardPayments || []).filter(p => p && p.key).map(p => p.key));
   const rows = pend([...base, { ...ch, id: ch.id || uid() }])
     .map(d => ({ dueDate: d.dueDate, amount: _ccRound(d.amount - (before.get(d.dueDate) || 0)) }))
-    .filter(r => r.amount > 0);
+    .filter(r => r.amount > 0 && !keys.has(`auto:${card.id}:${r.dueDate}`));   // un resumen ya pagado no se vuelve a cobrar solo
   return { acc, rows };
+}
+
+// Avisos de fecha que no cobran nada: cuotas en un resumen que ya se pagó (quedan pendientes y no se cobran solas), cuotas
+// que vencían antes del arranque de la tarjeta (no suman) y fechas a más de un año de hoy (probable error de tipeo).
+function _ccFechaAvisos(ch) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  if (!window.CMTarjetas || !card) return [];
+  const old = _txnEditChargeId ? (S.cardCharges || []).find(c => c.id === _txnEditChargeId) : null;
+  if (old && old.date === ch.date && old.cardId === ch.cardId) return [];
+  const sched = CMTarjetas.installmentSchedule(card, ch), reset = CMTarjetas.resetDayOf(card), out = [];
+  const pagos = (S.cardPayments || []).filter(p => p && !p.anulado && String(p.key || '').startsWith(`auto:${card.id}:`));
+  const cerr = sched.filter(q => !(reset && q.dueDate < reset) && pagos.some(p => p.key === `auto:${card.id}:${q.dueDate}`));
+  if (cerr.length) out.push(`El resumen del ${cerr.map(q => _ccDate(q.dueDate)).join(', ')} ya se pagó: ${cerr.length === 1 ? 'esta cuota queda pendiente' : 'estas cuotas quedan pendientes'} (${_ccPesos(_ccRound(cerr.reduce((t, q) => t + q.amount, 0)))}) y no se cobra sola. Cuando la pagues, registralo con "Registrar pago de resumen".`);
+  const viejas = reset ? sched.filter(q => q.dueDate < reset) : [];
+  if (viejas.length) out.push(`${viejas.length === sched.length ? 'Todas sus cuotas vencían' : `${viejas.length} de sus cuotas vencían`} antes de que empezaras a usar ${card.name} en el Centro (${_ccDate(reset)}): se toman como ya pagadas y no suman a lo que debés.`);
+  const lejos = d => Math.abs(new Date(d + 'T12:00:00') - new Date(getActiveDate() + 'T12:00:00')) > 366 * 864e5;
+  if (lejos(ch.date)) out.push(`La fecha ${_ccDate(ch.date)} está a más de un año de hoy.`);
+  return out;
 }
 
 // true = seguir guardando. Pregunta solo si la compra se pagaría sola de inmediato.
 function _ccConfirmAutoPay(ch) {
   const { acc, rows } = _ccInstantAutoPays(ch);
-  if (!rows.length) return true;
-  const total = _ccRound(rows.reduce((t, r) => t + r.amount, 0));
-  const venc = rows.map(r => `${_ccDate(r.dueDate)} (${_ccPesos(r.amount)})`).join(', ');
-  return confirm(`Con esta fecha, ${rows.length === 1 ? 'el vencimiento' : 'los vencimientos'} del ${venc} ya ${rows.length === 1 ? 'pasó' : 'pasaron'}, así que se van a pagar solos ahora: se descuentan ${_ccPesos(total)} de "${acc.name}" y el usado de la tarjeta no sube.\n\n¿Está bien la fecha? Aceptá para guardar igual o cancelá para revisarla.`);
+  const avisos = _ccFechaAvisos(ch);
+  if (rows.length) {
+    const total = _ccRound(rows.reduce((t, r) => t + r.amount, 0));
+    const venc = rows.map(r => `${_ccDate(r.dueDate)} (${_ccPesos(r.amount)})`).join(', ');
+    avisos.unshift(`Con esta fecha, ${rows.length === 1 ? 'el vencimiento' : 'los vencimientos'} del ${venc} ya ${rows.length === 1 ? 'pasó' : 'pasaron'}, así que se van a pagar solos ahora: se descuentan ${_ccPesos(total)} de "${acc.name}" y el usado de la tarjeta no sube.`);
+  }
+  if (!avisos.length) return true;
+  return confirm(`${avisos.join('\n\n')}\n\n¿Está bien la fecha? Aceptá para guardar igual o cancelá para revisarla.`);
 }
 
 // Guardar de un gasto cuyo medio de pago es una tarjeta (lo llama addTransaction).
@@ -1695,13 +1822,55 @@ function _saveTxnCardCharge() {
   else showToast('Compra con tarjeta guardada');
 }
 
-// Cuotas de la compra que ya tuvieron su pago automático (el dinero ya salió de la cuenta).
+// Cuotas de la compra ya pagadas: mismo criterio que la barra de Compras y la vista Cuotas (_ccCuotasPagadasKeys): pago
+// automático, pago desde Cuotas (aunque todavía no venza) o vencimiento cubierto a mano. Las que vencían antes del arranque
+// de la tarjeta no: ya estaban en la foto del arranque, no salieron de una cuenta desde el Centro.
 function _ccPaidInstallments(ch) {
   const card = (S.cards || []).find(c => c.id === ch.cardId);
-  const today = getActiveDate();
-  const paidKeys = new Set((S.cardPayments || []).map(p => p && p.key));
-  return (card ? CMTarjetas.installmentSchedule(card, ch) : [])
-    .filter(q => q.dueDate <= today && paidKeys.has(`auto:${ch.cardId}:${q.dueDate}`));
+  if (!card || !window.CMTarjetas) return [];
+  const keys = _ccCuotasPagadasKeys();
+  const reset = CMTarjetas.chargeCounts(card, ch) ? CMTarjetas.resetDayOf(card) : null;
+  return CMTarjetas.installmentSchedule(card, ch)
+    .filter(q => !(reset && q.dueDate < reset) && _ccCuotaPagada(keys, ch.cardId, q.dueDate, ch.id));
+}
+
+// Plata ya pagada que se queda sin compra si esta se borra: por vencimiento, lo cubierto que excede lo que queda de los
+// demás cargos (sin contar el reintegro de la propia compra, que se va con ella). Sirve también para pagos parciales.
+function _ccPlataLiberada(ch) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  if (!card || !window.CMTarjetas || !CMTarjetas.chargeCounts(card, ch)) return { total: 0, dues: [] };
+  const charges = S.cardCharges || [], dues = Array.isArray(S.cardDues) ? S.cardDues : [];
+  const pays = (S.cardPayments || []).filter(p => !(p && p.kind === 'refund' && p.refundOf === ch.id));
+  const c = n => Math.round(n * 100);
+  const tot = new Map(CMTarjetas.dueTotals(card, charges, '1900-01-01', '2999-12-31', dues).map(d => [d.dueDate, c(d.amount)]));
+  const left = new Map(CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).map(d => [d.dueDate, c(d.amount)]));
+  const reset = CMTarjetas.resetDayOf(card);
+  const out = [];
+  CMTarjetas.installmentSchedule(card, ch).forEach(q => {
+    if (reset && q.dueDate < reset) return;
+    const T = tot.get(q.dueDate) || 0, paid = T - (left.get(q.dueDate) || 0), qc = c(q.amount);
+    const r = Math.max(0, Math.min(qc, paid - (T - qc)));
+    if (r > 0) out.push({ dueDate: q.dueDate, cents: r });
+  });
+  return { total: out.reduce((s, d) => s + d.cents, 0) / 100, dues: out };
+}
+
+// De qué pagos sale esa plata: primero el automático de cada vencimiento, después los pagos a mano (el más nuevo primero).
+// Los reintegros no (no salieron de una cuenta). Devuelve [{ p, cents, acc }] (acc = cuenta en pesos que todavía existe, o null).
+function _ccPlanDevolucion(ch, lib) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const pays = (S.cardPayments || []).filter(p => p && p.cardId === ch.cardId && !p.anulado && p.kind !== 'refund' && +p.amount > 0 && CMTarjetas.paymentCounts(card, p));
+  const usado = new Map(), plan = [];
+  const avail = p => Math.round(p.amount * 100) - (usado.get(p) || 0);
+  const take = (p, want) => { const t = Math.min(want, avail(p)); if (t > 0) { usado.set(p, (usado.get(p) || 0) + t); plan.push({ p, cents: t }); } return t; };
+  let rest = 0;
+  lib.dues.forEach(d => {
+    const auto = pays.find(p => p.key === `auto:${ch.cardId}:${d.dueDate}`);
+    rest += d.cents - (auto ? take(auto, d.cents) : 0);
+  });
+  pays.filter(p => !String(p.key || '').startsWith('auto:')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .forEach(p => { if (rest > 0) rest -= take(p, rest); });
+  return plan.map(x => ({ ...x, acc: _ccAccounts().find(a => a.id === x.p.accountId) || null }));
 }
 
 // ── Editar una compra con tarjeta: reusa el formulario de alta (modal-add-txn) en "modo edición" ──
@@ -1709,7 +1878,9 @@ function _ccPaidInstallments(ch) {
 // (cada vez que se abre el formulario) y, con un observador, apenas el modal se cierra por cualquier vía.
 let _txnEditChargeId = null;
 let _txnEditObserver = null;
-const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas: no se puede editar. Podés borrarla y cargarla de nuevo.';
+const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas: no se puede editar ni pasar a otra tarjeta. Si está mal, borrala: te pregunta si esa plata vuelve a tu cuenta o queda a favor en la tarjeta.';
+// Cambios que mueven plata (tarjeta, monto, fecha, cuotas): con algo ya pagado de la compra no se permiten.
+const _ccMuevePlata = (a, b) => a.cardId !== b.cardId || a.amount !== b.amount || a.date !== b.date || a.mode !== b.mode || (a.installments || 1) !== (b.installments || 1);
 function _setTxnEditMode(id) {
   _txnEditChargeId = id || null;
   const g = (i) => document.getElementById(i);
@@ -1766,7 +1937,7 @@ function _saveEditedCardCharge(ch) {
   const idx = (S.cardCharges || []).findIndex(c => c.id === _txnEditChargeId);
   if (idx < 0) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
   const old = S.cardCharges[idx];
-  if (_ccPaidInstallments(old).length) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
+  if (_ccPaidInstallments(old).length || (_ccMuevePlata(old, ch) && _ccPlataLiberada(old).total > 0)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (_coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_EDIT_MSG, 5500); return; }
   ch.id = old.id;
   if (ch.mode === 'now1') delete ch.installments;
@@ -1798,6 +1969,7 @@ function _cardChargeToTxn() {
   const id = _txnEditChargeId;
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
+  if (_ccPaidInstallments(ch).length || _ccPlataLiberada(ch).total > 0) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (!document.getElementById('txnName').value.trim()) { showToast('Escribe la descripción'); return; }   // antes del aviso
   if (!confirm(`¿Sacar "${ch.name || 'Compra con tarjeta'}" de la tarjeta? Se quitan sus cuotas y queda como un gasto común, sin tarjeta.`)) return;
   const first = S.transactions[0];
@@ -1822,30 +1994,105 @@ function deleteCardChargeFromForm() {
   if (!(S.cardCharges || []).some(c => c.id === id)) closeModal('modal-add-txn');
 }
 
+// Borrar una compra. Si ya tiene plata pagada (cuotas pagadas solas, desde Cuotas o a mano), pregunta qué pasa con esa plata
+// (modal-cc-borrar): vuelve a la cuenta de la que salió, o queda a favor en la tarjeta y se descuenta de lo próximo.
+let _ccDelPend = null;
 function deleteCardCharge(id) {
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) return;
   if (_coverCollectedAny(ch)) { showToast('Esta compra ya tiene cobros registrados: deshacé los cobros primero.', 5500); return; }
-  const paid = _ccPaidInstallments(ch);
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   let msg = `¿Borrar la compra "${ch.name || 'Compra con tarjeta'}" de ${_ccPesos(ch.amount)}? Se quitan sus cuotas y sus gastos.`;
   if (ch.cover) msg += `\n\nSe quitan ${_ccPesos(ch.amount)} de "${_COVER_ACC_PREFIX}${_coverWho(ch)}", que es lo que ${_coverWho(ch)} te iba a pagar.`;
   if (acc) msg += `\n\nSe descuentan ${_ccPesos(ch.amount)} de "${acc.name}", que son los que habían entrado.`;
   const rfNote = _refundNote(id);
   if (rfNote) msg += `\n\n${rfNote}`;
-  if (paid.length) {
-    const sum = paid.reduce((s, q) => s + q.amount, 0);
-    msg += `\n\nOjo: ya se pagaron ${paid.length} ${paid.length === 1 ? 'cuota' : 'cuotas'} (${_ccPesos(_ccRound(sum))}). Esos pagos no se deshacen: la plata ya salió de tu cuenta y quedan registrados.`;
-  }
+  const lib = _ccPlataLiberada(ch);
+  if (lib.total > 0) { _ccAskDeletePaid(ch, msg, lib); return; }
+  const cardCh = (S.cards || []).find(c => c.id === ch.cardId);
+  if (cardCh && !CMTarjetas.chargeCounts(cardCh, ch) && _ccPaidInstallments(ch).length) msg += '\n\nEs anterior al arranque de la tarjeta: lo que debés y tus cuentas no cambian.';
   if (!confirm(msg)) return;
-  S.cardCharges = S.cardCharges.filter(c => c.id !== id);
-  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== id);
-  _removeRefundOf(id);
+  _ccRemoveCharge(ch, acc);
+  showToast('Compra borrada', 3000);
+}
+
+function _ccAskDeletePaid(ch, msg, lib) {
+  const plan = _ccPlanDevolucion(ch, lib);
+  const porCuenta = new Map();
+  plan.forEach(x => { if (x.acc) porCuenta.set(x.acc, (porCuenta.get(x.acc) || 0) + x.cents); });
+  const vuelve = [...porCuenta.values()].reduce((s, c) => s + c, 0) / 100;
+  const queda = _ccRound(lib.total - vuelve);
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const nombre = card ? card.name : 'la tarjeta';
+  const lista = [...porCuenta].map(([a, c]) => `${_ccPesos(c / 100)} a "${a.name}"`).join(' y ');
+  const txt = [msg.replace(/^¿Borrar la compra/, 'Vas a borrar la compra').replace(/\? Se quitan/, '. Se quitan'),
+    `De esta compra ya pagaste ${_ccPesos(lib.total)}. ¿Qué hacemos con esa plata?`,
+    vuelve > 0
+      ? `• Vuelve a la cuenta: ${lista}.${queda > 0 ? ` Los otros ${_ccPesos(queda)} no salieron de una cuenta que exista (reintegro o cuenta borrada): quedan a favor en ${nombre}.` : ''}`
+      : '• No puede volver a una cuenta: esa plata no salió de una cuenta que todavía exista.',
+    `• Queda a favor: ${nombre} queda con ${_ccPesos(lib.total)} a favor, que se descuenta de lo próximo que tengas que pagar.`];
+  _ccDelPend = ch.id;
+  document.getElementById('ccDelTxt').innerHTML = txt.map(t => `<p>${escHtml(t).replace(/\n/g, '<br>')}</p>`).join('');
+  document.getElementById('ccDelCuenta').style.display = vuelve > 0 ? '' : 'none';
+  openModal('modal-cc-borrar');
+}
+
+// destino: 'cuenta' (la plata vuelve a la cuenta de cada pago) o 'favor' (queda en la tarjeta).
+function confirmDeleteCardCharge(destino) {
+  const id = _ccDelPend;
+  _ccDelPend = null;
+  closeModal('modal-cc-borrar');
+  const ch = id && (S.cardCharges || []).find(c => c.id === id);
+  if (!ch) return;
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const reset = !!card && CMTarjetas.hasReset(card);
+  // Se recalcula sobre el estado de ahora (pudo llegar un cambio por sync con la ventana abierta).
+  const lib = _ccPlataLiberada(ch), plan = _ccPlanDevolucion(ch, lib);
+  const resto = new Map(card ? CMTarjetas.dueTotals(card, S.cardCharges.filter(c => c.id !== ch.id), '1900-01-01', '2999-12-31', S.cardDues || []).map(d => [d.dueDate, d.amount]) : []);
+  const bajar = (p, cents) => {
+    p.amount = _ccRound(p.amount - cents / 100);
+    if (p.amount > 0) return;
+    p.amount = 0;
+    // Un automático cuyo vencimiento todavía tiene otras compras se queda (en 0) para que ese vencimiento no se cobre de nuevo.
+    if (!String(p.key || '').startsWith('auto:') || !resto.get(p.date)) S.cardPayments = S.cardPayments.filter(x => x !== p);
+  };
+  let vuelto = 0;
+  const favor = new Map();
+  plan.forEach(x => {
+    if (destino === 'cuenta') {
+      if (!x.acc) return;
+      x.acc.balance = _ccRound(x.acc.balance + x.cents / 100);
+      vuelto += x.cents;
+      bajar(x.p, x.cents);
+    } else if (!reset) {
+      // Sin arranque el motor no arrastra lo pagado de más: pasa a un pago "a favor", que sí se arrastra a lo próximo.
+      const k = x.p.accountId || '';
+      favor.set(k, (favor.get(k) || 0) + x.cents);
+      bajar(x.p, x.cents);
+    }
+  });
+  const today = getActiveDate();
+  favor.forEach((cents, accountId) => {
+    const pid = uid();
+    S.cardPayments.push({ id: pid, key: `manual:${pid}`, cardId: ch.cardId, date: today, amount: cents / 100, accountId, kind: 'manual', favor: true, note: `A favor: ${ch.name || 'compra'} borrada` });
+  });
+  const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
+  _ccRemoveCharge(ch, acc);
+  if (_txnEditChargeId === ch.id) closeModal('modal-add-txn');
+  const queda = _ccRound(lib.total - vuelto / 100);
+  showToast(vuelto
+    ? `Compra borrada: ${_ccPesos(vuelto / 100)} volvieron a tu cuenta${queda > 0 ? ` y ${_ccPesos(queda)} quedaron a favor en la tarjeta` : ''}`
+    : `Compra borrada: ${_ccPesos(lib.total)} quedaron a favor en ${card ? card.name : 'la tarjeta'}`, 5000);
+}
+
+function _ccRemoveCharge(ch, acc) {
+  S.cardCharges = S.cardCharges.filter(c => c.id !== ch.id);
+  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== ch.id);
+  _removeRefundOf(ch.id);
   if (ch.cover) _coverRevert(ch);
   if (acc) acc.balance = _ccRound(acc.balance - ch.amount);
   snapshotNW();
   saveState(); renderFinanzasTab();
-  showToast(paid.length ? 'Compra borrada. Los pagos ya hechos quedaron registrados' : 'Compra borrada', 4500);
 }
 
 // ── Compra con tarjeta que cubre otra persona ("La cubre Papá") — specs/compra-cubierta.md ──
@@ -2137,10 +2384,13 @@ Ojo: ya no existe ${faltan.join(' ni ')}, así que esos saldos no se van a mover
 }
 
 // ── Pago de resumen manual (lo que ya se debía antes de empezar a usar el Centro, o pagos anticipados) ──
-function openCardPaymentModal() {
+// cardId (opcional): se abre desde una tarjeta concreta y viene elegida. Si no, no hay ninguna elegida: cada opción dice cuánto debe.
+function openCardPaymentModal(cardId) {
   const cards = S.cards || [];
   if (!cards.length) { showToast('Primero agregá una tarjeta'); return; }
-  document.getElementById('ccPayCard').innerHTML = cards.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>`).join('');
+  const debe = c => { const u = cardUsed(c); return u < 0 ? `a favor ${_ccPesos(-u)}` : `debés ${_ccPesos(u)}`; };
+  document.getElementById('ccPayCard').innerHTML = '<option value="">— Elegí una tarjeta —</option>'
+    + cards.map(c => `<option value="${escHtml(c.id)}"${c.id === cardId ? ' selected' : ''}>${escHtml(c.name)} · ${debe(c)}</option>`).join('');
   document.getElementById('ccPayAmount').value = '';
   document.getElementById('ccPayDate').value = getActiveDate();
   document.getElementById('ccPayNote').value = '';
@@ -2186,6 +2436,17 @@ function saveCardPayment() {
   if (date > getActiveDate()) return err('La fecha del pago no puede ser futura.');
   errEl.textContent = '';
   const over = amount > cardUsed(card);
+  // Confirmación: si paga más de lo que debe, o si esa tarjeta ya tuvo un pago en los 30 días anteriores (¿es el mismo resumen?).
+  const avisos = [];
+  if (over) avisos.push(`Es más de lo que debés en ${card.name} (${_ccPesos(Math.max(0, cardUsed(card)))}): lo que sobra queda a favor en la tarjeta.`);
+  const desde = localStr(new Date(new Date(date + 'T12:00:00').getTime() - 30 * 864e5));
+  const recientes = (S.cardPayments || []).filter(p => p && p.cardId === card.id && !p.anulado && p.kind !== 'refund' && +p.amount > 0 && typeof p.date === 'string' && p.date >= desde)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (recientes.length) {
+    const tipo = p => (String(p.key || '').startsWith('auto:') ? (p.via === 'cuotas' ? 'desde Cuotas' : 'automático') : 'a mano');
+    avisos.push(`${card.name} ya tiene ${recientes.length === 1 ? 'un pago' : 'pagos'} de estos días: ${recientes.slice(0, 3).map(p => `${tipo(p)} el ${_ccDate(p.date)} por ${_ccPesos(p.amount)}`).join(', ')}${recientes.length > 3 ? '…' : ''}. Si es el mismo resumen, no lo cargues de nuevo.`);
+  }
+  if (avisos.length && !confirm(avisos.join('\n\n') + '\n\n¿Registrar el pago igual?')) return;
   const id = uid();
   if (!Array.isArray(S.cardPayments)) S.cardPayments = [];
   S.cardPayments.push({ id, key: `manual:${id}`, cardId: card.id, date, amount, accountId: acc.id, kind: 'manual', note });

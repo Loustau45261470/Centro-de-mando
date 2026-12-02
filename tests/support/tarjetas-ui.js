@@ -56,11 +56,14 @@ async function guardarCompra(page) {
   await expect(page.locator('#modal-add-txn')).not.toHaveClass(/open/);
 }
 
-// "Registrar pago de resumen" está en la pestaña Tarjetas.
-async function abrirPagoResumen(page) {
+// "Registrar pago de resumen" está en la pestaña Tarjetas. Abre sin ninguna tarjeta elegida: se elige `tarjeta` (id) o la primera.
+async function abrirPagoResumen(page, tarjeta) {
   await abrirTarjetas(page, 'tarjetas');
   await page.click('#tj-pane-tarjetas button:has-text("Registrar pago de resumen")');
   await expect(page.locator('#modal-card-payment')).toHaveClass(/open/);
+  await expect(page.locator('#ccPayCard')).toHaveValue('');
+  const id = tarjeta || await page.locator('#ccPayCard option').nth(1).getAttribute('value');
+  await page.selectOption('#ccPayCard', id);
 }
 
 module.exports = { abrirTarjetas, cerrarTarjetas, elegirTarjeta, abrirCompraDesdeMovimientos, llenarCompra, guardarCompra, abrirPagoResumen };

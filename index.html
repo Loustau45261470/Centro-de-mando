@@ -1802,6 +1802,20 @@
   </div>
 </div>
 
+<!-- Borrar una compra con cuotas ya pagadas: qué pasa con esa plata (finanzas.js, deleteCardCharge). Va después de modal-add-txn: se abre encima. -->
+<div class="modal-overlay" id="modal-cc-borrar" onclick="if(event.target===this)closeModal('modal-cc-borrar')">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ccDelTitle">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="ccDelTitle">Borrar compra ya pagada</div>
+    <div class="cc-del-txt" id="ccDelTxt"></div>
+    <div class="modal-actions cc-del-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-cc-borrar')">Cancelar</button>
+      <button class="btn btn-ghost" id="ccDelFavor" onclick="confirmDeleteCardCharge('favor')">Queda a favor</button>
+      <button class="btn btn-primary" id="ccDelCuenta" onclick="confirmDeleteCardCharge('cuenta')">Vuelve a la cuenta</button>
+    </div>
+  </div>
+</div>
+
 <!-- Editar un gasto repartido (reparto-gastos.js) -->
 <div class="modal-overlay" id="modal-reparto" onclick="if(event.target===this)closeModal('modal-reparto')">
   <div class="modal">

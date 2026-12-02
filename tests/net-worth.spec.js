@@ -79,6 +79,7 @@ test('2) compra now1: sube el usado y baja el patrimonio ese monto; pagar (autom
   // Pago manual de 50.000 desde Ualá.
   await abrirPagoResumen(cmPage);
   await cmPage.fill('#ccPayAmount', '50000');
+  cmPage.once('dialog', (d) => d.accept());   // ese día ya hubo un pago automático: pregunta si es el mismo resumen
   await cmPage.click('#modal-card-payment .btn-primary');
   await expect(cmPage.locator('#modal-card-payment')).not.toHaveClass(/open/);
   expect(await used(cmPage)).toBe(550000);
@@ -153,21 +154,22 @@ test('6b) cambia el crédito usado: se actualiza el punto de hoy (sin duplicar e
   expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 400000, c: 1 }]);
 
   // Borrar la compra libera crédito: el patrimonio sube y el punto de hoy lo refleja.
+  // Ya tenía $10.000 pagados: pregunta qué pasa con esa plata; "Queda a favor" la deja en la tarjeta (mismo patrimonio).
   const id = await cmPage.evaluate(() => S.cardCharges[0].id);
-  cmPage.once('dialog', (d) => d.accept());
   await abrirTarjetas(cmPage, 'compras');
   await cmPage.click(`.cc-chg[data-charge-id="${id}"] button[aria-label="Borrar compra"]`);
+  await cmPage.click('#modal-cc-borrar #ccDelFavor');
   await expect.poll(() => cmPage.evaluate(() => S.cardCharges.length)).toBe(0);
   const esperado = await nw(cmPage);
   expect(esperado).toBe(500000);
   expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 500000, c: 1 }]);
 
-  // Editar el usado inicial de la tarjeta (guardar tarjeta) y borrar la tarjeta.
+  // Editar lo que se debe hoy en la tarjeta (guardar tarjeta: el campo es el usado actual, no la apertura) y borrar la tarjeta.
   await cmPage.evaluate(() => openCardModal('nar'));
   await cmPage.fill('#cardOpeningUsed', '300000');
   await cmPage.click('#modal-card button:has-text("Guardar")');
   await expect(cmPage.locator('#modal-card')).not.toHaveClass(/open/);
-  expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 800000, c: 1 }]);
+  expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 790000, c: 1 }]);   // 1.090.000 − 300.000 debidos hoy
   cmPage.once('dialog', (d) => d.accept());
   await abrirTarjetas(cmPage, 'tarjetas');
   await cmPage.click('#tj-pane-tarjetas button[aria-label="Eliminar tarjeta"]');

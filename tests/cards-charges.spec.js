@@ -251,11 +251,12 @@ test('pago manual: baja el usado y el saldo; avisa si supera lo usado pero deja 
   await expect(fila(cmPage, 'Naranja').locator('.cc-used')).toHaveText('$765.000');
   expect(await cmPage.evaluate(() => S.transactions.length)).toBe(0);
 
-  // Más de lo usado: aviso en vivo, pero se registra.
+  // Más de lo usado: aviso en vivo y confirmación (pagos-tarjeta.spec.js); aceptando, se registra.
   await abrirPagoResumen(cmPage);
   await cmPage.fill('#ccPayAmount', '2000000');
   await expect(cmPage.locator('#ccPayWarn')).toBeVisible();
   await expect(cmPage.locator('#ccPayWarn')).toContainText('más de lo que figura usado');
+  cmPage.once('dialog', (d) => d.accept());
   await cmPage.click('#modal-card-payment .btn-primary');
   await expect(cmPage.locator('#modal-card-payment')).not.toHaveClass(/open/);
   expect(await cmPage.evaluate(() => S.cardPayments.length)).toBe(2);
@@ -288,37 +289,42 @@ test('pago manual: validaciones con mensaje en pantalla', async ({ cmPage }) => 
   expect(await saldo(cmPage, 'uala')).toBe(1000000);
 });
 
-test('borrar compra: confirma, quita cargo y gastos, y avisa que los pagos ya hechos no se deshacen', async ({ cmPage }) => {
+test('borrar compra con una cuota pagada: pregunta qué pasa con esa plata; cancelar no borra; "Vuelve a la cuenta" la devuelve', async ({ cmPage }) => {
   await preparar(cmPage);
   await cargar(cmPage, { monto: 90000, nombre: 'Carne', modo: 'nowInst', cuotas: 3 });
   await irA(cmPage, '2026-11-10');
   expect(await pagos(cmPage)).toHaveLength(1);
+  expect(await saldo(cmPage, 'uala')).toBe(970000);
   await abrirTarjetas(cmPage, 'compras');
   const borrar = () => cmPage.locator('.cc-chg button[aria-label="Borrar compra"]').click();
+  const ventana = cmPage.locator('#modal-cc-borrar');
 
   // Cancelar no borra nada.
-  cmPage.once('dialog', (d) => d.dismiss());
   await borrar();
+  await expect(ventana).toHaveClass(/open/);
+  await expect(ventana).toContainText('De esta compra ya pagaste $30.000');
+  await expect(ventana).toContainText('Vuelve a la cuenta: $30.000 a "Ualá"');
+  await expect(ventana).toContainText('Queda a favor');
+  await ventana.locator('button:has-text("Cancelar")').click();
+  await expect(ventana).not.toHaveClass(/open/);
   expect(await cargos(cmPage)).toHaveLength(1);
   expect(await gastosTarjeta(cmPage)).toHaveLength(1);
 
-  let msg = '';
-  cmPage.once('dialog', (d) => { msg = d.message(); d.accept(); });
   await borrar();
-  expect(msg).toContain('ya se pagaron 1 cuota');
-  expect(msg).toContain('$30.000');
-  expect(msg).toContain('no se deshacen');
+  await ventana.locator('#ccDelCuenta').click();
+  await expect(ventana).not.toHaveClass(/open/);
   expect(await cargos(cmPage)).toHaveLength(0);
   expect(await gastosTarjeta(cmPage)).toHaveLength(0);
-  // El pago ya hecho queda registrado y el saldo no se revierte.
-  expect(await pagos(cmPage)).toHaveLength(1);
-  expect(await saldo(cmPage, 'uala')).toBe(970000);
+  // La plata vuelve a la cuenta y el pago (que era solo de esta compra) se quita.
+  expect(await pagos(cmPage)).toHaveLength(0);
+  expect(await saldo(cmPage, 'uala')).toBe(1000000);
   await expect(cmPage.locator('#cardChargeList')).toContainText('Todavía no cargaste compras con tarjeta');
   await expect(vence(cmPage, 'Naranja')).toHaveCount(0);
-  // Otro render no resucita ni la compra ni sus gastos.
+  // Otro render no resucita ni la compra, ni sus gastos, ni el pago.
   await irA(cmPage, '2027-03-01');
   expect(await gastosTarjeta(cmPage)).toHaveLength(0);
-  expect(await pagos(cmPage)).toHaveLength(1);
+  expect(await pagos(cmPage)).toHaveLength(0);
+  expect(await saldo(cmPage, 'uala')).toBe(1000000);
 });
 
 test('borrar un adelanto devuelve a la cuenta lo que había entrado', async ({ cmPage }) => {

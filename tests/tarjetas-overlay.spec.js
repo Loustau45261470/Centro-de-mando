@@ -235,6 +235,8 @@ test('4) pestaña Tarjetas: alta, edición, baja y registrar pago de resumen', a
   // Registrar pago de resumen: baja el usado y el saldo de la cuenta.
   await pane.locator('button:has-text("Registrar pago de resumen")').click();
   await expect(cmPage.locator('#modal-card-payment')).toHaveClass(/open/);
+  await expect(cmPage.locator('#ccPayCard')).toHaveValue('');   // sin tarjeta elegida
+  await cmPage.selectOption('#ccPayCard', await cmPage.locator('#ccPayCard option').nth(1).getAttribute('value'));
   await cmPage.fill('#ccPayAmount', '40000');
   await cmPage.click('#modal-card-payment .btn-primary');
   await expect(cmPage.locator('#modal-card-payment')).not.toHaveClass(/open/);

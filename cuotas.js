@@ -49,7 +49,7 @@ const CMCuotas = (() => {
       if (!card || !CMTarjetas.chargeCounts(card, ch)) return;
       const sched = CMTarjetas.installmentSchedule(card, ch);
       if (sched.length < 2) return;   // en cuotas = 2 o más (igual que la barra de Compras)
-      const est = _ccCuotasEstados(sched, paidKeys, ch.cardId, hoy);
+      const est = _ccCuotasEstados(sched, paidKeys, ch.cardId, hoy, ch.id);
       const resta = sched.reduce((s, q, i) => s + (est[i] === 'pagada' ? 0 : q.amount), 0);
       const fin = mIdx(sched[sched.length - 1].dueDate.slice(0, 7));
       if (resta <= 0 && fin < cur - 1) return;   // terminadas hace más de un mes: ya no se muestran
@@ -82,7 +82,7 @@ const CMCuotas = (() => {
     const q = it.sched[it.ti], key = `auto:${it.card.id}:${q.dueDate}`;
     if (it.est[it.ti] === 'pagada') {
       const p = (S.cardPayments || []).find(x => x && x.key === key);
-      const undo = !!(p && p.via === 'cuotas' && q.dueDate > hoy);
+      const undo = !!(p && !p.anulado && p.via === 'cuotas' && q.dueDate > hoy);
       return { st: 'paga', undo, q, key, txt: undo ? `Pagaste el resumen del ${_ccDM(q.dueDate)}. Tocá para deshacer` : `Cuota ${q.n} pagada (resumen del ${_ccDM(q.dueDate)})` };
     }
     const acc = it.card.payAccountId && (S.accounts || []).find(a => a.id === it.card.payAccountId);
@@ -99,7 +99,7 @@ const CMCuotas = (() => {
     if (c.st === 'paga' && !c.undo) { showToast(c.txt, 3000); return; }
     const antes = d.total;
     if (c.st === 'paga') {   // deshacer un pago adelantado desde acá
-      const i = S.cardPayments.findIndex(p => p && p.key === c.key && p.via === 'cuotas');
+      const i = S.cardPayments.findIndex(p => p && p.key === c.key && p.via === 'cuotas' && !p.anulado);
       if (i < 0) return;
       const p = S.cardPayments[i], acc = (S.accounts || []).find(a => a.id === p.accountId);
       if (acc) acc.balance = _ccRound(acc.balance + p.amount);
@@ -114,8 +114,13 @@ const CMCuotas = (() => {
     const pend = CMTarjetas.pendingDues(it.card, charges, c.q.dueDate, c.q.dueDate, dues, S.cardPayments)[0];
     if (!pend || !(pend.amount > 0)) { showToast('Ese resumen ya está cubierto', 3000); return; }
     if (!Array.isArray(S.cardPayments)) S.cardPayments = [];
-    if (S.cardPayments.some(p => p && p.key === c.key)) return;
-    S.cardPayments.push({ id: c.key, key: c.key, cardId: it.card.id, date: c.q.dueDate, amount: pend.amount, accountId: c.acc.id, kind: 'auto', via: 'cuotas' });
+    // Ya hay un registro de ese resumen: anulado (se deshizo desde Pagos) → se vuelve a usar; pagado pero con algo cargado
+    // después (queda pendiente y no se cobra solo) → se le suma lo que falta, si es desde la misma cuenta.
+    const prev = S.cardPayments.find(p => p && p.key === c.key);
+    if (prev && !prev.anulado && prev.accountId !== c.acc.id) { showToast(`Ese resumen ya se pagó desde otra cuenta: registrá lo que falta con "Registrar pago de resumen"`, 5000); return; }
+    if (prev && prev.anulado) Object.assign(prev, { anulado: false, amount: pend.amount, accountId: c.acc.id, via: 'cuotas' });   // false (no delete): explícito para el sync
+    else if (prev) prev.amount = _ccRound(prev.amount + pend.amount);
+    else S.cardPayments.push({ id: c.key, key: c.key, cardId: it.card.id, date: c.q.dueDate, amount: pend.amount, accountId: c.acc.id, kind: 'auto', via: 'cuotas' });
     c.acc.balance = _ccRound(c.acc.balance - pend.amount);
     snapshotNW(); saveState();
     const n = d.items.filter(x => x.card.id === it.card.id && x.sched.some(q => q.dueDate === c.q.dueDate)).length;

@@ -119,6 +119,8 @@ test('B3) una compra normal de hoy NO pregunta', async ({ cmPage }) => {
 
 test('B4) editar una compra moviendo la fecha a un vencimiento pasado pregunta; sin cambiar fecha no', async ({ cmPage }) => {
   await preparar(cmPage);
+  // Sin el pago a mano de $211.650: ese pago cubre el resumen del 10/12, y una compra ya cubierta no se edita (pagos-tarjeta.spec.js).
+  await cmPage.evaluate(() => { S.cardPayments = []; renderFinanzasTab(); });
   await intentarCompra(cmPage, HOY, 'cancel');
   const msgs = [];
   cmPage.removeAllListeners('dialog');
