@@ -1739,6 +1739,16 @@
       <input class="inp" type="month" id="ccChFromMes" style="display:none" oninput="updateCardChargePreview()" aria-label="Mes desde el que cuenta el gasto"></div></div>
     <div class="cc-pv-title txn-blk-t" id="txnBlkCard" style="display:none">Tarjeta</div>
     <div class="cc-hint txn-lock" id="txnCardLock" role="status" style="display:none"></div>
+    <!-- Compra ya pagada: corregir el monto sin borrar nada (la diferencia entra como ajuste en el próximo resumen; finanzas.js).
+         Botones btn-cover, no btn-primary/btn-ghost: los tests ubican «Registrar» y «Cancelar» del formulario por esas clases -->
+    <div class="txn-ajuste" id="txnAjusteRow" style="display:none">
+      <button type="button" class="btn btn-sm btn-cover" id="txnAjusteBtn" onclick="openCcAjusteCompra()">Corregir el monto con un ajuste</button>
+      <div id="txnAjusteBox" style="display:none">
+        <div class="field"><label for="txnAjusteMonto">Monto correcto de la compra</label><input class="inp" type="number" step="0.01" min="0" inputmode="decimal" id="txnAjusteMonto" oninput="ccAjusteCompraPreview()"></div>
+        <div class="cc-hint" id="txnAjustePrev" aria-live="polite"></div>
+        <div class="cc-pays-bar"><button type="button" class="btn btn-sm btn-cover" id="txnAjusteSave" onclick="saveCcAjusteCompra()">Aplicar el ajuste</button></div>
+      </div>
+    </div>
     <div class="input-row">
       <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="number" step="0.01" id="txnAmount" placeholder="0.00" oninput="onTxnAmountInput()"></div>
       <div class="field" id="txnCurrencyRow" style="width:90px"><label>Moneda</label>

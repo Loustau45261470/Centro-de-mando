@@ -14,6 +14,11 @@
 //   cardCharges  [{ id, cardId, date, amount, mode, installments, consumeMonths,
 //                   category, name, toAccountId, z? }]   z:true = Plan Z (en cuotas sin interés; solo nowInst/deferred)
 //                mode: 'now1' | 'deferred' | 'nowInst' | 'advance'
+//                ajuste (opcional): 'resumen' | 'compra' = ajuste, no compra. Siempre now1 (1 pago) y puede tener monto NEGATIVO.
+//                  'resumen' (+ resumen:'YYYY-MM'): diferencia con el resumen del banco; positivo = gasto de ese mes, negativo no es gasto.
+//                  'compra' (+ ref: id de la compra): corrige el monto de una compra ya pagada; no es gasto (el balance lo corrige
+//                  montoCorregido de la compra). Un ajuste negativo no suma a su vencimiento: es un crédito para él (ver imputar).
+//                montoCorregido (opcional, en una compra): monto con el que cuenta el gasto (expenseSchedule); la tarjeta usa `amount`.
 //   cardPayments [{ id, cardId, date, amount, accountId, kind:'auto'|'manual', key }]
 //                key = statementKey del resumen que se pagó
 //   cardDues     [{ id, cardId, due, amount }] — lo ya usado (saldo inicial) con la fecha en que vence:
@@ -161,17 +166,22 @@ const CMTarjetas = (() => {
     if (chargeError(charge)) return [];
     const p = parseISO(charge.date);
     if (!p || charge.mode === 'advance') return [];
+    if (charge.ajuste != null) {   // ajuste: solo el del resumen positivo es gasto, en el mes del resumen
+      return charge.ajuste === 'resumen' && charge.amount > 0 && /^\d{4}-(0[1-9]|1[0-2])$/.test(charge.resumen) ? [{ month: charge.resumen, amount: charge.amount }] : [];
+    }
+    const mc = charge.montoCorregido;
+    const total = typeof mc === 'number' && isFinite(mc) && mc > 0 ? mc : charge.amount;
     if (charge.mode === 'deferred') {
       const n = charge.consumeMonths == null ? 1 : charge.consumeMonths;
       // consumeFrom (opcional, 'YYYY-MM'): mes en que arranca el gasto; sin él, el mes de la compra.
       const cf = /^(\d{4})-(\d{2})$/.exec(typeof charge.consumeFrom === 'string' ? charge.consumeFrom : '');
       const sy = cf ? +cf[1] : p.y, sm = cf ? +cf[2] : p.m;
-      return splitCents(charge.amount, n).map((amount, i) => {
+      return splitCents(total, n).map((amount, i) => {
         const mo = addMonths(sy, sm, i);
         return { month: `${mo.y}-${pad(mo.m)}`, amount };
       });
     }
-    return [{ month: `${p.y}-${pad(p.m)}`, amount: charge.amount }];
+    return [{ month: `${p.y}-${pad(p.m)}`, amount: total }];
   }
 
   // Todo lo que provoca un cargo. Consume SIEMPRE el monto completo del límite.
@@ -231,10 +241,11 @@ const CMTarjetas = (() => {
     };
     charges.forEach(ch => {
       if (!ch || ch.cardId !== card.id ||!validateCharge(ch).ok || !chargeCounts(card, ch)) return;
+      if (ch.amount < 0) return;   // ajuste negativo: no suma a su vencimiento, lo paga (imputar)
       installmentSchedule(card, ch).forEach(q => {
         if (q.dueDate < fromISO || q.dueDate > toISO) return;
         if (reset && q.dueDate < resetDay) return;   // vencía antes del arranque: no se vuelve a pagar
-        if (setAtOf.has(q.dueDate) && ch.date <= setAtOf.get(q.dueDate)) return;
+        if (!ch.ajuste && setAtOf.has(q.dueDate) && ch.date <= setAtOf.get(q.dueDate)) return;
         const cur = slot(q.dueDate, q.statementKey), c = Math.round(q.amount * 100);
         cur.cents += c; cur.inst += c;
       });
@@ -273,13 +284,16 @@ const CMTarjetas = (() => {
   // con o sin arranque, y tampoco se vuelve a cobrar solo.
   // Se calcula siempre sobre todos los vencimientos (la imputación no depende de toISO) y se recorta al final.
   // Mismas filas que dueTotals con amount = lo que falta y paidAmount = lo ya cubierto; los vencimientos ya cubiertos no salen.
+  // Lo que cubre un ajuste negativo no cuenta como pagado: va aparte, en ajusteAmount (solo si hay).
   function pendingDues(card, charges, fromISO, toISO, dues, payments) {
     if (!parseISO(fromISO) || !parseISO(toISO)) return [];
     const { rows } = imputar(card, charges, dues, payments);
     const out = [];
     rows.forEach(x => {
       const left = x.total - (x.auto || 0) - x.applied;
-      if (x.r.dueDate >= fromISO && x.r.dueDate <= toISO && left > 0) out.push({ ...x.r, amount: left / 100, paidAmount: (x.total - left) / 100 });
+      if (x.r.dueDate >= fromISO && x.r.dueDate <= toISO && left > 0) {
+        out.push({ ...x.r, amount: left / 100, paidAmount: (x.total - left - (x.aj || 0)) / 100, ...(x.aj ? { ajusteAmount: x.aj / 100 } : {}) });
+      }
     });
     return out;
   }
@@ -311,8 +325,17 @@ const CMTarjetas = (() => {
       const due = key.slice(key.lastIndexOf(':') + 1), x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
       if (over > 0 && parseISO(due)) manuals.push({ date: due, id: key, cents: over, favor: false });
     });
+    // Ajuste negativo (el banco cobra menos): corre como un pago fechado el día de su vencimiento. Así baja lo pendiente de ese
+    // vencimiento y, si no le alcanza (ya se pagó, o tiene menos), lo que sobra sigue como cualquier pago (arrastre).
+    const resetDay = resetDayOf(card);
+    (Array.isArray(charges) ? charges : []).forEach(ch => {
+      if (!ch || ch.cardId !== card.id || !(ch.amount < 0) || !validateCharge(ch).ok || !chargeCounts(card, ch)) return;
+      installmentSchedule(card, ch).forEach(q => {
+        if (!(reset && q.dueDate < resetDay)) manuals.push({ date: q.dueDate, id: String(ch.id || ''), cents: -Math.round(q.amount * 100), favor: false, aj: true });
+      });
+    });
     manuals.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const take = (x, m) => { const t = Math.min(m.rem, x.room - x.applied); if (t > 0) { x.applied += t; m.rem -= t; } };
+    const take = (x, m) => { const t = Math.min(m.rem, x.room - x.applied); if (t > 0) { x.applied += t; m.rem -= t; if (m.aj) x.aj = (x.aj || 0) + t; } };
     // Sin arranque: deuda "sin fecha" = lo usado que no figura en ningún vencimiento (saldo de apertura sin cronograma, resúmenes
     // de antes de usar la app). Un pago de un vencimiento que la app no tiene paga primero eso; recién lo que sobra se arrastra a
     // los vencimientos que sí tiene. Así un pago viejo no mueve el calendario, y un adelanto nunca se pierde (el automático no
@@ -320,7 +343,7 @@ const CMTarjetas = (() => {
     let sinFecha = 0;
     if (!reset) {
       const fechado = rows.reduce((s, x) => s + x.total, 0);
-      const compras = (Array.isArray(charges) ? charges : []).filter(ch => ch && ch.cardId === card.id && validateCharge(ch).ok)
+      const compras = (Array.isArray(charges) ? charges : []).filter(ch => ch && ch.cardId === card.id && validateCharge(ch).ok && ch.amount > 0)
         .reduce((s, ch) => s + Math.round(ch.amount * 100), 0);
       sinFecha = Math.max(0, Math.round((+card.openingUsed || 0) * 100) + compras - fechado);
     }
@@ -347,7 +370,10 @@ const CMTarjetas = (() => {
   function chargeError(c) {
     if (!c || typeof c !== 'object') return 'Cargo inválido.';
     if (!MODES.includes(c.mode)) return 'Modalidad de compra inválida.';
-    if (typeof c.amount !== 'number' || !isFinite(c.amount) || c.amount <= 0 || c.amount * 100 > Number.MAX_SAFE_INTEGER) return 'El monto tiene que ser mayor a 0.';
+    if (c.ajuste != null && (c.ajuste !== 'resumen' && c.ajuste !== 'compra' || c.mode !== 'now1')) return 'Ajuste inválido.';
+    // Un ajuste puede ser negativo (el banco cobra menos); nunca 0.
+    const neg = c.ajuste != null && typeof c.amount === 'number' && c.amount < 0;
+    if (typeof c.amount !== 'number' || !isFinite(c.amount) || (!neg && c.amount <= 0) || Math.abs(c.amount) * 100 > Number.MAX_SAFE_INTEGER) return 'El monto tiene que ser mayor a 0.';
     if (!parseISO(c.date)) return 'Fecha inválida.';
     const n = c.installments == null ? 1 : c.installments;
     if (!isInt(n) || n < 1 || n > MAX_N) return `Las cuotas tienen que ser un entero entre 1 y ${MAX_N}.`;

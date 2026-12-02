@@ -692,7 +692,7 @@ function _ccCuotasPagadasKeys() {
   (Array.isArray(S.cards) ? S.cards : []).forEach(card => {
     const pend = new Map(CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).map(d => [d.dueDate, cents(d.amount)]));
     const reset = CMTarjetas.resetDayOf(card);
-    const mine = charges.filter(c => c && c.cardId === card.id && CMTarjetas.chargeCounts(card, c))
+    const mine = charges.filter(c => c && c.cardId === card.id && c.amount > 0 && CMTarjetas.chargeCounts(card, c))   // un ajuste negativo no es una cuota
       .sort((a, b) => (CMTarjetas.idTs(a.id) || 0) - (CMTarjetas.idTs(b.id) || 0) || (a.id < b.id ? -1 : 1))
       .map(ch => [ch, CMTarjetas.installmentSchedule(card, ch)]);
     CMTarjetas.dueTotals(card, charges, '1900-01-01', '2999-12-31', dues).forEach(d => {
@@ -732,6 +732,7 @@ function _ccCuotasBarraHtml(sched, estados) {
 }
 
 function _ccChargeHtml(ch) {
+  if (ch.ajuste) return _ccAjusteHtml(ch);
   const card = (S.cards || []).find(c => c.id === ch.cardId);
   const paidKeys = _ccCuotasPagadasKeys();
   const sched = card ? CMTarjetas.installmentSchedule(card, ch) : [];
@@ -759,6 +760,7 @@ function _ccChargeHtml(ch) {
     </div>
     <div class="cc-meta">${escHtml(card ? card.name : 'Tarjeta eliminada')} · ${_ccDate(ch.date)} · ${_CC_MODES[ch.mode] || ''}${ch.z ? ` · <span class="cc-z-tag">Plan Z · ${sched.length || ch.installments} partes</span>` : ''}</div>
     ${card && !CMTarjetas.chargeCounts(card, ch) ? '<div class="cc-meta">Anterior al arranque de la tarjeta: ya está en el saldo de arranque.</div>' : ''}
+    ${ch.montoCorregido > 0 ? `<div class="cc-meta">Monto corregido a ${_ccPesos(ch.montoCorregido)} con un ajuste: el gasto cuenta ese monto.</div>` : ''}
     ${_coverChargeHtml(ch)}
     ${barra}
     <details class="cc-chg-cal"><summary>Ver cuotas</summary>
@@ -791,7 +793,7 @@ function _ccCalendarHtml(today, cards) {
   cards.forEach(card => CMTarjetas.pendingDues(card, charges, today, end, cDues, S.cardPayments).forEach(d => {
     const m = byMonth[d.dueDate.slice(0, 7)];
     if (!m) return;
-    m.dues.push({ dueDate: d.dueDate, name: card.name, amount: d.amount, inst: d.installmentsAmount, debt: d.debtAmount, paid: d.paidAmount });
+    m.dues.push({ dueDate: d.dueDate, name: card.name, amount: d.amount, inst: d.installmentsAmount, debt: d.debtAmount, paid: d.paidAmount, aj: d.ajusteAmount || 0 });
     m.cents += Math.round(d.amount * 100);
   }));
   const thisMonth = today.slice(0, 7);
@@ -808,7 +810,8 @@ function _ccCalendarHtml(today, cards) {
     m.dues.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : (a.name < b.name ? -1 : 1)));
     const dues = m.dues.map(d => `<li class="cc-cal-due">${_ccDM(d.dueDate)} · ${escHtml(d.name)} · ${_ccPesos(d.amount)}</li>`
       + (d.paid > 0 ? `<li class="cc-cal-det">Ya adelantaste ${_ccPesos(d.paid)}</li>`
-        : d.debt > 0 ? `<li class="cc-cal-det">${d.inst > 0 ? `Compras nuevas ${_ccPesos(d.inst)} + ` : ''}saldo de arranque ${_ccPesos(d.debt)}</li>` : '')).join('');
+        : d.debt > 0 ? `<li class="cc-cal-det">${d.inst > 0 ? `Compras nuevas ${_ccPesos(d.inst)} + ` : ''}saldo de arranque ${_ccPesos(d.debt)}</li>` : '')
+      + (d.aj > 0 ? `<li class="cc-cal-det">Ajuste del resumen ${_ccSigno(-d.aj)}</li>` : '')).join('');
     const pct = max ? Math.round(m.cents * 100 / max) : 0;
     return `<div class="cc-cal-m" data-month="${mk}">
       <div class="cc-cal-head"><span class="cc-cal-label">${_ccMonthLabel(mk)}</span>${m.cents
@@ -908,7 +911,7 @@ function renderCardsOverlay() {
     const venc = _ccVencidosHtml(c, today);
     if (!dues.length && !venc) return '';
     return `<div class="cc-due-card" data-card-id="${escHtml(c.id)}"><div class="cc-name">${escHtml(c.name)}</div>${venc}${
-      dues.map(d => `<div class="cc-due">A pagar el ${_ccDM(d.dueDate)}: <b>${_ccPesos(d.amount)}</b>${d.paidAmount > 0 ? ` <span class="cc-due-paid">· ya adelantaste ${_ccPesos(d.paidAmount)}</span>` : ''}</div>`).join('')}</div>`;
+      dues.map(d => `<div class="cc-due">A pagar el ${_ccDM(d.dueDate)}: <b>${_ccPesos(d.amount)}</b>${d.paidAmount > 0 ? ` <span class="cc-due-paid">· ya adelantaste ${_ccPesos(d.paidAmount)}</span>` : ''}${d.ajusteAmount > 0 ? ` <span class="cc-due-paid">· ajuste ${_ccSigno(-d.ajusteAmount)}</span>` : ''}</div>`).join('')}</div>`;
   }).join('');
   pCal.innerHTML = (filterHtml ? `<div class="cc-pane-bar">${filterHtml}</div>` : '') + dueCards + _ccCalendarHtml(today, shown);
 
@@ -941,6 +944,7 @@ function renderCardsOverlay() {
       </div>
       <div class="cc-meta">Cierra el día ${c.closeDay} · Vence el día ${c.dueDay}${pct > 100 ? ' · <b class="cc-over">Te pasaste del límite</b>' : ''}</div>
       ${_ccFavorHtml(c, used)}
+      ${_ccConcilHtml(c, today)}
       ${_ccChequeoHtml(_ccChequeo(c))}
       ${payHtml}
       ${_ccPagosHtml(c)}
@@ -1006,6 +1010,145 @@ function _ccVencidosHtml(card, today) {
   const cerrado = d => pays.some(p => p && p.key === `auto:${card.id}:${d.dueDate}`);
   return venc.slice(0, 3).map(d => `<div class="cc-due cc-due-venc">Vencido el ${_ccDM(d.dueDate)} sin pagar: <b>${_ccPesos(d.amount)}</b>${cerrado(d) ? ' <span class="cc-due-paid">· no se cobra solo</span>' : ''}</div>`).join('')
     + (venc.length > 3 ? `<div class="cc-due cc-due-venc">y ${venc.length - 3} vencimientos más sin pagar</div>` : '');
+}
+
+// ── Ajustes: conciliar un resumen con el del banco y corregir el monto de una compra ya pagada ──
+// Un ajuste es un cargo de 1 pago con `ajuste` ('resumen' | 'compra') y monto positivo o negativo (ver tarjetas-motor.js). Nunca mueve
+// cuentas: la plata sale solo con los pagos. Se puede deshacer mientras su resumen no se haya pagado ni vencido.
+// Conciliado con [Coincide] = card.conciliados (lista de 'YYYY-MM', opcional); con un número distinto, el ajuste mismo lo marca.
+const _ccAjustesDe = (chId) => (S.cardCharges || []).filter(c => c && c.ajuste === 'compra' && c.ref === chId);
+const _ccSigno = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + _ccPesos(Math.abs(n));
+const _ccMesDe = (key) => _CC_MONTHS[+key.slice(5, 7) - 1];
+// Último resumen ya cerrado de la tarjeta: { key, closeDate, dueDate, dia } (dia = día anterior al cierre, cae en ese resumen).
+function _ccResumenCerrado(card, today) {
+  const abierto = CMTarjetas.statementFor(card, today);
+  if (!abierto) return null;
+  const y = +abierto.key.slice(0, 4), m = +abierto.key.slice(5, 7), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  const key = `${py}-${String(pm).padStart(2, '0')}`;
+  const cierre = `${key}-${String(Math.min(card.closeDay, new Date(Date.UTC(py, pm, 0)).getUTCDate())).padStart(2, '0')}`;
+  const dia = localStr(new Date(new Date(cierre + 'T12:00:00').getTime() - 864e5));
+  const st = CMTarjetas.statementFor(card, dia);
+  return st && st.key === key ? { key, closeDate: st.closeDate, dueDate: st.dueDate, dia } : null;
+}
+// El resumen que falta conciliar (o null): el último cerrado, con algo para pagar, sin "Coincide" ni ajuste.
+function _ccConcilDatos(card, today) {
+  if (!window.CMTarjetas || !CMTarjetas.validateCard(card).ok) return null;
+  const r = _ccResumenCerrado(card, today);
+  if (!r || (Array.isArray(card.conciliados) && card.conciliados.includes(r.key))) return null;
+  const reset = CMTarjetas.resetDayOf(card);
+  if (reset && r.dueDate < reset) return null;   // anterior al arranque: ya está en la foto
+  if ((S.cardCharges || []).some(c => c && c.cardId === card.id && c.ajuste === 'resumen' && c.resumen === r.key)) return null;
+  const row = CMTarjetas.dueTotals(card, S.cardCharges || [], r.dueDate, r.dueDate, Array.isArray(S.cardDues) ? S.cardDues : [])[0];
+  return row && row.amount > 0 ? { ...r, total: row.amount } : null;
+}
+const _ccConcilEdit = new Set();   // tarjetas con el campo "el del banco" abierto (se redibuja todo el panel en cada cambio)
+function _ccConcilHtml(card, today) {
+  const d = _ccConcilDatos(card, today);
+  if (!d) return '';
+  const id = escHtml(card.id), mes = _ccMesDe(d.key);
+  const acciones = _ccConcilEdit.has(card.id)
+    ? `<input class="inp" type="number" step="0.01" min="0" inputmode="decimal" id="ccConcilIn-${id}" placeholder="Total del banco" aria-label="Total del resumen de ${mes} según el banco" onkeydown="if(event.key==='Enter')ccConciliar('${id}',true)">
+      <button type="button" class="btn btn-primary btn-sm" onclick="ccConciliar('${id}',true)">Guardar</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilEditar('${id}',false)">Cancelar</button>`
+    : `<button type="button" class="btn btn-ghost btn-sm" onclick="ccConciliar('${id}')">Coincide</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilEditar('${id}',true)">Escribir el del banco</button>`;
+  return `<div class="cc-due cc-concil" data-card-id="${id}" data-resumen="${d.key}">Resumen de ${mes}: el Centro calcula <b>${_ccPesos(d.total)}</b>. ¿Coincide con el del banco?
+    <div class="cc-pays-bar">${acciones}</div></div>`;
+}
+function ccConcilEditar(cardId, on) {
+  if (on) _ccConcilEdit.add(cardId); else _ccConcilEdit.delete(cardId);
+  renderCardsOverlay();
+  if (on) { const el = document.getElementById('ccConcilIn-' + cardId); if (el) el.focus(); }
+}
+// Categoría de gasto de los ajustes positivos del resumen (intereses, cargos, una compra olvidada). Se crea la primera vez.
+function _ccCategoriaCargos() {
+  ensureTxnCategories();
+  const hit = Object.entries(S.txnCategories || {}).find(([, c]) => c && String(c.label || '').trim().toLowerCase() === 'cargos de tarjeta');
+  if (hit) return hit[0];
+  const id = S.txnCategories.card_fees ? uid() : 'card_fees';
+  S.txnCategories[id] = { label: 'Cargos de tarjeta', icon: '💳', color: '#16B364', section: 'finanzas' };
+  _invalidateCatCache();
+  return id;
+}
+// [Coincide] (conBanco falso) o [Guardar] con el total del banco. Igual al del Centro = conciliado; distinto = ajuste por la diferencia
+// dentro de ese resumen: lo que vence ese día pasa a ser el número del banco.
+function ccConciliar(cardId, conBanco) {
+  const card = (S.cards || []).find(c => c.id === cardId);
+  const d = card && _ccConcilDatos(card, getActiveDate());
+  if (!d) { _ccConcilEdit.delete(cardId); renderCardsOverlay(); return; }
+  const mes = _ccMesDe(d.key);
+  let dif = 0;
+  if (conBanco) {
+    const el = document.getElementById('ccConcilIn-' + cardId), raw = el ? el.value.trim() : '', b = Number(raw);
+    if (raw === '' || !isFinite(b) || b < 0 || !_ccTwoDecimals(b)) { showToast('Escribí el total del resumen del banco, en pesos (hasta 2 decimales)', 4000); return; }
+    dif = _ccRound(b - d.total);
+  }
+  // Resumen ya vencido y sin pago registrado: lo que se suma se pagaría solo en este momento. Se pregunta antes.
+  const acc = card.payAccountId && (S.accounts || []).find(a => a.id === card.payAccountId);
+  const key = `auto:${card.id}:${d.dueDate}`;
+  if (dif > 0 && acc && d.dueDate <= getActiveDate() && !(S.cardPayments || []).some(p => p && (p.key === key || p.id === key))
+    && !confirm(`El resumen de ${mes} ya venció: la diferencia (${_ccSigno(dif)}) se paga sola ahora desde "${acc.name}". ¿Seguir?`)) return;
+  _ccConcilEdit.delete(cardId);
+  if (!dif) {
+    card.conciliados = [...(Array.isArray(card.conciliados) ? card.conciliados : []), d.key].slice(-24);
+    saveState(); renderFinanzasTab();
+    showToast(`Resumen de ${mes} conciliado: coincide con el del banco`, 3500);
+    return;
+  }
+  if (!Array.isArray(S.cardCharges)) S.cardCharges = [];
+  S.cardCharges.push({ id: uid(), cardId, date: d.dia, amount: dif, mode: 'now1', category: dif > 0 ? _ccCategoriaCargos() : '',
+    name: `Ajuste resumen ${mes}`, ajuste: 'resumen', resumen: d.key });
+  materializeCardExpenses(); snapshotNW(); saveState(); renderFinanzasTab();
+  showToast(`Ajuste de ${_ccSigno(dif)} en el resumen de ${mes}: el ${_ccDate(d.dueDate)} vencen ${_ccPesos(_ccRound(d.total + dif))}. `
+    + (dif > 0 ? `Cuenta como gasto de ${mes} (Cargos de tarjeta).` : 'Baja lo que debés; el balance no cambia.'), 6000);
+}
+
+// Un ajuste se deshace solo mientras su resumen no se pagó ni venció: después, deshacerlo descuadraría ese pago (o se cobraría solo
+// en ese momento). Devuelve 'pagado', 'vencido' o '' (se puede deshacer).
+function _ccAjusteCerrado(ch) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const q = card && CMTarjetas.installmentSchedule(card, ch)[0];
+  if (!q) return 'vencido';
+  if ((S.cardPayments || []).some(p => p && p.key === `auto:${ch.cardId}:${q.dueDate}` && !p.anulado)) return 'pagado';
+  return q.dueDate <= getActiveDate() ? 'vencido' : '';
+}
+function _ccAjusteHtml(ch) {
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  const q = card ? CMTarjetas.installmentSchedule(card, ch)[0] : null;
+  const orig = ch.ajuste === 'compra' ? (S.cardCharges || []).find(c => c && c.id === ch.ref) : null;
+  const que = ch.ajuste === 'resumen'
+    ? `Diferencia con el resumen del banco: ${ch.amount > 0 ? `gasto de ${_ccMonthLabel(ch.resumen)} (Cargos de tarjeta)` : 'baja lo que debés, no es gasto'}`
+    : `Corrige el monto de «${escHtml(orig ? orig.name || 'Compra con tarjeta' : 'una compra borrada')}»${orig && orig.montoCorregido > 0 ? ` (de ${_ccPesos(orig.amount)} a ${_ccPesos(orig.montoCorregido)})` : ''}`;
+  const cerrado = _ccAjusteCerrado(ch);
+  const btn = cerrado ? '' : `<button type="button" class="btn btn-ghost btn-sm cc-pay-undo" onclick="undoCcAjuste('${escHtml(ch.id)}')" aria-label="Deshacer ${escHtml(ch.name || 'el ajuste')}">Deshacer</button>`;
+  return `<div class="cc-chg cc-ajuste" data-charge-id="${escHtml(ch.id)}">
+    <div class="cc-chg-head"><div class="cc-chg-name">${escHtml(ch.name || 'Ajuste')}</div><div class="cc-chg-amt">${_ccSigno(ch.amount)}</div>${btn}</div>
+    <div class="cc-meta">${escHtml(card ? card.name : 'Tarjeta eliminada')} · Ajuste${q ? ` · resumen que vence el ${_ccDate(q.dueDate)}` : ''}${cerrado ? ` · ya ${cerrado === 'pagado' ? 'se pagó' : 'venció'}` : ''}</div>
+    <div class="cc-meta">${que}. No mueve plata de tus cuentas.</div>
+  </div>`;
+}
+// Gasto de una compra corregida: su monto más sus ajustes (montoCorregido); sin ajustes, el de siempre. Rehace sus gastos por mes.
+function _ccRecalcCorregido(chId) {
+  const o = (S.cardCharges || []).find(c => c && c.id === chId);
+  if (!o) return;
+  const d = _ccAjustesDe(chId).reduce((s, a) => s + Math.round(a.amount * 100), 0);
+  if (d) o.montoCorregido = (Math.round(o.amount * 100) + d) / 100; else delete o.montoCorregido;
+  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== o.id);   // materializeCardExpenses los vuelve a crear
+}
+function undoCcAjuste(id) {
+  const ch = (S.cardCharges || []).find(c => c && c.id === id && c.ajuste);
+  if (!ch) return;
+  if (_ccAjusteCerrado(ch)) { showToast('Ese resumen ya se pagó o ya venció: el ajuste no se puede deshacer. Si estaba mal, corregilo en el resumen siguiente.', 6000); return; }
+  const card = (S.cards || []).find(c => c.id === ch.cardId);
+  let msg = `¿Deshacer "${ch.name || 'Ajuste'}" (${_ccSigno(ch.amount)})? Lo que debés en ${card ? card.name : 'la tarjeta'} ${ch.amount > 0 ? 'baja' : 'sube'} ${_ccPesos(Math.abs(ch.amount))}.`;
+  if (ch.ajuste === 'resumen' && ch.amount > 0) msg += ` Sale del gasto de ${_ccMonthLabel(ch.resumen)}.`;
+  if (ch.ajuste === 'compra') msg += ' El gasto de la compra vuelve a su monto anterior.';
+  if (!confirm(msg + ' No se mueve plata de tus cuentas.')) return;
+  S.cardCharges = S.cardCharges.filter(c => c !== ch);
+  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== ch.id);
+  if (ch.ajuste === 'compra') _ccRecalcCorregido(ch.ref);
+  materializeCardExpenses(); snapshotNW(); saveState(); renderFinanzasTab();
+  showToast('Ajuste deshecho', 3000);
 }
 
 // Lista "Pagos" de cada tarjeta (pestaña Tarjetas): fecha, monto, cuenta y si fue automático o a mano, con Deshacer.
@@ -2026,7 +2169,7 @@ function _ccPlanDevolucion(ch, lib) {
 // (cada vez que se abre el formulario) y, con un observador, apenas el modal se cierra por cualquier vía.
 let _txnEditChargeId = null;
 let _txnEditObserver = null;
-const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas: lo de la tarjeta (tarjeta, monto, fecha, cuotas, descuento) no se puede cambiar; lo de Balance sí. Si está mal, borrala: te pregunta si esa plata vuelve a tu cuenta o queda a favor en la tarjeta.';
+const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas (o un ajuste): lo de la tarjeta (tarjeta, monto, fecha, cuotas, descuento) no se puede cambiar; lo de Balance sí. Si el monto está mal, usá «Corregir el monto con un ajuste». Si la compra no va, borrala: te pregunta si esa plata vuelve a tu cuenta o queda a favor en la tarjeta.';
 // Lo de la compra que es de la tarjeta (bloque «Tarjeta»): tarjeta, monto, fecha, cantidad de cuotas, Plan Z, descuento, reintegro,
 // plata de un tercero y quién la cubre. El modo now1/nowInst/deferred no: con las mismas cuotas, solo dice cuándo cuenta el gasto.
 function _ccLadoTarjeta(c) {
@@ -2048,6 +2191,13 @@ function _ccLockApply() {
   document.querySelectorAll('#txnDiscount button, #txnDiscKind button, #ccCoverBox input, #ccCoverBox button').forEach(b => { if (on) b.disabled = true; });
   note.textContent = on ? _txnCardLock : '';
   note.style.display = on ? '' : 'none';
+  // «Corregir el monto con un ajuste»: solo con el bloque bloqueado y en una compra que es gasto (no de un tercero ni cubierta)
+  const ajRow = document.getElementById('txnAjusteRow');
+  if (ajRow) {
+    const ch = on && (S.cardCharges || []).find(c => c && c.id === _txnEditChargeId);
+    ajRow.style.display = ch && ch.mode !== 'advance' && !ch.cover ? '' : 'none';
+    if (!on) { document.getElementById('txnAjusteBox').style.display = 'none'; document.getElementById('txnAjusteBtn').style.display = ''; }
+  }
 }
 function _ccLockOff() {
   _txnCardLock = '';
@@ -2089,6 +2239,7 @@ function _watchTxnModalClose() {
 function openEditCardCharge(id) {
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) return;
+  if (ch.ajuste) { showToast('Un ajuste no se edita: deshacelo en Tarjetas → Compras y, si hace falta, cargalo de nuevo.', 5000); return; }
   if (_coverCollectedAny(ch)) { showToast(_COVER_EDIT_MSG, 5500); return; }
   if (!(S.cards || []).some(c => c.id === ch.cardId)) { showToast('La tarjeta de esta compra ya no existe. Borrá la compra y cargala de nuevo.', 5500); return; }
   const g = (i) => document.getElementById(i);
@@ -2113,11 +2264,13 @@ function openEditCardCharge(id) {
   onTxnPaymentChange();
   if (ch.refund && ch.refund.pct > 0) { setTxnDiscount(ch.refund.pct); setTxnDiscKind('refund', _refundSelectValue(ch.refund)); }
   else { setTxnDiscount(ch.discountPct > 0 ? ch.discountPct : 0); if (ch.discountPct > 0) setTxnDiscKind('price'); }
-  const pagadas = _ccPaidInstallments(ch).length;
-  if (pagadas || _ccPlataLiberada(ch).total > 0) {
+  const pagadas = _ccPaidInstallments(ch).length, ajustes = _ccAjustesDe(ch.id).length;
+  if (pagadas || _ccPlataLiberada(ch).total > 0 || ajustes) {
     _txnCardLock = pagadas
       ? `Ya pagaste ${pagadas === 1 ? '1 cuota' : `${pagadas} cuotas`} de esta compra: la tarjeta, el monto, la fecha, las cuotas y el descuento quedan como están. Para cambiarlos, deshacé ${pagadas === 1 ? 'ese pago' : 'esos pagos'} en Tarjetas → Pagos. Lo de Balance sí se puede cambiar.`
+      : ajustes ? 'Esta compra tiene un ajuste de monto: la tarjeta, el monto, la fecha, las cuotas y el descuento quedan como están. Para cambiarlos, deshacé el ajuste en Tarjetas → Compras. Lo de Balance sí se puede cambiar.'
       : 'Ya hay pagos que cubren parte de esta compra: la tarjeta, el monto, la fecha, las cuotas y el descuento quedan como están. Lo de Balance sí se puede cambiar.';
+    if (ch.montoCorregido > 0) _txnCardLock += ` Monto corregido con ajustes: ${_ccPesos(ch.montoCorregido)}.`;
   }
   _ccBalanceRowsSync();
 }
@@ -2129,7 +2282,7 @@ function _saveEditedCardCharge(ch) {
   if (idx < 0) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
   const old = S.cardCharges[idx];
   const soloBalance = !_ccMuevePlata(old, ch);
-  if (!soloBalance && (_ccPaidInstallments(old).length || _ccPlataLiberada(old).total > 0)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
+  if (!soloBalance && (_ccPaidInstallments(old).length || _ccPlataLiberada(old).total > 0 || _ccAjustesDe(old.id).length)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (soloBalance) return _ccGuardarSoloBalance(idx, old, ch);
   if (_coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_EDIT_MSG, 5500); return; }
   ch.id = old.id;
@@ -2172,6 +2325,45 @@ function _ccGuardarSoloBalance(idx, old, ch) {
   showToast(antes !== despues ? 'Listo: cambió cuándo cuenta en el balance. La tarjeta queda igual.' : 'Compra actualizada');
 }
 
+// «Corregir el monto con un ajuste» (compra con el bloque Tarjeta bloqueado): la diferencia entra como ajuste en el próximo resumen
+// abierto (el de una compra de hoy) y el gasto de la compra pasa a contar el monto correcto en sus mismos meses. No toca pagos ni cuentas.
+function openCcAjusteCompra() {
+  const ch = (S.cardCharges || []).find(c => c && c.id === _txnEditChargeId);
+  if (!ch) return;
+  document.getElementById('txnAjusteBtn').style.display = 'none';
+  document.getElementById('txnAjusteBox').style.display = '';
+  const el = document.getElementById('txnAjusteMonto');
+  el.value = ch.montoCorregido > 0 ? ch.montoCorregido : ch.amount;
+  ccAjusteCompraPreview();
+  el.focus();
+}
+function _ccAjusteCompraLeer() {
+  const ch = (S.cardCharges || []).find(c => c && c.id === _txnEditChargeId);
+  const card = ch && (S.cards || []).find(c => c.id === ch.cardId);
+  if (!ch || !card) return { error: 'Esa compra ya no existe.' };
+  const raw = document.getElementById('txnAjusteMonto').value.trim(), v = Number(raw);
+  if (raw === '' || !isFinite(v) || v <= 0 || !_ccTwoDecimals(v)) return { error: 'Escribí el monto correcto de la compra (mayor a 0, hasta 2 decimales).' };
+  const dif = _ccRound(v - (ch.montoCorregido > 0 ? ch.montoCorregido : ch.amount));
+  if (!dif) return { error: 'Es el mismo monto: no hay nada que ajustar.' };
+  return { ch, v, dif, st: CMTarjetas.statementFor(card, getActiveDate()) };
+}
+function ccAjusteCompraPreview() {
+  const r = _ccAjusteCompraLeer();
+  document.getElementById('txnAjustePrev').textContent = r.error
+    || `La diferencia (${_ccSigno(r.dif)}) entra como ajuste en el próximo resumen (cierra el ${_ccDate(r.st.closeDate)} y vence el ${_ccDate(r.st.dueDate)}). `
+      + `El gasto de la compra pasa a contar ${_ccPesos(r.v)} en sus mismos meses. No se tocan los pagos ni tus cuentas.`;
+}
+function saveCcAjusteCompra() {
+  const r = _ccAjusteCompraLeer();
+  if (r.error) { document.getElementById('txnAjustePrev').textContent = r.error; return; }
+  S.cardCharges.push({ id: uid(), cardId: r.ch.cardId, date: getActiveDate(), amount: r.dif, mode: 'now1', category: r.ch.category || '',
+    name: `Ajuste: ${r.ch.name || 'Compra con tarjeta'}`.slice(0, 80), ajuste: 'compra', ref: r.ch.id });
+  _ccRecalcCorregido(r.ch.id);
+  closeModal('modal-add-txn');
+  materializeCardExpenses(); snapshotNW(); saveState(); renderFinanzasTab();
+  showToast(`Ajuste de ${_ccSigno(r.dif)} en el resumen que vence el ${_ccDate(r.st.dueDate)}. El gasto de la compra cuenta ${_ccPesos(r.v)}.`, 5500);
+}
+
 // Editar compra con medio de pago "— Ninguna —" o una cuenta: la compra deja la tarjeta (se quitan cuotas, gastos,
 // reintegro y lo que debía otra persona, como al borrarla) y queda un gasto común con la fecha de la compra.
 // Primero se crea el gasto (si el formulario tiene un error, no se toca la compra).
@@ -2179,7 +2371,7 @@ function _cardChargeToTxn() {
   const id = _txnEditChargeId;
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
-  if (_ccPaidInstallments(ch).length || _ccPlataLiberada(ch).total > 0) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
+  if (_ccPaidInstallments(ch).length || _ccPlataLiberada(ch).total > 0 || _ccAjustesDe(id).length) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (!document.getElementById('txnName').value.trim()) { showToast('Escribe la descripción'); return; }   // antes del aviso
   if (!confirm(`¿Sacar "${ch.name || 'Compra con tarjeta'}" de la tarjeta? Se quitan sus cuotas y queda como un gasto común, sin tarjeta.`)) return;
   const first = S.transactions[0];
@@ -2210,6 +2402,8 @@ let _ccDelPend = null;
 function deleteCardCharge(id) {
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) return;
+  if (ch.ajuste) { undoCcAjuste(id); return; }
+  if (_ccAjustesDe(id).length) { showToast('Esta compra tiene un ajuste de monto: deshacé el ajuste primero (Tarjetas → Compras).', 5500); return; }
   if (_coverCollectedAny(ch)) { showToast('Esta compra ya tiene cobros registrados: deshacé los cobros primero.', 5500); return; }
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   let msg = `¿Borrar la compra "${ch.name || 'Compra con tarjeta'}" de ${_ccPesos(ch.amount)}? Se quitan sus cuotas y sus gastos.`;

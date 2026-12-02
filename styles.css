@@ -6896,6 +6896,10 @@ input:focus, select:focus, textarea:focus {
 .txn-lock { margin: 2px 0 10px; color: var(--ts); }
 #modal-add-txn .inp:disabled, #modal-add-txn .txn-disc button:disabled { opacity: .55; cursor: not-allowed; }
 .cc-due-venc b { color: var(--warn); }
+/* Conciliar el resumen con el del banco y corregir el monto con un ajuste (finanzas.js): mismas líneas y botones de Tarjetas */
+.cc-concil .cc-pays-bar, .txn-ajuste .cc-pays-bar { flex-wrap: wrap; gap: 8px; }
+.cc-concil .inp { flex: 1 1 140px; min-width: 0; width: auto; }
+.txn-ajuste { margin: 0 0 12px; }
 .cc-pays { margin-top: 8px; font-size: var(--fs-13); color: var(--ts); }
 .cc-pays summary { cursor: pointer; color: var(--accent); font-size: var(--fs-12-5); }
 .cc-pays-bar { display: flex; justify-content: flex-end; margin: 6px 0; }
