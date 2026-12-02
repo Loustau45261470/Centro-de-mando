@@ -6736,6 +6736,7 @@ input:focus, select:focus, textarea:focus {
   background: color-mix(in srgb, var(--cb) 18%, transparent); color: var(--cb);
   border: 1px solid color-mix(in srgb, var(--cb) 40%, transparent);
 }
+.corr-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .corr-card-meta { font-size: var(--fs-12-5); color: var(--tt); margin-top: 4px; }
 .corr-code { font-family: var(--mono); color: var(--ts); }
 .corr-optativa { font-size: var(--fs-12-5); color: var(--warn); margin-top: 4px; font-style: italic; }
@@ -8009,7 +8010,9 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .cmz svg { display: block; width: 100%; height: auto; overflow: hidden; }
 .cmz-ed { stroke: rgba(100,155,220,.12); stroke-width: 1; fill: none; }
 .cmz-ed.on { stroke: var(--sc); opacity: .6; }
-.cmz-ed.live { stroke-dasharray: 3 5; }
+.cmz-ed.rq-r { stroke-dasharray: 5 4; }                  /* regularizada para cursar */
+.cmz-ed.rq-f { stroke-dasharray: 1 3.5; stroke-linecap: round; stroke-width: 1.4; }   /* aprobada para rendir el final */
+.cmz-ed.live { opacity: .9; }
 .cmz-nd { cursor: pointer; outline: none; }
 .cmz-nd:focus-visible .cmz-c { stroke: #fff; stroke-width: 2.4; }
 .cmz-hit { fill: transparent; }
@@ -8065,3 +8068,7 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .rnotif-estado { font-size: var(--fs-12-5); line-height: 1.45; color: var(--ts); padding: 7px 10px; margin-bottom: 8px; border: 1px dashed var(--border); border-radius: 10px; cursor: default; }
 .rnotif-estado-bloqueadas { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .rnotif-estado-pendiente { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.cmz-leg-ln { margin-top: 4px; }
+.cmz-leg i.l-ln { width: 18px; height: 0; border-radius: 0; border: 0; border-top: 2px solid #8FB4E6; background: none; }
+.cmz-leg i.l-cr { border-top-style: dashed; }
+.cmz-leg i.l-rf { border-top-style: dotted; }

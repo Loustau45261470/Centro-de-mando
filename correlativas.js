@@ -436,10 +436,17 @@ const Correlativas = (() => {
     if (own === 'aprobada') return 'aprobada';
     const rendirOk = evalCorrelativasRendir(subj.reqRendir);
     if (own === 'regular' && rendirOk) return 'rendir';
-    if (own !== 'aprobada' && rendirOk) return 'libre';
+    // Sin cursar: si cumple lo de cursar, el estado es «cursar» (antes «libre» se evaluaba primero y tapaba a «cursar»: con las
+    // mismas correlativas, «Podés cursar» quedaba en 0). Que además se pueda rendir libre lo dice puedeLibre (badge, contador y filtro).
     if (own === 'ninguna' && evalReqCursar(subj.reqCursar)) return 'cursar';
+    if (own !== 'aprobada' && rendirOk) return 'libre';
     if (own === 'regular') return 'cursando';
     return 'bloqueada';
+  }
+
+  // ¿Se puede rendir libre (sin cursarla)? Sin cursar y con las correlativas de rendir aprobadas. Puede coincidir con «cursar».
+  function puedeLibre(subj) {
+    return estado(subj.code) === 'ninguna' && evalCorrelativasRendir(subj.reqRendir);
   }
 
   // ══════════ Nombres ══════════
@@ -529,7 +536,7 @@ const Correlativas = (() => {
     return `<div class="corr-card st-${status}${_nuevas.has(subj.code) ? ' corr-card-nueva' : ''}" style="--cb:${meta.color};animation-delay:${Math.min(idx, 12) * 25}ms">
       <div class="corr-card-top">
         <div class="corr-card-name">${esc(dispName(subj))}</div>
-        <span class="corr-badge">${meta.badge}</span>
+        <span class="corr-badges"><span class="corr-badge">${meta.badge}</span>${status === 'cursar' && puedeLibre(subj) ? `<span class="corr-badge" style="--cb:${STATUS_META.libre.color}">${STATUS_META.libre.badge}</span>` : ''}</span>
       </div>
       <div class="corr-card-meta"><span class="corr-code">${esc(subj.code)}</span> · ${subj.anio}° año · ${esc(subj.regimen)}</div>
       ${subj.optativa ? `<div class="corr-optativa">${esc(subj.optativa)}</div>` : ''}
@@ -558,8 +565,10 @@ const Correlativas = (() => {
     const all = CORR_SUBJECTS.map(subj => {
       const status = computeStatus(subj);
       const bucket = (status === 'cursando' || status === 'bloqueada') ? 'bloqueadas' : status;
-      stats[bucket]++;
-      return { subj, status };
+      const libre = puedeLibre(subj);
+      if (bucket !== 'libre') stats[bucket]++;
+      if (libre) stats.libre++;   // una materia que se puede cursar y también rendir libre cuenta en los dos
+      return { subj, status, libre };
     });
 
     if (countersEl) countersEl.innerHTML = `
@@ -573,9 +582,10 @@ const Correlativas = (() => {
     if (chipsE) chipsE.innerHTML = ESTADOS.map(e => `<button class="corr-chip ${_filtEstado === e.v ? 'on' : ''}" aria-pressed="${_filtEstado === e.v}" onclick="Correlativas.setFiltroEstado('${e.v}')">${e.l}</button>`).join('');
 
     const q = _search.trim().toLowerCase();
-    const filtered = all.filter(({ subj, status }) => {
+    const filtered = all.filter(({ subj, status, libre }) => {
       if (_filtAnio !== 'todos' && subj.anio !== Number(_filtAnio)) return false;
-      if (_filtEstado !== 'todas') {
+      if (_filtEstado === 'libre') { if (!libre) return false; }
+      else if (_filtEstado !== 'todas') {
         const bucket = (status === 'cursando' || status === 'bloqueada') ? 'bloqueadas' : status;
         if (bucket !== _filtEstado) return false;
       }
@@ -597,6 +607,6 @@ const Correlativas = (() => {
     }).join('');
   }
 
-  return { open, setEstado, setFiltroAnio, setFiltroEstado, setSearch, ensureCarrera, materiasDelPlan, opcionesDeFila, agruparPorFecha, aprobarMateria, desaprobarMateria, avisoDesbloqueo, repintar, estado, computeStatus, nombrePorCodigo, subIdDe: code => _SUBID_ALL[code] || null, evalReqCursar, evalCorrelativasRendir };
+  return { open, setEstado, setFiltroAnio, setFiltroEstado, setSearch, ensureCarrera, materiasDelPlan, opcionesDeFila, agruparPorFecha, aprobarMateria, desaprobarMateria, avisoDesbloqueo, repintar, estado, computeStatus, puedeLibre, nombrePorCodigo, subIdDe: code => _SUBID_ALL[code] || null, evalReqCursar, evalCorrelativasRendir };
 })();
 window.Correlativas = Correlativas;
