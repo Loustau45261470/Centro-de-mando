@@ -186,11 +186,14 @@ test('convertir un gasto ya cargado: sin cambio neto en la cuenta', async ({ cmP
   expect((await cmPage.evaluate((m) => comprometidoDelMes(m), MK(1))).gasto).toBe(30000);
 });
 
-test('no se ofrece repartir un gasto pendiente, en dólares o sin cuenta', async ({ cmPage }) => {
+test('no se ofrece repartir un gasto pendiente o en dólares; sin cuenta sí', async ({ cmPage }) => {
   await preparar(cmPage);
   await cmPage.click('#activity-card button:has-text("+ Movimiento")');
   await cmPage.selectOption('#txnType', 'expense');
-  await expect(cmPage.locator('#txnRepRow')).toBeHidden();   // sin cuenta
+  await cmPage.selectOption('#txnAccount', '');
+  await expect(cmPage.locator('#txnRepRow')).toBeVisible();   // sin cuenta también se reparte
+  await cmPage.selectOption('#txnAccount', 'usd');
+  await expect(cmPage.locator('#txnRepRow')).toBeHidden();    // cuenta en dólares, no
   await cmPage.selectOption('#txnAccount', 'uala');
   await expect(cmPage.locator('#txnRepRow')).toBeVisible();
   await cmPage.selectOption('#txnCurrency', 'USD');
@@ -198,6 +201,50 @@ test('no se ofrece repartir un gasto pendiente, en dólares o sin cuenta', async
   await cmPage.selectOption('#txnCurrency', 'ARS');
   await cmPage.selectOption('#txnType', 'income');
   await expect(cmPage.locator('#txnRepRow')).toBeHidden();
+});
+
+test('reparto sin cuenta: cuenta para el balance de cada mes y no mueve ningún saldo; borrarlo tampoco', async ({ cmPage, consoleErrors }) => {
+  await preparar(cmPage);
+  await cmPage.click('#activity-card button:has-text("+ Movimiento")');
+  await cmPage.selectOption('#txnType', 'expense');
+  await cmPage.fill('#txnName', 'Curso');
+  await cmPage.fill('#txnAmount', '60000');
+  await cmPage.selectOption('#txnAccount', '');
+  await repartir(cmPage, { desde: 'cur', meses: 3 });
+  await expect(cmPage.locator('#txnRepPrev')).toContainText('Sin cuenta: no mueve ningún saldo');
+  await cmPage.click('#txnSaveBtn');
+  await expect(cmPage.locator('#modal-add-txn')).not.toHaveClass(/open/);
+  expect(await saldo(cmPage)).toBe(1000000);
+  expect((await repartos(cmPage))[0]).toMatchObject({ name: 'Curso', amount: 60000, accountId: '', meses: 3 });
+  const ps = await partes(cmPage);
+  expect(ps).toHaveLength(1);
+  expect(ps[0]).toMatchObject({ amount: 20000, accountId: null });
+  expect((await cmPage.evaluate((m) => comprometidoDelMes(m), MK(1))).gasto).toBe(20000);
+  const id = (await repartos(cmPage))[0].id;
+  cmPage.once('dialog', (d) => { expect(d.message()).not.toContain('Se devuelven'); d.accept(); });
+  await cmPage.evaluate((i) => deleteReparto(i), id);
+  expect(await saldo(cmPage)).toBe(1000000);
+  expect(await repartos(cmPage)).toHaveLength(0);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('gasto en un mes futuro sin cuenta: se registra pendiente y al llegar el mes cuenta sin tocar saldos', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await cmPage.evaluate((m) => { txnActiveMonth = m; renderFinanzasTab(); }, MK(1));
+  await cmPage.click('#activity-card button:has-text("+ Movimiento")');
+  await cmPage.selectOption('#txnType', 'expense');
+  await cmPage.fill('#txnName', 'Mouthtape');
+  await cmPage.fill('#txnAmount', '30000');
+  await cmPage.selectOption('#txnAccount', '');
+  await cmPage.click('#txnSaveBtn');
+  await expect(cmPage.locator('#modal-add-txn')).not.toHaveClass(/open/);
+  const t = await cmPage.evaluate(() => S.transactions.find((x) => x.name === 'Mouthtape'));
+  expect(t).toMatchObject({ amount: 30000, pending: true });
+  expect(t.date.startsWith(await cmPage.evaluate(() => txnActiveMonth))).toBe(true);
+  expect(await saldo(cmPage)).toBe(1000000);
+  await cmPage.evaluate((d) => { window.getActiveDate = () => d; applyPendingScheduledExpenses(); }, t.date);
+  expect(await cmPage.evaluate(() => S.transactions.find((x) => x.name === 'Mouthtape').pending)).toBe(false);
+  expect(await saldo(cmPage)).toBe(1000000);
 });
 
 test('centavos exactos: 100,01 en 3 meses suma 100,01 y el resto va a la primera parte', async ({ cmPage }) => {

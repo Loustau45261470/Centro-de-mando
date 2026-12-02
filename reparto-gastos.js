@@ -134,7 +134,7 @@ function _repError(cfg) {
   if (cfg.name.length > 80) return 'La descripción puede tener hasta 80 caracteres.';
   if (!(cfg.amount > 0)) return 'El monto tiene que ser mayor a 0.';
   if (!_ccTwoDecimals(cfg.amount)) return 'El monto puede tener como máximo 2 decimales.';
-  if (!_repAccount(cfg.accountId)) return 'Elegí una cuenta en pesos: de ahí sale la plata.';
+  if (cfg.accountId && !_repAccount(cfg.accountId)) return 'Elegí una cuenta en pesos o ninguna.';   // sin cuenta: cuenta para el balance y no mueve saldos
   if (!Number.isInteger(cfg.meses) || cfg.meses < 1 || cfg.meses > REP_MAX_MESES) return `La cantidad de meses va de 1 a ${REP_MAX_MESES}.`;
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cfg.desde || '')) return 'Elegí desde qué mes cuenta.';
   if (cfg.desde < cfg.date.slice(0, 7)) return 'El gasto no puede empezar a contar antes del mes de la compra.';
@@ -147,7 +147,7 @@ function _repCreate(cfg) {
   const r = { id: cfg.id || uid(), date: cfg.date, name: cfg.name, amount: cfg.amount, currency: 'ARS', accountId: cfg.accountId, category: cfg.category || '', desde: cfg.desde, meses: cfg.meses };
   S.repartos.push(r);
   const acc = _repAccount(r.accountId);
-  acc.balance = _ccRound(acc.balance - r.amount);
+  if (acc) acc.balance = _ccRound(acc.balance - r.amount);   // sin cuenta no se debita nada
   materializeRepartos();
   snapshotNW();
   return r;
@@ -180,7 +180,7 @@ function _repDone() { snapshotNW(); saveState(); renderFinanzasTab(); }
 function deleteReparto(id) {
   const r = (S.repartos || []).find(x => x && x.id === id);
   if (!r) return;
-  if (!confirm(`¿Borrar el reparto "${r.name}"? Se devuelven ${_ccPesos(r.amount)} a la cuenta y se quitan sus partes.`)) return;
+  if (!confirm(`¿Borrar el reparto "${r.name}"? ${r.accountId ? `Se devuelven ${_ccPesos(r.amount)} a la cuenta y se quitan` : 'Se quitan'} sus partes.`)) return;
   const snap = _repRemove(id);
   closeModal('modal-reparto');
   _repDone();
@@ -227,7 +227,7 @@ function _repEligible(p) {
     const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     if ((txnActiveMonth || curMK) !== curMK) return false;   // en un mes futuro el gasto queda pendiente
   } else if (!_repEditOk || v('editTxnType') !== 'expense') return false;
-  return v(cfg.cur) === 'ARS' && !!_repAccount(v(cfg.acc));
+  return v(cfg.cur) === 'ARS' && (!v(cfg.acc) || !!_repAccount(v(cfg.acc)));   // sin cuenta también se puede repartir
 }
 let _repEditOk = false;   // el gasto que se abrió en "Editar movimiento" se puede convertir (no pendiente, sin reintegro…)
 
@@ -259,7 +259,7 @@ function _repPreviewText(p) {
   const lista = meses ? (meses.length > 1 ? `${meses.slice(0, -1).join(', ')} y ${meses[meses.length - 1]}` : meses[0])
     : `${sched.length} meses, de ${_repMonthShort(sched[0].month)} a ${_repMonthShort(sched[sched.length - 1].month)}`;
   const monto = iguales ? `${_ccPesos(sched[0].amount)} por mes` : `${_ccPesos(sched[0].amount)} el primero y ${_ccPesos(sched[sched.length - 1].amount)} los demás`;
-  return `${cfg.verb} ${acc ? acc.name : 'la cuenta'} ${_ccPesos(r.amount)} · ${sched.length === 1 ? `cuenta ${_ccPesos(r.amount)} en ${lista}` : `cuenta ${monto} en ${lista}`}`;
+  return `${acc ? `${cfg.verb} ${acc.name} ${_ccPesos(r.amount)}` : 'Sin cuenta: no mueve ningún saldo'} · ${sched.length === 1 ? `cuenta ${_ccPesos(r.amount)} en ${lista}` : `cuenta ${monto} en ${lista}`}`;
 }
 
 function repUiSync(p) {
@@ -303,8 +303,8 @@ function repUiOpenEdit(txn) {
   repUiMount();
   repUiReset('editRep');
   _repBase.editRep = txn.date ? txn.date.slice(0, 7) : getActiveDate().slice(0, 7);
-  _repEditOk = txn.type === 'expense' && txn.currency === 'ARS' && !!txn.accountId && !txn.pending && !txn.refund && !txn.repartoId
-    && !txn.cardChargeId && !txn.refundOf && !!_repAccount(txn.accountId);
+  _repEditOk = txn.type === 'expense' && txn.currency === 'ARS' && !txn.pending && !txn.refund && !txn.repartoId
+    && !txn.cardChargeId && !txn.refundOf && (!txn.accountId || !!_repAccount(txn.accountId));
   repUiSync('editRep');
 }
 
@@ -337,7 +337,7 @@ function openReparto(id) {
   _repById('repEdName').value = r.name;
   _repById('repEdAmount').value = r.amount;
   const sel = _repById('repEdAccount');
-  sel.innerHTML = _ccAccountOptions(r.accountId, '— Elegí una cuenta —');
+  sel.innerHTML = _ccAccountOptions(r.accountId, '— Ninguna —');
   fillTxnCategorySelect('repEdCategory', r.category || '');
   _repById('repEdDesde').value = 'pick';
   _repById('repEdMes').value = r.desde;

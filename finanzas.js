@@ -4886,10 +4886,7 @@ function saveEditTxn() {
   const origMonth = txn.date ? txn.date.slice(0,7) : null;
   const newMonth = monthEl ? (monthEl.value || origMonth) : origMonth;
   const willBePending = !!(monthEl && origMonth && newMonth !== origMonth && newType === 'expense');
-  if (willBePending && !newAccountId) {
-    showToast('Un gasto programado necesita una cuenta asociada');
-    return;
-  }
+  // Sin cuenta también se puede programar: al llegar el mes cuenta para el balance y no mueve ningún saldo.
 
   // Reverse original account impact — solo si ya estaba aplicado (un movimiento "pending"
   // nunca llegó a debitar la cuenta, así que no hay nada que revertir).
@@ -4993,7 +4990,7 @@ function addTransaction(forcedDate) {
   const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
   const targetMonth = txnActiveMonth || curMK;
   const pending = !forcedDate && type === 'expense' && targetMonth !== curMK;
-  if (pending && !accountId) { showToast('Un gasto programado necesita una cuenta asociada'); return; }
+  // Sin cuenta también se puede programar: cuando llega el mes cuenta para el balance y no mueve ningún saldo (applyPendingScheduledExpenses).
   const date = forcedDate || (targetMonth !== curMK ? `${targetMonth}-01` : getActiveDate());
 
   if (!pending && accountId) {
