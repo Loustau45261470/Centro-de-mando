@@ -162,7 +162,7 @@ function renderFinanzasTab(opts) {
   _finParte('wishList', renderWishlist, dif);
   _finParte('wishTop5Body', renderWishTop5, dif);
   _finParte('fundsList', renderPurchaseFunds, dif);
-  _finParte('activityList', renderActivity, dif);
+  renderActivity();   // no se difiere: además de la lista (overlay) pinta lo visible de la tarjeta Actividad (resumen, gráfico, botón)
   renderFinObjectives();
   _finParte('budgetBody', renderBudget, dif);
   _finParte('budgetSummaryBody', renderBudgetSummary, dif);

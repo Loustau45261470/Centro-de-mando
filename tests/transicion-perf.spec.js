@@ -67,7 +67,7 @@ test.describe('cambio de sección sin re-render innecesario', () => {
     await irA(page, 'finanzas');
     const r = await page.evaluate(() => ({ n: { ...window.__n }, oculto: !document.getElementById('activityList').getClientRects().length }));
     expect(r.oculto, 'el historial vive en un overlay cerrado').toBe(true);
-    expect(r.n).toEqual({ act: 0, cred: 1 });
+    expect(r.n).toEqual({ act: 1, cred: 1 });   // Actividad se dibuja siempre: también pinta lo visible de su tarjeta
     // cualquier otro llamado (guardar, sync) dibuja todo en el acto
     await page.evaluate(() => { window.__n = { act: 0, cred: 0 }; renderFinanzasTab(); });
     expect(await page.evaluate(() => window.__n)).toEqual({ act: 1, cred: 1 });
