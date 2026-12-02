@@ -134,10 +134,12 @@ for (const destino of ['cuenta', 'favor']) {
     page.once('dialog', (x) => x.accept());   // la casilla confirma con el total del resumen (plata-ola2.spec.js)
     await page.evaluate((i) => CMCuotas.toggle(i), c.id);
     expect(await saldo(page)).toBe(970000);
-    // Editar o pasar a otra tarjeta: bloqueado, sin la frase vieja.
+    // Editar: se abre con lo de la tarjeta bloqueado (balance-vs-credito.spec.js); la tarjeta no se puede cambiar.
     await page.evaluate((i) => openEditCardCharge(i), c.id);
-    await expect(page.locator('#toast')).toContainText('no se puede editar ni pasar a otra tarjeta');
-    await expect(page.locator('#toast')).not.toContainText('cargarla de nuevo');
+    await expect(page.locator('#modal-add-txn')).toHaveClass(/open/);
+    await expect(page.locator('#txnCardLock')).toContainText('Ya pagaste 1 cuota de esta compra');
+    await expect(page.locator('#txnAccount')).toBeDisabled();
+    await page.evaluate(() => closeModal('modal-add-txn'));
     await abrirTarjetas(page, 'compras');
     await page.locator('.cc-chg', { hasText: 'Zapatillas' }).locator('button[aria-label="Borrar compra"]').click();
     const v = page.locator('#modal-cc-borrar');

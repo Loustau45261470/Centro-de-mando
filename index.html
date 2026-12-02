@@ -1721,6 +1721,8 @@
   <div class="modal">
     <div class="modal-handle"></div>
     <div class="modal-title" id="txnModalTitle">Registrar movimiento</div>
+    <!-- Con una tarjeta como medio de pago el formulario se ve en dos bloques: Balance (cuándo y cómo cuenta el gasto) y Tarjeta -->
+    <div class="cc-pv-title txn-blk-t" id="txnBlkBal" style="display:none">Balance</div>
     <div class="field"><label>Descripción</label><input class="inp" id="txnName" placeholder="Ej: Salario, Comida…"></div>
     <div class="field"><label>Tipo</label>
       <select class="inp" id="txnType" onchange="onTxnTypeChange()"><option value="income">Ingreso 💚</option><option value="expense" selected>Gasto 🔴</option></select>
@@ -1731,6 +1733,12 @@
         <option value="">— Sin categoría —</option>
       </select>
     </div>
+    <div class="field" id="ccChMonthsRow" style="display:none"><label for="ccChMonths">Para cuántos meses rinde</label><input class="inp" type="number" step="1" min="1" id="ccChMonths" oninput="updateCardChargePreview()"></div>
+    <div class="field" id="ccChFromRow" style="display:none"><label for="ccChFrom">Desde qué mes cuenta el gasto</label>
+      <div class="rep-desde"><select class="inp" id="ccChFrom" onchange="onCcFromChange()"><option value="cur">Este mes</option><option value="next">Mes siguiente</option><option value="pick">Elegir mes…</option></select>
+      <input class="inp" type="month" id="ccChFromMes" style="display:none" oninput="updateCardChargePreview()" aria-label="Mes desde el que cuenta el gasto"></div></div>
+    <div class="cc-pv-title txn-blk-t" id="txnBlkCard" style="display:none">Tarjeta</div>
+    <div class="cc-hint txn-lock" id="txnCardLock" role="status" style="display:none"></div>
     <div class="input-row">
       <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="number" step="0.01" id="txnAmount" placeholder="0.00" oninput="onTxnAmountInput()"></div>
       <div class="field" id="txnCurrencyRow" style="width:90px"><label>Moneda</label>
@@ -1773,10 +1781,6 @@
       <div class="field cc-z-row" id="ccChZRow" style="display:none">
         <label class="cc-z-opt" for="ccChZ"><span>Plan Z (el total se paga en partes, sin interés)</span><input type="checkbox" id="ccChZ" onchange="onCardChargeZChange()"></label>
       </div>
-      <div class="field" id="ccChMonthsRow"><label for="ccChMonths">Para cuántos meses rinde</label><input class="inp" type="number" step="1" min="1" id="ccChMonths" oninput="updateCardChargePreview()"></div>
-      <div class="field" id="ccChFromRow"><label for="ccChFrom">Desde qué mes cuenta el gasto</label>
-        <div class="rep-desde"><select class="inp" id="ccChFrom" onchange="onCcFromChange()"><option value="cur">Este mes</option><option value="next">Mes siguiente</option><option value="pick">Elegir mes…</option></select>
-        <input class="inp" type="month" id="ccChFromMes" style="display:none" oninput="updateCardChargePreview()" aria-label="Mes desde el que cuenta el gasto"></div></div>
       <div class="field" id="ccChToAccRow"><label for="ccChToAcc">Cuenta donde entra la plata</label><select class="inp" id="ccChToAcc" onchange="updateCardChargePreview()"></select></div>
       <!-- La cubre otra persona: la compra ocupa la tarjeta pero no es gasto; lo que esa persona debe queda como saldo a cobrar -->
       <div class="field cc-cover" id="ccCoverRow">

@@ -6,7 +6,7 @@
 const { test, expect } = require('./support/fixtures');
 const { abrirTarjetas, cerrarTarjetas, abrirCompraDesdeMovimientos, llenarCompra, guardarCompra } = require('./support/tarjetas-ui');
 
-const PAGADA = 'Esta compra ya tiene cuotas pagadas: no se puede editar ni pasar a otra tarjeta.';
+const PAGADA = 'Ya pagaste 1 cuota de esta compra';
 const HOY = '2026-10-27';
 
 async function preparar(page, hoy = HOY) {
@@ -97,7 +97,9 @@ test('2) precarga completa de una diferida con descuento; guardar sin tocar nada
   await expect(cmPage.locator('#txnAccount')).toHaveValue('card:nar');
   await expect(cmPage.locator('#ccChDate')).toHaveValue('2026-10-20');
   await expect(cmPage.locator('#txnAmount')).toHaveValue('90000');   // el total, no el final
-  await expect(cmPage.locator('#ccChMode')).toHaveValue('deferred');
+  // Al editar, la modalidad muestra solo cómo se paga ("En cuotas"); el uso diferido se ve en el bloque Balance (balance-vs-credito.spec.js).
+  await expect(cmPage.locator('#ccChMode')).toHaveValue('nowInst');
+  await expect(cmPage.locator('#ccChMonthsRow')).toBeVisible();
   await expect(cmPage.locator('#ccChInst')).toHaveValue('3');
   await expect(cmPage.locator('#ccChMonths')).toHaveValue('5');
   await expect(cmPage.locator('#txnCategory')).toHaveValue(cat);
@@ -139,7 +141,8 @@ test('3) plata de un tercero: editar revierte el saldo viejo y aplica el nuevo; 
   expect((await gastosTarjeta(cmPage)).map((t) => t.id)).toEqual([`cc:${orig.id}:2026-10`]);
 });
 
-test('4) con una cuota ya pagada no se edita: aviso visible, el formulario no se abre y nada cambia', async ({ cmPage }) => {
+// Antes una compra con cuotas pagadas no se abría; ahora se abre con lo de la tarjeta bloqueado (balance-vs-credito.spec.js).
+test('4) con una cuota ya pagada se abre con lo de la tarjeta bloqueado y el motivo; cancelar no cambia nada', async ({ cmPage }) => {
   await preparar(cmPage, '2026-10-15');
   await cargar(cmPage, { monto: 5000, nombre: 'Ya pagada', fecha: '2026-10-15' });
   await irA(cmPage, '2026-11-10');
@@ -150,15 +153,18 @@ test('4) con una cuota ya pagada no se edita: aviso visible, el formulario no se
   // Desde el lápiz del movimiento.
   await cmPage.evaluate(() => { txnActiveMonth = '2026-10'; renderActivity(); });
   await cmPage.locator('#activityList .activity-row', { hasText: 'Ya pagada' }).locator('button[title="Editar"]').dispatchEvent('click');
-  await expect(cmPage.locator('#toast')).toContainText(PAGADA);
-  await expect(cmPage.locator('#toast')).toHaveClass(/show/);
+  await expect(modalAlta(cmPage)).toHaveClass(/open/);
+  await expect(cmPage.locator('#txnCardLock')).toContainText(PAGADA);
+  await expect(cmPage.locator('#txnAmount')).toBeDisabled();
+  await cmPage.click('#modal-add-txn .btn-ghost:has-text("Cancelar")');
   await expect(modalAlta(cmPage)).not.toHaveClass(/open/);
 
   // Desde Tarjetas → Compras.
-  await cmPage.evaluate(() => document.getElementById('toast').classList.remove('show'));
   await abrirTarjetas(cmPage, 'compras');
   await cmPage.locator('.cc-chg button[aria-label="Editar compra"]').click();
-  await expect(cmPage.locator('#toast')).toContainText(PAGADA);
+  await expect(modalAlta(cmPage)).toHaveClass(/open/);
+  await expect(cmPage.locator('#txnCardLock')).toContainText(PAGADA);
+  await cmPage.click('#modal-add-txn .btn-ghost:has-text("Cancelar")');
   await expect(modalAlta(cmPage)).not.toHaveClass(/open/);
   expect(await cmPage.evaluate(() => JSON.stringify({ t: S.transactions, a: S.accounts, c: S.cardCharges, p: S.cardPayments }))).toBe(antes);
   expect((await cargos(cmPage))[0].id).toBe(orig.id);

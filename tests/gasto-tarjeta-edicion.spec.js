@@ -194,10 +194,13 @@ test.describe('390px', () => {
     const g = (await gastosTarjeta(cmPage))[0];
     await cmPage.evaluate(() => { txnActiveMonth = '2026-10'; renderActivity(); openHistorialOverlay(); });
     await expect(cmPage.locator('#activityList .disc-tag')).toBeVisible();
-    // Con una cuota ya pagada la compra no se edita y el aviso se ve (también en pantalla angosta).
+    // Con una cuota ya pagada la compra se abre con lo de la tarjeta bloqueado y el motivo a la vista (balance-vs-credito.spec.js),
+    // también en pantalla angosta.
     await irA(cmPage, '2026-11-10');
     await cmPage.evaluate((id) => openEditTxn(id), g.id);
-    await expect(cmPage.locator('#toast')).toContainText('Esta compra ya tiene cuotas pagadas: no se puede editar.');
+    await expect(cmPage.locator('#modal-add-txn')).toHaveClass(/open/);
+    await expect(cmPage.locator('#txnCardLock')).toContainText('Ya pagaste 1 cuota de esta compra');
+    await expect(cmPage.locator('#txnAmount')).toBeDisabled();
     const pg = await cmPage.evaluate(() => ({ sw: document.body.scrollWidth, cw: document.documentElement.clientWidth }));
     expect(pg.sw).toBeLessThanOrEqual(pg.cw + 1);
     expect(consoleErrors).toEqual([]);

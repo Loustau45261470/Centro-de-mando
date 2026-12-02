@@ -1439,6 +1439,7 @@ function onTxnPaymentChange() {
   else { document.getElementById('txnCategoryRow').style.display = ''; _coverSyncUi(); }
   syncTxnDiscount();
   updateTxnMonthNotice();
+  _ccBalanceRowsSync();
 }
 
 // ── Descuento porcentual (solo gastos reales, no "plata de un tercero") ──
@@ -1712,8 +1713,20 @@ function _refundTagHtml(rec) {
 // Etiquetas del monto de un gasto en Movimientos: descuento o reintegro (el de una compra con tarjeta sale del cargo).
 function _actTagsHtml(t) {
   if (t.type !== 'expense') return '';
-  if (t.cardChargeId) { const ch = (S.cardCharges || []).find(c => c.id === t.cardChargeId); return _discTagHtml(ch, true) + _refundTagHtml(ch); }
+  if (t.cardChargeId) { const ch = (S.cardCharges || []).find(c => c.id === t.cardChargeId); return _discTagHtml(ch, true) + _refundTagHtml(ch) + _ccCuentaTagHtml(ch); }
   return _discTagHtml(t) + _refundTagHtml(t);
+}
+// Etiqueta chica «cuenta dic–feb» (o «cuenta en ene»): el gasto de una compra con tarjeta se reparte en varios meses o empieza en
+// un mes distinto al de la compra. Mismo chip que el del reintegro.
+const _CC_MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function _ccCuentaTagHtml(ch) {
+  if (!ch || ch.cover || ch.mode === 'advance' || !window.CMTarjetas) return '';
+  const meses = CMTarjetas.expenseSchedule(ch).map(e => e.month);
+  if (!meses.length || (meses.length === 1 && meses[0] === String(ch.date).slice(0, 7))) return '';
+  const m = mk => _CC_MES3[+mk.slice(5, 7) - 1], a = meses[0], b = meses[meses.length - 1];
+  const txt = meses.length === 1 ? `cuenta en ${m(a)}` : `cuenta ${m(a)}–${m(b)}`;
+  const label = meses.length === 1 ? `El gasto de esta compra cuenta en ${_ccMonthLabel(a)}` : `El gasto de esta compra se reparte de ${_ccMonthLabel(a)} a ${_ccMonthLabel(b)}`;
+  return `<span class="disc-tag disc-tag-refund" role="img" aria-label="${label}" title="${label}">${txt}</span>`;
 }
 // Etiqueta chica "−20%" junto al monto final (movimientos y compras con tarjeta que tienen descuento).
 // compra=true: el rec es el cargo de un gasto de tarjeta (puede ser en cuotas): el texto habla de la compra completa.
@@ -1760,11 +1773,10 @@ function onCardChargeModeChange() {
   const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
   show('ccChInstRow', mode !== 'now1');
   _ccZSync();
-  show('ccChMonthsRow', mode === 'deferred');
-  show('ccChFromRow', mode === 'deferred');
   show('ccChToAccRow', mode === 'advance');
   show('txnCategoryRow', mode !== 'advance');
-  document.getElementById('ccChModeHint').textContent = _CC_MODE_HINTS[mode] || '';
+  document.getElementById('ccChModeHint').textContent = _txnEditChargeId && mode !== 'advance'
+    ? 'Cómo se paga con la tarjeta. Cuándo cuenta el gasto se elige arriba, en Balance.' : (_CC_MODE_HINTS[mode] || '');
   if (mode === 'advance') document.getElementById('ccChCover').checked = false;   // "plata de un tercero" y "la cubre otra persona" no se combinan
   _coverSyncUi();
   syncTxnDiscount();   // "plata de un tercero" no es gasto: sin descuento
@@ -1784,13 +1796,22 @@ function _ccReadCharge() {
     installments: mode === 'now1' ? 1 : Number(v('ccChInst')),
     category: mode === 'advance' ? '' : v('txnCategory'), name: v('txnName').trim(),
   };
-  if (mode === 'deferred') {
-    ch.consumeMonths = Number(v('ccChMonths'));
+  // Al editar, el bloque Balance vale para toda compra que es gasto: si el gasto no cuenta entero en el mes de la compra, la
+  // compra se guarda como "uso diferido" con las mismas cuotas (de 1 pago, 1 cuota), así la tarjeta queda exactamente igual.
+  const editBal = !!_txnEditChargeId && mode !== 'advance' && !_coverOn();
+  if (mode === 'deferred' || editBal) {
+    const months = Number(v('ccChMonths'));
     // Mes en que arranca el gasto (opcional): sin él cuenta desde el mes de la compra, como siempre.
     const base = String(ch.date).slice(0, 7), from = v('ccChFrom');
     const cf = from === 'next' && /^\d{4}-\d{2}$/.test(base) ? _repAddMonths(base, 1) : from === 'pick' ? v('ccChFromMes') : '';
-    if (from === 'pick' && !cf) ch.consumeFrom = 'invalid';
-    else if (cf && cf !== base) ch.consumeFrom = cf;
+    const desde = from === 'pick' && !cf ? 'invalid' : cf && cf !== base ? cf : undefined;
+    if (editBal && months === 1 && desde === undefined) {
+      if (mode === 'deferred') ch.mode = ch.installments > 1 ? 'nowInst' : 'now1';   // todo en el mes de la compra
+    } else {
+      ch.mode = 'deferred';
+      ch.consumeMonths = months;
+      if (desde !== undefined) ch.consumeFrom = desde;
+    }
   }
   if (document.getElementById('ccChZ').checked && document.getElementById('ccChZRow').style.display !== 'none') ch.z = true;
   if (mode === 'advance') ch.toAccountId = v('ccChToAcc');
@@ -1816,8 +1837,24 @@ function _ccChargeError(ch) {
   return null;
 }
 
+// Bloques del formulario con una tarjeta como medio de pago: «Balance» (descripción, categoría y cuándo cuenta el gasto) y
+// «Tarjeta» (monto, tarjeta, fecha, cuotas, descuento o reintegro, cubierta). En el alta, en cuántos meses y desde cuándo cuenta
+// el gasto aparecen solo con "uso diferido", como siempre. Al editar aparecen en toda compra que es gasto (no en la de un tercero
+// ni en la que cubre otra persona): así se cambia cuándo entra en el balance sin tocar nada de la tarjeta.
+function _ccBalanceRowsSync() {
+  const g = (id) => document.getElementById(id);
+  const card = !!_txnPayCardId(), mode = g('ccChMode').value;
+  const on = card && (_txnEditChargeId ? mode !== 'advance' && !_coverOn() : mode === 'deferred');
+  g('ccChMonthsRow').style.display = on ? '' : 'none';
+  g('ccChFromRow').style.display = on ? '' : 'none';
+  g('txnBlkBal').style.display = card ? '' : 'none';
+  g('txnBlkCard').style.display = card ? '' : 'none';
+  _ccLockApply();
+}
+
 function updateCardChargePreview() {
   const el = document.getElementById('ccChPreview');
+  if (el && document.getElementById('txnBlkBal')) _ccBalanceRowsSync();
   if (!el || !_txnPayCardId()) return;
   _coverAutoSync();   // antes de leer: deja la fila única con el mes y el total actuales
   const ch = _ccReadCharge();
@@ -1989,9 +2026,36 @@ function _ccPlanDevolucion(ch, lib) {
 // (cada vez que se abre el formulario) y, con un observador, apenas el modal se cierra por cualquier vía.
 let _txnEditChargeId = null;
 let _txnEditObserver = null;
-const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas: no se puede editar ni pasar a otra tarjeta. Si está mal, borrala: te pregunta si esa plata vuelve a tu cuenta o queda a favor en la tarjeta.';
-// Cambios que mueven plata (tarjeta, monto, fecha, cuotas): con algo ya pagado de la compra no se permiten.
-const _ccMuevePlata = (a, b) => a.cardId !== b.cardId || a.amount !== b.amount || a.date !== b.date || a.mode !== b.mode || (a.installments || 1) !== (b.installments || 1);
+const _CC_PAID_EDIT_MSG = 'Esta compra ya tiene cuotas pagadas: lo de la tarjeta (tarjeta, monto, fecha, cuotas, descuento) no se puede cambiar; lo de Balance sí. Si está mal, borrala: te pregunta si esa plata vuelve a tu cuenta o queda a favor en la tarjeta.';
+// Lo de la compra que es de la tarjeta (bloque «Tarjeta»): tarjeta, monto, fecha, cantidad de cuotas, Plan Z, descuento, reintegro,
+// plata de un tercero y quién la cubre. El modo now1/nowInst/deferred no: con las mismas cuotas, solo dice cuándo cuenta el gasto.
+function _ccLadoTarjeta(c) {
+  const r = c.refund, cv = c.cover;
+  return JSON.stringify([c.cardId, c.amount, c.date, c.mode === 'advance', c.mode === 'now1' ? 1 : (c.installments || 1), !!c.z,
+    c.discountPct || 0, c.amountOriginal || 0, c.mode === 'advance' ? c.toAccountId || '' : '',
+    r ? [r.pct, r.amount, r.accountId || '', r.cardId || ''] : null,
+    cv ? [cv.who || '', (cv.periods || []).map(p => [p.month, p.amount])] : null]);
+}
+// Cambios que mueven plata (todo lo de la tarjeta): con algo ya pagado de la compra no se permiten.
+const _ccMuevePlata = (a, b) => _ccLadoTarjeta(a) !== _ccLadoTarjeta(b);
+// Compra con cuotas ya pagadas (o plata ya pagada que la cubre): al editarla, el bloque «Tarjeta» queda bloqueado.
+let _txnCardLock = '';   // texto del motivo, o '' sin bloqueo
+const _TXN_CARD_LOCK_IDS = ['txnAccount', 'txnAmount', 'ccChDate', 'ccChMode', 'ccChInst', 'ccChZ', 'ccChToAcc', 'ccChCover', 'ccCoverWho', 'txnRefundAcc'];
+function _ccLockApply() {
+  const on = !!_txnCardLock && !!_txnEditChargeId, note = document.getElementById('txnCardLock');
+  if (!note) return;
+  _TXN_CARD_LOCK_IDS.forEach(id => { const el = document.getElementById(id); if (el && on) el.disabled = true; });
+  document.querySelectorAll('#txnDiscount button, #txnDiscKind button, #ccCoverBox input, #ccCoverBox button').forEach(b => { if (on) b.disabled = true; });
+  note.textContent = on ? _txnCardLock : '';
+  note.style.display = on ? '' : 'none';
+}
+function _ccLockOff() {
+  _txnCardLock = '';
+  _TXN_CARD_LOCK_IDS.forEach(id => { const el = document.getElementById(id); if (el && id !== 'ccChCover') el.disabled = false; });
+  document.querySelectorAll('#txnDiscount button, #txnDiscKind button, #ccCoverBox input, #ccCoverBox button').forEach(b => { b.disabled = false; });
+  if (typeof _coverSyncUi === 'function') _coverSyncUi();   // la casilla de "la cubre otra persona" tiene su propia regla
+  _ccLockApply();
+}
 function _setTxnEditMode(id) {
   _txnEditChargeId = id || null;
   const g = (i) => document.getElementById(i);
@@ -1999,6 +2063,15 @@ function _setTxnEditMode(id) {
   g('txnSaveBtn').textContent = id ? 'Guardar cambios' : 'Registrar';
   g('txnDeleteChargeBtn').style.display = id ? '' : 'none';
   g('txnType').disabled = !!id;   // una compra con tarjeta es siempre un gasto
+  // Al editar, la modalidad dice solo cómo se paga (1 pago o en cuotas); cuándo cuenta el gasto va en el bloque Balance.
+  const lbl = { now1: ['Consumo inmediato, 1 pago', '1 pago'], nowInst: ['En cuotas, uso inmediato', 'En cuotas'] };
+  [...g('ccChMode').options].forEach(o => {
+    if (lbl[o.value]) o.textContent = lbl[o.value][id ? 1 : 0];
+    if (o.value === 'deferred') { o.hidden = !!id; o.disabled = !!id; }
+  });
+  const cur = [...g('ccChFrom').options].find(o => o.value === 'cur');
+  if (cur) cur.textContent = id ? 'El mes de la compra' : 'Este mes';
+  if (!id) _ccLockOff();
 }
 function _watchTxnModalClose() {
   if (_txnEditObserver) return;
@@ -2016,7 +2089,6 @@ function _watchTxnModalClose() {
 function openEditCardCharge(id) {
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) return;
-  if (_ccPaidInstallments(ch).length) { showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (_coverCollectedAny(ch)) { showToast(_COVER_EDIT_MSG, 5500); return; }
   if (!(S.cards || []).some(c => c.id === ch.cardId)) { showToast('La tarjeta de esta compra ya no existe. Borrá la compra y cargala de nuevo.', 5500); return; }
   const g = (i) => document.getElementById(i);
@@ -2030,9 +2102,10 @@ function openEditCardCharge(id) {
   g('txnName').value = ch.name || '';
   g('txnAmount').value = ch.discountPct > 0 && ch.amountOriginal > 0 ? ch.amountOriginal : ch.amount;   // con descuento se carga el total
   g('ccChDate').value = ch.date;
-  g('ccChMode').value = ch.mode;
+  // La modalidad muestra solo cómo se paga: "uso diferido" se ve como 1 pago o en cuotas, y su reparto en el bloque Balance.
+  g('ccChMode').value = ch.mode === 'deferred' ? ((ch.installments || 1) > 1 ? 'nowInst' : 'now1') : ch.mode;
   g('ccChInst').value = ch.installments || 3;
-  g('ccChMonths').value = ch.consumeMonths || 3;
+  g('ccChMonths').value = ch.mode === 'deferred' ? (ch.consumeMonths || 1) : 1;
   g('ccChFrom').value = ch.consumeFrom ? 'pick' : 'cur'; g('ccChFromMes').value = ch.consumeFrom || ''; onCcFromChange(true);
   g('ccChZ').checked = !!ch.z;
   g('ccChToAcc').innerHTML = _ccAccountOptions(ch.toAccountId || '', '— Elegí una cuenta —');
@@ -2040,6 +2113,13 @@ function openEditCardCharge(id) {
   onTxnPaymentChange();
   if (ch.refund && ch.refund.pct > 0) { setTxnDiscount(ch.refund.pct); setTxnDiscKind('refund', _refundSelectValue(ch.refund)); }
   else { setTxnDiscount(ch.discountPct > 0 ? ch.discountPct : 0); if (ch.discountPct > 0) setTxnDiscKind('price'); }
+  const pagadas = _ccPaidInstallments(ch).length;
+  if (pagadas || _ccPlataLiberada(ch).total > 0) {
+    _txnCardLock = pagadas
+      ? `Ya pagaste ${pagadas === 1 ? '1 cuota' : `${pagadas} cuotas`} de esta compra: la tarjeta, el monto, la fecha, las cuotas y el descuento quedan como están. Para cambiarlos, deshacé ${pagadas === 1 ? 'ese pago' : 'esos pagos'} en Tarjetas → Pagos. Lo de Balance sí se puede cambiar.`
+      : 'Ya hay pagos que cubren parte de esta compra: la tarjeta, el monto, la fecha, las cuotas y el descuento quedan como están. Lo de Balance sí se puede cambiar.';
+  }
+  _ccBalanceRowsSync();
 }
 
 // Guarda la compra editada (la llama _saveTxnCardCharge con la compra ya leída y validada): reemplaza el cargo
@@ -2048,7 +2128,9 @@ function _saveEditedCardCharge(ch) {
   const idx = (S.cardCharges || []).findIndex(c => c.id === _txnEditChargeId);
   if (idx < 0) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
   const old = S.cardCharges[idx];
-  if (_ccPaidInstallments(old).length || (_ccMuevePlata(old, ch) && _ccPlataLiberada(old).total > 0)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
+  const soloBalance = !_ccMuevePlata(old, ch);
+  if (!soloBalance && (_ccPaidInstallments(old).length || _ccPlataLiberada(old).total > 0)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
+  if (soloBalance) return _ccGuardarSoloBalance(idx, old, ch);
   if (_coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_EDIT_MSG, 5500); return; }
   ch.id = old.id;
   if (ch.mode === 'now1') delete ch.installments;
@@ -2071,6 +2153,23 @@ function _saveEditedCardCharge(ch) {
   const card = S.cards.find(c => c.id === ch.cardId);
   if (cardUsed(card) > card.limit) showToast('Compra actualizada. Ojo: te pasaste del límite de la tarjeta', 5000);
   else showToast('Compra actualizada');
+}
+
+// Guardar cuando solo cambió lo del bloque Balance (descripción, categoría, en cuántos meses y desde cuándo cuenta el gasto):
+// la compra conserva todo lo de la tarjeta y solo se rehacen sus gastos por mes. No toca saldos de cuentas, pagos, reintegro ni
+// lo que debe otra persona: el usado y el calendario de la tarjeta quedan idénticos.
+function _ccGuardarSoloBalance(idx, old, ch) {
+  const nuevo = { ...old, name: ch.name, category: ch.category, mode: ch.mode };
+  delete nuevo.consumeMonths; delete nuevo.consumeFrom;
+  if (ch.mode === 'deferred') { nuevo.consumeMonths = ch.consumeMonths; if (ch.consumeFrom) nuevo.consumeFrom = ch.consumeFrom; }
+  if (nuevo.mode === 'now1') delete nuevo.installments; else nuevo.installments = ch.mode === 'now1' ? 1 : ch.installments;
+  const antes = JSON.stringify(CMTarjetas.expenseSchedule(old)), despues = JSON.stringify(CMTarjetas.expenseSchedule(nuevo));
+  S.cardCharges[idx] = nuevo;
+  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== old.id);
+  closeModal('modal-add-txn');
+  materializeCardExpenses();
+  saveState(); renderFinanzasTab();
+  showToast(antes !== despues ? 'Listo: cambió cuándo cuenta en el balance. La tarjeta queda igual.' : 'Compra actualizada');
 }
 
 // Editar compra con medio de pago "— Ninguna —" o una cuenta: la compra deja la tarjeta (se quitan cuotas, gastos,

@@ -6891,6 +6891,10 @@ input:focus, select:focus, textarea:focus {
 /* Aviso de la red de seguridad: lo que debés en una tarjeta no cuadra (finanzas.js _ccChequeo) */
 .cc-check { margin-top: 8px; padding: 6px 8px; border-left: 2px solid var(--warn); border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, transparent); font-size: var(--fs-12-5); line-height: 1.4; color: var(--ts); overflow-wrap: anywhere; }
 .cc-check > span { color: var(--warn); }
+/* Editar una compra con cuotas pagadas: el bloque «Tarjeta» queda bloqueado y se ve así (finanzas.js _ccLockApply) */
+.txn-blk-t { margin-top: 14px; }
+.txn-lock { margin: 2px 0 10px; color: var(--ts); }
+#modal-add-txn .inp:disabled, #modal-add-txn .txn-disc button:disabled { opacity: .55; cursor: not-allowed; }
 .cc-due-venc b { color: var(--warn); }
 .cc-pays { margin-top: 8px; font-size: var(--fs-13); color: var(--ts); }
 .cc-pays summary { cursor: pointer; color: var(--accent); font-size: var(--fs-12-5); }
