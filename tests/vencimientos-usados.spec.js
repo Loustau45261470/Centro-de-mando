@@ -124,7 +124,7 @@ test.describe('deadlines (avisos)', () => {
     // Solo deuda cargada, sin compras
     expect(tarjetas(CMDeadlines.collect({ cards: [NARANJA], cardDues: DUES3 }, { now, tz: '-03:00' })).map((x) => x[2])).toEqual(['$300.000 a pagar', '$200.000 a pagar', '$100.000 a pagar']);
     // El que ya tiene pago registrado no figura
-    const pagado = { ...NARANJA_ST, cardPayments: [{ key: 'auto:nar:2026-11-10' }] };
+    const pagado = { ...NARANJA_ST, cardPayments: [{ key: 'auto:nar:2026-11-10', cardId: 'nar', date: '2026-11-10', amount: 350000, kind: 'auto' }] };   // con su monto, como lo graba el automático
     expect(tarjetas(CMDeadlines.collect(pagado, { now, tz: '-03:00' })).map((x) => x[0])).toEqual(['2026-12-10', '2027-01-10']);
   });
 
@@ -228,6 +228,10 @@ test.describe('motor', () => {
 
 test('borrar una tarjeta borra también sus vencimientos y avisa en la confirmación', async ({ cmPage }) => {
   await preparar(cmPage, { cards: [NARANJA, MP], dues: [...DUES3, { id: 'cd:mp:2026-11-10', cardId: 'mp', due: '2026-11-10', amount: 1000 }] });
+  // Con deuda no se borra (plata-ola2.spec.js): se deja en $0 y recién ahí se borra.
+  await cmPage.locator('#tj-pane-tarjetas .cc-row[data-card-id="nar"] button[aria-label="Eliminar tarjeta"]').click();
+  await expect(cmPage.locator('#toast')).toContainText('todavía debés');
+  await cmPage.evaluate(() => { const c = S.cards.find((x) => x.id === 'nar'); c.openingUsed = c.openingUsed - cardUsed(c); renderFinanzasTab(); });
   let msg = '';
   cmPage.once('dialog', (d) => { msg = d.message(); d.accept(); });
   await cmPage.locator('#tj-pane-tarjetas .cc-row[data-card-id="nar"] button[aria-label="Eliminar tarjeta"]').click();

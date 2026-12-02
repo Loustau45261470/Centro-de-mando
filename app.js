@@ -3984,6 +3984,7 @@ function openEditAccount(id) {
   document.getElementById('editAccName').value     = acc.name;
   document.getElementById('editAccType').value     = acc.type;
   document.getElementById('editAccBalance').value  = acc.balance;
+  document.getElementById('editAccBalance').dataset.shown = String(acc.balance);   // saveEditAccount solo escribe el saldo si lo cambiaste
   document.getElementById('editAccCurrency').value = acc.currency;
   document.getElementById('editAccIcon').value     = acc.icon || '';
   openModal('modal-edit-account');
@@ -3992,10 +3993,23 @@ function saveEditAccount() {
   const id = document.getElementById('editAccId').value;
   const acc = S.accounts.find(a => a.id === id);
   if (!acc) return;
+  // Saldo: vacío o igual al que se mostró = sin cambio (así no se pisa un pago o movimiento que entró con la ventana abierta).
+  const balEl = document.getElementById('editAccBalance'), raw = String(balEl.value).trim(), shown = Number(balEl.dataset.shown);
+  const cents = n => Math.round(n * 100);
+  let newBalance = null;
+  if (raw !== '') {
+    const n = Number(raw);
+    if (!isFinite(n)) { showToast('Escribí un número en el saldo'); return; }
+    if (!(isFinite(shown) && cents(n) === cents(shown))) {
+      if (isFinite(shown) && cents(+acc.balance || 0) !== cents(shown)
+        && !confirm(`Mientras editabas, el saldo de "${acc.name}" cambió de ${fmtMoney(shown, acc.currency)} a ${fmtMoney(acc.balance, acc.currency)} (entró o salió plata). ¿Igual lo dejamos en ${fmtMoney(n, acc.currency)}?`)) return;
+      newBalance = cents(n) / 100;
+    }
+  }
   const name = document.getElementById('editAccName').value.trim();
   if (name) acc.name = name;
   acc.type     =  document.getElementById('editAccType').value;
-  acc.balance  = +document.getElementById('editAccBalance').value || 0;
+  if (newBalance !== null) acc.balance = newBalance;
   acc.currency =  document.getElementById('editAccCurrency').value;
   acc.icon     =  document.getElementById('editAccIcon').value || '🏦';
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-account');

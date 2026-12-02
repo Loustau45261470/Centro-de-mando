@@ -244,6 +244,12 @@ test('4) pestaña Tarjetas: alta, edición, baja y registrar pago de resumen', a
   expect(await cmPage.evaluate(() => S.accounts.find((a) => a.id === 'uala').balance)).toBe(960000);
   expect(await cmPage.evaluate(() => S.cardPayments.map((p) => [p.cardId === S.cards[0].id, p.amount, p.kind]))).toEqual([[true, 40000, 'manual']]);
 
+  // Con deuda no se borra: dice cuánto falta (plata-ola2.spec.js). En $0 se borra con confirmación.
+  await fila(cmPage, 'Visa').locator('button[aria-label="Eliminar tarjeta"]').click();
+  await expect(cmPage.locator('#toast')).toContainText('todavía debés $60.000');
+  expect(await cmPage.evaluate(() => S.cards.length)).toBe(1);
+  await cmPage.evaluate(() => { S.cards[0].openingUsed = 40000; renderFinanzasTab(); });
+
   // Baja con confirmación
   cmPage.once('dialog', (d) => d.dismiss());
   await fila(cmPage, 'Visa').locator('button[aria-label="Eliminar tarjeta"]').click();

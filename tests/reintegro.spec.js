@@ -147,19 +147,18 @@ test('3) cuenta de reintegro distinta a la sugerida: el ingreso y el saldo van a
   expect(await saldo(cmPage, 'uala')).toBe(BASE_UALA);
 });
 
-test('4) la vista previa dice "Pagás $41.000 · te devuelven $10.250 en Ualá" y las cuotas usan el total', async ({ cmPage }) => {
+test('4) la vista previa dice "En la tarjeta: $41.000 · Te devuelven $10.250 en Ualá" y las cuotas usan el total', async ({ cmPage }) => {
   await preparar(cmPage);
   await abrirCompraDesdeMovimientos(cmPage);
   await llenarCompra(cmPage, { monto: 41000, nombre: 'Zapatillas', fecha: '2026-10-15', modo: 'nowInst', cuotas: 3 });
   await pctChip(cmPage, 25).click();
   await tipo(cmPage, REINTEGRO).click();
-  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/Pagás \$41[.,]?000 · te devuelven \$10[.,]?250 en Ualá/);
+  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/^En la tarjeta: \$41[.,]?000 · Te devuelven \$10[.,]?250 en Ualá$/);
   await expect(cmPage.locator('#ccChPreview')).toContainText('Cuota 1 de 3');
   await expect(cmPage.locator('#ccChPreview')).toContainText(/13[.,]666/);
-  // Con descuento en el precio, el texto de siempre.
+  // Con descuento en el precio: lo que queda en la tarjeta, sin devolución.
   await tipo(cmPage, PRECIO).click();
-  await expect(cmPage.locator('#txnDiscountPreview')).toContainText('pagás');
-  await expect(cmPage.locator('#txnDiscountPreview')).not.toContainText('te devuelven');
+  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/^En la tarjeta: \$30[.,]?750$/);
 });
 
 test('5) gasto común + reintegro: el gasto sale por el total y entra el ingreso ligado con refundOf', async ({ cmPage, consoleErrors }) => {

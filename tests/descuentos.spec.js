@@ -150,7 +150,7 @@ test('4) tarjeta 1 pago de $50.000 el 15-oct con 20%: cargo 40.000, usado +40.00
   await preparar(cmPage);
   const cat = await cmPage.evaluate(() => Object.keys(_liveCatMap())[0]);
   await compraConDescuento(cmPage, { monto: 50000, nombre: 'Compra de prueba', categoria: cat }, 20);
-  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText('Total $50.000 → pagás $40.000 (ahorrás $10.000)');
+  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText('En la tarjeta: $40.000')   // vista previa en una línea (plata-ola2.spec.js);
   await expect(cmPage.locator('#ccChPreview')).toContainText('$40.000');
   await guardarCompra(cmPage);
 
@@ -260,20 +260,20 @@ test('5b) el formulario siempre abre en "Sin descuento" y por defecto no se guar
 });
 
 // 6) Vista previa.
-test('6) vista previa "Total -> pagás (ahorrás)" para cada porcentaje, y con decimales', async ({ cmPage }) => {
+test('6) vista previa "<cuenta>: lo que queda" para cada porcentaje, y con decimales', async ({ cmPage }) => {
   await preparar(cmPage);
   await abrirMovimiento(cmPage, 'expense');
   const pv = cmPage.locator('#txnDiscountPreview');
   await cmPage.fill('#txnAmount', '10000');
   await expect(pv).toHaveText('');
-  for (const [pct, pagas, ahorras] of [[10, '9.000', '1.000'], [15, '8.500', '1.500'], [20, '8.000', '2.000'], [25, '7.500', '2.500'], [50, '5.000', '5.000']]) {
+  for (const [pct, pagas] of [[10, '9.000'], [15, '8.500'], [20, '8.000'], [25, '7.500'], [50, '5.000']]) {
     await elegir(cmPage, pct);
-    await expect(pv).toHaveText(`Total $10.000 → pagás $${pagas} (ahorrás $${ahorras})`);
+    await expect(pv).toHaveText(new RegExp(`^(Sale de .+|Gasto|En la tarjeta): \\$${pagas.replace('.', '\\.')}$`));
   }
   // La vista previa sigue al monto mientras se escribe.
   await cmPage.fill('#txnAmount', '333.33');
   await elegir(cmPage, 15);
-  await expect(pv).toHaveText('Total $333,33 → pagás $283,33 (ahorrás $50)');
+  await expect(pv).toHaveText(/^(Sale de .+|Gasto|En la tarjeta): \$283,33$/);
   await cmPage.fill('#txnAmount', '');
   await expect(pv).toHaveText('Cargá el total para ver cuánto pagás.');
   await elegir(cmPage, 0);
@@ -415,7 +415,7 @@ test('10) doble clic en Registrar no duplica (movimiento y tarjeta); flechas y E
   await chip(cmPage, '25%').focus();
   await cmPage.keyboard.press('Space');
   expect(await elegido(cmPage)).toEqual(['25%']);
-  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText('Total $1.000 → pagás $750 (ahorrás $250)');
+  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/^(Sale de .+|Gasto|En la tarjeta): \$750$/);
 });
 
 test('10b) validaciones: más de 2 decimales con descuento no se guarda; el mínimo 0,01 con 50% queda en 0,01', async ({ cmPage }) => {
@@ -469,7 +469,7 @@ test.describe('390px', () => {
     await cmPage.fill('#txnName', 'Compra con un nombre bastante largo para probar el ajuste de línea');
     await cmPage.fill('#txnAmount', '333.33');
     await elegir(cmPage, 15);
-    await expect(cmPage.locator('#txnDiscountPreview')).toContainText('pagás $283,33');
+    await expect(cmPage.locator('#txnDiscountPreview')).toContainText(': $283,33');
     await medir('sin tarjeta');
     await cmPage.click('#modal-add-txn .btn-ghost');
 
@@ -479,7 +479,7 @@ test.describe('390px', () => {
       await cmPage.fill('#txnAmount', '999999.99');
       await cmPage.fill('#txnName', 'Compra con un nombre bastante largo para probar el ajuste de línea');
       await elegir(cmPage, 50);
-      await expect(cmPage.locator('#txnDiscountPreview')).toContainText('pagás $500.000');
+      await expect(cmPage.locator('#txnDiscountPreview')).toContainText('En la tarjeta: $500.000');
       await medir(modo);
     }
     // En un movimiento con etiqueta la lista tampoco desborda.

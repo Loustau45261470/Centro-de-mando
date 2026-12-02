@@ -170,8 +170,17 @@ test('6b) cambia el crédito usado: se actualiza el punto de hoy (sin duplicar e
   await cmPage.click('#modal-card button:has-text("Guardar")');
   await expect(cmPage.locator('#modal-card')).not.toHaveClass(/open/);
   expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 790000, c: 1 }]);   // 1.090.000 − 300.000 debidos hoy
-  cmPage.once('dialog', (d) => d.accept());
+  // Con deuda no se borra (plata-ola2.spec.js): el patrimonio no cambia hasta que se paga o se corrige lo que se debe.
   await abrirTarjetas(cmPage, 'tarjetas');
+  await cmPage.click('#tj-pane-tarjetas button[aria-label="Eliminar tarjeta"]');
+  await expect(cmPage.locator('#toast')).toContainText('todavía debés $300.000');
+  expect(await cmPage.evaluate(() => S.cards.length)).toBe(1);
+  expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 790000, c: 1 }]);
+  await cmPage.evaluate(() => openCardModal('nar'));
+  await cmPage.fill('#cardOpeningUsed', '0');
+  await cmPage.click('#modal-card button:has-text("Guardar")');
+  await expect(cmPage.locator('#modal-card')).not.toHaveClass(/open/);
+  cmPage.once('dialog', (d) => d.accept());
   await cmPage.click('#tj-pane-tarjetas button[aria-label="Eliminar tarjeta"]');
   await expect.poll(() => cmPage.evaluate(() => S.cards.length)).toBe(0);
   expect(await puntos(cmPage)).toEqual([{ date: HOY, value: 1090000, c: 1 }]);

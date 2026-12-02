@@ -6888,6 +6888,9 @@ input:focus, select:focus, textarea:focus {
 .cc-due-card .cc-name { font-size: var(--fs-13); }
 /* Lista Pagos por tarjeta, saldo a favor, vencidos sin pagar y la ventana de borrar una compra ya pagada (finanzas.js) */
 .cc-favor { color: var(--ok); }
+/* Aviso de la red de seguridad: lo que debés en una tarjeta no cuadra (finanzas.js _ccChequeo) */
+.cc-check { margin-top: 8px; padding: 6px 8px; border-left: 2px solid var(--warn); border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, transparent); font-size: var(--fs-12-5); line-height: 1.4; color: var(--ts); overflow-wrap: anywhere; }
+.cc-check > span { color: var(--warn); }
 .cc-due-venc b { color: var(--warn); }
 .cc-pays { margin-top: 8px; font-size: var(--fs-13); color: var(--ts); }
 .cc-pays summary { cursor: pointer; color: var(--accent); font-size: var(--fs-12-5); }

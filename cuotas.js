@@ -118,6 +118,10 @@ const CMCuotas = (() => {
     // después (queda pendiente y no se cobra solo) → se le suma lo que falta, si es desde la misma cuenta.
     const prev = S.cardPayments.find(p => p && p.key === c.key);
     if (prev && !prev.anulado && prev.accountId !== c.acc.id) { showToast(`Ese resumen ya se pagó desde otra cuenta: registrá lo que falta con "Registrar pago de resumen"`, 5000); return; }
+    // Se paga el resumen entero (todas las compras de ese vencimiento), no solo esta cuota: se confirma con el total real.
+    const otras = Math.round((pend.amount - c.q.amount) * 100) / 100;
+    if (!confirm(`¿Pagar el resumen de ${it.card.name} que vence el ${_ccDM(c.q.dueDate)}?\n\nSe descuentan ${pesos(pend.amount)} de "${c.acc.name}".`
+      + (otras > 0 ? `\n\nOjo: no es solo esta cuota (${pesos(c.q.amount)}): el resumen incluye ${pesos(otras)} de otras compras.` : ''))) return;
     if (prev && prev.anulado) Object.assign(prev, { anulado: false, amount: pend.amount, accountId: c.acc.id, via: 'cuotas' });   // false (no delete): explícito para el sync
     else if (prev) prev.amount = _ccRound(prev.amount + pend.amount);
     else S.cardPayments.push({ id: c.key, key: c.key, cardId: it.card.id, date: c.q.dueDate, amount: pend.amount, accountId: c.acc.id, kind: 'auto', via: 'cuotas' });

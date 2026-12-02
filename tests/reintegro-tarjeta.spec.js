@@ -87,7 +87,7 @@ test('1) el selector de destino ofrece las cuentas en pesos y, al final, cada ta
   await expect(cmPage.locator('#txnRefundAcc')).toHaveValue('uala');
   await cmPage.selectOption('#txnRefundAcc', 'card:nar');
   await cmPage.fill('#txnAmount', '41000');
-  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/te devuelven \$10[.,]?250 en la tarjeta Naranja/);
+  await expect(cmPage.locator('#txnDiscountPreview')).toHaveText(/Te devuelven \$10[.,]?250 en la tarjeta Naranja/);
   expect(consoleErrors).toEqual([]);
 });
 

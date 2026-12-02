@@ -65,6 +65,7 @@ test('3. JARVIS add_transaction: una categoria que no existe cae al fallback sin
     const lbl = Object.values(S.txnCategories)[0].label;
     const id0 = Object.keys(S.txnCategories)[0];
     S.transactions = [];
+    S.accounts = [];   // sin cuentas: JARVIS no tiene que preguntar de cuál sale (plata-ola2.spec.js); acá solo importa la categoría
     const out = {};
     out.xss = JARVIS_BRAIN.execute('add_transaction', { name: 'a', amount: 10, category: '<img src=x onerror=window.__xss=1>' });
     out.porEtiqueta = JARVIS_BRAIN.execute('add_transaction', { name: 'b', amount: 10, category: lbl });

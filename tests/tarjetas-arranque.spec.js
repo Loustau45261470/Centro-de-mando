@@ -401,7 +401,19 @@ test.describe('pendingDues: arrastre de pagos (motor, en Node)', () => {
   test('sin arranque: lo que sobra pasa al siguiente que existe, pero un vencimiento que la app no tiene no empuja los que sí tiene', () => {
     const d = { '2026-11-10': 100, '2026-12-10': 60 };
     expect(pd(nar, d, [pay(130, '2026-11-02')])).toEqual([['2026-12-10', 30, 30]]);
-    // Pago del resumen de octubre (la app no tiene el 10/10): no se corre a noviembre
-    expect(pd(nar, d, [pay(300, '2026-10-08')])).toEqual([['2026-11-10', 100, 0], ['2026-12-10', 60, 0]]);
+    // Pago del resumen de octubre (la app no tiene el 10/10; esos 300 están en lo usado sin fecha): no se corre a noviembre
+    expect(pd({ ...nar, openingUsed: 460 }, d, [pay(300, '2026-10-08')])).toEqual([['2026-11-10', 100, 0], ['2026-12-10', 60, 0]]);
+  });
+
+  test('sin arranque: un pago que supera la deuda sin fecha no se pierde (plata-ola2): cubre los vencimientos que sí existen', () => {
+    const d = { '2026-11-10': 100, '2026-12-10': 60 };
+    // Sin deuda sin fecha: el pago del 08/10 (la app no tiene el 10/10) cubre lo que hay y el resto queda a favor
+    expect(pd({ ...nar, openingUsed: 160 }, d, [pay(130, '2026-10-08')])).toEqual([['2026-12-10', 30, 30]]);
+    // Con 50 sin fecha: primero paga eso, recién lo que sobra baja el calendario
+    expect(pd({ ...nar, openingUsed: 210 }, d, [pay(130, '2026-10-08')])).toEqual([['2026-11-10', 20, 80], ['2026-12-10', 60, 0]]);
+    // Adelanto de una compra del mismo día cuyo ciclo (10/12) no tiene nada: cubre su vencimiento (10/01), no se vuelve a cobrar
+    const ch = [{ id: 'c1', cardId: 'nar', date: '2026-12-01', amount: 100, mode: 'now1' }];
+    const card = { ...nar, closeDay: 27, dueDay: 10, openingUsed: 0 };
+    expect(M.pendingDues(card, ch, '1900-01-01', '2999-12-31', [], [pay(100, '2026-12-01')])).toEqual([]);
   });
 });

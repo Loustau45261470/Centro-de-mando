@@ -452,7 +452,7 @@
         }
         case 'restore_transaction': {
           S.transactions.unshift(inv.item);
-          if (inv.item.accountId) { const acc = (S.accounts || []).find(x => x.id === inv.item.accountId); if (acc) acc.balance += inv.item.type === 'income' ? inv.item.amount : -inv.item.amount; }
+          if (inv.item.accountId && !inv.item.pending) { const acc = (S.accounts || []).find(x => x.id === inv.item.accountId); if (acc) acc.balance += inv.item.type === 'income' ? inv.item.amount : -inv.item.amount; }
           if (typeof snapshotNW === 'function') snapshotNW();
           saveState(); if (typeof renderFinanzasTab === 'function') renderFinanzasTab();
           return { ok: true, msg: `Restored the transaction '${inv.item.name}', sir.` };
@@ -548,7 +548,7 @@
     'complete_task {search}',
     'mark_habit {search, status?(done|partial|missed|rest)}',
     'add_habit {section, name, emoji?}',
-    'add_transaction {name, type(income|expense), amount, currency?, account?}',
+    'add_transaction {name, type(income|expense), amount(>0), currency?, account (ask the user which one if they have more than one)}',
     'add_wishlist {name, amount, currency?}',
     'add_reminder {tab, title, datetime(YYYY-MM-DDTHH:MM), priority?(critical|high|medium|low)}',
     'log_bodyweight {value, unit?(kg|lb)}',
@@ -728,11 +728,16 @@
         }
         case 'add_transaction': {
           const amt = parseFloat(a.amount);
-          if (isNaN(amt)) return { ok: false, msg: 'I need a valid amount, sir.' };
-          let accId = null;
-          if (a.account) { const af = _find(S.accounts || [], a.account, 'name'); if (af) accId = af.item.id; }
-          if (!accId && S.accounts && S.accounts.length) accId = S.accounts[0].id;
-          const cur = a.currency || (S.accounts && S.accounts[0] && S.accounts[0].currency) || 'ARS';
+          if (!isFinite(amt) || amt <= 0) return { ok: false, msg: 'I need an amount greater than zero, sir.' };
+          // La cuenta nunca se elige en silencio: si no se nombró (o no existe) y hay más de una, se pregunta.
+          const accs = S.accounts || [], accNames = accs.slice(0, 8).map(x => x.name).join(', ');
+          let acc0 = null;
+          if (a.account) { const af = _find(accs, a.account, 'name'); if (!af) return { ok: false, msg: `I couldn't find an account called '${a.account}', sir. Which one: ${accNames}?` }; acc0 = af.item; }
+          else if (accs.length === 1) acc0 = accs[0];
+          else if (accs.length > 1) return { ok: false, msg: `From which account, sir? ${accNames}.` };
+          const accId = acc0 ? acc0.id : null;
+          const cur = a.currency || (acc0 && acc0.currency) || 'ARS';
+          if (acc0 && acc0.currency && cur !== acc0.currency) return { ok: false, msg: `The account '${acc0.name}' is in ${acc0.currency}, not ${cur}, sir. Which account should I use?` };
           const nt = { id: uid(), date: _today(), name: a.name || '', type: a.type === 'income' ? 'income' : 'expense', amount: amt, currency: cur, accountId: accId, category: (() => { if (typeof ensureTxnCategories === 'function') ensureTxnCategories(); const q = _norm(a.category); const es = q && S.txnCategories ? Object.entries(S.txnCategories) : []; const hit = es.find(([id, c]) => _norm(c.label) === q || _norm(id) === q) || es.find(([id, c]) => _norm(c.label).includes(q) || q.includes(_norm(c.label))); return hit ? hit[0] : ''; })() };
           if (accId) { const acc = (S.accounts || []).find(x => x.id === accId); if (acc) { acc.balance += nt.type === 'income' ? amt : -amt; if (typeof snapshotNW === 'function') snapshotNW(); } }
           S.transactions.unshift(nt);
@@ -832,10 +837,13 @@
         case 'delete_transaction': {
           const f = _find(S.transactions || [], a.search, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that transaction, sir." };
+          // Atados a una compra con tarjeta, un reintegro o un reparto: borrarlos sueltos descuadra la tarjeta o las cuentas.
+          if (f.item.cardChargeId || f.item.refundOf || f.item.refund || f.item.repartoId) return { ok: false, msg: `'${f.item.name}' is tied to a card purchase, a refund or a split expense, sir: please delete it from Finanzas so the card and the accounts stay right.` };
           if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the transaction '${f.item.name}', sir?` };
           const clone = _clone(f.item);
           const txn = f.item;
-          if (txn.accountId) { const acc = (S.accounts || []).find(x => x.id === txn.accountId); if (acc) acc.balance -= txn.type === 'income' ? txn.amount : -txn.amount; }
+          // un gasto programado (pending) todavía no salió de la cuenta: no hay nada que devolver
+          if (txn.accountId && !txn.pending) { const acc = (S.accounts || []).find(x => x.id === txn.accountId); if (acc) acc.balance -= txn.type === 'income' ? txn.amount : -txn.amount; }
           S.transactions = S.transactions.filter(x => x.id !== txn.id);
           if (typeof snapshotNW === 'function') snapshotNW();
           saveState(); if (typeof renderFinanzasTab === 'function') renderFinanzasTab();

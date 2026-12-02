@@ -85,6 +85,7 @@ for (const ancho of [1280, 390]) {
       await page.evaluate(() => { const o = window.saveState; window.saveState = function () { window.__sv = (window.__sv || 0) + 1; return o.apply(this, arguments); }; });
       const ck = page.locator('.cq-row[data-charge-id="q1"] .cq-ck');
       await expect(ck).toHaveAttribute('aria-checked', 'false');
+      page.once('dialog', (d) => d.accept());   // confirma con el total del resumen (plata-ola2.spec.js)
       await ck.click();
       // Paga todo el resumen de Visa del 10/12 (Heladera + Notebook), con el mismo registro que el pago automático.
       const pago = await page.evaluate(() => S.cardPayments.find((p) => p.key === 'auto:visa:2026-12-10'));
@@ -114,6 +115,7 @@ for (const ancho of [1280, 390]) {
     test('destello al pagar y luces quietas con movimiento reducido', async ({ cmPage: page, consoleErrors }) => {
       await preparar(page);
       await abrir(page);
+      page.once('dialog', (d) => d.accept());
       await page.locator('.cq-row[data-charge-id="q2"] .cq-ck').click();
       await expect(page.locator('.cq-row[data-charge-id="q2"] .cq-l.po')).toHaveCount(1);
       await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -131,6 +131,7 @@ for (const destino of ['cuenta', 'favor']) {
   test(`borrar una compra pagada desde Cuotas antes del vencimiento: pregunta y ${destino === 'cuenta' ? 'devuelve la plata' : 'la deja a favor'}`, async ({ cmPage: page, consoleErrors }) => {
     const c = { id: id(RESET + 6e4), cardId: 'mp', date: '2026-11-20', amount: 90000, mode: 'nowInst', installments: 3, name: 'Zapatillas' };
     await preparar(page, { compras: [c] });
+    page.once('dialog', (x) => x.accept());   // la casilla confirma con el total del resumen (plata-ola2.spec.js)
     await page.evaluate((i) => CMCuotas.toggle(i), c.id);
     expect(await saldo(page)).toBe(970000);
     // Editar o pasar a otra tarjeta: bloqueado, sin la frase vieja.
@@ -161,6 +162,7 @@ test('Cuotas: un pago automático anulado cuenta como no pagado y la casilla lo 
   expect(await saldo(page)).toBe(1000000);   // anulado: no se cobra solo
   const est = await page.evaluate((i) => CMCuotas.datos().items.find((x) => x.ch.id === i).est, c.id);
   expect(est[0]).not.toBe('pagada');
+  page.once('dialog', (x) => x.accept());
   await page.evaluate((i) => CMCuotas.toggle(i), c.id);   // la casilla del último resumen cerrado (vence 10/12)
   expect(await page.evaluate(() => S.cardPayments.filter((p) => p.key === 'auto:mp:2026-12-10').map((p) => p.amount))).toEqual([30000]);
   expect(consoleErrors).toEqual([]);

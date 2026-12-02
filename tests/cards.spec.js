@@ -171,6 +171,15 @@ test('editar y borrar (con confirmación)', async ({ cmPage }) => {
   expect(await cmPage.evaluate(() => S.cards.length)).toBe(1);
   expect(digitos(await fila(cmPage, 'Mercado Pago').locator('.cc-avail').innerText())).toBe('25000');
 
+  // Con deuda no se borra: dice cuánto falta (plata-ola2.spec.js). Se deja en $0 desde Editar y recién ahí se borra.
+  await fila(cmPage, 'Mercado Pago').locator('button[aria-label="Eliminar tarjeta"]').click();
+  await expect(cmPage.locator('#toast')).toContainText('todavía debés $400.000');
+  expect(await cmPage.evaluate(() => S.cards.length)).toBe(1);
+  await fila(cmPage, 'Mercado Pago').locator('button[aria-label="Editar tarjeta"]').click();
+  await cmPage.fill('#cardOpeningUsed', '0');
+  await cmPage.click('#modal-card button:has-text("Guardar")');
+  await expect(cmPage.locator('#modal-card')).not.toHaveClass(/open/);
+
   // Cancelar la confirmación no borra.
   cmPage.once('dialog', (d) => d.dismiss());
   await fila(cmPage, 'Mercado Pago').locator('button[aria-label="Eliminar tarjeta"]').click();

@@ -436,6 +436,17 @@ function carteraVentasAbiertas(simbolo) {
 }
 
 function deleteAccount(id) {
+  // Una cuenta en uso no se borra: la plata desaparecería del patrimonio y las tarjetas quedarían sin cuenta de pago.
+  const acc = (S.accounts || []).find(a => a.id === id);
+  if (acc) {
+    const falta = [];
+    const tarjetas = (S.cards || []).filter(c => c && c.payAccountId === id);
+    if (tarjetas.length) falta.push(`es la cuenta de pago de ${tarjetas.map(c => `"${c.name}"`).join(', ')}: elegí otra cuenta en ${tarjetas.length === 1 ? 'esa tarjeta' : 'esas tarjetas'} (Editar tarjeta)`);
+    if (Math.round((+acc.balance || 0) * 100) !== 0) falta.push(`todavía tiene ${fmtMoney(acc.balance, acc.currency)}: pasalos a otra cuenta con "Mover plata" (o, si ese saldo está mal, editalo a 0)`);
+    const prog = (S.transactions || []).filter(t => t && t.pending && t.accountId === id).length;
+    if (prog) falta.push(`tiene ${prog === 1 ? 'un gasto programado' : `${prog} gastos programados`} que salen de ella: cambiales la cuenta o borralos`);
+    if (falta.length) { showToast(`No se puede borrar "${acc.name}": ${falta.join('; y ')}.`, 8000); return; }
+  }
   if (!confirm('¿Eliminar esta cuenta?')) return;
   S.accounts=S.accounts.filter(a=>a.id!==id);
   S.accountHistory = (S.accountHistory || []).filter(h => h.accountId !== id);
@@ -648,6 +659,18 @@ function applyCardAutoPayments() {
   return made > 0;
 }
 
+// Lo que applyCardAutoPayments cobraría de vencimientos ANTERIORES a hoy si la tarjeta se pagara desde card.payAccountId
+// (mismo cálculo y misma key). saveCard lo usa para preguntar antes de cobrarlos de golpe.
+function _ccVencidosACobrar(card) {
+  if (!window.CMTarjetas || !card || !card.payAccountId) return [];
+  const pays = Array.isArray(S.cardPayments) ? S.cardPayments : [];
+  const have = new Set();
+  pays.forEach(p => { if (p) { have.add(p.id); have.add(p.key); } });
+  const today = getActiveDate();
+  return CMTarjetas.pendingDues(card, Array.isArray(S.cardCharges) ? S.cardCharges : [], '1900-01-01', today, Array.isArray(S.cardDues) ? S.cardDues : [], pays)
+    .filter(d => d.dueDate < today && !have.has(`auto:${card.id}:${d.dueDate}`));
+}
+
 // Barra de cuotas de una compra (solo estética, lee lo que ya existe): una casilla por cuota.
 // Pagada (verde) = ya tiene su pago automático (mismo criterio que el "pagada" de "Ver cuotas").
 // A pagar (ámbar) = la primera cuota sin pagar y cualquier otra sin pagar que ya vence este mes o antes.
@@ -655,9 +678,9 @@ function applyCardAutoPayments() {
 // Vencimientos pagados, como keys auto:<tarjeta>:<vencimiento>: los que tienen su pago automático y los que ya
 // quedaron cubiertos enteros por pagos a mano ("Registrar pago de resumen", adelantos) — mismo cálculo que el
 // calendario (pendingDues). Lo usan la barra de Compras y la vista Cuotas (cuotas.js): un solo criterio.
-// Un pago automático anulado (se deshizo desde Pagos) no cuenta como pagado. Con arranque, un resumen pagado solo al que
+// Un pago automático anulado (se deshizo desde Pagos) no cuenta como pagado. Un resumen pagado solo al que
 // después se le cargó una compra tarde queda con algo pendiente: lo pagado se reparte entre lo que ya estaba (la deuda del
-// arranque y las compras en el orden en que se cargaron) y la key va por compra: auto:<tarjeta>:<vencimiento>|<compra>.
+// arranque o la cargada a mano, y las compras en el orden en que se cargaron) y la key va por compra: auto:<tarjeta>:<vencimiento>|<compra>.
 // Las cuotas de una compra que vencían antes del arranque también van por compra: ya estaban en la foto del arranque.
 function _ccCuotasPagadasKeys() {
   const pays = Array.isArray(S.cardPayments) ? S.cardPayments : [];
@@ -669,15 +692,15 @@ function _ccCuotasPagadasKeys() {
   (Array.isArray(S.cards) ? S.cards : []).forEach(card => {
     const pend = new Map(CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).map(d => [d.dueDate, cents(d.amount)]));
     const reset = CMTarjetas.resetDayOf(card);
-    const mine = reset ? charges.filter(c => c && c.cardId === card.id && CMTarjetas.chargeCounts(card, c))
+    const mine = charges.filter(c => c && c.cardId === card.id && CMTarjetas.chargeCounts(card, c))
       .sort((a, b) => (CMTarjetas.idTs(a.id) || 0) - (CMTarjetas.idTs(b.id) || 0) || (a.id < b.id ? -1 : 1))
-      .map(ch => [ch, CMTarjetas.installmentSchedule(card, ch)]) : [];
+      .map(ch => [ch, CMTarjetas.installmentSchedule(card, ch)]);
     CMTarjetas.dueTotals(card, charges, '1900-01-01', '2999-12-31', dues).forEach(d => {
       const key = `auto:${card.id}:${d.dueDate}`;
       if (!pend.has(d.dueDate)) { keys.add(key); return; }
       keys.delete(key);
       const auto = pays.find(p => p && p.key === key && !p.anulado && p.amount > 0);
-      if (!reset || !auto) return;
+      if (!auto) return;
       let paid = cents(d.amount) - pend.get(d.dueDate) - cents(d.debtAmount || 0);
       mine.forEach(([ch, sched]) => sched.forEach(q => {
         if (q.dueDate !== d.dueDate) return;
@@ -685,7 +708,7 @@ function _ccCuotasPagadasKeys() {
         paid -= cents(q.amount); keys.add(`${key}|${ch.id}`);
       }));
     });
-    mine.forEach(([ch, sched]) => sched.forEach(q => { if (q.dueDate < reset) keys.add(`auto:${card.id}:${q.dueDate}|${ch.id}`); }));
+    if (reset) mine.forEach(([ch, sched]) => sched.forEach(q => { if (q.dueDate < reset) keys.add(`auto:${card.id}:${q.dueDate}|${ch.id}`); }));
   });
   return keys;
 }
@@ -839,7 +862,7 @@ function _ccCompactHtml() {
       </div>
     </div>
     <div class="cc-lines-hdr"><span>Tarjeta</span><span>usado / disponible</span></div>
-    <div class="cc-lines">${lines}</div>${_ccCuotasAccesoHtml()}`;
+    <div class="cc-lines">${lines}</div>${cards.map(c => _ccChequeoHtml(_ccChequeo(c))).join('')}${_ccCuotasAccesoHtml()}`;
 }
 
 // Acceso a la vista propia de Cuotas (cuotas.js). stopPropagation: la card entera abre Tarjetas.
@@ -918,6 +941,7 @@ function renderCardsOverlay() {
       </div>
       <div class="cc-meta">Cierra el día ${c.closeDay} · Vence el día ${c.dueDay}${pct > 100 ? ' · <b class="cc-over">Te pasaste del límite</b>' : ''}</div>
       ${_ccFavorHtml(c, used)}
+      ${_ccChequeoHtml(_ccChequeo(c))}
       ${payHtml}
       ${_ccPagosHtml(c)}
     </div>`;
@@ -932,9 +956,44 @@ function renderCardsOverlay() {
 // Solo donde el cálculo lo arrastra de verdad: tarjetas con arranque, o plata marcada "a favor" al borrar una compra.
 function _ccFavorHtml(card, used) {
   if (!(used < 0) || !window.CMTarjetas) return '';
-  const carry = CMTarjetas.hasReset(card) || (S.cardPayments || []).some(p => p && p.cardId === card.id && p.favor === true && +p.amount > 0);
-  return carry ? `<div class="cc-meta cc-favor">Tenés ${_ccPesos(-used)} a favor: se descuenta de lo próximo que tengas que pagar.</div>` : '';
+  const pays = S.cardPayments || [];
+  const carry = CMTarjetas.hasReset(card) || pays.some(p => p && p.cardId === card.id && p.favor === true && +p.amount > 0) || _ccFavorSeAplica(card, used);
+  if (!carry) return '';
+  // Si lo que sobra viene de reintegros que entraron a la tarjeta (por ejemplo, de una compra anterior al arranque), se dice.
+  const reint = pays.filter(p => p && p.cardId === card.id && p.kind === 'refund' && CMTarjetas.paymentCounts(card, p)).reduce((s, p) => s + (+p.amount || 0), 0);
+  const porQue = reint >= -used - 0.005 ? ' por reintegros que entraron a la tarjeta' : '';
+  return `<div class="cc-meta cc-favor">Tenés ${_ccPesos(-used)} a favor${porQue}: se descuenta de lo próximo que tengas que pagar.</div>`;
 }
+// Sin arranque, lo pagado de más se descuenta solo si el calendario de verdad lo arrastra (pendingDues no arrastra un pago cuyo
+// vencimiento la app no conoce). Se prueba con una compra imaginaria de hoy por ese monto: si queda cubierta entera, hay saldo a favor.
+function _ccFavorSeAplica(card, used) {
+  const charges = Array.isArray(S.cardCharges) ? S.cardCharges : [], dues = Array.isArray(S.cardDues) ? S.cardDues : [], pays = S.cardPayments || [];
+  const prueba = { id: '~favor', cardId: card.id, date: getActiveDate(), amount: _ccRound(-used), mode: 'now1' };
+  const falta = list => CMTarjetas.pendingDues(card, list, '1900-01-01', '2999-12-31', dues, pays).reduce((s, d) => s + Math.round(d.amount * 100), 0);
+  return falta([...charges, prueba]) <= falta(charges);
+}
+
+// Red de seguridad (se corre en cada dibujo): ¿cuadra lo que debés en la tarjeta? Lo que debés tiene que ser igual a lo que falta
+// pagar: el calendario (vencido o por vencer) más, sin arranque, la deuda sin fecha (lo usado que no está en ningún vencimiento).
+// Y no puede quedar en negativo sin plata a favor que lo explique. Devuelve el texto del aviso, o '' si está bien.
+function _ccChequeo(card) {
+  if (!window.CMTarjetas || !card) return '';
+  const used = cardUsed(card), cents = n => Math.round(n * 100);
+  const charges = S.cardCharges || [], dues = Array.isArray(S.cardDues) ? S.cardDues : [], pays = S.cardPayments || [];
+  const sinFecha = CMTarjetas.hasReset(card) ? 0 : cents(CMTarjetas.undatedDebt(card, charges, dues, pays));
+  const pend = CMTarjetas.pendingDues(card, charges, '1900-01-01', '2999-12-31', dues, pays).reduce((s, d) => s + cents(d.amount), 0) + sinFecha;
+  const dif = Math.max(0, cents(used)) - pend;
+  if (dif) {
+    return `${card.name}: lo que debés (${_ccPesos(Math.max(0, used))}) no coincide con lo que falta pagar ${sinFecha ? 'entre el calendario y lo que no tiene fecha' : 'en el calendario'} (${_ccPesos(pend / 100)}). `
+      + `Diferencia: ${_ccPesos(Math.abs(dif) / 100)}. Revisá las compras y los pagos de esta tarjeta.`;
+  }
+  if (cents(used) < 0 && !_ccFavorHtml(card, used)) {
+    return `${card.name}: figura que debés ${_ccPesos(used)}, menos que cero, y no hay plata a favor que lo explique. `
+      + `Diferencia: ${_ccPesos(-used)}. Revisá los pagos de esta tarjeta (puede haber uno repetido) o corregí lo que debés en Editar.`;
+  }
+  return '';
+}
+const _ccChequeoHtml = (txt) => (txt ? `<div class="cc-check" role="status"><span aria-hidden="true">⚠</span> ${escHtml(txt)}</div>` : '');
 
 // Vencimientos ya pasados que siguen sin pagar: lo que se cargó tarde en un resumen ya pagado, o un pago automático deshecho.
 // Esos no se cobran solos (su pago ya está registrado): se pagan con "Registrar pago de resumen".
@@ -942,8 +1001,7 @@ function _ccVencidosHtml(card, today) {
   if (!window.CMTarjetas) return '';
   const pays = S.cardPayments || [];
   const ayer = localStr(new Date(new Date(today + 'T12:00:00').getTime() - 864e5));
-  const venc = CMTarjetas.pendingDues(card, S.cardCharges || [], '1900-01-01', ayer, Array.isArray(S.cardDues) ? S.cardDues : [], pays)
-    .filter(d => CMTarjetas.hasReset(card) || pays.some(p => p && p.anulado && p.key === `auto:${card.id}:${d.dueDate}`));
+  const venc = CMTarjetas.pendingDues(card, S.cardCharges || [], '1900-01-01', ayer, Array.isArray(S.cardDues) ? S.cardDues : [], pays);
   if (!venc.length) return '';
   const cerrado = d => pays.some(p => p && p.key === `auto:${card.id}:${d.dueDate}`);
   return venc.slice(0, 3).map(d => `<div class="cc-due cc-due-venc">Vencido el ${_ccDM(d.dueDate)} sin pagar: <b>${_ccPesos(d.amount)}</b>${cerrado(d) ? ' <span class="cc-due-paid">· no se cobra solo</span>' : ''}</div>`).join('')
@@ -955,6 +1013,7 @@ const _ccPagosAbiertos = new Set();   // qué listas quedaron abiertas (se redib
 function _ccPagosToggle(el) { if (el.open) _ccPagosAbiertos.add(el.dataset.cardId); else _ccPagosAbiertos.delete(el.dataset.cardId); }
 function _ccPagoTipo(p) {
   if (p.kind === 'refund') return 'Reintegro';
+  if (p.anulado && p.noCobrado) return 'Venció antes de elegir la cuenta de pago';
   if (String(p.key || '').startsWith('auto:')) return p.via === 'cuotas' ? 'Desde Cuotas' : 'Automático';
   return p.favor ? 'A favor (compra borrada)' : 'A mano';
 }
@@ -969,7 +1028,7 @@ function _ccPagosHtml(card) {
     const btn = p.anulado || p.kind === 'refund' || viejo ? ''
       : `<button type="button" class="btn btn-ghost btn-sm cc-pay-undo" onclick="undoCardPayment('${escHtml(p.id)}')" aria-label="Deshacer el pago del ${_ccDate(p.date)} de ${_ccPesos(p.amount)}">Deshacer</button>`;
     return `<li class="cc-pay${p.anulado ? ' cc-pay-off' : ''}" data-pay-id="${escHtml(p.id)}">
-      <div class="cc-pay-txt"><div class="cc-pay-main"><span>${_ccDate(p.date)}</span><b>${p.anulado ? 'Deshecho' : _ccPesos(p.amount)}</b></div><div class="cc-pay-sub">${sub}</div></div>${btn}</li>`;
+      <div class="cc-pay-txt"><div class="cc-pay-main"><span>${_ccDate(p.date)}</span><b>${p.anulado ? (p.noCobrado ? 'No cobrado' : 'Deshecho') : _ccPesos(p.amount)}</b></div><div class="cc-pay-sub">${sub}</div></div>${btn}</li>`;
   }).join('');
   return `<details class="cc-pays" data-card-id="${escHtml(card.id)}"${_ccPagosAbiertos.has(card.id) ? ' open' : ''} ontoggle="_ccPagosToggle(this)">
     <summary>Pagos${pays.length ? ` (${pays.length})` : ''}</summary>
@@ -1204,10 +1263,29 @@ function saveCard() {
   if (existing && _cardHasCharges(existing.id) && (closeDay !== existing.closeDay || dueDay !== existing.dueDay)) {
     return err('No se pueden cambiar el cierre ni el vencimiento mientras la tarjeta tenga compras cargadas. Borrá las compras o creá una tarjeta nueva.');
   }
+  // Vencimientos anteriores a hoy que se cobrarían de golpe al elegir (o cambiar) la cuenta de pago: se pregunta antes.
+  // "No" = quedan vencidos sin pagar y no se cobran solos (un registro anulado por vencimiento, como el de Deshacer).
+  const payAcc = payAccountId && (S.accounts || []).find(a => a.id === payAccountId);
+  const vencidos = existing && payAcc ? _ccVencidosACobrar({ ...existing, ...data, payAccountId }) : [];
+  let cobrarVencidos = true;
+  if (vencidos.length) {
+    const n = vencidos.length, total = _ccRound(vencidos.reduce((s, d) => s + d.amount, 0));
+    const lista = vencidos.slice(0, 6).map(d => `· ${_ccDate(d.dueDate)}: ${_ccPesos(d.amount)}`).join('\n') + (n > 6 ? `\n· y ${n - 6} más` : '');
+    cobrarVencidos = confirm(`"${name}" tiene ${n === 1 ? 'un vencimiento anterior a hoy' : `${n} vencimientos anteriores a hoy`} sin pagar:\n${lista}\nTotal: ${_ccPesos(total)}\n\n`
+      + `¿Los pagamos ahora desde "${payAcc.name}"?\n\nAceptar: se descuentan ${_ccPesos(total)} de esa cuenta.\n`
+      + `Cancelar: la cuenta de pago se guarda igual, pero ${n === 1 ? 'ese vencimiento queda' : 'esos vencimientos quedan'} sin pagar y no se cobran solos (cuando los pagues, registralo con "Registrar pago de resumen").`);
+  }
   if (existing) {
     Object.assign(existing, data);
     if (planZ) existing.planZ = true; else delete existing.planZ;
     if (payAccountId) existing.payAccountId = payAccountId; else delete existing.payAccountId;
+    if (!cobrarVencidos) {
+      if (!Array.isArray(S.cardPayments)) S.cardPayments = [];
+      vencidos.forEach(d => {
+        const key = `auto:${existing.id}:${d.dueDate}`;
+        S.cardPayments.push({ id: key, key, cardId: existing.id, date: d.dueDate, amount: 0, accountId: payAccountId, kind: 'auto', anulado: true, noCobrado: true });
+      });
+    }
   } else {
     S.cards.push({ id: uid(), ...data, ...(planZ ? { planZ: true } : {}), ...(payAccountId ? { payAccountId } : {}) });
   }
@@ -1218,6 +1296,14 @@ function saveCard() {
 function deleteCard(id) {
   const c = (S.cards || []).find(x => x.id === id);
   if (!c) return;
+  // Con deuda (o plata a favor) no se borra: el patrimonio cambiaría sin que nada se haya pagado.
+  const used = cardUsed(c);
+  if (Math.round(used * 100) !== 0) {
+    showToast(used > 0
+      ? `No se puede borrar "${c.name}": todavía debés ${_ccPesos(used)}. Pagalo con "Registrar pago de resumen" (o, si ese número está mal, corregilo en Editar → Lo que debés hoy) y después borrala.`
+      : `No se puede borrar "${c.name}": tenés ${_ccPesos(-used)} a favor en esta tarjeta. Si ese número está mal, corregilo en Editar → Lo que debés hoy (dejalo en 0) y después borrala.`, 8000);
+    return;
+  }
   const nDues = (S.cardDues || []).filter(d => d && d.cardId === id).length;
   if (!confirm(`¿Eliminar la tarjeta "${c.name}"?` + (nDues ? ` También se ${nDues === 1 ? 'borra el vencimiento' : `borran los ${nDues} vencimientos`} de lo ya usado que cargaste.` : ''))) return;
   S.cards = S.cards.filter(x => x.id !== id);
@@ -1376,13 +1462,15 @@ function _txnDiscountPct() {
 }
 function setTxnDiscount(pct) {
   pct = _TXN_DISCOUNTS.includes(+pct) ? +pct : 0;
+  const antes = _txnDiscountPct();
   document.querySelectorAll('#txnDiscount button').forEach(b => {
     const on = Number(b.dataset.pct) === pct;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     b.tabIndex = on ? 0 : -1;
   });
-  if (!pct) { _markTxnDiscKind('price'); _txnRefundAccTouched = false; }   // "Sin descuento" borra también el reintegro
+  if (!pct) { _markTxnDiscKind('price'); _txnRefundAccTouched = false; _txnDiscKindTouched = false; }   // "Sin descuento" borra también el reintegro
+  else if (!antes && !_txnDiscKindTouched) _markTxnDiscKind(_txnDiscKindDefault());   // recién elegido el %: el tipo que usaste la última vez con ese medio de pago
   syncTxnRefundUi();
   updateTxnDiscountPreview();
   _coverSyncUi();
@@ -1400,6 +1488,20 @@ function _txnRefundAllowed() {
   const now = new Date();
   const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
   return document.getElementById('txnCurrency').value === 'ARS' && (txnActiveMonth || curMK) === curMK;
+}
+// Descuento en el precio o reintegro: arranca en el último que usaste con ESTE medio de pago (tarjeta o cuenta), según tus
+// compras y gastos ya cargados; sin ninguno, en el precio. Si el usuario lo eligió a mano, no se le cambia.
+let _txnDiscKindTouched = false;
+function _txnDiscKindDefault() {
+  const cardId = _txnPayCardId(), accId = cardId ? '' : document.getElementById('txnAccount').value;
+  if (!cardId && !accId) return 'price';
+  const kind = r => (r && r.refund && r.refund.pct > 0 ? 'refund' : r && r.discountPct > 0 ? 'price' : '');
+  const ts = r => (window.CMTarjetas && CMTarjetas.idTs(r.id)) || Date.parse(r.date) || 0;
+  const usados = cardId ? (S.cardCharges || []).filter(c => c && c.cardId === cardId)
+    : (S.transactions || []).filter(t => t && t.accountId === accId && !t.cardChargeId);
+  let ult = null;
+  usados.forEach(r => { if (kind(r) && (!ult || ts(r) > ts(ult))) ult = r; });
+  return ult ? kind(ult) : 'price';
 }
 function _txnDiscountKind() {
   if (!_txnDiscountPct() || !_txnRefundAllowed()) return 'price';
@@ -1457,6 +1559,7 @@ function _refundFromForm(pct, total) {
 const _refundSelectValue = (r) => (r && r.cardId ? _TXN_CARD_PREFIX + r.cardId : (r && r.accountId) || '');
 // accId (opcional): cuenta ya guardada, al editar una compra con reintegro.
 function setTxnDiscKind(kind, accId) {
+  _txnDiscKindTouched = true;
   _markTxnDiscKind(kind === 'refund' ? 'refund' : 'price');
   if (accId) { document.getElementById('txnRefundAcc').innerHTML = _refundDestOptions(accId); _txnRefundAccTouched = true; }
   syncTxnRefundUi();
@@ -1548,20 +1651,28 @@ function updateTxnDiscountPreview() {
   const total = Number(document.getElementById('txnAmount').value);
   if (!(total > 0) || !_ccTwoDecimals(total)) { el.textContent = 'Cargá el total para ver cuánto pagás.'; return; }
   const fin = _discountFinal(total, pct);
+  // Qué queda, en una línea: lo que va a la tarjeta (o sale de la cuenta) y, si es reintegro, cuánto te devuelven y dónde.
+  const cardId = _txnPayCardId(), card = cardId && (S.cards || []).find(c => c.id === cardId);
+  const payAcc = !cardId && (S.accounts || []).find(a => a.id === document.getElementById('txnAccount').value);
+  const donde = card ? 'En la tarjeta' : payAcc ? `Sale de ${payAcc.name}` : 'Gasto';
   if (_txnDiscountKind() === 'refund') {
     const d = _refundDest(document.getElementById('txnRefundAcc').value);
     const acc = d && d.accountId ? S.accounts.find(a => a.id === d.accountId) : null;
     const tj = d && d.cardId ? S.cards.find(c => c.id === d.cardId) : null;
-    el.textContent = `Pagás ${_ccPesos(total)} · te devuelven ${_ccPesos(_ccRound(total - fin))} ${acc ? `en ${acc.name}` : tj ? `en la tarjeta ${tj.name} (baja lo usado)` : '(elegí dónde entra)'}`;
+    el.textContent = `${donde}: ${_ccPesos(total)} · Te devuelven ${_ccPesos(_ccRound(total - fin))} ${acc ? `en ${acc.name}` : tj ? `en la tarjeta ${tj.name} (baja lo usado)` : '(elegí dónde entra)'}`;
     return;
   }
-  el.textContent = `Total ${_ccPesos(total)} → pagás ${_ccPesos(fin)} (ahorrás ${_ccPesos(_ccRound(total - fin))})`;
+  el.textContent = `${donde}: ${_ccPesos(fin)}`;
 }
 // Muestra u oculta el selector según el tipo y el medio de pago; si ya no corresponde, vuelve a "Sin descuento".
 function syncTxnDiscount() {
   const ok = _txnDiscountAllowed();
   document.getElementById('txnDiscountRow').style.display = ok ? '' : 'none';
-  if (!ok) setTxnDiscount(0); else { syncTxnRefundUi(); updateTxnDiscountPreview(); }
+  if (!ok) setTxnDiscount(0);
+  else {
+    if (_txnDiscountPct() && !_txnDiscKindTouched) _markTxnDiscKind(_txnDiscKindDefault());   // cambió el medio de pago: su último tipo
+    syncTxnRefundUi(); updateTxnDiscountPreview();
+  }
   if (typeof repUiSync === 'function') repUiSync('txnRep');
 }
 function onTxnAmountInput() { updateTxnDiscountPreview(); updateCardChargePreview(); txnPrintSync(true); }
@@ -1928,7 +2039,7 @@ function openEditCardCharge(id) {
   _coverLoad(ch);
   onTxnPaymentChange();
   if (ch.refund && ch.refund.pct > 0) { setTxnDiscount(ch.refund.pct); setTxnDiscKind('refund', _refundSelectValue(ch.refund)); }
-  else setTxnDiscount(ch.discountPct > 0 ? ch.discountPct : 0);
+  else { setTxnDiscount(ch.discountPct > 0 ? ch.discountPct : 0); if (ch.discountPct > 0) setTxnDiscKind('price'); }
 }
 
 // Guarda la compra editada (la llama _saveTxnCardCharge con la compra ya leída y validada): reemplaza el cargo
@@ -4887,6 +4998,10 @@ function saveEditTxn() {
   const newMonth = monthEl ? (monthEl.value || origMonth) : origMonth;
   const willBePending = !!(monthEl && origMonth && newMonth !== origMonth && newType === 'expense');
   // Sin cuenta también se puede programar: al llegar el mes cuenta para el balance y no mueve ningún saldo.
+  const rawAmount = String(document.getElementById('editTxnAmount').value).trim();
+  if (rawAmount !== '' && !(+rawAmount > 0 && isFinite(+rawAmount))) { showToast('El monto tiene que ser mayor a 0'); return; }
+  const curErr = _txnCurrencyErr(newAccountId, document.getElementById('editTxnCurrency').value);
+  if (curErr) { showToast(curErr, 5000); return; }
 
   // Reverse original account impact — solo si ya estaba aplicado (un movimiento "pending"
   // nunca llegó a debitar la cuenta, así que no hay nada que revertir).
@@ -4960,6 +5075,13 @@ function deleteTransaction(id) {
   else showToast('Movimiento eliminado');
 }
 
+// Un movimiento mueve el saldo de su cuenta por el mismo número: tiene que estar en la moneda de la cuenta. null si está bien.
+function _txnCurrencyErr(accountId, currency) {
+  const acc = accountId && (S.accounts || []).find(a => a.id === accountId);
+  if (!acc || !acc.currency || acc.currency === currency) return null;
+  return `"${acc.name}" es una cuenta en ${acc.currency} y el movimiento está en ${currency}: elegí la misma moneda o otra cuenta`;
+}
+
 // forcedDate: la usa _cardChargeToTxn (compra que deja la tarjeta): conserva la fecha de la compra y nunca queda pendiente.
 function addTransaction(forcedDate) {
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
@@ -4969,7 +5091,7 @@ function addTransaction(forcedDate) {
   const type=document.getElementById('txnType').value;
   const total=+document.getElementById('txnAmount').value||0;
   const pct=_txnDiscountPct();
-  if (pct && !(total > 0)) { showToast('El monto tiene que ser mayor a 0'); return; }
+  if (!(total > 0) || !isFinite(total)) { showToast('El monto tiene que ser mayor a 0'); return; }
   if (pct && !_ccTwoDecimals(total)) { showToast('El monto puede tener como máximo 2 decimales'); return; }
   const refund = pct > 0 && _txnDiscountKind() === 'refund';   // reintegro: el gasto es el TOTAL y la devolución entra aparte
   if (refund && !_refundDest(document.getElementById('txnRefundAcc').value)) { showToast('Elegí la cuenta o la tarjeta donde entra el reintegro'); return; }
@@ -4977,6 +5099,7 @@ function addTransaction(forcedDate) {
   const currency=document.getElementById('txnCurrency').value;
   const accountId=document.getElementById('txnAccount').value;
   const category=document.getElementById('txnCategory').value;
+  if (_txnCurrencyErr(accountId, currency)) { showToast(_txnCurrencyErr(accountId, currency), 5000); return; }
   // "Repartir en meses": la cuenta se debita ya por el total y el gasto cuenta repartido (reparto-gastos.js)
   if (!forcedDate && typeof repUiOn === 'function' && repUiOn('txnRep')) return _repAddFromTxnForm({ name, amount, accountId, category });
 
