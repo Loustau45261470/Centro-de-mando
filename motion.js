@@ -65,8 +65,9 @@ const CMMotion = (() => {
   const HD_SEL = ':scope > .page-header, :scope > .tab-header, :scope > .affirmation-strip, :scope > .kpi-strip';
   function enterPanel(panel) {
     quiet(700);
-    const vida = !!panel && panel.id === 'tab-vida';   // tarjeta Tendencias (D5): se dibuja al entrar a Vida
-    if (!panel || !canAnimate()) { if (vida) renderTendencias(false); return 0; }
+    const tk = panel && panel.id ? panel.id.replace('tab-', '') : '';   // tarjeta Tendencias (D5): se dibuja al entrar a su sección
+    const vida = !!panel && !!TEND_CFG[tk];
+    if (!panel || !canAnimate()) { if (vida) renderTendencias(tk, false); return 0; }
     const vh = window.innerHeight || document.documentElement.clientHeight;
     // La cascada aplica SOLO a los nodos presentes ahora: .cx-in (con su --cx-d) se quita al terminar; un re-render posterior no re-anima.
     clearTimeout(panel._cxT);
@@ -93,11 +94,11 @@ const CMMotion = (() => {
     const tot = new Map([...panel.querySelectorAll(NUM_SEL)].map(el => [el, el._dx ? el._dx.final : el.textContent]));   // valor al entrar
     requestAnimationFrame(() => setTimeout(() => {
       if (!panel.classList.contains('active')) return;   // ya se fue a otra sección
-      if (vida) renderTendencias(true);
       // Totales: descifrado completo al entrar (descifrar.js; los k-val del kpi-strip los maneja jarvis-intel con el mismo helper).
       // Si en el medio se escribió un valor nuevo (guardar, sync), ese ya hizo su propio descifrado: no se lo vuelve a cifrar.
       for (const [el, v0] of tot) if (el.isConnected && el.getClientRects().length && (el._dx ? el._dx.final : el.textContent) === v0) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
       drawSparks(panel);
+      if (vida) renderTendencias(tk, true);   // al final: calcular la serie (gastos día por día) no demora el descifrado de los totales
     }, 0));
     return els.length;
   }
@@ -136,106 +137,176 @@ const CMMotion = (() => {
     }
   }
 
-  // ── 1c. Tarjeta «Tendencias» de Vida (HUD D5, fiel a la maqueta) ────
-  // Tres filas: Patrimonio, Gasto diario y Horas de estudio, cada una con número grande, comparación y un mini gráfico de los últimos
-  // 30 días que se dibuja de izquierda a derecha con una luz en la punta; al pasar el mouse o apoyar el dedo muestra fecha y valor.
-  // Solo datos con fecha propia dentro del período: patrimonio = registros diarios (S.nwHistory, solo los del cálculo actual c:1);
+  // ── 1c. Tarjetas «Tendencias» por sección (HUD D5, fiel a la maqueta) ────
+  // Una tarjeta en cada sección, con la MISMA función de dibujo y animación y distintas series (TEND_CFG):
+  //   Finanzas: Patrimonio y Gasto diario · Conocimiento: Horas de estudio · Vida: % de hábitos cumplidos por día (30 días)
+  //   · Salud: entrenamientos por semana (8 semanas).
+  // Cada fila tiene número grande, comparación y un mini gráfico que se dibuja de izquierda a derecha con una luz en la punta;
+  // al pasar el mouse o apoyar el dedo muestra fecha y valor. Solo datos con fecha propia dentro del período, sin rellenos:
+  // patrimonio = registros diarios (S.nwHistory, solo los del cálculo actual c:1);
   // gasto = movimientos por día con la misma regla que Reportes (_repGastos: neto de reintegros, sin cuotas de tarjeta del día 1);
-  // estudio = minutos del Pomodoro (S.pomodoroHistory). La comparación con los 30 días anteriores solo aparece si hay registros
-  // desde antes de ese tramo (si no, compararía contra días sin registrar). Se pinta al ENTRAR a Vida (enterPanel) y al volver a la
-  // app; guardar no la re-anima. La luz late solo mientras la tarjeta está en pantalla; con «reducir movimiento» queda quieta.
+  // estudio = minutos del Pomodoro (S.pomodoroHistory);
+  // hábitos = habitHeatDay (mismo criterio que el mapa de calor: un día sin hábitos programados no tiene punto, no es 0 %);
+  // entrenamientos = días marcados «hecho» en el hábito de entrenamiento de Salud (_gymDays, el mismo registro que usa la sección).
+  // La comparación con el tramo anterior solo aparece si hay registros de ese tramo (si no, compararía contra días sin registrar).
+  // Se pinta al ENTRAR a la sección (enterPanel) y al volver a la app; guardar no la re-anima. La luz late solo mientras la tarjeta
+  // está en pantalla; con «reducir movimiento» queda quieta.
   const TEND_N = 30, TEND_DRAW = 1500, TEND_STAG = 180;
+  const TEND_CFG = {
+    vida: { datos: () => tendHabitos(), per: 'últimos 30 días' },
+    finanzas: { datos: () => tendFinanzas(), per: 'últimos 30 días' },
+    conocimiento: { datos: () => tendEstudio(), per: 'últimos 30 días' },
+    salud: { datos: () => [tendEntrenos()], per: 'últimas 8 semanas' },
+  };
   const TEND_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const tFecha = d => (+d.slice(8, 10)) + ' ' + TEND_MES[+d.slice(5, 7) - 1];
   const tPesos = v => (v < 0 ? '-$' : '$') + fmtNum(Math.abs(Math.round(v)));
   const tHoras = v => fmtNum(v, Math.abs(v) >= 100 ? 0 : 1) + ' h';
+  const tPct = v => fmtNum(v, 0) + '%';
   const tHex = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
   const tEase = x => { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); };
+  const tRango = (a, d) => (a.slice(5, 7) === d.slice(5, 7) ? String(+a.slice(8, 10)) : tFecha(a)) + '–' + tFecha(d);
 
-  function tendDatos() {
+  // Contexto del período de 30 días (desde/hoy, 30 días anteriores y la lista de días).
+  function tendCtx() {
     const R = window.CMReportes, hoy = getActiveDate();
     const desde = R.repSumarDias(hoy, -(TEND_N - 1)), pDesde = R.repSumarDias(hoy, -(2 * TEND_N - 1)), pHasta = R.repSumarDias(hoy, -TEND_N);
     const dias = []; for (let i = 0; i < TEND_N; i++) dias.push(R.repSumarDias(desde, i));
-    const vs = 'vs 30 días previos';
+    return { R, hoy, desde, pDesde, pHasta, dias };
+  }
+  // Gasto y estudio: promedio por día. Se cuenta desde el primer registro (antes no se registraba: no son días en cero).
+  // Cada punto del gráfico = promedio por día de la semana que termina ese día (solo semanas enteras con registro).
+  function tendPorDia(x, o, valDia, prim, antTot, fmt, bueno) {
+    const { R, hoy, desde, pDesde, dias } = x;
+    if (!prim || prim > hoy) return Object.assign(o, { pts: [], val: '—', vacio: o.sinDatos });
+    const base = prim > desde ? prim : desde, nDias = R.repDiasEntre(base, hoy) + 1;
+    let tot = 0; dias.forEach(d => { if (d >= base) tot += valDia(d); });
+    const prom = tot / nDias;
+    o.val = fmt(prom); o.unidad = '/día'; o.aria = ' (promedio por día de cada semana)';
+    o.pts = dias.filter(d => R.repSumarDias(d, -6) >= prim).map(d => {
+      const a = R.repSumarDias(d, -6); let s = 0; for (let i = 0; i < 7; i++) s += valDia(R.repSumarDias(a, i));
+      return { d, v: s / 7, tip: tRango(a, d) + ' · ' + fmt(s / 7) + '/día' };
+    });
+    if (!(tot > 0)) o.vacio = o.sinDatos;
+    else if (o.pts.length < 2) o.vacio = 'Con una semana de registros se dibuja la tendencia';
+    if (tot > 0 && prim <= pDesde && antTot() > 0) {
+      const ant = antTot() / TEND_N;
+      o.dl = o.k === 'gas' ? { n: (prom - ant) / ant * 100, txt: fmtNum(Math.abs((prom - ant) / ant * 100), 1) + '%' } : { n: Math.round((prom - ant) * 10) / 10, txt: fmt(Math.abs(prom - ant)) };
+      o.dl.sub = 'vs 30 días previos'; o.dl.bueno = bueno(o.dl.n);
+    }
+    return o;
+  }
+  function tendFinanzas() {
+    const x = tendCtx(), { R, hoy, desde, pDesde, pHasta } = x;
     // Patrimonio: cada punto es un registro diario.
     const nw = (S.nwHistory || []).filter(p => p && p.c === 1 && p.date >= desde && p.date <= hoy && isFinite(+p.value))
       .slice().sort((a, b) => a.date.localeCompare(b.date)).map(p => ({ d: p.date, v: +p.value, tip: tFecha(p.date) + ' · ' + tPesos(+p.value) }));
-    const pat = { k: 'pat', lbl: 'Patrimonio', col: '#16B364', pts: nw, fmt: tPesos, val: nw.length ? tPesos(nw[nw.length - 1].v) : '—', dl: null };
+    const pat = { k: 'pat', lbl: 'Patrimonio', col: '#16B364', pts: nw, fmt: tPesos, val: nw.length ? tPesos(nw[nw.length - 1].v) : '—', dl: null,
+      desc: 'Tu patrimonio total de cada día que lo registraste; el número es el último valor.' };
     if (nw.length >= 2) {
       const a = nw[0].v, b = nw[nw.length - 1].v;
       pat.dl = a > 0 ? { n: (b - a) / a * 100, txt: fmtNum(Math.abs((b - a) / a * 100), 1) + '%' } : { n: b - a, txt: tPesos(Math.abs(b - a)).replace('-', '') };
       pat.dl.sub = 'desde el ' + tFecha(nw[0].d); pat.dl.bueno = pat.dl.n >= 0;
     } else pat.vacio = nw.length ? 'Falta otro día de registro para ver la tendencia' : 'Todavía no hay registros del patrimonio en estos 30 días';
-    // Gasto y estudio: promedio por día. Se cuenta desde el primer registro (antes no se registraba: no son días en cero).
-    // Cada punto del gráfico = promedio por día de la semana que termina ese día (solo semanas enteras con registro).
-    const porDia = (o, valDia, prim, antTot, fmt, bueno) => {
-      if (!prim || prim > hoy) return Object.assign(o, { pts: [], val: '—', vacio: o.sinDatos });
-      const base = prim > desde ? prim : desde, nDias = R.repDiasEntre(base, hoy) + 1;
-      let tot = 0; dias.forEach(d => { if (d >= base) tot += valDia(d); });
-      const prom = tot / nDias;
-      o.val = fmt(prom); o.unidad = '/día';
-      o.pts = dias.filter(d => R.repSumarDias(d, -6) >= prim).map(d => {
-        const a = R.repSumarDias(d, -6); let s = 0; for (let i = 0; i < 7; i++) s += valDia(R.repSumarDias(a, i));
-        const ini = a.slice(5, 7) === d.slice(5, 7) ? String(+a.slice(8, 10)) : tFecha(a);
-        return { d, v: s / 7, tip: ini + '–' + tFecha(d) + ' · ' + fmt(s / 7) + '/día' };
-      });
-      if (!(tot > 0)) o.vacio = o.sinDatos;
-      else if (o.pts.length < 2) o.vacio = 'Con una semana de registros se dibuja la tendencia';
-      if (tot > 0 && prim <= pDesde && antTot() > 0) {
-        const ant = antTot() / TEND_N;
-        o.dl = o.k === 'gas' ? { n: (prom - ant) / ant * 100, txt: fmtNum(Math.abs((prom - ant) / ant * 100), 1) + '%' } : { n: Math.round((prom - ant) * 10) / 10, txt: fmt(Math.abs(prom - ant)) };
-        o.dl.sub = vs; o.dl.bueno = bueno(o.dl.n);
-      }
-      return o;
-    };
     const gd = { transactions: S.transactions || [], cardCharges: S.cardCharges || [] }, gMap = {};
     const gDia = d => (d in gMap) ? gMap[d] : (gMap[d] = _repGastos(gd, { desde: d, hasta: d }, true).total);
     const gPrim = typeof _repGastos === 'function' ? gd.transactions.reduce((m, t) => (_repEsGasto(t) && t.date && (!m || t.date < m)) ? t.date : m, null) : null;
-    const gas = porDia({ k: 'gas', lbl: 'Gasto diario', col: '#F43F5E', fmt: tPesos, dl: null, sinDatos: 'No hay gastos registrados en los últimos 30 días' },
+    const gas = tendPorDia(x, { k: 'gas', lbl: 'Gasto diario', col: '#F43F5E', fmt: tPesos, dl: null, sinDatos: 'No hay gastos registrados en los últimos 30 días',
+      desc: 'Lo que gastaste por día, promedio desde tu primer gasto registrado; cada punto es el promedio de esa semana. Descuenta reintegros y no incluye las cuotas de tarjeta del día 1.' },
       gDia, gPrim, () => _repGastos(gd, { desde: pDesde, hasta: pHasta }, true).total, tPesos, n => n <= 0);
+    return [pat, gas];
+  }
+  function tendEstudio() {
+    const x = tendCtx(), { pDesde, pHasta } = x;
     const min = {}; let ePrim = null;
     (S.pomodoroHistory || []).forEach(e => { if (!e || !e.date) return; min[e.date] = (min[e.date] || 0) + (+e.minutes || 0); if (!ePrim || e.date < ePrim) ePrim = e.date; });
-    const est = porDia({ k: 'est', lbl: 'Horas de estudio', col: '#3B82F6', fmt: tHoras, dl: null, sinDatos: 'No hay sesiones de Pomodoro en los últimos 30 días' },
-      d => (min[d] || 0) / 60, ePrim, () => { let s = 0; for (const d in min) if (d >= pDesde && d <= pHasta) s += min[d] / 60; return s; }, tHoras, n => n >= 0);
-    return [pat, gas, est];
+    return [tendPorDia(x, { k: 'est', lbl: 'Horas de estudio', col: '#3B82F6', fmt: tHoras, dl: null, sinDatos: 'No hay sesiones de Pomodoro en los últimos 30 días',
+      desc: 'Las horas que estudiaste con el Pomodoro, promedio por día desde tu primera sesión; cada punto es el promedio de esa semana.' },
+      d => (min[d] || 0) / 60, ePrim, () => { let s = 0; for (const d in min) if (d >= pDesde && d <= pHasta) s += min[d] / 60; return s; }, tHoras, n => n >= 0)];
+  }
+  // % de hábitos cumplidos por día: habitHeatDay (hechos / hábitos que aplican, descansos fuera). Sin hábitos programados = sin punto.
+  function tendHabRow(x, k, lbl, col, habits, desc) {
+    const o = { k, lbl, col, fmt: tPct, dl: null, pts: [], val: '—', desc, prevTxt: 'sin datos de los 30 días previos' };
+    const tramo = (ds) => { let p = 0, d = 0, n = 0; ds.forEach(f => { const h = habitHeatDay(habits, f, x.hoy); if (h.den > 0) { p += h.pts; d += h.den; n++; } }); return { p, d, n }; };
+    o.pts = x.dias.map(f => ({ f, h: habitHeatDay(habits, f, x.hoy) })).filter(e => e.h.den > 0)
+      .map(e => ({ d: e.f, v: e.h.pts / e.h.den * 100, tip: tFecha(e.f) + ' · ' + tPct(e.h.pts / e.h.den * 100) + ' (' + fmtNum(e.h.pts, e.h.pts % 1 ? 1 : 0) + ' de ' + e.h.den + ')' }));
+    const t = tramo(x.dias);
+    if (!t.n) { o.vacio = 'No hay hábitos programados en los últimos 30 días'; return o; }
+    o.val = tPct(t.p / t.d * 100);
+    if (o.pts.length < 2) o.vacio = 'Con dos días de registro se dibuja la tendencia';
+    const prev = []; for (let i = 0; i < TEND_N; i++) prev.push(x.R.repSumarDias(x.pDesde, i));
+    const a = tramo(prev);
+    if (a.n >= 7) {
+      const dn = t.p / t.d * 100 - a.p / a.d * 100;
+      o.dl = { n: Math.round(dn * 10) / 10, txt: fmtNum(Math.abs(dn), 1) + ' puntos', sub: 'vs 30 días previos', bueno: dn >= 0 };
+    }
+    return o;
+  }
+  function tendHabitos() {
+    const x = tendCtx(), sal = _getHabits('salud');
+    const otros = ['vida', 'finanzas', 'conocimiento', 'ia'].reduce((a, s) => a.concat(_getHabits(s)), []);
+    const dsc = (que) => 'El % de ' + que + ' del día que marcaste hechos (los de descanso no cuentan). Un día sin hábitos programados no tiene punto.';
+    if (!sal.length) return [tendHabRow(x, 'hab', 'Hábitos cumplidos', '#16B364', otros, dsc('tus hábitos'))];
+    return [tendHabRow(x, 'habs', 'Hábitos de salud', '#F43F5E', sal, dsc('tus hábitos de salud')),
+      tendHabRow(x, 'habo', 'Otros hábitos', '#3B82F6', otros, dsc('tus otros hábitos'))];
+  }
+  // Entrenamientos por semana: 8 bloques de 7 días que terminan hoy; solo semanas enteras desde el primer registro.
+  function tendEntrenos() {
+    const R = window.CMReportes, hoy = getActiveDate(), days = typeof _gymDays === 'function' ? _gymDays() : {};
+    const fechas = Object.keys(days).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort(), prim = fechas[0] || null;
+    const o = { k: 'ent', lbl: 'Entrenamientos', col: '#F59E0B', dl: null, pts: [], val: '—', aria: ' (por semana)', prevTxt: 'sin datos de las 8 semanas previas',
+      fmt: v => fmtNum(v, Number.isInteger(v) ? 0 : 1), desc: 'Los días que marcaste «hecho» en tu hábito de entrenamiento, contados por semana (7 días hasta hoy). Cuenta solo semanas enteras desde tu primer registro.' };
+    const sem = j => { const fin = R.repSumarDias(hoy, -7 * j), ini = R.repSumarDias(fin, -6); let n = 0; for (let i = 0; i < 7; i++) if (days[R.repSumarDias(ini, i)] === 'done') n++; return { ini, fin, n }; };
+    if (!prim) { o.vacio = 'Todavía no hay entrenamientos registrados'; return o; }
+    for (let j = 7; j >= 0; j--) { const w = sem(j); if (w.ini >= prim) o.pts.push({ d: w.fin, v: w.n, tip: tRango(w.ini, w.fin) + ' · ' + w.n + (w.n === 1 ? ' entrenamiento' : ' entrenamientos') }); }
+    if (!o.pts.length) { o.vacio = 'Todavía no hay una semana entera de registros'; return o; }
+    o.val = fmtNum(o.pts.reduce((s, p) => s + p.v, 0) / o.pts.length, 1); o.unidad = '/semana';
+    if (o.pts.length < 2) o.vacio = 'Con dos semanas de registro se dibuja la tendencia';
+    const ant = []; for (let j = 8; j < 16; j++) ant.push(sem(j));
+    if (ant.every(w => w.ini >= prim)) {
+      const dn = o.pts.reduce((s, p) => s + p.v, 0) / o.pts.length - ant.reduce((s, w) => s + w.n, 0) / 8;
+      o.dl = { n: Math.round(dn * 10) / 10, txt: fmtNum(Math.abs(dn), 1) + ' por semana', sub: 'vs 8 semanas previas', bueno: dn >= 0 };
+    }
+    return o;
   }
 
   const tEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  function tendHTML(r) {
+  function tendHTML(r, per) {
     const dl = r.dl ? `<div class="tend-dl ${r.dl.n === 0 ? 'neu' : r.dl.bueno ? 'ok' : 'mal'}">${r.dl.n > 0 ? '+' : r.dl.n < 0 ? '−' : ''}${tEsc(r.dl.txt)} <span>${tEsc(r.dl.sub)}</span></div>`
-      : `<div class="tend-dl neu"><span>${r.vacio ? '' : 'sin datos de los 30 días previos'}</span></div>`;
+      : `<div class="tend-dl neu"><span>${r.vacio ? '' : tEsc(r.prevTxt || 'sin datos de los 30 días previos')}</span></div>`;
     const ini = r.pts.length ? r.fmt(r.pts[0].v) : '', fin = r.pts.length ? r.fmt(r.pts[r.pts.length - 1].v) : '';
     const graf = r.vacio ? `<div class="tend-vacio">${tEsc(r.vacio)}</div>`
-      : `<div class="tend-graf"><canvas role="img" aria-label="${tEsc(r.lbl)}${r.unidad ? ' (promedio por día de cada semana)' : ''}, últimos 30 días: de ${tEsc(ini)} a ${tEsc(fin)}"></canvas></div>`;
+      : `<div class="tend-graf"><canvas role="img" aria-label="${tEsc(r.lbl)}${tEsc(r.aria || '')}, ${tEsc(per)}: de ${tEsc(ini)} a ${tEsc(fin)}"></canvas></div>`;
     return `<div class="tend-row" data-k="${r.k}" style="--tc:${r.col}"><div class="tend-txt"><div class="tend-lbl">${tEsc(r.lbl)}</div>`
       + `<div class="tend-val">${tEsc(r.val)}${r.unidad ? `<small>${tEsc(r.unidad)}</small>` : ''}</div>${dl}</div>${graf}</div>`;
   }
 
-  // Estado de la tarjeta (expuesto en card._tend para los tests): filas, inicio del dibujo, rAF del loop, fila/punto bajo el puntero.
+  // Estado de cada tarjeta (expuesto en card._tend para los tests): filas, inicio del dibujo, rAF del loop, fila/punto bajo el puntero.
   let _tendIO = null;
-  function renderTendencias(animar) {
-    const card = document.getElementById('tendCard'), box = document.getElementById('tendRows');
-    if (!card || !box || !window.CMReportes || typeof S === 'undefined') return;
-    let filas; try { filas = tendDatos(); } catch (e) { return; }
-    const st = card._tend || (card._tend = { t0: 0, raf: 0, vis: true, hov: null });
-    box.innerHTML = filas.map(tendHTML).join('');
+  function renderTendencias(key, animar) {
+    const cfg = TEND_CFG[key], card = document.querySelector(`.tend-card[data-tend="${key}"]`), box = card && card.querySelector('.tend-rows');
+    if (!cfg || !card || !box || !window.CMReportes || typeof S === 'undefined') return;
+    let filas; try { filas = cfg.datos(); } catch (e) { return; }
+    const st = card._tend || (card._tend = { card, t0: 0, raf: 0, vis: true, hov: null });
+    box.style.setProperty('--tn', filas.length);
+    box.innerHTML = filas.map(r => tendHTML(r, cfg.per)).join('');
+    const nota = card.querySelector('.tend-nota');
+    if (nota) nota.innerHTML = filas.map(r => `<span><b>${tEsc(r.lbl)}:</b> ${tEsc(r.desc)}</span>`).join(' ');
     st.filas = filas.map((r, i) => Object.assign(r, { i, cv: box.querySelector(`.tend-row[data-k="${r.k}"] canvas`) }));
     st.t0 = animar && !reduced() ? 0 : -1;   // 0 = arranca al primer cuadro visible; -1 = completo (sin dibujo)
     st.hov = null;
     st.font = getComputedStyle(card).fontFamily || 'sans-serif';
     st.filas.forEach(r => { if (r.cv) tendPointer(st, r); });
-    if (!_tendIO && 'IntersectionObserver' in window) {
-      _tendIO = new IntersectionObserver(es => { for (const e of es) { st.vis = e.isIntersecting; tendLoop(st); } });
-      _tendIO.observe(card);
-    }
+    if (!_tendIO && 'IntersectionObserver' in window) _tendIO = new IntersectionObserver(es => { for (const e of es) { const s = e.target._tend; if (s) { s.vis = e.isIntersecting; tendLoop(s); } } });
+    if (_tendIO && !card._tendObs) { card._tendObs = 1; _tendIO.observe(card); }
     if (!card._tendRO && 'ResizeObserver' in window) { card._tendRO = new ResizeObserver(() => tendPintar(st, performance.now())); card._tendRO.observe(box); }
     tendPintar(st, performance.now());
     tendLoop(st);
   }
-  const tendActiva = () => { const c = document.getElementById('tendCard'); return !!(c && c.getClientRects().length); };
-  // El loop corre solo con la tarjeta en pantalla, la app visible y la pestaña Vida activa; con «reducir movimiento» no corre.
+  const tendActiva = st => !!(st.card && st.card.getClientRects().length);
+  // El loop corre solo con la tarjeta en pantalla, la app visible y su sección activa; con «reducir movimiento» no corre.
   function tendLoop(st) {
-    const debe = st.vis && !document.hidden && tendActiva() && !reduced() && st.filas && st.filas.some(r => r.cv);
+    const debe = st.vis && !document.hidden && tendActiva(st) && !reduced() && st.filas && st.filas.some(r => r.cv);
     if (!debe) { if (st.raf) cancelAnimationFrame(st.raf); st.raf = 0; return; }
     if (st.raf) return;
     const f = now => { st.raf = 0; tendPintar(st, now); tendLoop(st); };
@@ -250,7 +321,7 @@ const CMMotion = (() => {
   function tendPintar(st, now) {
     if (!st.filas) return;
     if (!st.hov) st.tip = null;
-    if (st.t0 === 0 && st.vis && !document.hidden && tendActiva()) st.t0 = now;
+    if (st.t0 === 0 && st.vis && !document.hidden && tendActiva(st)) st.t0 = now;
     if (st.t0 > 0 && now - st.t0 > TEND_DRAW + TEND_STAG * 3) st.t0 = -1;   // terminó: ya no hay dibujo pendiente
     for (const r of st.filas) if (r.cv) tendFila(st, r, now);
   }
@@ -313,10 +384,12 @@ const CMMotion = (() => {
     cv.addEventListener('pointercancel', salir);
   }
   document.addEventListener('visibilitychange', () => {
-    const c = document.getElementById('tendCard');
-    if (!c || !c._tend) return;
-    if (!document.hidden && tendActiva()) renderTendencias(false);   // al volver a la app: datos frescos, sin re-dibujar
-    else tendLoop(c._tend);
+    for (const k in TEND_CFG) {
+      const c = document.querySelector('.tend-card[data-tend="' + k + '"]');
+      if (!c || !c._tend) continue;
+      if (!document.hidden && tendActiva(c._tend)) renderTendencias(k, false);   // al volver a la app: datos frescos, sin re-dibujar
+      else tendLoop(c._tend);
+    }
   });
 
   // ── 2. Count-up ─────────────────────────────────────────────────────

@@ -224,11 +224,11 @@
     <div class="affirmation-strip aff-featured"><span id="affirmation-vida"></span></div>
     <!-- Tira de KPIs (cabina) -->
     <div id="kpi-vida" class="kpi-strip kpi-sm"></div>
-    <!-- Tendencias (HUD D5): patrimonio, gasto diario y horas de estudio de los últimos 30 días; la pinta motion.js al entrar a Vida -->
-    <div class="card tend-card" id="tendCard">
+    <!-- Tendencias (HUD D5): % de hábitos cumplidos por día de los últimos 30 días; la pinta motion.js al entrar a Vida -->
+    <div class="card tend-card" id="tend-vida" data-tend="vida">
       <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
-      <div class="tend-rows" id="tendRows"></div>
-      <p class="tend-nota">Gasto y estudio: promedio por día; cada punto del gráfico es el promedio de esa semana. El gasto descuenta reintegros y no incluye las cuotas de tarjeta del día 1. Estudio: horas del Pomodoro.</p>
+      <div class="tend-rows"></div>
+      <p class="tend-nota"></p>
     </div>
     <!-- Day progress (debajo de las cuadrículas de KPIs, ancho completo) -->
     <div class="card day-progress-wrap">
@@ -356,6 +356,12 @@
     <div class="affirmation-strip"><span id="affirmation-salud"></span></div>
 
     <div id="kpi-salud" class="kpi-strip kpi-sm"></div>
+    <!-- Tendencias (HUD D5): entrenamientos por semana -->
+    <div class="card tend-card" id="tend-salud" data-tend="salud">
+      <div class="card-title">📈 Tendencias <span>últimas 8 semanas</span></div>
+      <div class="tend-rows"></div>
+      <p class="tend-nota"></p>
+    </div>
     <div class="card intel-card">
       <div class="card-title">📊 Análisis de Salud</div>
       <div id="intel-body-salud" class="intel-body"></div>
@@ -460,6 +466,12 @@
     <div class="affirmation-strip"><span id="affirmation-conocimiento"></span></div>
 
     <div id="kpi-conocimiento" class="kpi-strip kpi-sm"></div>
+    <!-- Tendencias (HUD D5): horas de estudio -->
+    <div class="card tend-card" id="tend-conocimiento" data-tend="conocimiento">
+      <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
+      <div class="tend-rows"></div>
+      <p class="tend-nota"></p>
+    </div>
     <!-- Frase del día de los libros (libros.js): queda vacío si no hay frases -->
     <div id="libros-frase-wrap"></div>
     <div class="card intel-card">
@@ -536,6 +548,12 @@
     <div class="affirmation-strip"><span id="affirmation-finanzas"></span></div>
 
     <div id="kpi-finanzas" class="kpi-strip kpi-sm"></div>
+    <!-- Tendencias (HUD D5): patrimonio y gasto diario -->
+    <div class="card tend-card" id="tend-finanzas" data-tend="finanzas">
+      <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
+      <div class="tend-rows"></div>
+      <p class="tend-nota"></p>
+    </div>
     <div class="card intel-card">
       <div class="card-title">📊 Análisis de Finanzas</div>
       <div id="intel-body-finanzas" class="intel-body"></div>
