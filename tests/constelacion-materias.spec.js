@@ -204,7 +204,7 @@ test('constelación: distingue "para cursar" de "para rendir" y regularizada de 
     await expect(card.locator('.cmz-leg-ln')).toContainText('aprobada para rendir');
     expect(await sinScrollH(cmPage)).toBe(true);
     await cmPage.locator('.cmz-nd[data-code="45-750"]').click();
-    await card.screenshot({ path: `C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/fid-mapa/mapa-req-${ancho}.png`, animations: 'disabled' }).catch(() => {});
+    await card.screenshot({ path: process.env.CMZ_CAP ? `${process.env.CMZ_CAP}/mapa-req-${ancho}.png` : undefined, animations: 'disabled' }).catch(() => {});
     await cmPage.locator('.cmz-nd[data-code="45-750"]').click();   // deselecciona (la selección sobrevive entre vueltas)
     await cmPage.evaluate(() => CMOverlay.close('ov-carrera'));
   }
