@@ -4679,6 +4679,37 @@ function toggleActivityList() {
   if (icon) icon.classList.toggle('collapsed', activityListCollapsed);
 }
 
+// Vista previa de un mes FUTURO: las compras con tarjeta y las partes de gastos repartidos todavía no existen como movimientos
+// (materializeCardExpenses/materializeRepartos las crean recién cuando el mes llega), pero hay que poder verlas y abrirlas para
+// moverlas. Devuelve filas solo para pintar (preview:true): NUNCA se guardan en S.transactions ni duplican un id que ya exista.
+function _actFuturePreview(mk) {
+  if (!window.CMTarjetas || !Array.isArray(S.transactions) || mk <= getActiveDate().slice(0, 7)) return [];
+  const have = new Set(S.transactions.map(t => t && t.id));
+  const out = [];
+  (S.cardCharges || []).forEach(ch => {
+    if (!ch || ch.cover || ch.mode === 'advance' || !ch.date) return;
+    const sched = CMTarjetas.expenseSchedule(ch);
+    sched.forEach((e, i) => {
+      const id = `cc:${ch.id}:${e.month}`;
+      if (e.month !== mk || have.has(id)) return;
+      const base = ch.name || 'Compra con tarjeta';
+      out.push({ id, preview: true, pending: true, date: `${e.month}-01`, name: sched.length > 1 ? `${base} (${i + 1}/${sched.length})` : base,
+        type: 'expense', amount: e.amount, currency: 'ARS', accountId: null, category: ch.category || '', cardChargeId: ch.id,
+        _open: `openEditCardCharge('${escHtml(ch.id)}')` });
+    });
+  });
+  if (typeof repartoSchedule === 'function') (S.repartos || []).forEach(r => {
+    if (!_repValid(r)) return;
+    repartoSchedule(r).forEach(p => {
+      const id = `rp:${r.id}:${p.month}`;
+      if (p.month !== mk || have.has(id)) return;
+      out.push({ id, preview: true, pending: true, date: `${p.month}-01`, name: _repPartName(r, p), type: 'expense', amount: p.amount,
+        currency: 'ARS', accountId: r.accountId || null, category: r.category || '', repartoId: r.id, _open: `openReparto('${escHtml(r.id)}')` });
+    });
+  });
+  return out;
+}
+
 function renderActivity() {
   if (!Array.isArray(S.transactions)) return; // estado aún no cargado (loadState es async; _sfMount puede llamar antes)
   applyPendingScheduledExpenses();
@@ -4699,7 +4730,7 @@ function renderActivity() {
   const histFilterEl = document.getElementById('txnHistMonthFilter');
   if (histFilterEl) histFilterEl.innerHTML = chipsHtml;
 
-  const filtered = S.transactions.filter(t => t.date && t.date.startsWith(txnActiveMonth));
+  const filtered = S.transactions.filter(t => t.date && t.date.startsWith(txnActiveMonth)).concat(_actFuturePreview(txnActiveMonth));
 
   // Summary
   let totalInc = 0, totalExp = 0;
@@ -4734,6 +4765,7 @@ function renderActivity() {
   };
 
   let filteredForList = txnHistCatFilter ? filtered.filter(t => t.category === txnHistCatFilter) : filtered;
+  if (txnHistVerdictFilter) filteredForList = filteredForList.filter(t => !t.preview);   // las de vista previa no tienen veredicto: quedan afuera de ese filtro
   if (txnHistVerdictFilter === 'none') filteredForList = filteredForList.filter(t => t.type === 'expense' && !t.verdict);
   else if (txnHistVerdictFilter) filteredForList = filteredForList.filter(t => t.verdict === txnHistVerdictFilter);
   const cardSel = document.getElementById('txnHistCardSel');
@@ -4774,13 +4806,13 @@ function renderActivity() {
         : '';
       const pendingBadge = (t.pending ? `<span class="txn-pending-badge">⏳ Pendiente</span>` : '')
         + (t.refundOf ? `<span style="font-size:var(--fs-12-5);padding:1px 7px;border-radius:99px;font-weight:700;background:rgba(107,227,164,.1);border:1px solid rgba(107,227,164,.3);color:var(--ts);margin-left:4px">↩ Reintegro</span>` : '');
-      const verdictBtns = t.type === 'expense'
+      const verdictBtns = t.type === 'expense' && !t.preview
         ? `<div class="txn-verdict">
             <button class="txn-verdict-btn${t.verdict==='good'?' on':''}" onclick="toggleTxnVerdict('${t.id}','good')" title="Gasto que vale la pena" aria-label="Marcar como gasto que vale la pena" aria-pressed="${t.verdict==='good'}">👍</button>
             <button class="txn-verdict-btn${t.verdict==='bad'?' on':''}" onclick="toggleTxnVerdict('${t.id}','bad')" title="Gasto recortable" aria-label="Marcar como gasto recortable" aria-pressed="${t.verdict==='bad'}">👎</button>
           </div>`
         : '';
-      return `<div class="activity-row">
+      return `<div class="activity-row"${t.preview ? ` data-preview="1" onclick="${t._open}" style="cursor:pointer"` : ''}>
         <div class="act-icon" style="background:${t.type==='income'?'rgba(107,227,164,.1)':'rgba(255,107,107,.1)'}">${escHtml(cat.icon||(t.type==='income'?'💚':'🔴'))}</div>
         <div class="act-info">
           <div class="act-name" style="display:flex;align-items:center;flex-wrap:wrap;gap:2px">${escHtml(t.name)}${catBadge}${pendingBadge}${typeof repBadgeHtml === 'function' ? repBadgeHtml(t) : ''}</div>
@@ -4789,7 +4821,7 @@ function renderActivity() {
         <div style="display:flex;align-items:center;gap:6px">
           ${verdictBtns}
           <div class="act-amount ${t.type}">${t.type==='expense'?'-':'+'} ${fmtMoney(t.amount,t.currency)}${_actTagsHtml(t)}</div>
-          <div class="txn-actions"><button class="icon-btn" onclick="openEditTxn('${t.id}')" title="Editar"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></div>
+          <div class="txn-actions"><button class="icon-btn" onclick="${t.preview ? `event.stopPropagation();${t._open}` : `openEditTxn('${t.id}')`}" title="Editar"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></div>
         </div>
       </div>`;
     }).join('');
