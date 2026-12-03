@@ -50,7 +50,7 @@ function foGuardarDia(foco, ds, atencion, energia, nota, extra) {
   if (a == null || e == null) return null;
   if (!foco.dias || typeof foco.dias !== 'object') foco.dias = {};
   const prev = foco.dias[ds] && typeof foco.dias[ds] === 'object' ? foco.dias[ds] : {};
-  const r = Object.assign({}, prev, { atencion: a, energia: e, nota: String(nota || '').trim().slice(0, 600) });
+  const r = Object.assign({}, prev, { atencion: a, energia: e, nota: String(nota || '').trim().slice(0, 600), cerradoEn: Date.now() });
   if (extra) {
     r.repetir = foLimpiarLista(extra.repetir); r.noRepetir = foLimpiarLista(extra.noRepetir);
     r.debo = (Array.isArray(extra.debo) ? extra.debo : []).filter(x => x && String(x.texto || '').trim()).slice(0, FO_DEBO_MAX)
@@ -369,13 +369,15 @@ const FO_DRAFT_KEY = 'cm_fo_draft';
 function _foDraftGuardar() {
   try {
     const dr = _foDraft; if (!dr || dr.hecho) return;
-    localStorage.setItem(FO_DRAFT_KEY, JSON.stringify({ ds: dr.ds, paso: dr.paso, atencion: dr.atencion, energia: dr.energia, notaTmp: dr.notaTmp, repetir: dr.repetir, noRepetir: dr.noRepetir, debo: dr.debo, pi: dr.pi, respuesta: dr.respuesta }));
+    localStorage.setItem(FO_DRAFT_KEY, JSON.stringify({ ds: dr.ds, t: Date.now(), paso: dr.paso, atencion: dr.atencion, energia: dr.energia, notaTmp: dr.notaTmp, repetir: dr.repetir, noRepetir: dr.noRepetir, debo: dr.debo, pi: dr.pi, respuesta: dr.respuesta }));
   } catch (e) {}
 }
 function _foDraftBorrar() { try { localStorage.removeItem(FO_DRAFT_KEY); } catch (e) {} }
 function _foDraftLeer(dr) {
   try {
     const x = JSON.parse(localStorage.getItem(FO_DRAFT_KEY) || 'null'); if (!x || x.ds !== dr.ds) return;
+    // Si el día se cerró (en este u otro dispositivo) después del borrador, el borrador es viejo: manda lo guardado.
+    const r = _foData().dias[dr.ds]; if (r && +r.cerradoEn > (+x.t || 0)) { _foDraftBorrar(); return; }
     dr.paso = Math.max(1, Math.min(4, Math.round(+x.paso) || 1));
     dr.atencion = foNum15(x.atencion); dr.energia = foNum15(x.energia);
     dr.notaTmp = String(x.notaTmp || '').slice(0, 5000); dr.respuesta = String(x.respuesta || '').slice(0, 200);

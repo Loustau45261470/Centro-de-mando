@@ -360,6 +360,28 @@ test.describe('Cierre del día', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('un borrador viejo de este dispositivo no pisa un cierre hecho después en otro; uno más nuevo que el cierre sí se conserva', async ({ cmPage: page, consoleErrors }) => {
+    await a(page); await sembrar(page);
+    const preparar = (page, tBorrador, tCierre) => page.evaluate(({ HOY, tBorrador, tCierre }) => {
+      S.foco.dias[HOY] = Object.assign({}, S.foco.dias[HOY], { atencion: 4, energia: 3, nota: 'Cerrado en el celular', cerradoEn: tCierre });
+      localStorage.setItem('cm_fo_draft', JSON.stringify({ ds: HOY, t: tBorrador, paso: 4, atencion: 1, energia: 1, notaTmp: 'Borrador viejo', repetir: [], noRepetir: [], debo: [], pi: 0, respuesta: '' }));
+      _foDraft = null;
+    }, { HOY, tBorrador, tCierre });
+    const ahora = await page.evaluate(() => Date.now());
+    // borrador ANTERIOR al cierre del otro dispositivo → manda lo guardado y el borrador se descarta
+    await preparar(page, ahora - 60000, ahora);
+    await abrir(page); await irA(page, 4);
+    await expect(page.locator('#fo-nota')).toHaveValue('Cerrado en el celular');
+    await expect(page.locator('#ov-foco-cierre .cd-n[data-f="atencion"][data-n="4"]')).toHaveClass(/on/);
+    expect(await page.evaluate(() => localStorage.getItem('cm_fo_draft'))).not.toContain('Borrador viejo');   // al navegar se reescribe, ya con lo guardado
+    await page.evaluate(() => { const o = document.querySelector('#ov-foco-cierre'); if (o) o.classList.remove('show'); });
+    // borrador POSTERIOR al cierre (reeditando acá) → se conserva
+    await preparar(page, ahora + 60000, ahora);
+    await abrir(page); await irA(page, 4);
+    await expect(page.locator('#fo-nota')).toHaveValue('Borrador viejo');
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('una hora mal escrita no deja cerrar y lleva al paso de DEBO', async ({ cmPage: page }) => {
     await a(page); await sembrar(page);
     await abrir(page); await irA(page, 3);
