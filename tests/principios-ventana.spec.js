@@ -57,7 +57,7 @@ test.describe('Principios en ventana', () => {
     await cmPage.keyboard.press('Control+k');
     await cmPage.fill('#cmdk-input', 'cierre');
     await cmPage.locator('.cmdk-item').filter({ has: cmPage.locator('.ci-lbl', { hasText: /^Cierre del día$/ }) }).click();
-    await expect(cmPage.locator('#ov-foco-cierre.show #fo-nota')).toBeVisible();
+    await expect(cmPage.locator('#ov-foco-cierre.show #fo-cierre-host .cd-ovt')).toBeVisible();
   });
 
   test('formulario a medio escribir: sobrevive a cerrar con Esc y a abrir el chequeo', async ({ cmPage }) => {
@@ -100,6 +100,7 @@ test.describe('Cierre del día en la campanita', () => {
     await itemCierre(cmPage).locator('.pr-btn-p').click();
     await expect(cmPage.locator('#ov-foco-cierre.show')).toBeVisible();
     expect(await sinScrollH(cmPage)).toBe(true);
+    await cmPage.locator('#ov-foco-cierre .cd-st[data-n="4"]').click();
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(3).click();   // atención 4
     await cmPage.fill('#fo-nota', 'Redes y mails');
     await cmPage.screenshot({ path: testInfo.outputPath('cierre-ventana.png') });
@@ -111,7 +112,7 @@ test.describe('Cierre del día en la campanita', () => {
     await expect(cmPage.locator('#ov-foco-cierre .fo-n.on')).toHaveCount(1);
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(5).click();       // energía 1 (segunda escala, primer botón)
     await expect(cmPage.locator('#fo-nota')).toHaveValue('Redes y mails');
-    await cmPage.locator('#ov-foco-cierre .pr-btn-p', { hasText: 'Guardar' }).click();
+    await cmPage.locator('#ov-foco-cierre .cd-go.p').click();
     await expect(cmPage.locator('#ov-foco-cierre.show')).toHaveCount(0);
     await expect(itemCierre(cmPage)).toHaveCount(0);
     const r = await cmPage.evaluate(() => ({ d: S.foco.dias, hoy: foHoyCierre() }));
@@ -141,9 +142,10 @@ test.describe('Cierre del día en la campanita', () => {
     await abrirPanel(cmPage);
     await expect(itemCierre(cmPage)).toBeVisible();
     await itemCierre(cmPage).locator('.pr-btn-p').click();
+    await cmPage.locator('#ov-foco-cierre .cd-st[data-n="4"]').click();
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(2).click();
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(7).click();
-    await cmPage.locator('#ov-foco-cierre .pr-btn-p', { hasText: 'Guardar' }).click();
+    await cmPage.locator('#ov-foco-cierre .cd-go.p').click();
     expect(await cmPage.evaluate(() => Object.keys(S.foco.dias))).toEqual(['2026-11-12']);
   });
 
@@ -153,7 +155,7 @@ test.describe('Cierre del día en la campanita', () => {
     await expect(cmPage.locator('#ov-principios #fo-nota')).toHaveCount(0);
     await expect(cmPage.locator('#ov-principios .fo-n')).toHaveCount(0);
     await cmPage.locator('#ov-principios .fo-btn', { hasText: 'Hacer el cierre de hoy' }).click();
-    await expect(cmPage.locator('#ov-foco-cierre.show #fo-nota')).toBeVisible();
+    await expect(cmPage.locator('#ov-foco-cierre.show #fo-cierre-host .cd-ovt')).toBeVisible();
     expect(await cmPage.evaluate(() => window.CMRituales.map((f) => f()).filter(Boolean).length)).toBe(0);   // a las 15:00 el aviso no corre, el acceso sí
   });
 });

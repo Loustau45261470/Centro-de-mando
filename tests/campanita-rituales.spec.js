@@ -21,9 +21,10 @@ test.describe('Rituales en la campanita', () => {
     await item(cmPage, 'Cerrá el día').locator('.pr-btn-p').click();
     await expect(cmPage.locator('#ov-foco-cierre.show')).toBeVisible();
     await expect(cmPage.locator('#pr-av-panel')).toHaveCount(0);   // el panel se cierra al abrir el formulario
+    await cmPage.locator('#ov-foco-cierre .cd-st[data-n="4"]').click();
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(3).click();
     await cmPage.locator('#ov-foco-cierre .fo-n').nth(7).click();
-    await cmPage.locator('#ov-foco-cierre .pr-btn-p', { hasText: 'Guardar' }).click();
+    await cmPage.locator('#ov-foco-cierre .cd-go.p').click();
     await expect(cmPage.locator('#ov-foco-cierre.show')).toHaveCount(0);
     await expect(cmPage.locator('#pr-avisos .pr-bell-n')).toHaveCount(0);
     expect(await cmPage.evaluate(() => window.CMRituales.map((f) => f()).filter(Boolean).length)).toBe(0);
