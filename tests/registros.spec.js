@@ -259,7 +259,7 @@ test.describe('Registros', () => {
     await expect(page.locator('#fo-reparto')).toContainText('Estudio');
   });
 
-  test('varias categorías: se eligen 2 fijas + 1 propia, se guarda, historial, filtros, resumen por menciones, registro viejo y recarga', async ({ cmPage: page, consoleErrors }) => {
+  test('varias categorías: se eligen 2 fijas + 1 propia, se guarda, historial, filtros, resumen por tiempo, registro viejo y recarga', async ({ cmPage: page, consoleErrors }) => {
     test.setTimeout(120000);
     const SHOTS = 'C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/rg-multicat/';
     await page.setViewportSize({ width: 390, height: 844 });
@@ -336,7 +336,7 @@ test.describe('Registros', () => {
     expect(old.categoria).toBe('estudio');
     expect(old.categorias).toEqual(['estudio', 'gym']);
 
-    // 5) Historial: todos los chips, filtro por cada categoría, búsqueda y resumen por menciones.
+    // 5) Historial: todos los chips, filtro por cada categoría, búsqueda y resumen por tiempo.
     await page.evaluate(() => { _rgH.preset = 'hoy'; });
     await page.evaluate(() => Registros.abrirHistorial());
     await expect(page.locator('#ov-registros-hist.show')).toBeVisible();
@@ -352,12 +352,14 @@ test.describe('Registros', () => {
     await page.fill('#rg-h-texto', 'charla'); await expect(ents).toHaveCount(1);
     await page.fill('#rg-h-texto', '');
     const res = page.locator('#rg-h-res .pr-card').first();
-    // Menciones: estudio 2, gym 3, Lectura 2, Charla 1 = 8.
-    await expect(res.locator('.fo-rep', { hasText: 'Gym' })).toContainText('3 · 38%');
-    await expect(res.locator('.fo-rep', { hasText: 'Estudio' })).toContainText('2 · 25%');
-    await expect(res.locator('.fo-rep', { hasText: 'Lectura de papers' })).toContainText('2 · 25%');
-    await expect(res.locator('.fo-rep', { hasText: 'Charla' })).toContainText('1 · 13%');
-    await expect(res).toContainText('Un registro con varias actividades cuenta en cada una');
+    // Desde el 03/12 el reparto es por tiempo, igual dentro de cada respuesta, a pedido del usuario (antes se contaban menciones).
+    // El registro principal vale 60 min por aviso: [estudio, Lectura, gym] 20 c/u; [Lectura] 60; [gym, Charla] 30 c/u; [estudio, gym] 30 c/u.
+    // Gym 80 min, Lectura 80, Estudio 50, Charla 30 = 240.
+    await expect(res.locator('.fo-rep', { hasText: 'Gym' })).toContainText('1 h 20 min · 33%');
+    await expect(res.locator('.fo-rep', { hasText: 'Estudio' })).toContainText('50 min · 21%');
+    await expect(res.locator('.fo-rep', { hasText: 'Lectura de papers' })).toContainText('1 h 20 min · 33%');
+    await expect(res.locator('.fo-rep', { hasText: 'Charla' })).toContainText('30 min · 13%');
+    await expect(res).toContainText('El tiempo de cada aviso se reparte entre sus actividades');
     await page.screenshot({ path: SHOTS + 'historial-390.png' });
     await page.evaluate(() => CMOverlay.close('ov-registros-hist'));
     await page.setViewportSize({ width: 1280, height: 800 });

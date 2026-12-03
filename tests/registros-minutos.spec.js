@@ -17,25 +17,28 @@ test.describe('registros: minutos por categoría (cálculo)', () => {
 
   test('60 min con A=30, B=25, C=5: 50 % / 42 % / 8 %', () => {
     const res = resumen([resp({ categorias: ['estudio', 'gym', 'trabajo'], categoria: 'estudio', minutos: { estudio: 30, gym: 25, trabajo: 5 } })]);
-    expect(res.porMinutos).toBe(true);
     expect(pcts(res)).toEqual([['estudio', 50], ['gym', 42], ['trabajo', 8]]);
     expect(res.categorias.map((c) => c.minutos)).toEqual([30, 25, 5]);
     expect(res.categorias.reduce((s, c) => s + c.pct, 0)).toBe(100);
   });
 
-  test('sin minutos queda igual que antes (por menciones, suma 100)', () => {
+  test('sin minutos cargados: cada respuesta vale su intervalo, repartido en partes iguales entre sus categorías (no por menciones)', () => {
     const rs = [
       resp({ id: 'a', slot: '2026-11-24T09:00', categoria: 'estudio', categorias: ['estudio', 'gym'] }),
       resp({ id: 'b', slot: '2026-11-24T10:00', categoria: 'Charla', categorias: ['Charla', 'estudio'] }),
       resp({ id: 'c', slot: '2026-11-24T11:00', categoria: 'gym' }),
     ];
-    const res = resumen(rs);
-    expect(res.porMinutos).toBe(false);
-    expect(res.categorias.map((c) => [c.id, c.n, c.pct, c.minutos])).toEqual([['estudio', 2, 40, null], ['gym', 2, 40, null], ['Charla', 1, 20, null]]);
-    // Un valor de minutos inválido no activa el modo nuevo ni cambia nada.
+    const res = resumen(rs);   // registro de 60 min: estudio 30+30=60, gym 30+60=90, Charla 30; total 180
+    expect(res.categorias.map((c) => [c.id, c.n, c.minutos, c.pct])).toEqual([['gym', 2, 90, 50], ['estudio', 2, 60, 33], ['Charla', 1, 30, 17]]);
+    // Un valor de minutos inválido se ignora: da lo mismo que sin minutos.
     const basura = resumen(rs.map((r) => Object.assign({}, r, { minutos: { estudio: 'x', gym: -3, Charla: 1.5 } })));
-    expect(basura.porMinutos).toBe(false);
-    expect(pcts(basura)).toEqual(pcts(res));
+    expect(basura.categorias).toEqual(res.categorias);
+  });
+
+  test('con un registro de horas fijas el intervalo vale 60 y uno de 2 h vale 120', () => {
+    expect(R.rgIntervaloMin(reg({ frecuencia: { tipo: 'horas', horas: ['11:00', '15:00'] } }))).toBe(60);
+    expect(R.rgIntervaloMin(reg({ frecuencia: { tipo: 'cada', cada: 2, unidad: 'h' } }))).toBe(120);
+    expect(R.rgIntervaloMin(null)).toBe(60);
   });
 
   test('mixto: A=50 cargado, B y C vacíos en 60 min: ~83 / 8 / 8', () => {
@@ -82,6 +85,7 @@ test.describe('registros: minutos por categoría (formulario)', () => {
     await cat('gym').click(); await cat('trabajo').click();
     await expect(inputs).toHaveCount(3);
     await expect(inputs.first()).toHaveAttribute('inputmode', 'numeric');
+    await expect(page.locator('#ov-registro-resp .rg-min-u')).toHaveText(['min', 'min', 'min']);
     // Dejar uno vacío = sin dato; no numérico se descarta; lo tipeado sobrevive a un redibujado (tocar otra categoría y volver).
     await inputs.nth(0).fill('30'); await inputs.nth(1).fill('25'); await inputs.nth(2).fill('abc');
     await cat('social').click(); await cat('social').click();
@@ -93,7 +97,8 @@ test.describe('registros: minutos por categoría (formulario)', () => {
       await page.setViewportSize(vp);
       const geo = await page.evaluate(() => Array.from(document.querySelectorAll('#ov-registro-resp .rg-min')).map((l) => {
         const n = l.querySelector('.rg-min-n').getBoundingClientRect(), i = l.querySelector('.rg-min-in').getBoundingClientRect(), c = l.getBoundingClientRect();
-        return { derecha: i.left >= n.right - 1, pegado: Math.abs(c.right - i.right) <= 2, dentro: i.right <= window.innerWidth && i.left >= 0 };
+        const u = l.querySelector('.rg-min-u').getBoundingClientRect();
+        return { derecha: i.left >= n.right - 1, pegado: Math.abs(c.right - u.right) <= 2 && u.left >= i.right - 1, dentro: i.right <= window.innerWidth && i.left >= 0 };
       }));
       expect(geo).toHaveLength(3);
       geo.forEach((g) => expect(g).toEqual({ derecha: true, pegado: true, dentro: true }));

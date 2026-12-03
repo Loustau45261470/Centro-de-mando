@@ -145,7 +145,7 @@ test.describe('registros: historial, «sin respuesta», filtros y resumen (puro)
     expect(R.rgFiltrar(todas, { registroId: 'otro' })).toHaveLength(0);
   });
 
-  test('varias categorías: rgCats lee lista o categoria vieja; el filtro encuentra por cualquiera; el resumen cuenta menciones y suma 100', () => {
+  test('varias categorías: rgCats lee lista o categoria vieja; el filtro encuentra por cualquiera; el resumen reparte por tiempo y suma 100', () => {
     expect(R.rgCats({ categoria: 'gym' })).toEqual(['gym']);
     expect(R.rgCats({ categorias: ['estudio', 'Lectura  libre', 'ESTUDIO'], categoria: 'estudio' })).toEqual(['estudio', 'Lectura libre']);
     expect(R.rgCats({ categorias: [], categoria: 'gym' })).toEqual(['gym']);
@@ -164,7 +164,9 @@ test.describe('registros: historial, «sin respuesta», filtros y resumen (puro)
     const res = R.rgResumen(ents);
     expect(res.nCategorias).toBe(3);
     expect(res.nMenciones).toBe(5);
-    expect(res.categorias.map((c) => [c.id, c.n, c.pct])).toEqual([['estudio', 2, 40], ['gym', 2, 40], ['Charla', 1, 20]]);
+    // Desde el 03/12 el reparto es por tiempo, igual dentro de cada respuesta, a pedido del usuario (antes era por menciones: 40/40/20).
+    // El registro es de 30 min: a (estudio+gym) 15 y 15; b (Charla+estudio) 15 y 15; c (solo gym) 30. Estudio 30, gym 45, Charla 15 = 90 min.
+    expect(res.categorias.map((c) => [c.id, c.n, c.minutos, c.pct])).toEqual([['gym', 2, 45, 50], ['estudio', 2, 30, 33], ['Charla', 1, 15, 17]]);
     expect(res.categorias.reduce((s, c) => s + c.pct, 0)).toBe(100);
   });
 

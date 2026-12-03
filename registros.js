@@ -210,17 +210,16 @@ function rgResumen(entradas) {
   const conCat = resp.filter(e => rgCats(e).length);
   const grupos = {};   // fijas y propias agrupadas por la misma clave normalizada
   let menciones = 0;   // una respuesta con varias categorías cuenta en cada una (n)
-  // Si alguna respuesta trae minutos por categoría, el % es sobre minutos (cada respuesta vale el largo de su intervalo).
-  // Si ninguna los trae queda el cálculo de siempre: el % es sobre menciones.
-  const porMinutos = conCat.some(e => Object.keys(rgMinutosDe(e)).length > 0);
+  // Desde el 03/12/2026 el reparto es por tiempo (a pedido del usuario): cada respuesta vale el largo de su intervalo y, dentro de ella, las categorías con
+  // minutos cargados usan esos minutos y el resto del intervalo se reparte en partes iguales entre las que no tienen. El % sale sobre el total de minutos.
   let total = 0;
-  conCat.forEach(e => (porMinutos ? rgPesosResp(e) : rgCats(e).map(cn => ({ cn, min: 1 }))).forEach(({ cn, min }) => {
+  conCat.forEach(e => rgPesosResp(e).forEach(({ cn, min }) => {
     menciones++; total += min;
     const k = rgCatClave(cn), g = grupos[k] || (grupos[k] = { n: 0, min: 0, formas: {} }), fm = g.formas[cn] || (g.formas[cn] = { n: 0, t: e.cuando });
     g.n++; g.min += min; fm.n++; if (e.cuando < fm.t) fm.t = e.cuando;
   }));
   const ix = id => { const i = RG_CATEGORIAS.findIndex(c => c[0] === id); return i < 0 ? 999 : i; };
-  const categorias = Object.values(grupos).map(g => { const id = Object.keys(g.formas).sort((a, b) => g.formas[b].n - g.formas[a].n || g.formas[a].t.localeCompare(g.formas[b].t))[0]; return { id, nombre: rgCategoriaNombre(id) || id, n: g.n, minutos: porMinutos ? Math.round(g.min) : null, w: g.min, pct: total ? Math.round(g.min * 100 / total) : 0 }; })
+  const categorias = Object.values(grupos).map(g => { const id = Object.keys(g.formas).sort((a, b) => g.formas[b].n - g.formas[a].n || g.formas[a].t.localeCompare(g.formas[b].t))[0]; return { id, nombre: rgCategoriaNombre(id) || id, n: g.n, minutos: Math.round(g.min), w: g.min, pct: total ? Math.round(g.min * 100 / total) : 0 }; })
     .sort((a, b) => b.w - a.w || b.n - a.n || ix(a.id) - ix(b.id) || a.nombre.localeCompare(b.nombre));   // empate: fijas en su orden, luego propias
   categorias.forEach(c => { delete c.w; });
   const franjas = RG_FRANJAS.map(([nombre, a, b]) => {
@@ -229,7 +228,7 @@ function rgResumen(entradas) {
   }).filter(f => f.n > 0);
   const cuenta = (k, v) => resp.filter(e => e[k] === v).length;
   const items = (k, v, campo) => resp.filter(e => e[k] === v && e[campo]).slice(0, 3).map(e => ({ fecha: e.fecha, hora: e.hora, texto: e[campo] }));
-  return { respuestas: resp.length, sinRespuesta: sin, categorias, nCategorias: conCat.length, nMenciones: menciones, porMinutos, franjas,
+  return { respuestas: resp.length, sinRespuesta: sin, categorias, nCategorias: conCat.length, nMenciones: menciones, franjas,
     upAct: cuenta('valAct', 1), downAct: cuenta('valAct', -1), upPen: cuenta('valPen', 1), downPen: cuenta('valPen', -1),
     bien: items('valAct', 1, 'actividad').concat(items('valPen', 1, 'pensamiento')).slice(0, 4),
     mal: items('valAct', -1, 'actividad').concat(items('valPen', -1, 'pensamiento')).slice(0, 4) };
@@ -365,7 +364,7 @@ function _rgMinHtml() {
   const f = _rgF; if (!f || f.cats.length < 2) return '';
   return '<div class="rg-mins" id="rg-mins"><div class="pr-nota">¿Cuántos minutos fue cada una? Opcional: lo que dejes vacío se reparte en partes iguales.</div>'
     + f.cats.map(c => { const k = rgCatClave(c), v = f.min[k]; return '<label class="rg-min"><span class="rg-min-n">' + _rgEsc(rgCategoriaNombre(c)) + '</span>'
-      + '<input class="pr-in rg-min-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="min" data-min="' + _rgEsc(k) + '" aria-label="Minutos en ' + _rgEsc(rgCategoriaNombre(c)) + '" value="' + (v === undefined ? '' : v) + '" oninput="Registros.min(this.dataset.min,this.value)"></label>'; }).join('') + '</div>';
+      + '<input class="pr-in rg-min-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="min" data-min="' + _rgEsc(k) + '" aria-label="Minutos en ' + _rgEsc(rgCategoriaNombre(c)) + '" value="' + (v === undefined ? '' : v) + '" oninput="Registros.min(this.dataset.min,this.value)"><span class="rg-min-u" aria-hidden="true">min</span></label>'; }).join('') + '</div>';
 }
 function _rgFormHtml() {
   const f = _rgF, reg = _rgReg(f.regId); if (!reg) return '<div class="pr-vacio">Este registro ya no existe.</div>';
@@ -493,8 +492,8 @@ function _rgEntradaHtml(e) {
 function _rgResumenHtml(res) {
   if (!res.respuestas && !res.sinRespuesta) return '<div class="pr-vacio">Todavía no hay respuestas en este período.</div>';
   let h = '<div class="rg-res-t">' + res.respuestas + ' respuesta' + (res.respuestas === 1 ? '' : 's') + (res.sinRespuesta ? ' · ' + res.sinRespuesta + ' sin respuesta' : '') + '</div>';
-  if (res.categorias.length) h += '<div class="rg-res-s">En qué se fue el tiempo</div>' + res.categorias.map(c => '<div class="pr-cat fo-rep"><span>' + _rgEsc(c.nombre) + '</span><b>' + (res.porMinutos ? _rgMinTxt(c.minutos) : c.n) + ' · ' + c.pct + '%</b></div>').join('')
-    + '<div class="pr-nota">Sobre ' + res.nCategorias + ' respuestas con categoría. ' + (res.porMinutos ? 'El tiempo se calcula con los minutos que cargaste; donde no cargaste, el intervalo se reparte en partes iguales.' : 'Un registro con varias actividades cuenta en cada una.') + ' Es una muestra, no un cronómetro.</div>';
+  if (res.categorias.length) h += '<div class="rg-res-s">En qué se fue el tiempo</div>' + res.categorias.map(c => '<div class="pr-cat fo-rep"><span>' + _rgEsc(c.nombre) + '</span><b>' + _rgMinTxt(c.minutos) + ' · ' + c.pct + '%</b></div>').join('')
+    + '<div class="pr-nota">Sobre ' + res.nCategorias + ' respuestas con categoría. ' + 'El tiempo de cada aviso se reparte entre sus actividades: lo que cargaste en minutos y el resto en partes iguales.' + ' Es una muestra, no un cronómetro.</div>';
   if (res.franjas.length) h += '<div class="rg-res-s">Energía por momento del día</div>' + res.franjas.map(f => '<div class="pr-cat fo-rep"><span>' + _rgEsc(f.nombre) + (f.n < 3 ? ' <small class="pr-meta">pocos datos</small>' : '') + '</span><b>' + (Math.round(f.energia * 10) / 10).toFixed(1).replace('.', ',') + ' · ' + f.n + ' resp.</b></div>').join('');
   h += '<div class="rg-res-s">Qué salió bien y qué mal</div><div class="pr-cat fo-rep"><span>Actividades</span><b>👍 ' + res.upAct + ' · 👎 ' + res.downAct + '</b></div><div class="pr-cat fo-rep"><span>Pensamientos</span><b>👍 ' + res.upPen + ' · 👎 ' + res.downPen + '</b></div>';
   const lista = (t, l) => l.length ? '<div class="pr-nota"><b>' + t + ':</b> ' + l.map(x => _rgEsc(x.texto)).join(' · ') + '</div>' : '';
