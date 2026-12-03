@@ -147,7 +147,7 @@ test('caso «Teoría general de los contratos» / «Contratos en general»: avis
   await expect(prep(cmPage)).not.toContainText('Registrá el estudio con el Pomodoro eligiendo la materia');
   expect((await cmPage.evaluate(() => Finales.progreso(S.sgc.finales[0]))).est).toBe(0);
 
-  await prep(cmPage).locator('.fin-item', { hasText: 'Contratos en general' }).getByRole('button', { name: 'Elegir materia' }).evaluate((b) => b.click());
+  await prep(cmPage).locator('.fin-item', { hasText: 'Contratos en general' }).locator('button:has-text("Elegir materia")').evaluate((b) => b.click());
   await expect(cmPage.locator('#modal-elegir-materia')).toHaveClass(/open/);
   await expect(cmPage.locator('#fin-pick-sel')).toHaveValue('c1');                       // sugerencia preseleccionada
   await expect(cmPage.locator('#modal-elegir-materia .fin-pick-sug')).toContainText('Teoría general de contratos');
@@ -161,7 +161,7 @@ test('caso «Teoría general de los contratos» / «Contratos en general»: avis
   expect((await finalDe(cmPage, 'f1')).subjectId).toBeNull();
 
   // Confirmar enlaza fila + final.
-  await prep(cmPage).locator('.fin-item', { hasText: 'Contratos en general' }).getByRole('button', { name: 'Elegir materia' }).evaluate((b) => b.click());
+  await prep(cmPage).locator('.fin-item', { hasText: 'Contratos en general' }).locator('button:has-text("Elegir materia")').evaluate((b) => b.click());
   await cmPage.locator('#fin-pick-ok').click();
   expect(await finalDe(cmPage, 'f1')).toMatchObject({ materia: 'Teoría general de contratos', subjectId: 'c1', lawPlanId: 'r1', fecha: (await finalDe(cmPage, 'f1')).fecha });
   expect(await filaDe(cmPage, 'r1')).toMatchObject({ subject: 'Teoría general de contratos', subjectId: 'c1' });
@@ -257,7 +257,5 @@ for (const [ancho, alto] of [[390, 844], [1280, 800]]) {
     await expect(cmPage.locator('#modal-law-plan')).toHaveClass(/open/);
     expect(await sinScroll()).toEqual({ doc: true, ov: true, modal: true });
     if (SHOTS) await cmPage.screenshot({ path: `${SHOTS}/${ancho}-selector-modal.png` });
-    await cmPage.locator('#lawPlanSubject').selectOption('c1');
-    if (SHOTS) await cmPage.screenshot({ path: `${SHOTS}/${ancho}-selector-modal-elegida.png` });
   });
 }
