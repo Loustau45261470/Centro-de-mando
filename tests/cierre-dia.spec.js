@@ -1,7 +1,7 @@
 // Cierre del día en 4 pasos (foco.js): Tu día (automático) · Qué aprendí · Mañana (DEBO → metas de mañana) · Cerrar.
 // Datos inventados; reloj simulado: jueves 3/12/2026 23:41 (el cierre es del 2026-12-03, mañana es el 2026-12-04).
 'use strict';
-const { test, expect } = require('./support/fixtures');
+const { test, expect, waitForBoot, completeLoginOverlay } = require('./support/fixtures');
 
 const HOY = '2026-12-03', MAN = '2026-12-04';
 const sinScrollH = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -318,6 +318,46 @@ test.describe('Cierre del día', () => {
     await irA(page, 3);
     await expect(page.locator('#ov-foco-cierre .cd-dt').nth(0)).toHaveValue('Estudiar el cap. 4');
     await expect(page.locator('#ov-foco-cierre .cd-hr').nth(0)).toHaveValue('07:30');
+  });
+
+  test('lo escrito en cada paso sobrevive a recargar la página a mitad del cierre; al cerrar el día el borrador se borra', async ({ cmPage: page, consoleErrors }) => {
+    test.setTimeout(90000);
+    await a(page); await sembrar(page);
+    await abrir(page); await irA(page, 2);
+    await page.locator('#ov-foco-cierre .cd-add[data-box="rep"] input').fill('Algo propio que salió bien');
+    await page.locator('#ov-foco-cierre .cd-add[data-box="rep"] input').press('Enter');
+    await irA(page, 3);
+    await page.locator('#ov-foco-cierre .cd-dt').nth(0).fill('Estudiar el cap. 4');
+    await page.locator('#ov-foco-cierre .cd-hr').nth(0).fill('07:30');
+    await page.locator('#ov-foco-cierre .cd-dt').nth(1).fill('Llamar al contador');
+    await irA(page, 4);
+    await page.fill('#fo-nota', 'Nota a medio escribir');
+    await page.fill('#fo-resp', 'Respuesta a medias');
+    await page.locator('#ov-foco-cierre .cd-n[data-f="atencion"][data-n="5"]').click();
+    await page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="2"]').click();
+    await page.fill('#fo-nota', 'Nota a medio escribir, con más');   // lo último tipeado, sin tocar nada después
+    await page.reload(); await waitForBoot(page); await completeLoginOverlay(page);
+    await a(page); await abrir(page);
+    await expect(titulo(page)).toHaveText('Cerrar');
+    await expect(page.locator('#fo-nota')).toHaveValue('Nota a medio escribir, con más');
+    await expect(page.locator('#fo-resp')).toHaveValue('Respuesta a medias');
+    await expect(page.locator('#ov-foco-cierre .cd-n[data-f="atencion"][data-n="5"]')).toHaveClass(/on/);
+    await expect(page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="2"]')).toHaveClass(/on/);
+    await irA(page, 3);
+    await expect(page.locator('#ov-foco-cierre .cd-dt').nth(0)).toHaveValue('Estudiar el cap. 4');
+    await expect(page.locator('#ov-foco-cierre .cd-hr').nth(0)).toHaveValue('07:30');
+    await expect(page.locator('#ov-foco-cierre .cd-dt').nth(1)).toHaveValue('Llamar al contador');
+    await irA(page, 2);
+    await expect(page.locator('#ov-foco-cierre .cd-card.g .cd-it .cd-t')).toContainText('Algo propio que salió bien');
+    // cerrar el día guarda todo y borra el borrador
+    await irA(page, 4); await page.locator('#ov-foco-cierre .cd-go.p').click();
+    await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
+    const r = await page.evaluate((HOY) => ({ dia: S.foco.dias[HOY], borrador: localStorage.getItem('cm_fo_draft') }), HOY);
+    expect(r.borrador).toBeNull();
+    expect(r.dia).toMatchObject({ atencion: 5, energia: 2, nota: 'Nota a medio escribir, con más', respuesta: 'Respuesta a medias' });
+    expect(r.dia.repetir).toContain('Algo propio que salió bien');
+    expect(r.dia.debo.map((d) => [d.texto, d.hora])).toEqual([['Estudiar el cap. 4', '07:30'], ['Llamar al contador', '']]);
+    expect(consoleErrors).toEqual([]);
   });
 
   test('una hora mal escrita no deja cerrar y lleva al paso de DEBO', async ({ cmPage: page }) => {

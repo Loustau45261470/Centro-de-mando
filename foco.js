@@ -360,8 +360,31 @@ function _foDraftHoy() {
       atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
       repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: deb,
       pi: _foPregIdx(hoy, r.pregunta), respuesta: r.respuesta || '' };
+    _foDraftLeer(_foDraft);
   }
   return _foDraft;
+}
+// Lo tipeado a mitad del cierre sobrevive a recargar la página: copia local en este dispositivo (no pasa por el sync; se borra al cerrar el día).
+const FO_DRAFT_KEY = 'cm_fo_draft';
+function _foDraftGuardar() {
+  try {
+    const dr = _foDraft; if (!dr || dr.hecho) return;
+    localStorage.setItem(FO_DRAFT_KEY, JSON.stringify({ ds: dr.ds, paso: dr.paso, atencion: dr.atencion, energia: dr.energia, notaTmp: dr.notaTmp, repetir: dr.repetir, noRepetir: dr.noRepetir, debo: dr.debo, pi: dr.pi, respuesta: dr.respuesta }));
+  } catch (e) {}
+}
+function _foDraftBorrar() { try { localStorage.removeItem(FO_DRAFT_KEY); } catch (e) {} }
+function _foDraftLeer(dr) {
+  try {
+    const x = JSON.parse(localStorage.getItem(FO_DRAFT_KEY) || 'null'); if (!x || x.ds !== dr.ds) return;
+    dr.paso = Math.max(1, Math.min(4, Math.round(+x.paso) || 1));
+    dr.atencion = foNum15(x.atencion); dr.energia = foNum15(x.energia);
+    dr.notaTmp = String(x.notaTmp || '').slice(0, 5000); dr.respuesta = String(x.respuesta || '').slice(0, 200);
+    dr.repetir = foLimpiarLista(x.repetir); dr.noRepetir = foLimpiarLista(x.noRepetir);
+    if (Number.isInteger(x.pi) && x.pi >= 0 && x.pi < FO_PREGUNTAS.length) dr.pi = x.pi;
+    const deb = (Array.isArray(x.debo) ? x.debo : []).slice(0, FO_DEBO_MAX).map(y => ({ texto: String((y && y.texto) || '').slice(0, 90), hora: String((y && y.hora) || '').slice(0, 5), goalId: String((y && y.goalId) || '') }));
+    while (deb.length < FO_DEBO_MAX) deb.push({ texto: '', hora: '', goalId: '' });
+    dr.debo = deb;
+  } catch (e) {}
 }
 function _foFechaCorta(ds) { const d = foParse(ds); return d.getDate() + '/' + (d.getMonth() + 1); }
 
@@ -624,7 +647,7 @@ function _foCierreRender(anim) {
 }
 function _foIrPaso(n) {
   const dr = _foDraftHoy(); dr.paso = Math.max(1, Math.min(4, n)); dr.aviso = '';
-  _foCierreRender(true);
+  _foCierreRender(true); _foDraftGuardar();
   const b = document.querySelector('#ov-foco-cierre .cm-ov-body'); if (b) b.scrollTop = 0;
 }
 function _foAddDebo(dr, t) {   // true si quedó en mañana (o ya estaba)
@@ -664,7 +687,7 @@ function _foCierreClick(e) {
     if (dr.aviso) { b.textContent = 'Mañana ya tiene ' + FO_DEBO_MAX + ': sacá una en el paso 3'; dr.aviso = ''; return; }
   } else if (a === 'principio') Foco.hacerPrincipio(+b.dataset.i);
   else if (a === 'cerrar') return Foco.guardarDia();
-  _foCierreRender(false);
+  _foCierreRender(false); _foDraftGuardar();
 }
 function _foCierreInput(e) {
   const t = e.target, dr = _foDraftHoy();
@@ -677,6 +700,7 @@ function _foCierreInput(e) {
     const us = dr.debo.map(x => foNorm(x.texto));
     document.querySelectorAll('#cd-dchips .cd-chip').forEach(ch => ch.classList.toggle('used', us.includes(foNorm(ch.dataset.t))));
   }
+  _foDraftGuardar();
 }
 function _foCierreSubmit(e) {
   const f = e.target.closest('form.cd-add'); if (!f) return;
@@ -684,7 +708,7 @@ function _foCierreSubmit(e) {
   const inp = f.querySelector('input'), dr = _foDraftHoy();
   if (!inp.value.trim()) return;
   _foAgregarA(dr, f.dataset.box === 'rep' ? 'repetir' : 'noRepetir', inp.value);
-  _foCierreRender(false);
+  _foCierreRender(false); _foDraftGuardar();
 }
 function foAbrirCierre() {
   if (typeof CMOverlay === 'undefined') return;
@@ -794,7 +818,7 @@ const Foco = {
     dr.debo.forEach(x => { x.goalId = (conMeta.find(c => foNorm(c.texto) === foNorm(x.texto)) || {}).goalId || ''; });
     _foSave(); if (typeof renderGoals === 'function') renderGoals(); _foRefrescarAviso();
     if (typeof prRender === 'function') prRender();
-    dr.hecho = true; _foCierreRender(false); _foToast('Cierre guardado');
+    dr.hecho = true; _foDraftBorrar(); _foCierreRender(false); _foToast('Cierre guardado');
     const quieta = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     setTimeout(() => { if (_foDraft === dr && typeof CMOverlay !== 'undefined') { CMOverlay.close('ov-foco-cierre'); _foDraft = null; } }, quieta ? 400 : 1500);
   },
