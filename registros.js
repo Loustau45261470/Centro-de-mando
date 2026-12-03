@@ -62,6 +62,27 @@ function rgCats(e) {
   return l.map(x => rgCategoriaCanon(x)).filter(x => { const k = rgCatClave(x); if (!k || vistos.has(k)) return false; vistos.add(k); return true; });
 }
 const rgCatsNombres = e => rgCats(e).map(rgCategoriaNombre);
+// Minutos que el usuario le puso a cada categoría de una respuesta: { <clave>: entero >= 0 }, solo las categorías que tiene la respuesta y con número válido.
+const RG_MIN_MAX = 1440;
+function rgMinutosDe(e) {
+  const m = e && e.minutos; if (!m || typeof m !== 'object') return {};
+  const out = {};
+  rgCats(e).forEach(cn => { const k = rgCatClave(cn), v = m[k]; if (v === '' || v == null || typeof v === 'boolean') return; const n = Number(v); if (Number.isInteger(n) && n >= 0 && n <= RG_MIN_MAX) out[k] = n; });
+  return out;
+}
+// Cuánto tiempo cubre una respuesta de ese registro (minutos): el largo de su intervalo; con horas fijas o sin registro no se puede saber -> 60.
+function rgIntervaloMin(reg) {
+  const f = reg && reg.frecuencia;
+  if (f && f.tipo === 'cada' && Number(f.cada) > 0) return Number(f.cada) * (f.unidad === 'h' ? 60 : 1);
+  return 60;
+}
+// Minutos de cada categoría de UNA respuesta: [{ cn, min }]. Con minutos cargados se usan tal cual; el resto del intervalo se reparte en partes iguales entre las que no tienen.
+function rgPesosResp(e) {
+  const cs = rgCats(e), m = rgMinutosDe(e), iv = e.intervalo > 0 ? e.intervalo : 60;
+  const suma = cs.reduce((t, cn) => t + (m[rgCatClave(cn)] || 0), 0), sin = cs.filter(cn => m[rgCatClave(cn)] === undefined).length;
+  const resto = sin ? Math.max(0, iv - suma) / sin : 0;
+  return cs.map(cn => ({ cn, min: m[rgCatClave(cn)] !== undefined ? m[rgCatClave(cn)] : resto }));
+}
 // Categorías propias usadas (no fijas) en las respuestas: [{ clave, nombre (la forma más usada), n, ult }], por uso y recencia.
 function rgCategoriasPropias(resps) {
   const m = {};
@@ -141,7 +162,7 @@ function rgEntradas(state, desde, hasta, ahora) {
     if (fecha < desde || fecha > hasta) return;
     const reg = regs.find(x => x && x.id === r.registroId);
     out.push({ tipo: 'respuesta', id: r.id, cuando, fecha, hora: cuando.slice(11, 16), registroId: r.registroId, registro: nombre(r.registroId), principal: !!(reg && reg.principal) || r.registroId === RG_PRINCIPAL_ID,
-      actividad: r.actividad || '', categoria: rgCats(r)[0] || '', categorias: rgCats(r), pensamiento: r.pensamiento || '', energia: r.energia || null,
+      actividad: r.actividad || '', categoria: rgCats(r)[0] || '', categorias: rgCats(r), minutos: rgMinutosDe(r), intervalo: rgIntervaloMin(reg), pensamiento: r.pensamiento || '', energia: r.energia || null,
       valAct: r.valAct || 0, valPen: r.valPen || 0, extras: Array.isArray(r.extras) ? r.extras : [], aprendizajes: aprs.filter(a => a && a.respuestaId === r.id) });
   });
   ((S_.foco && Array.isArray(S_.foco.chequeos)) ? S_.foco.chequeos : []).forEach((c, i) => {
@@ -188,18 +209,27 @@ function rgResumen(entradas) {
   const sin = (entradas || []).filter(e => e.tipo === 'sin_respuesta').length;
   const conCat = resp.filter(e => rgCats(e).length);
   const grupos = {};   // fijas y propias agrupadas por la misma clave normalizada
-  let menciones = 0;   // una respuesta con varias categorías cuenta en cada una; el % se calcula sobre las menciones (suma 100)
-  conCat.forEach(e => rgCats(e).forEach(cn => { menciones++; const k = rgCatClave(cn), g = grupos[k] || (grupos[k] = { n: 0, formas: {} }), fm = g.formas[cn] || (g.formas[cn] = { n: 0, t: e.cuando }); g.n++; fm.n++; if (e.cuando < fm.t) fm.t = e.cuando; }));
+  let menciones = 0;   // una respuesta con varias categorías cuenta en cada una (n)
+  // Si alguna respuesta trae minutos por categoría, el % es sobre minutos (cada respuesta vale el largo de su intervalo).
+  // Si ninguna los trae queda el cálculo de siempre: el % es sobre menciones.
+  const porMinutos = conCat.some(e => Object.keys(rgMinutosDe(e)).length > 0);
+  let total = 0;
+  conCat.forEach(e => (porMinutos ? rgPesosResp(e) : rgCats(e).map(cn => ({ cn, min: 1 }))).forEach(({ cn, min }) => {
+    menciones++; total += min;
+    const k = rgCatClave(cn), g = grupos[k] || (grupos[k] = { n: 0, min: 0, formas: {} }), fm = g.formas[cn] || (g.formas[cn] = { n: 0, t: e.cuando });
+    g.n++; g.min += min; fm.n++; if (e.cuando < fm.t) fm.t = e.cuando;
+  }));
   const ix = id => { const i = RG_CATEGORIAS.findIndex(c => c[0] === id); return i < 0 ? 999 : i; };
-  const categorias = Object.values(grupos).map(g => { const id = Object.keys(g.formas).sort((a, b) => g.formas[b].n - g.formas[a].n || g.formas[a].t.localeCompare(g.formas[b].t))[0]; return { id, nombre: rgCategoriaNombre(id) || id, n: g.n, pct: menciones ? Math.round(g.n * 100 / menciones) : 0 }; })
-    .sort((a, b) => b.n - a.n || ix(a.id) - ix(b.id) || a.nombre.localeCompare(b.nombre));   // empate: fijas en su orden, luego propias
+  const categorias = Object.values(grupos).map(g => { const id = Object.keys(g.formas).sort((a, b) => g.formas[b].n - g.formas[a].n || g.formas[a].t.localeCompare(g.formas[b].t))[0]; return { id, nombre: rgCategoriaNombre(id) || id, n: g.n, minutos: porMinutos ? Math.round(g.min) : null, w: g.min, pct: total ? Math.round(g.min * 100 / total) : 0 }; })
+    .sort((a, b) => b.w - a.w || b.n - a.n || ix(a.id) - ix(b.id) || a.nombre.localeCompare(b.nombre));   // empate: fijas en su orden, luego propias
+  categorias.forEach(c => { delete c.w; });
   const franjas = RG_FRANJAS.map(([nombre, a, b]) => {
     const l = resp.filter(e => e.energia >= 1 && e.energia <= 5 && /^\d{2}:/.test(e.hora) && +e.hora.slice(0, 2) >= a && +e.hora.slice(0, 2) < b).map(e => e.energia);
     return { nombre, n: l.length, energia: l.length ? l.reduce((x, y) => x + y, 0) / l.length : null };
   }).filter(f => f.n > 0);
   const cuenta = (k, v) => resp.filter(e => e[k] === v).length;
   const items = (k, v, campo) => resp.filter(e => e[k] === v && e[campo]).slice(0, 3).map(e => ({ fecha: e.fecha, hora: e.hora, texto: e[campo] }));
-  return { respuestas: resp.length, sinRespuesta: sin, categorias, nCategorias: conCat.length, nMenciones: menciones, franjas,
+  return { respuestas: resp.length, sinRespuesta: sin, categorias, nCategorias: conCat.length, nMenciones: menciones, porMinutos, franjas,
     upAct: cuenta('valAct', 1), downAct: cuenta('valAct', -1), upPen: cuenta('valPen', 1), downPen: cuenta('valPen', -1),
     bien: items('valAct', 1, 'actividad').concat(items('valPen', 1, 'pensamiento')).slice(0, 4),
     mal: items('valAct', -1, 'actividad').concat(items('valPen', -1, 'pensamiento')).slice(0, 4) };
@@ -213,6 +243,7 @@ function rgConteoSemana(state, desde, hasta) {
 }
 
 // ── Datos ──────────────────────────────────────────────────────────────────
+const _rgMinTxt = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
 const _rgEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const _rgUid = () => (typeof uid === 'function') ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function _rgSave() { if (typeof saveState === 'function') saveState(); }
@@ -291,7 +322,7 @@ function _rgBorrador(reg, slot, resp) {
   const aprs = resp ? _rgAprs().filter(a => a.respuestaId === resp.id) : [];
   const lado = s => { const a = aprs.find(x => x.sobre === s); return { id: a ? a.id : '', queHago: a ? a.queHago : '', etiq: a ? (a.etiquetas || []).join(', ') : '', principioId: a ? a.principioId || '' : '' }; };
   const ex = {}; if (resp) (resp.extras || []).forEach(x => { ex[x.pid] = x.valor; });
-  return { regId: reg.id, slot: slot || '', editId: resp ? resp.id : '', actividad: resp ? resp.actividad || '' : '', cats: resp ? rgCats(resp) : [],
+  return { regId: reg.id, slot: slot || '', editId: resp ? resp.id : '', actividad: resp ? resp.actividad || '' : '', cats: resp ? rgCats(resp) : [], min: resp ? Object.assign({}, rgMinutosDe(resp)) : {},
     pensamiento: resp ? resp.pensamiento || '' : '', energia: resp ? resp.energia || null : null, valAct: resp ? resp.valAct || 0 : 0, valPen: resp ? resp.valPen || 0 : 0,
     otra: '', extras: ex, apr: { actividad: lado('actividad'), pensamiento: lado('pensamiento') } };
 }
@@ -329,6 +360,13 @@ function _rgPropiasForm() {
   _rgF.cats.forEach(c => { if (RG_CATEGORIAS.some(x => x[0] === c)) return; const k = rgCatClave(c); if (!l.some(x => x.clave === k)) l.push({ clave: k, nombre: c }); });
   return l;
 }
+// Con 2 o más categorías: cuántos minutos fue cada una (opcional). Lo que no se completa se reparte en partes iguales.
+function _rgMinHtml() {
+  const f = _rgF; if (!f || f.cats.length < 2) return '';
+  return '<div class="rg-mins" id="rg-mins"><div class="pr-nota">¿Cuántos minutos fue cada una? Opcional: lo que dejes vacío se reparte en partes iguales.</div>'
+    + f.cats.map(c => { const k = rgCatClave(c), v = f.min[k]; return '<label class="rg-min"><span class="rg-min-n">' + _rgEsc(rgCategoriaNombre(c)) + '</span>'
+      + '<input class="pr-in rg-min-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="min" data-min="' + _rgEsc(k) + '" aria-label="Minutos en ' + _rgEsc(rgCategoriaNombre(c)) + '" value="' + (v === undefined ? '' : v) + '" oninput="Registros.min(this.dataset.min,this.value)"></label>'; }).join('') + '</div>';
+}
 function _rgFormHtml() {
   const f = _rgF, reg = _rgReg(f.regId); if (!reg) return '<div class="pr-vacio">Este registro ya no existe.</div>';
   let h = '<div class="pr-nota">' + (f.editId ? 'Estás corrigiendo una respuesta.' : (f.slot ? 'Aviso de las ' + _rgEsc(f.slot.slice(11, 16)) + '.' : 'Respuesta a mano, ahora.')) + ' Contestá lo que quieras: se guarda lo que completes.</div>';
@@ -338,7 +376,7 @@ function _rgFormHtml() {
       + _rgPropiasForm().map(c => '<button type="button" class="fo-cat rg-cat-propia' + (_rgTiene(c.clave) ? ' on' : '') + '" data-propia="' + _rgEsc(c.clave) + '" data-n="' + _rgEsc(c.nombre) + '" onclick="Registros.catPropia(this.dataset.n)">' + _rgEsc(c.nombre) + '</button>').join('') + '</div>'
       + '<div class="rg-cat-add"><input id="rg-cat-otra" class="pr-in rg-cat-otra" maxlength="' + RG_CAT_MAX + '" placeholder="Otra categoría… (escribila y tocá +)" aria-label="Otra categoría" value="' + _rgEsc(f.otra) + '" oninput="Registros.otra(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();Registros.agregarOtra();}">'
       + '<button type="button" id="rg-cat-mas" class="pr-btn rg-cat-mas" aria-label="Agregar categoría" onclick="Registros.agregarOtra()">+</button></div>'
-      + '<div class="pr-nota rg-cat-ayuda">Podés elegir varias (hasta ' + RG_CATS_MAX + ').</div>'
+      + '<div class="pr-nota rg-cat-ayuda">Podés elegir varias (hasta ' + RG_CATS_MAX + ').</div>' + _rgMinHtml()
       + '<div class="rg-valor"><span>¿Salió bien?</span>' + _rgTh('actividad', f.valAct) + '</div>' + _rgAprHtml('actividad')
       + '<label class="pr-l" for="rg-pen">¿En qué estuviste pensando?</label><textarea id="rg-pen" class="pr-in" rows="2" maxlength="300" placeholder="Lo que te daba vueltas" oninput="Registros.f(\'pensamiento\',this.value)">' + _rgEsc(f.pensamiento) + '</textarea>'
       + '<div class="rg-valor"><span>¿Fue un buen pensamiento?</span>' + _rgTh('pensamiento', f.valPen) + '</div>' + _rgAprHtml('pensamiento')
@@ -440,7 +478,7 @@ function _rgEntradaHtml(e) {
   if (e.tipo === 'sin_respuesta') return '<div class="rg-ent rg-sin">' + hh + '<span class="rg-sin-t">Sin respuesta</span></div></div>';
   if (e.tipo === 'pendiente') return '<div class="rg-ent rg-sin">' + hh + '<span class="rg-sin-t">Esperando tu respuesta</span><button type="button" class="pr-btn pr-btn-p rg-resp-h" onclick="Registros.abrirOcurrencia(\'' + _rgEsc(e.registroId) + '\',\'' + _rgEsc(e.slot) + '\')">Responder</button></div></div>';
   let b = '';
-  if (e.actividad || rgCats(e).length) b += '<div class="rg-l"><span class="rg-lbl">Hacía</span> ' + _rgEsc(e.actividad) + rgCats(e).map(c => ' <span class="rg-chip rg-cat">' + _rgEsc(rgCategoriaNombre(c) || c) + '</span>').join('') + ' ' + _rgIcono(e.valAct) + '</div>';
+  if (e.actividad || rgCats(e).length) b += '<div class="rg-l"><span class="rg-lbl">Hacía</span> ' + _rgEsc(e.actividad) + rgCats(e).map(c => { const m = (e.minutos || {})[rgCatClave(c)]; return ' <span class="rg-chip rg-cat">' + _rgEsc(rgCategoriaNombre(c) || c) + (m === undefined ? '' : ' · ' + m + ' min') + '</span>'; }).join('') + ' ' + _rgIcono(e.valAct) + '</div>';
   if (e.pensamiento) b += '<div class="rg-l"><span class="rg-lbl">Pensaba</span> ' + _rgEsc(e.pensamiento) + ' ' + _rgIcono(e.valPen) + '</div>';
   if (e.energia) b += '<div class="rg-l"><span class="rg-lbl">Energía</span> ' + _rgEsc(e.energia) + ' de 5</div>';
   e.extras.forEach(x => { if (x.valor !== undefined && x.valor !== '') b += '<div class="rg-l"><span class="rg-lbl">' + _rgEsc(x.texto) + '</span> ' + _rgEsc(x.valor) + '</div>'; });
@@ -455,8 +493,8 @@ function _rgEntradaHtml(e) {
 function _rgResumenHtml(res) {
   if (!res.respuestas && !res.sinRespuesta) return '<div class="pr-vacio">Todavía no hay respuestas en este período.</div>';
   let h = '<div class="rg-res-t">' + res.respuestas + ' respuesta' + (res.respuestas === 1 ? '' : 's') + (res.sinRespuesta ? ' · ' + res.sinRespuesta + ' sin respuesta' : '') + '</div>';
-  if (res.categorias.length) h += '<div class="rg-res-s">En qué se fue el tiempo</div>' + res.categorias.map(c => '<div class="pr-cat fo-rep"><span>' + _rgEsc(c.nombre) + '</span><b>' + c.n + ' · ' + c.pct + '%</b></div>').join('')
-    + '<div class="pr-nota">Sobre ' + res.nCategorias + ' respuestas con categoría. Un registro con varias actividades cuenta en cada una. Es una muestra, no un cronómetro.</div>';
+  if (res.categorias.length) h += '<div class="rg-res-s">En qué se fue el tiempo</div>' + res.categorias.map(c => '<div class="pr-cat fo-rep"><span>' + _rgEsc(c.nombre) + '</span><b>' + (res.porMinutos ? _rgMinTxt(c.minutos) : c.n) + ' · ' + c.pct + '%</b></div>').join('')
+    + '<div class="pr-nota">Sobre ' + res.nCategorias + ' respuestas con categoría. ' + (res.porMinutos ? 'El tiempo se calcula con los minutos que cargaste; donde no cargaste, el intervalo se reparte en partes iguales.' : 'Un registro con varias actividades cuenta en cada una.') + ' Es una muestra, no un cronómetro.</div>';
   if (res.franjas.length) h += '<div class="rg-res-s">Energía por momento del día</div>' + res.franjas.map(f => '<div class="pr-cat fo-rep"><span>' + _rgEsc(f.nombre) + (f.n < 3 ? ' <small class="pr-meta">pocos datos</small>' : '') + '</span><b>' + (Math.round(f.energia * 10) / 10).toFixed(1).replace('.', ',') + ' · ' + f.n + ' resp.</b></div>').join('');
   h += '<div class="rg-res-s">Qué salió bien y qué mal</div><div class="pr-cat fo-rep"><span>Actividades</span><b>👍 ' + res.upAct + ' · 👎 ' + res.downAct + '</b></div><div class="pr-cat fo-rep"><span>Pensamientos</span><b>👍 ' + res.upPen + ' · 👎 ' + res.downPen + '</b></div>';
   const lista = (t, l) => l.length ? '<div class="pr-nota"><b>' + t + ':</b> ' + l.map(x => _rgEsc(x.texto)).join(' · ') + '</div>' : '';
@@ -525,6 +563,8 @@ const Registros = {
   cat(c) { if (_rgF) Registros._toggleCat(c); },
   catPropia(n) { if (_rgF) Registros._toggleCat(rgCategoriaCanon(n)); },
   otra(v) { if (_rgF) _rgF.otra = v; },
+  // Minutos de una categoría (sin redibujar: no pierde el foco). Vacío o no numérico = sin dato.
+  min(k, v) { if (!_rgF) return; const t = String(v == null ? '' : v).trim(); if (/^[0-9]{1,4}$/.test(t) && +t <= RG_MIN_MAX) _rgF.min[k] = +t; else delete _rgF.min[k]; },
   // Agrega lo escrito como una categoría elegida más (Enter o +). silencio=true: sin avisos (se usa al guardar).
   agregarOtra(silencio) {
     if (!_rgF) return; const c = rgCategoriaCanon(_rgF.otra); if (!c) return;
@@ -555,7 +595,8 @@ const Registros = {
     if (!r) { r = { id: _rgUid(), registroId: reg.id, fecha: rgFechaDe(ahora), hora: _rgP2(ahora.getHours()) + ':' + _rgP2(ahora.getMinutes()), slot: f.slot || '' }; resps.push(r); }
     if (reg.principal) Registros.agregarOtra(true);   // lo escrito y no confirmado con + también entra
     const cats = f.cats.slice(0, RG_CATS_MAX);
-    if (reg.principal) Object.assign(r, { actividad: f.actividad.trim(), categoria: cats[0] || '', categorias: cats.slice(), pensamiento: f.pensamiento.trim(), energia: f.energia, valAct: f.valAct, valPen: f.valPen });
+    const minutos = {}; if (cats.length >= 2) cats.forEach(c => { const k = rgCatClave(c); if (f.min[k] !== undefined) minutos[k] = f.min[k]; });
+    if (reg.principal) Object.assign(r, { actividad: f.actividad.trim(), categoria: cats[0] || '', categorias: cats.slice(), minutos, pensamiento: f.pensamiento.trim(), energia: f.energia, valAct: f.valAct, valPen: f.valPen });
     r.extras = (reg.preguntas || []).filter(p => f.extras[p.id] !== undefined && String(f.extras[p.id]).trim() !== '').map(p => ({ pid: p.id, texto: p.texto, valor: f.extras[p.id] }));
     // Aprendizajes de los 👎: uno por lado. Si ya no aplica (pulgar cambiado o vacío) se borra, salvo que ya sea un principio.
     const aprs = _rgAprs();
@@ -685,5 +726,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { rgFechaDe, rgAhoraStr, rgSumarDias, rgLunes, rgNorm, rgPalabras, rgEtiquetas, rgBuscarAprendizajes, rgFrecuenciaTexto, rgValidarRegistro, rgPrincipalNuevo,
-    rgSlotsRango, rgEntradas, rgFiltrar, rgResumen, rgConteoSemana, rgCuando, rgCategoriaNombre, rgCategoriaCanon, rgCategoriasPropias, rgCats, RG_PRINCIPAL_ID };
+    rgSlotsRango, rgEntradas, rgFiltrar, rgResumen, rgConteoSemana, rgCuando, rgCategoriaNombre, rgCategoriaCanon, rgCategoriasPropias, rgCats, rgMinutosDe, rgIntervaloMin, RG_PRINCIPAL_ID };
 }
