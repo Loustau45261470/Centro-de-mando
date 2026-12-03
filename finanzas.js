@@ -4391,7 +4391,7 @@ function renderBudgetSummary() {
     ${pendLine}
     <div class="bsum-top">
       <div class="bsum-gauge-wrap${warnGauge ? ' warn' : ''}" data-lit="${lit}">
-        <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 120" aria-hidden="true" style="--n:${lit};${ageStyle}">
+        <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 104" aria-hidden="true" style="--n:${lit};${ageStyle}">
           ${segs}
           <g class="bsum-needle" style="--ang:${needleAng}deg"><line x1="70" y1="60" x2="96" y2="60"/></g>
           <circle class="bsum-hub" cx="60" cy="60" r="4.5"/>

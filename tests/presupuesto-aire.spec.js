@@ -20,7 +20,8 @@ const medir = (page) => page.evaluate(() => {
   const fig = [...card.querySelectorAll('.bsum-fig, .bsum-figs, .bsum-top')].map((e) => e.scrollWidth - e.clientWidth);
   const numsOver = [...card.querySelectorAll('.bsum-fig-num, .bsum-fig-num2, .bsum-fig-num3')].map((e) => e.scrollWidth - e.clientWidth);
   return {
-    aire: Math.min(...lbls.map((l) => l.left)) - wrap.right,
+    // medidor arriba y cifras debajo (fidelidad D9): el aire es vertical; si estuvieran lado a lado, horizontal
+    aire: Math.min(...lbls.map((l) => l.top)) >= wrap.bottom - 1 ? Math.min(...lbls.map((l) => l.top)) - wrap.bottom : Math.min(...lbls.map((l) => l.left)) - wrap.right,
     contentRight: cr.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
     maxNumRight: Math.max(...nums.map((n) => n.right)),
     figOverflow: Math.max(...fig), numsOver: Math.max(...numsOver),
