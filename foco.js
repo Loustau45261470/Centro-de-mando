@@ -285,14 +285,18 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
   (previos || []).forEach(p => {
     if (!p || !p.goalId || quedan.has(p.goalId)) return;
     const i = metas.findIndex(g => g && g.id === p.goalId && g.debo && !g.done);
-    if (i >= 0) metas.splice(i, 1);
+    if (i < 0) return;
+    if (metas[i].deboAdoptada) { delete metas[i].debo; delete metas[i].deboAdoptada; } else metas.splice(i, 1);   // una meta que ya existía antes del DEBO se conserva
   });
   return nuevos.map(x => {
     let g = x.goalId ? metas.find(m => m && m.id === x.goalId) : null;
     const nueva = !g;
-    if (!g) g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto));
+    let adoptada = false;
+    if (!g) { g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto)); adoptada = !!g && !g.debo; }
     if (!g) { g = { id: nuevoId(), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
-    g.text = x.texto; g.debo = true;
+    if (!nueva || !adoptada) g.text = x.texto;
+    if (adoptada) g.deboAdoptada = true;
+    g.debo = true;
     if (x.hora || !nueva) g.time = x.hora || null;
     return { texto: x.texto, hora: x.hora || '', goalId: g.id };
   });
