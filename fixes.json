@@ -799,6 +799,20 @@
       "desc": "La materia de una fila del Plan de materias se escribia a mano: al renombrarla el final vinculado quedaba con otra materia y subjectId null (el plan de estudio no contaba las horas del Pomodoro). Ahora se elige de la carrera (subjectId en la fila), cambiarla actualiza el final vinculado (propagarMateria) y los datos viejos se enlazan con 'Elegir materia' confirmando el usuario.",
       "file": "finales.js",
       "marker": "function propagarMateria("
+    },
+    {
+      "id": "pomodoro-run-persistido",
+      "fecha": "2026-12-03",
+      "desc": "El Pomodoro en curso vivia solo en memoria: recargar o que iOS matara la app perdia el bloque. Ahora se guarda en S.pomodoroRun y al abrir se registra lo terminado (minutos reales, fecha del arranque, id fijo pm-<run>-<ciclo> que no duplica) o se retoma.",
+      "file": "pomodoro.js",
+      "marker": "function recuperar("
+    },
+    {
+      "id": "pomodoro-finalizar-tras-pausa",
+      "fecha": "2026-12-03",
+      "desc": "Finalizar sesion tras una pausa contaba el tiempo en pausa (recalculaba con phaseEndsAt viejo): 5 min reales guardaban 25. Si esta en pausa vale el restante congelado.",
+      "file": "pomodoro.js",
+      "marker": "function minutosDelBloque("
     }
   ]
 }

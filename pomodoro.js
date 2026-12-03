@@ -4,7 +4,7 @@
 // Config editable (estudio / descanso / ciclos, tope 6) persistida en
 // localStorage. Ciclos automáticos: estudio → descanso → … → estudio (sin
 // descanso tras el último). Aviso al fin de cada bloque: beep + toast + voz.
-// Estado del timer efímero: pausar/reanudar/reiniciar; se pausa al cerrar.
+// El Pomodoro en curso se guarda en S.pomodoroRun (sobrevive a recargas y a iOS matando la app); se pausa al cerrar.
 // Cada sesión puede llevar la materia del plan de carrera (subjectId + nombre);
 // `horasPorMateria` suma las horas estudiadas por materia en un rango de fechas.
 // ════════════════════════════════════════════════════════════════════════
@@ -33,6 +33,11 @@ const Pomodoro = (() => {
   let materiaSel = null;       // materia elegida en el selector (null = todavía no eligió: se sugiere una)
   let runSubjectId = '';       // materia de la sesión en curso (fijada al iniciar)
   let runMateria = '';         // y su nombre
+  let run = null;              // Pomodoro en curso, persistido en S.pomodoroRun (ver «Pomodoro en curso, persistido»)
+  let resetAsk = null;         // minutos pendientes de decidir al tocar «Reiniciar» (null = sin pregunta)
+  let editMatId = null;        // sesión de la bitácora cuya materia se está editando
+  let cargando = false;        // formulario «+ Cargar estudio» abierto
+  let draft = null;            // borrador del formulario { materiaId, date, min }
 
   function loadCfg() {
     try {
@@ -57,7 +62,9 @@ const Pomodoro = (() => {
     const ok = id => !!id && pend.some(m => m.id === id);
     if (materiaSel !== null) return ok(materiaSel) ? materiaSel : '';
     if (window.Finales && Finales.activos) {
-      for (const f of Finales.activos()) { const sid = Finales.subjectIdDe(f); if (ok(sid)) return sid; }
+      // Solo finales de hoy en adelante: uno vencido sin cerrar no es «el próximo» (Finales.activos() lo incluye).
+      const hoy = todayH();
+      for (const f of Finales.activos()) { if (!f.fecha || f.fecha < hoy) continue; const sid = Finales.subjectIdDe(f); if (ok(sid)) return sid; }
     }
     const last = loadMateria();
     return ok(last) ? last : '';
@@ -97,25 +104,40 @@ const Pomodoro = (() => {
   }
 
   // ── Hábito de estudio + historial de sesiones ──
-  function markHabitDay(state, todayArg) {
+  // Día de estudio de un instante: el cierre del día es a las 04:00 (igual que foco.js, foHoyCierre) —
+  // un bloque arrancado entre las 00:00 y las 03:59 cuenta para el día anterior.
+  const diaDeEstudio = ts => (typeof foHoyCierre === 'function') ? foHoyCierre(ts)
+    : (typeof localStr === 'function' ? localStr(new Date(ts - 4 * 3600e3)) : new Date(ts - 4 * 3600e3).toISOString().slice(0, 10));
+  const toastError = msg => { try { if (typeof showToast === 'function') showToast(msg, 9000); } catch (e) {} };
+  const toastInfo = msg => { try { if (typeof showToast === 'function') showToast(msg, 5000); } catch (e) {} };
+
+  function markHabitDay(state, today) {
     try {
       const habit = (S.habitTrackers && S.habitTrackers.conocimiento || []).find(h => h.id === 'habit-estudio');
       if (!habit) return;
-      const today = todayArg || (typeof getActiveDate === 'function' ? getActiveDate() : new Date().toISOString().slice(0, 10));
+      if (!today) today = typeof getActiveDate === 'function' ? getActiveDate() : new Date().toISOString().slice(0, 10);
       if (state === 'partial' && (habit.days[today] === 'done' || habit.days[today] === 'rest')) return; // no bajar de categoría ni pisar descanso
       habit.days[today] = state;
       saveState();
       if (typeof renderHabitsCard === 'function') try { renderHabitsCard('conocimiento'); } catch (e) {}
-    } catch (e) {}
+    } catch (e) { toastError('No se pudo marcar el hábito de estudio: ' + ((e && e.message) || e)); }
   }
-  function logSesion(today, minutes, full) {
+  // Guarda una sesión. Con `id` fijo no duplica: si ya existe esa sesión (otra apertura de la app u otro dispositivo
+  // cerró el mismo bloque) no agrega otra. Devuelve true si la sesión quedó guardada.
+  let _ultimoAvisoFallo = 0;
+  function logSesion(id, day, minutes, full, ts, r, extra) {
     try {
-      if (typeof S === 'undefined') return;
+      if (typeof S === 'undefined') throw new Error('estado no disponible');
       S.pomodoroHistory = S.pomodoroHistory || [];
-      S.pomodoroHistory.push({ id: uid(), date: today, minutes, full: !!full, ts: Date.now(), subjectId: runSubjectId || null, materia: runMateria || null });
+      if (id && S.pomodoroHistory.some(e => e && e.id === id)) return true;
+      S.pomodoroHistory.push(Object.assign({ id: id || uid(), date: day, minutes, full: !!full, ts, subjectId: (r && r.materiaId) || null, materia: (r && r.materia) || null }, extra || {}));
       saveState(); // no depender de que markHabitDay llegue a guardar
-      if (window.Finales) Finales.renderPrincipal(); // horas estudiadas por materia
-    } catch (e) {}
+    } catch (e) {
+      if (Date.now() - _ultimoAvisoFallo > 20000) { _ultimoAvisoFallo = Date.now(); toastError('No se pudo guardar la sesión: ' + ((e && e.message) || e)); }
+      return false;
+    }
+    try { if (window.Finales) Finales.renderPrincipal(); } catch (e) {} // horas estudiadas por materia (solo vista)
+    return true;
   }
   function deleteSession(id) {
     if (!confirm('¿Eliminar esta sesión del historial?')) return;
@@ -123,6 +145,107 @@ const Pomodoro = (() => {
     S.pomodoroHistory = S.pomodoroHistory.filter(e => e.id !== id);
     saveState();
     renderHistory();
+  }
+
+  // ── Pomodoro en curso, persistido (S.pomodoroRun) ──
+  // Si la app se recarga o iOS la mata, el bloque no se pierde: al abrir se registra lo que ya terminó y se retoma lo que sigue en curso.
+  // Forma: { id, study, brk, cycles, cycle, fase:'study'|'break', faseInicio, faseFin (ms), pausadoRestante (seg) | null, pausadoEn, materiaId, materia, bloques, minutos }.
+  // Cada bloque de estudio se guarda con id 'pm-<run.id>-<ciclo>' → cerrar el mismo bloque dos veces (dos aperturas, dos dispositivos) no duplica.
+  const PAUSA_MAX_MS = 6 * 3600e3;   // una pausa más vieja que esto se cierra sola guardando lo estudiado
+  const bloqueId = r => 'pm-' + r.id + '-' + r.cycle;
+  function persistRun() {
+    if (typeof S === 'undefined') return;
+    S.pomodoroRun = run ? JSON.parse(JSON.stringify(run)) : null;
+    try { saveState(); } catch (e) {}
+  }
+  function aplicarRun() {
+    if (!run) return;
+    phase = run.fase; cycle = run.cycle; paused = run.pausadoRestante != null; phaseEndsAt = run.faseFin;
+    runSubjectId = run.materiaId || ''; runMateria = run.materia || '';
+    sessionBlocks = run.bloques || 0; sessionMinutes = run.minutos || 0; sessionEarly = false;
+    if (paused) remaining = run.pausadoRestante; else syncRemaining();
+  }
+  // Avanza el run según el reloj real hasta `ahora`: cada bloque de estudio terminado se registra con su fecha y sus minutos
+  // (hasta faseFin, nunca más). Devuelve { trans: última fase iniciada | null, fin: {bloques, minutos} | null }.
+  function alinear(ahora) {
+    const out = { trans: null, fin: null };
+    while (run && run.pausadoRestante == null && ahora >= run.faseFin) {
+      if (run.fase === 'study') {
+        const dia = diaDeEstudio(run.faseInicio);
+        if (!logSesion(bloqueId(run), dia, run.study, true, run.faseFin, run)) break;   // no se pudo guardar: no avanza, se reintenta
+        markHabitDay('done', dia);
+        run.bloques = (run.bloques || 0) + 1; run.minutos = (run.minutos || 0) + run.study;
+        if (run.cycle < run.cycles) { run.fase = 'break'; run.faseInicio = run.faseFin; run.faseFin += run.brk * 60000; out.trans = 'break'; }
+        else { out.fin = { bloques: run.bloques, minutos: run.minutos }; run = null; }
+      } else {
+        run.cycle++; run.fase = 'study'; run.faseInicio = run.faseFin; run.faseFin += run.study * 60000; out.trans = 'study';
+      }
+    }
+    return out;
+  }
+  // Aplica al estado visible lo que hizo alinear(). `vivo` = el usuario está con la app abierta (avisos); si no, solo se guarda.
+  function avanzar(vivo) {
+    if (!run || run.pausadoRestante != null || Date.now() < run.faseFin) return null;
+    const r = alinear(Date.now());
+    persistRun();
+    if (r.fin) {
+      stopTick(); phase = 'done'; paused = false; sessionEarly = false; sessionBlocks = r.fin.bloques; sessionMinutes = r.fin.minutos;
+      if (vivo) announce('✅ Pomodoro completo — ' + r.fin.bloques + ' ciclos', 'Pomodoro complete, sir. Well done.');
+      renderHistory(); render();
+    } else if (r.trans) {
+      aplicarRun();
+      if (vivo) {
+        if (r.trans === 'break') { announce('☕ Descanso — bloque ' + run.cycle + ' completo', 'Study block complete, sir. Take a break.'); scheduleBreakPush(); }
+        else { announce('📚 Estudio — ciclo ' + run.cycle + '/' + run.cycles, 'Break over, sir. Back to work.'); scheduleStudyPush(); }
+      }
+      renderHistory(); render();
+    }
+    return r;
+  }
+  // Cierra un run: limpia memoria y estado guardado.
+  function soltarRun() { run = null; persistRun(); }
+
+  // Al abrir la app / volver a ella: registra lo que terminó mientras no estaba y retoma lo que sigue en curso.
+  function recuperar() {
+    try {
+      if (typeof S === 'undefined' || run) return;
+      const g = S.pomodoroRun;
+      if (!g || !g.id || !g.fase) return;
+      run = JSON.parse(JSON.stringify(g));
+      if (run.pausadoRestante != null) {
+        if (Date.now() - (run.pausadoEn || 0) > PAUSA_MAX_MS) { cerrarPausaVieja(); return; }
+        aplicarRun(); render();
+        toastInfo('⏸ Tenés un Pomodoro en pausa — ' + fmt(remaining) + ' restantes');
+        return;
+      }
+      const r = Date.now() >= run.faseFin ? alinear(Date.now()) : { trans: null, fin: null };
+      persistRun();
+      if (r.fin) {
+        stopTick(); phase = 'idle'; paused = false;
+        toastInfo('✅ Tu Pomodoro terminó mientras no estabas: se guardaron ' + r.fin.minutos + ' min de estudio');
+        renderHistory(); render();
+      } else if (run) {
+        aplicarRun(); startTick();
+        if (r.trans) renderHistory();
+        render();
+        toastInfo('⏱ Retomé tu Pomodoro — ' + (phase === 'study' ? 'estudio' : 'descanso') + ', quedan ' + fmt(remaining));
+      }
+    } catch (e) { toastError('No se pudo recuperar el Pomodoro en curso: ' + ((e && e.message) || e)); }
+  }
+  // Pausa que quedó abierta demasiado tiempo: se guarda lo estudiado hasta la pausa y se cierra.
+  function cerrarPausaVieja() {
+    let min = 0;
+    if (run.fase === 'study') {
+      min = Math.floor((run.study * 60 - run.pausadoRestante) / 60);
+      if (min >= 1) {
+        const dia = diaDeEstudio(run.faseInicio);
+        if (!logSesion(bloqueId(run), dia, min, false, run.pausadoEn || Date.now(), run)) { run = null; return; }   // run sigue guardado: se reintenta al abrir
+        markHabitDay('partial', dia);
+      }
+    }
+    stopTick(); phase = 'idle'; paused = false;
+    soltarRun(); renderHistory(); render();
+    toastInfo(min >= 1 ? '⏸ Tu Pomodoro quedó en pausa: se guardaron ' + min + ' min de estudio' : '⏸ Se cerró un Pomodoro que quedó en pausa');
   }
 
   // ── Timer ──
@@ -141,17 +264,19 @@ const Pomodoro = (() => {
   // de vencer — su aviso les llega igual a los otros dispositivos — y como el siguiente usa OTRO id no lo pisa.
   // En este dispositivo el aviso del Worker (tag 'pomo') es la única notificación del sistema: no se duplica.
   function scheduleStudyPush() {
-    const isLast = cycle >= cfg.cycles;
+    if (!run) return;
+    const isLast = cycle >= run.cycles;
     if (typeof _schedulePushAlarm === 'function') {
       _schedulePushAlarm('pomo-e', remaining,
         isLast ? '✅ Pomodoro completo' : '☕ ¡Descanso!',
-        isLast ? `${cfg.cycles} ciclos completos — buen trabajo.` : `Bloque ${cycle} completo — tomate ${cfg.brk} min.`,
+        isLast ? `${run.cycles} ciclos completos — buen trabajo.` : `Bloque ${cycle} completo — tomate ${run.brk} min.`,
         'pomo');
     }
   }
   function scheduleBreakPush() {
+    if (!run) return;
     if (typeof _schedulePushAlarm === 'function') {
-      _schedulePushAlarm('pomo-d', remaining, '📚 ¡A estudiar!', `Descanso terminado — arrancá el ciclo ${cycle}/${cfg.cycles}.`, 'pomo');
+      _schedulePushAlarm('pomo-d', remaining, '📚 ¡A estudiar!', `Descanso terminado — arrancá el ciclo ${cycle}/${run.cycles}.`, 'pomo');
     }
   }
   // Solo cuando el usuario pausa, corta o resetea a propósito (nunca al vencer la fase).
@@ -163,55 +288,37 @@ const Pomodoro = (() => {
   function tick() {
     if (paused) return;
     syncRemaining();
-    if (remaining <= 0) { advance(); return; }
+    if (remaining <= 0) { avanzar(true); return; }
     render();
   }
 
-  function advance() {
-    // Sin cancelPush(): el aviso de la fase que recién venció lo manda el Worker a los OTROS dispositivos (hallazgo 10).
-    if (phase === 'study') {
-      const today = typeof getActiveDate === 'function' ? getActiveDate() : new Date().toISOString().slice(0, 10);
-      logSesion(today, cfg.study, true);
-      markHabitDay('done', today);
-      sessionBlocks++; sessionMinutes += cfg.study;
-      renderHistory();
-      if (cycle < cfg.cycles) {
-        phase = 'break'; remaining = cfg.brk * 60; phaseEndsAt = Date.now() + remaining * 1000;
-        announce('☕ Descanso — bloque ' + cycle + ' completo', 'Study block complete, sir. Take a break.');
-        scheduleBreakPush();
-      } else {
-        finish();
-        return;
-      }
-    } else if (phase === 'break') {
-      cycle++; phase = 'study'; remaining = cfg.study * 60; phaseEndsAt = Date.now() + remaining * 1000;
-      announce('📚 Estudio — ciclo ' + cycle + '/' + cfg.cycles, 'Break over, sir. Back to work.');
-      scheduleStudyPush();
-    }
-    render();
+  // Minutos de estudio efectivos del bloque en curso (la pausa no cuenta: si está pausado, vale el restante congelado).
+  function minutosDelBloque() {
+    if (!run || run.fase !== 'study') return 0;
+    let rest;
+    if (run.pausadoRestante != null) rest = run.pausadoRestante; else { syncRemaining(); rest = remaining; }
+    return Math.max(0, Math.floor((run.study * 60 - rest) / 60));
+  }
+  // Guarda como parcial lo estudiado del bloque en curso. Devuelve los minutos guardados (0 = nada que guardar, -1 = falló).
+  function guardarParcial() {
+    const min = minutosDelBloque();
+    if (min < 1) return 0;
+    const dia = diaDeEstudio(run.faseInicio);
+    if (!logSesion(bloqueId(run), dia, min, false, Date.now(), run)) return -1;
+    markHabitDay('partial', dia);
+    run.minutos = (run.minutos || 0) + min;
+    return min;
   }
 
-  function finish() {
-    stopTick();
-    phase = 'done'; paused = false; sessionEarly = false;
-    announce('✅ Pomodoro completo — ' + cfg.cycles + ' ciclos', 'Pomodoro complete, sir. Well done.');
-    render();
-  }
   function endSession() {
-    if (phase !== 'study' && phase !== 'break') return;
+    if (!run || (phase !== 'study' && phase !== 'break')) return;
+    if (!paused) { avanzar(true); if (!run) return; }   // si el bloque ya había vencido, se registra completo
     cancelPush();
-    if (phase === 'study') {
-      // Bloque de estudio cortado antes de tiempo: registra el tiempo real transcurrido (no el bloque completo).
-      syncRemaining();
-      const elapsedMin = Math.floor((cfg.study * 60 - remaining) / 60);
-      if (elapsedMin >= 1) {
-        const today = typeof getActiveDate === 'function' ? getActiveDate() : new Date().toISOString().slice(0, 10);
-        logSesion(today, elapsedMin, false);
-        sessionMinutes += elapsedMin;
-      }
-    }
+    if (phase === 'study' && guardarParcial() < 0) return;   // no se pudo guardar: no cierra la sesión (ya se avisó)
     stopTick();
-    phase = 'done'; paused = false; sessionEarly = true;
+    sessionBlocks = run.bloques || 0; sessionMinutes = run.minutos || 0;
+    phase = 'done'; paused = false; sessionEarly = true; resetAsk = null;
+    soltarRun();
     announce(
       sessionMinutes ? '🏁 Sesión finalizada — ' + sessionMinutes + ' min estudiados' : '🏁 Sesión finalizada',
       sessionMinutes ? 'Session ended, sir. ' + sessionMinutes + ' minutes logged.' : 'Session ended, sir.'
@@ -228,32 +335,80 @@ const Pomodoro = (() => {
   }
   function start() {
     saveCfg();
-    runSubjectId = materiaActual();
-    runMateria = runSubjectId ? ((planMaterias().find(m => m.id === runSubjectId) || {}).name || '') : '';
-    phase = 'study'; cycle = 1; remaining = cfg.study * 60; phaseEndsAt = Date.now() + remaining * 1000; paused = false;
-    sessionBlocks = 0; sessionMinutes = 0; sessionEarly = false;
+    const sid = materiaActual();
+    const now = Date.now();
+    resetAsk = null;
+    run = {
+      id: uid(), study: cfg.study, brk: cfg.brk, cycles: cfg.cycles, cycle: 1, fase: 'study',
+      faseInicio: now, faseFin: now + cfg.study * 60000, pausadoRestante: null, pausadoEn: null,
+      materiaId: sid || null, materia: sid ? ((planMaterias().find(m => m.id === sid) || {}).name || '') : '', bloques: 0, minutos: 0,
+    };
+    aplicarRun();
+    persistRun();   // el hábito pasa a «parcial» recién cuando hay minutos guardados
     startTick(); render();
-    markHabitDay('partial');
     scheduleStudyPush();
+  }
+  function pausar() {
+    if (!run || paused) return;
+    syncRemaining(); paused = true; run.pausadoRestante = remaining; run.pausadoEn = Date.now();
+    cancelPush(); persistRun();
   }
   function togglePause() {
     if (phase !== 'study' && phase !== 'break') return;
-    if (!paused) { syncRemaining(); paused = true; cancelPush(); }
+    if (!paused) { avanzar(true); if (!run) return; pausar(); }
     else {
-      phaseEndsAt = Date.now() + remaining * 1000; paused = false;
+      resetAsk = null;
+      run.faseFin = Date.now() + run.pausadoRestante * 1000; run.pausadoRestante = null; run.pausadoEn = null;
+      paused = false; phaseEndsAt = run.faseFin; syncRemaining(); persistRun();
+      if (!timer) startTick();
       if (phase === 'study') scheduleStudyPush(); else scheduleBreakPush();
     }
     render();
   }
-  function reset() { cancelPush(); stopTick(); phase = 'idle'; cycle = 1; remaining = 0; paused = false; render(); }
+  // «Reiniciar»: con ≥1 min estudiado en el bloque pregunta si se guarda (el cronómetro queda en pausa mientras decide).
+  function reset() {
+    if (!run) { cancelPush(); stopTick(); phase = 'idle'; cycle = 1; remaining = 0; paused = false; render(); return; }
+    if (!paused) { avanzar(true); if (!run) return; }
+    const min = minutosDelBloque();
+    if (phase === 'study' && min >= 1) { if (!paused) pausar(); resetAsk = min; render(); return; }
+    resetCerrar();
+  }
+  function resetCerrar() {
+    cancelPush(); stopTick(); resetAsk = null;
+    phase = 'idle'; cycle = 1; remaining = 0; paused = false;
+    soltarRun(); render(); renderHistory();
+  }
+  function resetGuardar() {
+    if (!run) return;
+    const min = guardarParcial();
+    if (min < 0) return;
+    resetCerrar();
+    if (min > 0) toastInfo('💾 Se guardaron ' + min + ' min de estudio');
+  }
+  function resetDescartar() { resetCerrar(); }
+  function resetSeguir() { if (paused) togglePause(); else { resetAsk = null; render(); } }
   // Al cerrar el overlay: cortar el intervalo (no dejar timer corriendo en background).
-  function pauseOnHide() { if ((phase === 'study' || phase === 'break') && !paused) { syncRemaining(); paused = true; cancelPush(); render(); } stopTick(); }
-  function onShow() { if ((phase === 'study' || phase === 'break') && !timer) startTick(); render(); renderHistory(); }
+  function pauseOnHide() {
+    if (run && (phase === 'study' || phase === 'break') && !paused) { avanzar(true); if (run) { pausar(); render(); } }
+    stopTick();
+  }
+  function onShow() { recuperar(); if ((phase === 'study' || phase === 'break') && !timer) startTick(); render(); renderHistory(); }
   // Al volver a la pestaña: recalcular al toque en vez de esperar al próximo tick
-  // (que el navegador puede demorar bastante si venía de estar en segundo plano).
+  // (que el navegador puede demorar bastante si venía de estar en segundo plano). También recupera un run guardado.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && (phase === 'study' || phase === 'break') && !paused) tick();
+    if (document.visibilityState !== 'visible') return;
+    recuperar();
+    if ((phase === 'study' || phase === 'break') && !paused) tick();
   });
+  // Arranque de la app: cuando el estado ya cargó, se recupera el Pomodoro que haya quedado en curso.
+  (function esperarEstado() {
+    let n = 0;
+    const iv = setInterval(() => {
+      n++;
+      try { if (typeof _estadoCargado !== 'undefined' && _estadoCargado === true && typeof S !== 'undefined') { clearInterval(iv); recuperar(); return; } } catch (e) {}
+      if (n > 240) clearInterval(iv);
+    }, 500);
+  })();
 
   // ── Render ──
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -277,10 +432,11 @@ const Pomodoro = (() => {
     return e ? `<div class="pomo-plan-line"><span class="${e.atrasado ? 'fin-plan-atraso' : 'fin-plan-ok'}">${esc(e.texto)}</span></div>` : '';
   }
 
-  function selectorMateriaHtml() {
+  // Opciones del selector de materia (el mismo en el Pomodoro, en la bitácora y en «Cargar estudio»).
+  // `extraId`: una materia ya aprobada que igual hay que poder mostrar/elegir (sesión vieja de una materia que ya se rindió).
+  function opcionesMateriaHtml(sel, extraId) {
     const pend = materiasPend();
-    if (!pend.length) return '';
-    const sel = materiaActual();
+    const extra = extraId && !pend.some(m => m.id === extraId) ? planMaterias().find(m => m.id === extraId) : null;
     // Arriba "Próximos exámenes" (por fecha); abajo el resto por año, sin repetir lo de arriba.
     const { proximos, resto } = Correlativas.agruparPorFecha(pend, false);
     const grupos = [];
@@ -291,10 +447,15 @@ const Pomodoro = (() => {
     });
     const op = (m, suf) => `<option value="${esc(m.id)}" ${m.id === sel ? 'selected' : ''}>${esc(suf ? m.name + ' · ' + suf : m.name)}</option>`;
     const top = proximos.length ? `<optgroup label="Próximos exámenes">${proximos.map(p => op(p.m, p.texto)).join('')}</optgroup>` : '';
-    const opts = top + grupos.map(g => `<optgroup label="${esc(g.label)}">${g.items.map(m => op(m)).join('')}</optgroup>`).join('');
+    const apr = extra ? `<optgroup label="Ya aprobada">${op(extra)}</optgroup>` : '';
+    return `<option value="" ${sel ? '' : 'selected'}>Sin materia</option>` + top + grupos.map(g => `<optgroup label="${esc(g.label)}">${g.items.map(m => op(m)).join('')}</optgroup>`).join('') + apr;
+  }
+  function selectorMateriaHtml() {
+    if (!materiasPend().length) return '';
+    const sel = materiaActual();
     return `<div class="pomo-materia">
       <label class="pomo-materia-lbl" for="pomo-materia-sel">Materia</label>
-      <select id="pomo-materia-sel" class="inp" onchange="Pomodoro.setMateria(this.value)"><option value="" ${sel ? '' : 'selected'}>Sin materia</option>${opts}</select>
+      <select id="pomo-materia-sel" class="inp" onchange="Pomodoro.setMateria(this.value)">${opcionesMateriaHtml(sel)}</select>
     </div>${planLineHtml(sel)}`;
   }
 
@@ -318,7 +479,7 @@ const Pomodoro = (() => {
       return;
     }
     const isStudy = phase === 'study';
-    const blockTotal = (isStudy ? cfg.study : cfg.brk) * 60;
+    const rs = run || cfg, blockTotal = (isStudy ? rs.study : rs.brk) * 60;
     const p = blockTotal > 0 ? Math.min(1, (blockTotal - remaining) / blockTotal) : 0;
     // Anillo en bloques: POMO_SEGS segmentos en círculo; se encienden por tiempo transcurrido (p), el actual lleva el cabezal.
     const lit = Math.min(POMO_SEGS, Math.floor(p * POMO_SEGS));
@@ -331,16 +492,23 @@ const Pomodoro = (() => {
           <div class="pomo-dial-inner">
             <div class="pomo-phase">${isStudy ? '📚 Estudio' : '☕ Descanso'}</div>
             <div class="pomo-time">${fmt(remaining)}</div>
-            <div class="pomo-cyc">Ciclo ${cycle}/${cfg.cycles}</div>
+            <div class="pomo-cyc">Ciclo ${cycle}/${rs.cycles}</div>
             ${paused ? '<div class="pomo-paused-tag">⏸ EN PAUSA</div>' : ''}
           </div>
         </div>
         ${runMateria ? `<div class="pomo-materia-tag">📖 ${esc(runMateria)}</div>` : ''}
-        <div class="pomo-controls">
+        ${resetAsk ? `<div class="pomo-reset-ask" role="alertdialog" aria-label="Guardar lo estudiado">
+          <div class="pomo-reset-q">¿Guardar los ${resetAsk} min que llevás?</div>
+          <div class="pomo-controls">
+            <button class="pomo-start" onclick="Pomodoro.resetGuardar()">Guardar</button>
+            <button class="btn btn-ghost btn-sm" onclick="Pomodoro.resetDescartar()">Descartar</button>
+            <button class="btn btn-ghost btn-sm" onclick="Pomodoro.resetSeguir()">Seguir</button>
+          </div>
+        </div>` : `<div class="pomo-controls">
           <button class="pomo-start" onclick="Pomodoro.togglePause()">${paused ? '▶ Reanudar' : '⏸ Pausar'}</button>
           <button class="btn btn-ghost btn-sm" onclick="Pomodoro.reset()">■ Reiniciar</button>
           <button class="btn btn-ghost btn-sm" onclick="Pomodoro.endSession()">🏁 Finalizar sesión</button>
-        </div>
+        </div>`}
       </div>`;
   }
 
@@ -490,20 +658,78 @@ const Pomodoro = (() => {
   }
 
   // ── Bitácora: sesiones agrupadas por día, más nuevo primero ──
+  // Cada sesión muestra su materia y se puede cambiar eligiendo de la lista; «+ Cargar estudio» agrega estudio hecho sin Pomodoro.
+  function editarMateria(id) { editMatId = id || null; renderLog(); }
+  // Solo cambia la materia (subjectId + nombre) de la sesión elegida; el resto de la sesión no se toca.
+  function setSesionMateria(id, sid) {
+    const e = histData().find(x => x && x.id === id);
+    if (!e) { editMatId = null; renderLog(); return; }
+    try {
+      const m = sid ? planMaterias().find(x => x.id === sid) : null;
+      e.subjectId = m ? m.id : null;
+      e.materia = m ? m.name : null;
+      saveState();
+    } catch (err) { toastError('No se pudo guardar la materia: ' + ((err && err.message) || err)); return; }
+    editMatId = null;
+    try { if (window.Finales) Finales.renderPrincipal(); } catch (err) {}
+    renderLog();
+  }
+  function abrirCarga() {
+    cargando = true;
+    if (!draft) draft = { materiaId: materiaActual() || '', date: todayH(), min: '' };
+    renderLog();
+  }
+  function cerrarCarga() { cargando = false; draft = null; renderLog(); }
+  function borrador(campo, valor, repintar) {
+    if (!draft) return;
+    draft[campo] = valor;
+    if (repintar) renderLog();
+  }
+  function guardarCarga() {
+    if (!draft) return;
+    const min = parseInt(draft.min, 10), hoy = todayH();
+    if (!(min >= 1 && min <= 720)) { toastError('Poné los minutos estudiados (entre 1 y 720).'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date || '') || draft.date > hoy) { toastError('Elegí una fecha de hoy o anterior.'); return; }
+    const m = draft.materiaId ? planMaterias().find(x => x.id === draft.materiaId) : null;
+    const fecha = draft.date;
+    if (!logSesion(uid(), fecha, min, true, Date.now(), { materiaId: m ? m.id : null, materia: m ? m.name : null }, { manual: true })) return;
+    markHabitDay('done', fecha);
+    cargando = false; draft = null;
+    renderHistory();
+    toastInfo('💾 Se cargaron ' + min + ' min de estudio');
+  }
+  function formCargaHtml() {
+    const hoy = todayH(), d = draft || { materiaId: '', date: hoy, min: '' };
+    const chips = [25, 45, 60, 90].map(n => `<button type="button" class="pomo-chip${+d.min === n ? ' on' : ''}" onclick="Pomodoro.borrador('min',${n},true)">${n}′</button>`).join('');
+    return `<div class="pomo-form">
+      <label class="pomo-f"><span class="pomo-f-l">Materia</span><select id="pomo-man-mat" class="inp" onchange="Pomodoro.borrador('materiaId',this.value)">${opcionesMateriaHtml(d.materiaId || '', d.materiaId)}</select></label>
+      <label class="pomo-f"><span class="pomo-f-l">Fecha</span><input id="pomo-man-fecha" class="inp" type="date" max="${hoy}" value="${esc(d.date)}" onchange="Pomodoro.borrador('date',this.value)"></label>
+      <label class="pomo-f"><span class="pomo-f-l">Minutos</span><input id="pomo-man-min" class="inp" type="number" inputmode="numeric" min="1" max="720" step="1" value="${esc(d.min)}" oninput="Pomodoro.borrador('min',this.value)"></label>
+      <div class="pomo-chips">${chips}</div>
+      <div class="pomo-form-btns">
+        <button class="btn btn-ghost btn-sm" onclick="Pomodoro.cerrarCarga()">Cancelar</button>
+        <button class="pomo-start" id="pomo-man-ok" onclick="Pomodoro.guardarCarga()">Guardar</button>
+      </div>
+    </div>`;
+  }
   function renderLog() {
     if (!histContainer) return;
     const hist = histData();
     const totEl = document.getElementById('pomo-hist-tot');
+    const today = todayH();
+    const cabecera = cnt => `<div class="pomo-log-head">
+        <div class="pomo-log-title">Bitácora</div>
+        <div class="pomo-log-right">${cnt ? `<div class="pomo-log-count">${cnt}</div>` : ''}<button class="pomo-add" onclick="Pomodoro.${cargando ? 'cerrarCarga' : 'abrirCarga'}()" aria-expanded="${cargando}">${cargando ? '✕ Cerrar' : '+ Cargar estudio'}</button></div>
+      </div>${cargando ? formCargaHtml() : ''}`;
     if (!hist.length) {
       if (totEl) totEl.textContent = '';
-      histContainer.innerHTML = `<div class="pomo-empty">
+      histContainer.innerHTML = `${cabecera('')}<div class="pomo-empty">
         <div class="pomo-empty-ico">🍅</div>
         <div class="pomo-empty-t">Sin sesiones todavía</div>
         <div class="pomo-empty-s">Arrancá un pomodoro y acá vas a ver tu historial.</div>
       </div>`;
       return;
     }
-    const today = todayH();
     if (totEl) totEl.textContent = `${hist.length} ${hist.length === 1 ? 'sesión' : 'sesiones'} · ${Math.round(sumMin(hist) / 60 * 10) / 10}h`;
     const ayer = addDiasH(today, -1);
     const dayLbl = d => d === today ? 'Hoy' : d === ayer ? 'Ayer' : (typeof fmtDate === 'function' ? fmtDate(d) : d);
@@ -512,33 +738,31 @@ const Pomodoro = (() => {
     hist.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
     const days = Object.keys(byDay).sort().reverse();
 
-    const sessionRow = e => `<div class="pomo-row${e.full ? '' : ' is-cut'}">
+    const matLine = e => editMatId === e.id
+      ? `<div class="pomo-row-mat-line"><select class="inp pomo-mat-sel" aria-label="Materia de la sesión" onchange="Pomodoro.setSesionMateria('${e.id}', this.value)">${opcionesMateriaHtml(e.subjectId || '', e.subjectId)}</select><button class="pomo-mat-x" onclick="Pomodoro.editarMateria(null)" aria-label="Cancelar">✕</button></div>`
+      : `<div class="pomo-row-mat-line"><button class="pomo-row-mat${e.materia ? '' : ' is-empty'}" onclick="Pomodoro.editarMateria('${e.id}')" aria-label="Cambiar materia de la sesión">${e.materia ? '📖 ' + esc(e.materia) : 'Asignar materia'}</button></div>`;
+    const sessionRow = e => `<div class="pomo-sess"><div class="pomo-row${e.full ? '' : ' is-cut'}">
       <span class="pomo-row-tick"></span>
       <span class="pomo-row-min">${e.minutes}′</span>
       <span class="pomo-row-bar" style="--w:${Math.max(6, Math.round((e.minutes || 0) / maxMin * 100))}%"></span>
       ${e.full ? '' : '<span class="pomo-tag-cut">Parcial</span>'}
-      <span class="pomo-row-time">${new Date(e.ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>
+      ${e.manual ? '<span class="pomo-tag-cut">Manual</span>' : `<span class="pomo-row-time">${new Date(e.ts).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>`}
       <button class="pomo-row-del" onclick="Pomodoro.deleteSession('${e.id}')" aria-label="Eliminar sesión">🗑</button>
-    </div>`;
+    </div>${matLine(e)}</div>`;
     const dayBlock = d => `<div class="pomo-day${d === today ? ' is-today' : ''}">
         <span class="pomo-day-lbl">${dayLbl(d)}</span>
         <span class="pomo-day-line"></span>
         <span class="pomo-day-tot">${fmtDur(sumMin(byDay[d]))}</span>
       </div>${byDay[d].slice().sort((a, b) => b.ts - a.ts).map(sessionRow).join('')}`;
 
-    const logHtml = `<div class="pomo-log-head">
-        <div class="pomo-log-title">Bitácora</div>
-        <div class="pomo-log-count">${hist.length} ${hist.length === 1 ? 'sesión' : 'sesiones'}</div>
-      </div>
+    histContainer.innerHTML = `${cabecera(`${hist.length} ${hist.length === 1 ? 'sesión' : 'sesiones'}`)}
       <div class="pomo-log" id="pomo-log-scroll">${days.map(dayBlock).join('')}</div>`;
-
-    histContainer.innerHTML = logHtml;
 
     const logEl = document.getElementById('pomo-log-scroll');
     if (logEl && logEl.scrollHeight <= logEl.clientHeight) logEl.classList.add('is-short');
   }
 
-  return { mount, start, bump, togglePause, reset, endSession, pauseOnHide, onShow, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria };
+  return { mount, start, bump, togglePause, reset, resetGuardar, resetDescartar, resetSeguir, endSession, pauseOnHide, onShow, recuperar, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria, editarMateria, setSesionMateria, abrirCarga, cerrarCarga, borrador, guardarCarga };
 })();
 window.Pomodoro = Pomodoro;
 window.horasPorMateria = Pomodoro.horasPorMateria; // helper puro (lo usa el plan de estudio)
