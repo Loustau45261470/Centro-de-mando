@@ -4356,11 +4356,13 @@ function renderBudgetSummary() {
     const ci = getCatInfo(c, 'expense'); const plan = budByCat[c] || 0, real = realByCat[c] || 0;
     const w = plan > 0 ? Math.min(real / plan * 100, 100) : (real > 0 ? 100 : 0);
     const ov = plan > 0 && real > plan;
-    return `<div class="bsum-cat">
-      <div class="bsum-cat-top"><span class="bsum-cat-name">${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</span><span class="bsum-cat-val mono ${ov ? 'text-danger' : ''}">${fmtMoney(real, 'ARS')} / ${fmtMoney(plan, 'ARS')}</span></div>
+    // Opción C (03/12): en dos columnas con el % del plan; los montos quedan en el title (tocar/pasar el mouse).
+    const pct = plan > 0 ? Math.round(real / plan * 100) + ' %' : 'sin plan';
+    return `<div class="bsum-cat" title="${escHtml(fmtMoney(real, 'ARS') + ' de ' + fmtMoney(plan, 'ARS'))}">
+      <div class="bsum-cat-top"><span class="bsum-cat-name">${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</span><span class="bsum-cat-val ${ov ? 'text-danger' : plan > 0 ? 'text-ok' : ''}">${pct}</span></div>
       <div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : ''}" style="width:${w}%"></div></div>
     </div>`;
-  }).join('') || '<p class="empty-state">Sin movimientos este mes</p>';
+  }).join('');
 
   // Medidor de luces (HUD D9): arco de 270° con 30 segmentos LED que se prenden según lo gastado (verde → amarillo → rojo, colores
   // semánticos), aguja que sigue al último encendido; desde el 90 % el centro parpadea. Se dibuja solo al entrar (CMMotion.once), no al guardar.
@@ -4407,8 +4409,8 @@ function renderBudgetSummary() {
         <div class="bsum-fig"><span class="bsum-fig-lbl">${over ? 'Excedido' : 'Disponible'}</span><span class="bsum-fig-num3 ${over ? 'text-danger' : 'text-ok'}">${fmtMoney(Math.abs(budget - spent), 'ARS')}</span></div>
       </div>
     </div>
-    <div class="bsum-sec">Por categoría · real / plan</div>
-    ${catRows}
+    <div class="bsum-sec">Por categoría · % del plan</div>
+    ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
     <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
   renderBudgetTrend();
 }

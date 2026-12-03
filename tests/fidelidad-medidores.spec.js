@@ -8,8 +8,9 @@ const { test, expect } = require('./support/fixtures');
 
 const VIEWPORTS = [[390, 844], [1280, 900]];
 const MIN = {   // por ancho de pantalla
-  390:  { reactor: 110, gauge: 200, gaugePct: 30, barra: 200 },
-  1280: { reactor: 140, gauge: 230, gaugePct: 34, barra: 300 },
+  // gauge: el usuario eligió la opción C el 03/12 (medidor chico al costado de las cifras, a la altura de Actividad)
+  390:  { reactor: 110, gauge: 120, gaugePct: 24, barra: 200 },
+  1280: { reactor: 140, gauge: 120, gaugePct: 24, barra: 300 },
 };
 const TRIM = 't4-2026', MES = '2026-11';
 
@@ -74,6 +75,11 @@ for (const [w, h] of VIEWPORTS) {
       expect(fs).toBeGreaterThanOrEqual(MIN[w].gaugePct);
       const card = await page.locator('#budget-summary-card').boundingBox();
       expect(g.x).toBeGreaterThanOrEqual(card.x); expect(g.x + g.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+      // opción C: medidor chico (<= 140px) con las cifras AL LADO, no debajo
+      expect(g.width).toBeLessThanOrEqual(140);
+      const figsBox = await page.locator('#budgetSummaryBody .bsum-figs').boundingBox();
+      expect(figsBox.x).toBeGreaterThanOrEqual(g.x + g.width);
+      expect(figsBox.y).toBeLessThan(g.y + g.height);
       // cifras visibles, sin cortarse
       const figs = await page.locator('#budgetSummaryBody .bsum-fig-num, #budgetSummaryBody .bsum-fig-num2, #budgetSummaryBody .bsum-fig-num3').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
       figs.forEach((o) => expect(o).toBeLessThanOrEqual(0));
