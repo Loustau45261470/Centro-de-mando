@@ -1788,6 +1788,7 @@ function onTxnDiscountKey(e) {
   btns[i].focus();
 }
 function updateTxnDiscountPreview() {
+  _txnPrintBar();   // el descuento o reintegro cambia lo que esta compra suma a la categoría
   const el = document.getElementById('txnDiscountPreview');
   if (!el) return;
   const pct = _txnDiscountPct();
@@ -1834,14 +1835,88 @@ function txnPrintSync(animar) {
   _txnPrintRaw = raw;
   box.querySelector('.txn-print-d').innerHTML = '<span class="txn-print-cur">' + sym + '</span>'
     + f.split('').map((ch, i) => '<span class="txn-print-ch' + (nw && i === f.length - 1 ? ' nw' : '') + '"' + (raw ? '' : ' style="opacity:.35"') + '>' + ch + '</span>').join('');
+  _txnPrintBar();
+}
+// Barra de luces y nota de debajo del monto: cuánto pesa este gasto en SU categoría del mes de su fecha, sumado a lo ya gastado ahí
+// (luces tenues = ya usado, luces fuertes = esta compra, rojas = lo que se pasa del plan). Categoría sin plan: lo mismo sobre el total
+// del mes. Sin ningún presupuesto cargado, o con ingreso / otra moneda / monto vacío: sin barra. Se repinta sin animar.
+const _r2 = n => Math.round(n * 100) / 100;
+// Lo que ESTE movimiento suma al gasto de un mes (neto de reintegro), con la misma regla con que lo cuenta el resumen: gasto común =
+// su monto final; compra con tarjeta = lo que dice expenseSchedule para ese mes (la parte, no la compra entera) menos la parte del
+// reintegro; la que cubre otra persona o el adelanto de un tercero no es gasto; un reparto cuenta la parte de ese mes.
+function _txnPrintImpact() {
+  const g = (id) => document.getElementById(id);
+  const total = Number(g('txnAmount').value) || 0, pct = _txnDiscountPct();
+  const old = _txnEditChargeId ? (S.cardCharges || []).find(c => c.id === _txnEditChargeId) : null;
+  const cat = (key) => key || 'other';
+  if (_txnPayCardId()) {
+    if (!window.CMTarjetas) return null;
+    const ch = _ccReadCharge();
+    if (!CMTarjetas.validateCharge(ch).ok) return null;
+    const mk = String(ch.date).slice(0, 7), sched = ch.cover ? [] : CMTarjetas.expenseSchedule(ch);
+    const gross = sched.filter(e => e.month === mk).reduce((s, e) => s + e.amount, 0);
+    let ref = 0;
+    if (gross > 0 && ch.refund && ch.refund.amount > 0 && window.CMReintegros) {
+      const sim = { transactions: [{ id: 'rf:__sim', type: 'income', currency: 'ARS', amount: ch.refund.amount, refundOf: '__sim' }], cardCharges: [{ ...ch, id: '__sim' }] };
+      CMReintegros.partes(sim).forEach(p => { if (p.month === mk) ref += p.cents; });
+      ref /= 100;
+    }
+    return { mk, cat: cat(ch.category), compra: _r2(gross - ref), parts: sched.length, old };
+  }
+  let mk, compra = pct > 0 ? _discountFinal(total, pct) : total, parts = 1;
+  if (_txnEditChargeId) mk = old ? String(old.date).slice(0, 7) : null;   // compra que deja la tarjeta: conserva su fecha
+  else {
+    const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    mk = (txnActiveMonth || curMK) !== curMK ? txnActiveMonth : getActiveDate().slice(0, 7);
+  }
+  if (!mk) return null;
+  if (typeof repUiOn === 'function' && !_txnEditChargeId && repUiOn('txnRep')) {   // gasto repartido: cuenta la parte de este mes
+    const r = _repRead('txnRep');
+    if (!(Number.isInteger(r.meses) && r.meses >= 1 && r.meses <= REP_MAX_MESES && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.desde || ''))) return null;
+    const sched = repartoSchedule({ amount: compra, meses: r.meses, desde: r.desde });
+    compra = _r2(sched.filter(p => p.month === mk).reduce((s, p) => s + p.amount, 0)); parts = sched.length;
+  }
+  return { mk, cat: cat(g('txnCategory').value), compra, parts, old };
+}
+// Lo que la compra que se está editando ya suma hoy a un mes (para no contarla dos veces): mismo cálculo, sobre lo guardado.
+function _chargeNetOfMonth(ch, mk) {
+  if (!ch || ch.cover) return 0;
+  const gross = CMTarjetas.expenseSchedule(ch).filter(e => e.month === mk).reduce((s, e) => s + e.amount, 0);
+  let ref = 0;
+  if (window.CMReintegros) CMReintegros.partes(S).forEach(p => { if (p.origenId === ch.id && p.month === mk) ref += p.cents; });
+  return _r2(gross - ref / 100);
+}
+function _txnPrintBar() {
+  const box = document.getElementById('txnPrint'); if (!box) return;
   const led = box.querySelector('.txn-print-led'), note = box.querySelector('.txn-print-note');
-  const monto = Number(raw) || 0, presu = (typeof _budgetMonthTotal === 'function' && typeof _curMonthKey === 'function') ? _budgetMonthTotal(_curMonthKey()) : 0;
-  const ver = document.getElementById('txnType').value === 'expense' && cur === 'ARS' && presu > 0 && monto > 0;
-  led.style.display = ver ? '' : 'none';
-  if (!ver) { note.textContent = ''; return; }
-  const pct = monto / presu * 100, n = Math.min(20, Math.round(pct / 5));
-  led.querySelectorAll('i').forEach((l, i) => { l.className = i < n ? 'on' + (i >= 17 ? ' r' : i >= 12 ? ' y' : '') : ''; });
-  note.textContent = pct < 1 ? 'Menos del 1% del presupuesto del mes' : Math.round(pct) + '% del presupuesto del mes' + (pct > 100 ? ' · te pasaste' : '');
+  const hide = () => { led.style.display = 'none'; note.textContent = ''; };
+  const raw = document.getElementById('txnAmount').value, monto = /^-?\d*\.?\d*$/.test(raw) ? Number(raw) || 0 : 0;
+  const cur = (document.getElementById('txnCurrency') || {}).value || 'ARS';
+  if (!(document.getElementById('txnType').value === 'expense' && cur === 'ARS' && monto > 0)) return hide();
+  const imp = _txnPrintImpact(); if (!imp) return hide();
+  const { mk, cat, compra, parts, old } = imp;
+  const bm = _budgetCatMonth(mk), plan = bm.budByCat[cat] || 0;
+  const futuro = mk > getActiveDate().slice(0, 7), comp = futuro ? comprometidoDelMes(mk) : null;   // mes futuro: lo comprometido cuenta como usado
+  const oldNet = old ? _chargeNetOfMonth(old, mk) : 0;   // al editar, lo que esta misma compra ya sumaba no se cuenta dos veces
+  let usado, base, nombre;
+  if (plan > 0) {
+    usado = Math.max(0, _r2((bm.realByCat[cat] || 0) + (comp ? comp.porCategoria[cat] || 0 : 0) - (old && (old.category || 'other') === cat ? oldNet : 0)));
+    base = plan; nombre = (getCatInfo(cat, 'expense').label || 'Sin categoría') + ':';
+  } else {
+    base = _budgetMonthTotal(mk);
+    if (!(base > 0)) return hide();
+    usado = Math.max(0, _r2(_spentMonth(mk) - oldNet));
+    nombre = 'Sin plan para ' + (getCatInfo(cat, 'expense').label || 'Sin categoría') + ' · del total del mes:';
+  }
+  const a = Math.round(usado / base * 100), tot = _r2(usado + compra), b = Math.round(tot / base * 100), pasa = _r2(tot - base);
+  // 20 luces = el plan; si se pasa, el ancho pasa a ser lo gastado y la parte que excede el plan queda en rojo.
+  const ancho = Math.max(base, tot), n = v => Math.min(20, Math.round(v / ancho * 20));
+  const nU = n(usado), nT = compra > 0 ? Math.max(n(tot), Math.min(20, nU + 1)) : nU, nP = n(base), nY = Math.ceil(nP * .75);
+  led.style.display = '';
+  led.querySelectorAll('i').forEach((l, i) => { l.className = i < nT ? (i < nU ? 'u' : 'on') + (i >= nP ? ' r' : i >= nY ? ' y' : '') : ''; });
+  note.textContent = nombre + ' ya usaste ' + a + ' % · ' + (compra > 0 ? 'con este gasto ' + b + ' %' : 'esta compra no suma a este mes')
+    + (pasa > 0 && compra > 0 ? ' · te pasás por ' + _ccPesos(pasa) : '')
+    + (compra > 0 && parts > 1 ? ' · cuota de este mes: ' + _ccPesos(compra) : '');
 }
 // Etiqueta chica "reintegro 25%" junto al gasto (compra con tarjeta o gasto común que tiene reintegro).
 function _refundTagHtml(rec) {
@@ -1996,6 +2071,7 @@ function _ccBalanceRowsSync() {
 }
 
 function updateCardChargePreview() {
+  _txnPrintBar();   // fecha, cuotas, meses o modalidad cambian cuánto de la compra cuenta en el mes
   const el = document.getElementById('ccChPreview');
   if (el && document.getElementById('txnBlkBal')) _ccBalanceRowsSync();
   if (!el || !_txnPayCardId()) return;
@@ -4327,6 +4403,24 @@ function _spentMonth(mk) {
   // Mes futuro: lo ya comprometido (repartos y tarjeta diferida) cuenta como usado; en el mes actual y los pasados ya son movimientos.
   return typeof comprometidoDelMes === 'function' ? Math.round((real + comprometidoDelMes(mk).gasto) * 100) / 100 : real;
 }
+// Gasto real (neto de reintegros) y plan por categoría de un mes. Lo comparten el resumen de presupuesto y la barra del monto
+// del formulario «Registrar movimiento» (_txnPrintBar): así lo que la barra suma es lo mismo que el resumen va a mostrar.
+function _budgetCatMonth(mk) {
+  const realByCat = {}, budByCat = {};
+  (S.transactions || []).forEach(t => {
+    if (t.type === 'expense' && t.currency === 'ARS' && t.date && t.date.slice(0, 7) === mk) {
+      const c = t.category || 'other'; realByCat[c] = (realByCat[c] || 0) + (+t.amount || 0);
+    }
+  });
+  _reintRestar(realByCat, mk);
+  const b = S.budgets && S.budgets[mk];
+  if (b) {
+    (b.fixed || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + _budgetItemTotal(it); });
+    (b.reserved || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + (+it.amount || 0); });
+    (b.seasonal || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + (+it.amount || 0); });
+  }
+  return { realByCat, budByCat };
+}
 function renderBudgetSummary() {
   const body = document.getElementById('budgetSummaryBody'); if (!body) return;
   if (!S.budgets) S.budgets = {};
@@ -4336,20 +4430,8 @@ function renderBudgetSummary() {
   const over = budget > 0 && spent > budget;
 
   // Por categoría (plan vs real), top 5 por gasto real
-  const realByCat = {}, budByCat = {};
-  (S.transactions || []).forEach(t => {
-    if (t.type === 'expense' && t.currency === 'ARS' && t.date && t.date.slice(0, 7) === mk) {
-      const c = t.category || 'other'; realByCat[c] = (realByCat[c] || 0) + (+t.amount || 0);
-    }
-  });
-  _reintRestar(realByCat, mk);
-  const b = S.budgets[mk];
-  if (b) {
-    (b.fixed || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + _budgetItemTotal(it); });
-    (b.reserved || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + (+it.amount || 0); });
-    (b.seasonal || []).forEach(it => { if (it.category) budByCat[it.category] = (budByCat[it.category] || 0) + (+it.amount || 0); });
-  }
-  const cats = [...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
+  const { realByCat, budByCat } = _budgetCatMonth(mk);
+  const cats =[...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
     .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 5);
 
   const catRows = cats.map(c => {
@@ -5511,3 +5593,7 @@ function applyPendingScheduledExpenses() {
   });
   if (applied) saveState();
 }
+
+// La barra de luces del monto se repinta (sin animar) al cambiar la categoría o los datos del gasto repartido.
+document.addEventListener('change', (e) => { const id = e.target && e.target.id; if (id === 'txnCategory' || (id && id.startsWith('txnRep'))) _txnPrintBar(); });
+document.addEventListener('input', (e) => { const id = e.target && e.target.id; if (id && id.startsWith('txnRep')) _txnPrintBar(); });

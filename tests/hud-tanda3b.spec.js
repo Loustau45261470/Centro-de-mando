@@ -224,17 +224,17 @@ test.describe('E9 monto que se imprime', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('con presupuesto cargado la barra de luces marca el % del mes; sin él no aparece', async ({ cmPage: p }) => {
+  test('con presupuesto cargado la barra de luces marca el % del mes (sin plan de la categoría); sin presupuesto no aparece', async ({ cmPage: p }) => {
     await abrir(p);
     await p.locator('#txnAmount').pressSequentially('2500');
     await expect(p.locator('#txnPrint .txn-print-led')).toBeHidden();
     await p.evaluate(() => { const mk = _curMonthKey(); S.budgets = { [mk]: { fixed: [{ id: 'b1', name: 'G', v1: 1, v2: 1, v3: 10000, cat: '' }], reserved: [], seasonal: [] } }; });
     await p.locator('#txnAmount').pressSequentially('0');   // 25000 → te pasaste
-    await expect(p.locator('#txnPrint .txn-print-note')).toHaveText('250% del presupuesto del mes · te pasaste');
+    await expect(p.locator('#txnPrint .txn-print-note')).toHaveText('Sin plan para Otro · del total del mes: ya usaste 0 % · con este gasto 250 % · te pasás por $15.000');
     expect(await p.locator('#txnPrint .txn-print-led i.on').count()).toBe(20);
     await p.locator('#txnAmount').fill('');
     await p.locator('#txnAmount').pressSequentially('2500');
-    await expect(p.locator('#txnPrint .txn-print-note')).toHaveText('25% del presupuesto del mes');
+    await expect(p.locator('#txnPrint .txn-print-note')).toHaveText('Sin plan para Otro · del total del mes: ya usaste 0 % · con este gasto 25 %');
     expect(await p.locator('#txnPrint .txn-print-led i.on').count()).toBe(5);
   });
 
