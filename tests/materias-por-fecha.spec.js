@@ -73,11 +73,11 @@ test('Selector de materia: arriba "Próximos exámenes" por fecha (con la fecha 
   const ops = await opciones(cmPage.locator('#fin-e-materia-sel'));
   expect(ops.map((o) => o[0])).toEqual([
     '', 's3_9#60-4960', 'b1', 'b2', 'a2', 'a3', // arriba
-    'b3', 'b4', 's3_9#60-4970', '__otra',        // abajo, por año
+    'b3', 'b4', 's3_9#60-4970',                 // abajo, por año (sin "Otra (escribir)")
   ]);
   expect(ops.map((o) => o[2])).toEqual([
     '', 'Próximos exámenes', 'Próximos exámenes', 'Próximos exámenes', 'Próximos exámenes', 'Próximos exámenes',
-    'Segundo Año', 'Segundo Año', 'Tercer Año', '',
+    'Segundo Año', 'Segundo Año', 'Tercer Año',
   ]);
   const txt = Object.fromEntries(ops.map((o) => [o[0], o[1]]));
   expect(txt['s3_9#60-4960']).toBe(`Oratoria jurídica (seminario electivo I) (60-4960) · ${f.dm5}`);
@@ -120,7 +120,7 @@ test('sin finales manda el Plan de Materias; con final vencido la materia queda 
   await editarHistorico(cmPage);
   const vals = await cmPage.locator('#fin-e-materia-sel option').evaluateAll((os) => os.map((o) => o.value));
   // Delta tiene final vencido (+lawPlan futuro): el final manda → abajo. Epsilon ahora sale del lawPlan (+10).
-  expect(vals).toEqual(['', 'b2', 'a2', 'a3', 'b1', 'b3', 'b4', 's3_9#60-4960', 's3_9#60-4970', '__otra']);
+  expect(vals).toEqual(['', 'b2', 'a2', 'a3', 'b1', 'b3', 'b4', 's3_9#60-4960', 's3_9#60-4970']);   // sin "Otra (escribir)"
   expect(consoleErrors).toEqual([]);
 });
 

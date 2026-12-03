@@ -132,7 +132,7 @@ test('final sin materia del plan: avisa cómo registrar el estudio', async ({ cm
   await util(cmPage);
   await sembrarPlan(cmPage);
   await cmPage.evaluate(() => Finales.renderPrincipal());
-  await expect(card(cmPage)).toContainText('Registrá el estudio con el Pomodoro eligiendo la materia');
+  await expect(card(cmPage)).toContainText('Este final no está enlazado a una materia de tu carrera');
 });
 
 test('reacomodar tras días perdidos: reparte lo que falta en los días que quedan, sin tocar pasado ni otras actividades', async ({ cmPage }) => {

@@ -45,10 +45,11 @@ test('editar un final del historial eligiendo la materia del plan guarda subject
   await cmPage.evaluate(() => { Finales.open(); Finales.edit('fh'); });
   const opciones = await cmPage.locator('#fin-e-materia-sel option').evaluateAll((os) => os.map((o) => o.value));
   expect(opciones).toEqual(['', 's2_4', 's2_8']); // s1_1 aprobada: fuera; sin "Otra (escribir)"
-  // Sin elegir materia no guarda.
+  // Sin elegir materia, el final viejo conserva su texto (no se pierde ni se enlaza solo) y el editor se cierra.
   await cmPage.selectOption('#fin-e-materia-sel', '');
   await cmPage.click('#ov-finales-list >> text=Guardar');
-  expect((await finalDe(cmPage, 'fh')).materia).toBe('Algo viejo');
+  expect(await finalDe(cmPage, 'fh')).toMatchObject({ materia: 'Algo viejo', subjectId: null });
+  await cmPage.evaluate(() => Finales.edit('fh'));
 
   await cmPage.selectOption('#fin-e-materia-sel', 's2_4');
   await cmPage.click('#ov-finales-list >> text=Guardar');
