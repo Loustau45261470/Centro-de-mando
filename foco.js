@@ -1,14 +1,15 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
 // FOCO — sub-pestaña "Foco" dentro de la ventana de Principios (puntos 1, 3 y 4 del "Seguimiento de Foco" de specs/principios-y-revisiones.md).
-//   1. Cierre nocturno: atención (1-5), energía (1-5) y una línea de "dónde se fue el tiempo". Un registro por día.
+//   1. Cierre nocturno en 4 pasos (Tu día · Aprendí · Mañana · Cerrar): resumen automático del día, qué repetir / no repetir,
+//      hasta 3 DEBO de mañana (se crean como metas de mañana con debo:true) y atención/energía 1-5 + texto libre en `nota`. Un registro por día.
 //   3. Tiempo de pantalla semanal: horas totales de la semana, una por semana (clave = lunes en fecha local).
 //   4. Cruce: energía/atención contra sueño y entrenamiento; solo con datos suficientes.
 //   2. Chequeos durante el día: aviso push (kind 'foco' en deadlines.js) que abre esta sub-pestaña con el chequeo listo
 //      (destino '#foco-chequeo'); un toque en categoría + energía 1-5; horas configurables; reparto de los últimos 7 días.
 //
 // Estado (clave nueva de primer nivel S.foco; el guardado serializa todo S, sin tocar la lógica de sync):
-//   S.foco = { dias: { 'YYYY-MM-DD': { atencion, energia, nota } },
+//   S.foco = { dias: { 'YYYY-MM-DD': { atencion, energia, nota, repetir:[texto], noRepetir:[texto], debo:[{texto,hora,goalId}], pregunta, respuesta } },
 //              pantalla: { 'YYYY-MM-DD(lunes)': horas },
 //              chequeos: [ { fecha:'YYYY-MM-DD', hora:'HH:MM' (hora local de respuesta), categoria, energia } ],
 //              config: { horas: ['11:00','15:00','19:00'] } }
@@ -23,6 +24,8 @@ const FO_MIN_GRUPO = 3;     // mínimo de días en cada grupo comparado
 const FO_HORAS_BUEN_SUENO = 7;
 const FO_MIN_CHEQUEOS = 5;  // mínimo de chequeos en 7 días para mostrar el reparto
 const FO_CATEGORIAS = [['estudio', 'Estudio'], ['gym', 'Gym'], ['trabajo', 'Trabajo'], ['pantalla', 'Pantalla/distracción'], ['social', 'Social'], ['descanso', 'Descanso'], ['otro', 'Otro']];
+const FO_DEBO_MAX = 3;      // «Mañana DEBO»: hasta 3 cosas que van sí o sí
+const FO_PREGUNTAS = ['¿Qué te sacó del foco hoy, y lo viste venir?', '¿Qué hiciste hoy que hace un año no hacías?', '¿Qué cambiarías si mañana fuera igual a hoy?', '¿A quién le debés una respuesta?', '¿Qué te dio energía hoy?'];
 const FO_DESTINO = '#foco-chequeo';   // mismo valor que FOCO_URL de deadlines.js
 
 // ── Funciones puras ────────────────────────────────────────────────────────
@@ -40,13 +43,23 @@ function foSumarDias(ds, n) { const d = foParse(ds); d.setDate(d.getDate() + n);
 
 function foNum15(v) { const n = Math.round(Number(v)); return (n >= 1 && n <= 5) ? n : null; }
 
-// Un registro por día: reabrir el mismo día reemplaza, no duplica. Devuelve el registro guardado o null si es inválido.
-function foGuardarDia(foco, ds, atencion, energia, nota) {
+// Un registro por día: reabrir el mismo día reemplaza los campos que se guardan (no duplica ni pisa los demás). Devuelve el registro guardado o null si es inválido.
+// extra (opcional) = { repetir:[], noRepetir:[], debo:[{texto,hora,goalId}], pregunta, respuesta }; sin respuesta no se guarda la pregunta.
+function foGuardarDia(foco, ds, atencion, energia, nota, extra) {
   const a = foNum15(atencion), e = foNum15(energia);
   if (a == null || e == null) return null;
   if (!foco.dias || typeof foco.dias !== 'object') foco.dias = {};
-  foco.dias[ds] = { atencion: a, energia: e, nota: String(nota || '').trim().slice(0, 300) };
-  return foco.dias[ds];
+  const prev = foco.dias[ds] && typeof foco.dias[ds] === 'object' ? foco.dias[ds] : {};
+  const r = Object.assign({}, prev, { atencion: a, energia: e, nota: String(nota || '').trim().slice(0, 600) });
+  if (extra) {
+    r.repetir = foLimpiarLista(extra.repetir); r.noRepetir = foLimpiarLista(extra.noRepetir);
+    r.debo = (Array.isArray(extra.debo) ? extra.debo : []).filter(x => x && String(x.texto || '').trim()).slice(0, FO_DEBO_MAX)
+      .map(x => ({ texto: String(x.texto).trim().slice(0, 90), hora: foHoraValida(x.hora) || '', goalId: x.goalId || '' }));
+    const resp = String(extra.respuesta || '').trim().slice(0, 200);
+    if (resp) { r.pregunta = String(extra.pregunta || '').trim().slice(0, 200); r.respuesta = resp; } else { delete r.pregunta; delete r.respuesta; }
+  }
+  foco.dias[ds] = r;
+  return r;
 }
 
 // Horas de pantalla de una semana (clave = lunes). null/'' borra. Devuelve las horas guardadas o null.
@@ -116,12 +129,15 @@ function foArmarCruces(foco, ctx) {
   ];
   return defs.map(d => {
     const r = foCruceGrupos(foco, d.clasif);
-    const it = { clave: d.clave, titulo: d.titulo, estado: r.estado, texto: '' };
+    const it = { clave: d.clave, titulo: d.titulo, estado: r.estado, texto: '', r, clasif: d.clasif, a: d.a, b: d.b };
     if (r.estado === 'faltan') it.texto = 'Faltan datos: llevás ' + r.n + ' de ' + r.minDias + ' días';
     else if (r.estado === 'sin_datos') it.texto = 'Sin datos de ' + d.nombre;
     else if (!r.comparable) it.texto = 'Faltan datos de ' + d.nombre + ': hace falta al menos ' + FO_MIN_GRUPO + ' días en cada grupo (' + r.a.n + ' y ' + r.b.n + ' por ahora)';
-    else it.texto = 'Los días que ' + d.a + ', tu energía promedio fue ' + foFmt(r.a.energia) + ' y tu atención ' + foFmt(r.a.atencion) + ' (' + r.a.n + ' días). '
-      + 'Los días que ' + d.b + ', tu energía promedio fue ' + foFmt(r.b.energia) + ' y tu atención ' + foFmt(r.b.atencion) + ' (' + r.b.n + ' días).';
+    else {
+      it.comparable = true;
+      it.texto = 'Los días que ' + d.a + ', tu energía promedio fue ' + foFmt(r.a.energia) + ' y tu atención ' + foFmt(r.a.atencion) + ' (' + r.a.n + ' días). '
+        + 'Los días que ' + d.b + ', tu energía promedio fue ' + foFmt(r.b.energia) + ' y tu atención ' + foFmt(r.b.atencion) + ' (' + r.b.n + ' días).';
+    }
     return it;
   });
 }
@@ -164,6 +180,124 @@ function foReparto(chequeos, hoy, dias) {
   return { n, filas, suficiente: n >= FO_MIN_CHEQUEOS };
 }
 
+// ── Cierre del día: funciones puras ────────────────────────────────────────
+function foNorm(t) { return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim(); }
+// Lista de textos limpia: sin vacíos, sin repetidos (ignora mayúsculas y tildes), con largo máximo.
+function foLimpiarLista(v, max) {
+  const vistos = new Set(), out = [];
+  (Array.isArray(v) ? v : []).forEach(x => {
+    const t = String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, max || 120), k = foNorm(t);
+    if (t && !vistos.has(k)) { vistos.add(k); out.push(t); }
+  });
+  return out.slice(0, 20);
+}
+// 'HH:MM' válida ('8:00' → '08:00') o '' si no hay hora; null si está mal escrita.
+function foHoraValida(h) {
+  const s = String(h == null ? '' : h).trim(); if (!s) return '';
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s);
+  return m ? m[1].padStart(2, '0') + ':' + m[2] : null;
+}
+const _foPal = t => (typeof rgPalabras === 'function' ? rgPalabras(t) : foNorm(t).split(/[^a-z0-9ñ]+/).filter(w => w.length >= 4));
+// Dos textos se parecen si comparten al menos 2 palabras clave (o 1 si alguno tiene una sola). Raíz de 5 letras: «video» = «videos».
+function foParecido(a, b) {
+  const st = t => Array.from(new Set(_foPal(t).map(w => w.slice(0, 5))));
+  const pa = st(a), pb = st(b);
+  if (!pa.length || !pb.length) return foNorm(a) !== '' && foNorm(a) === foNorm(b);
+  return pa.filter(w => pb.includes(w)).length >= Math.min(2, pa.length, pb.length);
+}
+// «Ya te pasó»: días anteriores con un «no repetir» parecido (S.foco.dias[].noRepetir) y aprendizajes de Registros parecidos (con lo que te habías propuesto).
+// → null si no hay nada, o { fechas:['YYYY-MM-DD'] (las últimas 3, de la más vieja a la más nueva), propuesta }.
+function foYaTePaso(foco, aprendizajes, ds, texto) {
+  const fechas = new Set(); let propuesta = '';
+  Object.keys((foco && foco.dias) || {}).sort().forEach(k => {
+    if (k >= ds) return;
+    const r = foco.dias[k]; if (!r) return;
+    if ((Array.isArray(r.noRepetir) ? r.noRepetir : []).some(x => foParecido(texto, x))) fechas.add(k);
+  });
+  const lista = typeof rgBuscarAprendizajes === 'function' ? rgBuscarAprendizajes(aprendizajes, { texto }, []) : (Array.isArray(aprendizajes) ? aprendizajes : []);
+  lista.filter(a => a && String(a.queHago || '').trim() && String(a.fecha || '').slice(0, 10) < ds && foParecido(texto, a.contexto || a.queHago)).forEach(a => {
+    fechas.add(String(a.fecha).slice(0, 10));
+    if (!propuesta) propuesta = String(a.queHago).replace(/\s+/g, ' ').trim();
+  });
+  return fechas.size ? { fechas: Array.from(fechas).sort().slice(-3), propuesta } : null;
+}
+// Días seguidos (hasta ds, que cuenta como el primero) en que el mismo «repetir» (texto igual, sin mayúsculas ni tildes) quedó anotado.
+function foRacha(foco, ds, texto) {
+  const k = foNorm(texto); if (!k) return 0;
+  let n = 1, d = foSumarDias(ds, -1);
+  while (n < 400) {
+    const r = foco && foco.dias && foco.dias[d];
+    if (!r || !(Array.isArray(r.repetir) ? r.repetir : []).some(x => foNorm(x) === k)) break;
+    n++; d = foSumarDias(d, -1);
+  }
+  return n;
+}
+// Registros del día → columnas de energía y marcas 👍/👎. `entradas` = rgEntradas(...) (de la más nueva a la más vieja).
+// cols: una por respuesta del chequeo principal con energía (y por aviso sin responder, como hueco), de la más vieja a la más nueva.
+// marcas: cada 👍/👎 con su texto (actividad o pensamiento) de CUALQUIER registro respondido ese día.
+function foMarcasDelDia(entradas, nombreCat) {
+  const nom = typeof nombreCat === 'function' ? nombreCat : (x => x);
+  const lista = (Array.isArray(entradas) ? entradas : []).slice().reverse(), cols = [], marcas = [];
+  let respondidos = 0, conMarca = 0;
+  lista.forEach(e => {
+    if (!e) return;
+    if (e.tipo === 'sin_respuesta' && e.principal) { cols.push({ hora: e.hora, energia: 0, sin: true }); return; }
+    if (e.tipo !== 'respuesta') return;
+    const cat = e.categoria ? nom(e.categoria) : '';
+    if (e.principal && foNum15(e.energia) != null) cols.push({ hora: e.hora, energia: foNum15(e.energia), cat, v: e.valAct || e.valPen || 0, actividad: e.actividad || '', pensamiento: e.pensamiento || '', vAct: e.valAct || 0, vPen: e.valPen || 0 });
+    respondidos++;
+    let tuvo = false;
+    if (e.valAct) { tuvo = true; marcas.push({ v: e.valAct, hora: e.hora, cat, sobre: 'actividad', texto: String(e.actividad || cat || '').trim() }); }
+    if (e.valPen) { tuvo = true; marcas.push({ v: e.valPen, hora: e.hora, cat: 'En qué pensabas', sobre: 'pensamiento', texto: String(e.pensamiento || '').trim() }); }
+    if (tuvo) conMarca++;
+  });
+  return { cols, marcas, respondidos, conMarca };
+}
+// Agenda de un día (mañana) a partir de deadlines.js: clases, finales, vencimientos, recordatorios y actividades con hora; más el próximo final.
+// → [{ h:'09:00'|'Vence'|'Llega'|'Todo el día'|'En 6 días', t:'texto', o:orden }]
+function foAgendaDelDia(state, fecha, ahoraMs) {
+  const D = (typeof CMDeadlines !== 'undefined') ? CMDeadlines : (typeof require === 'function' ? require('./deadlines.js') : null);
+  const out = [];
+  if (D) {
+    const KINDS = ['cursada', 'final', 'tarjeta', 'proy', 'rec', 'actividad', 'pedido'];
+    D.collect(state || {}, { now: ahoraMs || Date.now() }).filter(it => it.date === fecha && KINDS.includes(it.kind)).forEach(it => {
+      const conHora = !it.allDay && /^\d{2}:\d{2}/.test(it.time || '');
+      let t = it.title;
+      if (it.kind === 'cursada') t = it.kindLabel + ' de ' + it.title + (it.sub ? ' · ' + it.sub : '');
+      else if (it.kind === 'final') t = 'Final de ' + it.title + (it.sub ? ' · ' + it.sub : '');
+      else if (it.sub) t = it.title + ' · ' + it.sub;
+      out.push({ h: conHora ? it.time.slice(0, 5) : (it.kind === 'pedido' ? 'Llega' : it.kind === 'final' ? 'Final' : (it.kind === 'tarjeta' || it.kind === 'proy' || it.kind === 'rec') ? 'Vence' : 'Todo el día'), t, o: conHora ? it.time.slice(0, 5) : '99:' + it.kind });
+    });
+  }
+  const mas = ((state && state.sgc && state.sgc.finales) || []).filter(f => f && !f.done && /^\d{4}-\d{2}-\d{2}$/.test(f.fecha || '') && f.fecha > fecha).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+  if (mas) {
+    const dias = Math.round((foParse(mas.fecha) - foParse(fecha)) / 86400000);
+    if (dias <= 60) out.push({ h: 'En ' + dias + (dias === 1 ? ' día' : ' días'), t: 'Final de ' + (mas.materia || 'materia') + (mas.tipo ? ' · ' + mas.tipo : ''), o: '99:~' });
+  }
+  return out.sort((a, b) => a.o.localeCompare(b.o));
+}
+// DEBO → metas de mañana. nuevos = [{texto,hora,goalId}], previos = los del cierre anterior del mismo día (para sacar los que ya no están).
+// No duplica: reusa la meta por goalId o, si no, una de mañana con el mismo texto. Devuelve los DEBO con su goalId.
+function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
+  if (!state.goals || typeof state.goals !== 'object') state.goals = {};
+  const metas = state.goals[manana] = Array.isArray(state.goals[manana]) ? state.goals[manana] : [];
+  const quedan = new Set(nuevos.map(x => x.goalId).filter(Boolean));
+  (previos || []).forEach(p => {
+    if (!p || !p.goalId || quedan.has(p.goalId)) return;
+    const i = metas.findIndex(g => g && g.id === p.goalId && g.debo && !g.done);
+    if (i >= 0) metas.splice(i, 1);
+  });
+  return nuevos.map(x => {
+    let g = x.goalId ? metas.find(m => m && m.id === x.goalId) : null;
+    const nueva = !g;
+    if (!g) g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto));
+    if (!g) { g = { id: nuevoId(), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
+    g.text = x.texto; g.debo = true;
+    if (x.hora || !nueva) g.time = x.hora || null;
+    return { texto: x.texto, hora: x.hora || '', goalId: g.id };
+  });
+}
+
 // ── Datos ──────────────────────────────────────────────────────────────────
 function _foData() {
   if (typeof S === 'undefined') return { dias: {}, pantalla: {}, chequeos: [], config: { horas: ['11:00', '15:00', '19:00'] } };
@@ -197,7 +331,7 @@ function _foToast(m) { if (typeof showToast === 'function') showToast(m); }
 const _foEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ── UI ─────────────────────────────────────────────────────────────────────
-let _foDraft = null;   // { ds, atencion, energia } del día abierto
+let _foDraft = null;   // borrador del cierre del día abierto (ver _foDraftHoy)
 let _foChOpen = false;            // chequeo abierto (desde el aviso o desde "Anotar ahora")
 let _foCh = { categoria: null };  // categoría elegida, a la espera de la energía
 let _foPendiente = false;         // destino '#foco-chequeo' recibido antes de que la app termine de arrancar
@@ -205,43 +339,361 @@ let _foPendiente = false;         // destino '#foco-chequeo' recibido antes de q
 // El día del cierre cambia a las 04:00 (las 00:00 es la hora de dormir): antes de las 04:00 cuenta como el día anterior.
 function foHoyCierre(ahora) { return foFecha(new Date((ahora == null ? Date.now() : ahora) - 4 * 3600e3)); }
 function _foHoy() { return foHoyCierre(); }
+// Borrador del cierre del día abierto (en memoria; lo tipeado no se pierde al cerrar la ventana a mitad).
+function _foPregIdx(ds, pregunta) {
+  const i = FO_PREGUNTAS.indexOf(pregunta);
+  if (i >= 0) return i;
+  let h = 0; for (const c of ds) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % FO_PREGUNTAS.length;
+}
 function _foDraftHoy() {
   const hoy = _foHoy();
   if (!_foDraft || _foDraft.ds !== hoy) {
-    const r = _foData().dias[hoy];
-    _foDraft = { ds: hoy, atencion: r ? foNum15(r.atencion) : null, energia: r ? foNum15(r.energia) : null };
+    const r = _foData().dias[hoy] || {};
+    const deb = (Array.isArray(r.debo) ? r.debo : []).slice(0, FO_DEBO_MAX).map(x => ({ texto: String((x && x.texto) || ''), hora: String((x && x.hora) || ''), goalId: (x && x.goalId) || '' }));
+    while (deb.length < FO_DEBO_MAX) deb.push({ texto: '', hora: '', goalId: '' });
+    _foDraft = { ds: hoy, paso: 1, sel: null, aviso: '', hecho: false,
+      atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
+      repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: deb,
+      pi: _foPregIdx(hoy, r.pregunta), respuesta: r.respuesta || '' };
   }
   return _foDraft;
 }
-function _foEscala(campo, val) {
-  let h = '<div class="fo-escala">';
-  for (let i = 1; i <= 5; i++) h += '<button type="button" class="fo-n' + (val === i ? ' on' : '') + '" onclick="Foco.set(\'' + campo + '\',' + i + ')">' + i + '</button>';
-  return h + '</div>';
-}
 function _foFechaCorta(ds) { const d = foParse(ds); return d.getDate() + '/' + (d.getMonth() + 1); }
 
-// ── Cierre del día: formulario en ventana + aviso nocturno (mismo mecanismo que la Revisión semanal: revision-semanal.js) ──
+// ── Cierre del día: ventana de 4 pasos + aviso nocturno (mismo mecanismo que la Revisión semanal: revision-semanal.js) ──
+// Paso 1 «Tu día» (todo automático, solo lectura) · 2 «Qué aprendí» (repetir / no repetir) · 3 «Mañana» (DEBO → metas de mañana) · 4 «Cerrar».
+// Fuentes del paso 1 (nada se carga a mano): registros → rgEntradas (registros.js) · hábitos → habitHeatDay (habitos.js) · metas → S.goals[día] ·
+// comida sana → _comPlatoDatos (comidas.js) · estudio → S.pomodoroHistory (como Tendencias, motion.js) · entreno → S.routineLog / S.workoutLog (rutinas.js) ·
+// sueño → S.sleepLog · gasto → _repGastos (reportes.js, el mismo cálculo neto de Finanzas) · días parecidos → foArmarCruces.
+const _foDiaNom = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+function _foFechaLarga(ds) { const d = foParse(ds); return _foDiaNom[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); }
+const _foPesos = n => '$ ' + (typeof fmtNum === 'function' ? fmtNum(n) : Math.round(n).toLocaleString('es-AR'));
+const _foNum = n => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10).replace('.', ','));
+function _foDur(min) { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? (m ? h + ' h ' + String(m).padStart(2, '0') : h + ' h') : m + ' min'; }
+const _foNomCat = c => (typeof rgCategoriaNombre === 'function' ? rgCategoriaNombre(c) : c);
+function _foEntradasHoy(ds) {
+  if (typeof rgEntradas !== 'function' || typeof S === 'undefined') return [];
+  return rgEntradas(S, ds, ds, typeof rgAhoraStr === 'function' ? rgAhoraStr() : '');
+}
+
+// Los números del día, todos de datos que la app ya tiene. null = ese dato no existe ese día.
+function _foNumeros(ds) {
+  const o = {}, st = S;
+  const ht = st.habitTrackers;
+  if (ht && typeof habitHeatDay === 'function') {
+    let n = 0, t = 0;
+    (Array.isArray(ht) ? [ht] : Object.keys(ht).map(k => ht[k])).forEach(l => { if (Array.isArray(l)) { const h = habitHeatDay(l, ds, ds); n += h.pts; t += h.den; } });
+    o.habitos = t ? { n, t } : null;
+  } else o.habitos = null;
+  const metas = Array.isArray(st.goals && st.goals[ds]) ? st.goals[ds] : [];
+  o.metas = metas.length ? { n: metas.filter(g => g && g.done).length, t: metas.length } : null;
+  if (typeof _comPlatoDatos === 'function') { const c = _comPlatoDatos(ds), t = c.reduce((a, x) => a + x.t, 0); o.comida = t ? { n: c.reduce((a, x) => a + x.s, 0), t } : null; } else o.comida = null;
+  const ses = (Array.isArray(st.pomodoroHistory) ? st.pomodoroHistory : []).filter(e => e && e.date === ds), pm = {};
+  let min = 0; ses.forEach(e => { const m = +e.minutes || 0; min += m; if (e.materia) pm[e.materia] = (pm[e.materia] || 0) + m; });
+  o.estudio = min > 0 ? { min, materia: Object.keys(pm).sort((a, b) => pm[b] - pm[a])[0] || '' } : null;
+  const rl = st.routineLog && typeof st.routineLog === 'object' ? st.routineLog : {}, rs = [];
+  Object.keys(rl).forEach(id => (Array.isArray(rl[id]) ? rl[id] : []).forEach(x => { if (x && x.date === ds) rs.push({ id, sets: +x.sets || 0 }); }));
+  if (rs.length) o.entreno = { nombre: rs.map(r => ((st.routines || []).find(x => x && x.id === r.id) || {}).name || 'Rutina').join(' + '), series: rs.reduce((a, r) => a + r.sets, 0) };
+  else if (foEntrenoDelDia(st.workoutLog, ds)) {
+    let series = 0; Object.keys(st.workoutLog[ds]).forEach(ex => { if (Array.isArray(st.workoutLog[ds][ex])) series += st.workoutLog[ds][ex].filter(x => x && (String(x.reps || '').trim() || String(x.weight || '').trim())).length; });
+    o.entreno = { nombre: 'Entrenaste', series };
+  } else o.entreno = null;
+  const sl = st.sleepLog && st.sleepLog[ds]; o.sueno = sl && +sl.hours > 0 ? +sl.hours : null;
+  o.gasto = null;
+  if (typeof _repGastos === 'function' && typeof _repEsGasto === 'function') {
+    const gd = { transactions: st.transactions || [], cardCharges: st.cardCharges || [] };
+    const tx = gd.transactions.filter(t => _repEsGasto(t) && t.date === ds), total = _repGastos(gd, { desde: ds, hasta: ds }, true).total;
+    if (tx.length || total) {
+      const pc = {}; tx.forEach(t => { const c = t.category || 'other'; pc[c] = (pc[c] || 0) + (+t.amount || 0); });
+      const nom = c => ((st.txnCategories && st.txnCategories[c] && st.txnCategories[c].label) || c);
+      const top = Object.keys(pc).sort((a, b) => pc[b] - pc[a]).slice(0, 2).map(nom);
+      o.gasto = { total, n: tx.length, cats: top.join(' y ') };
+    }
+  }
+  return o;
+}
+
+// ── Cierre del día: piezas de pantalla ──
+function _foTile(lbl, num, sub, leds) {
+  let h = '<div class="cd-tile"><span class="cd-lbl">' + _foEsc(lbl) + '</span>';
+  if (num == null) return h + '<span class="cd-num cd-na">–</span><span class="cd-mt">' + _foEsc(sub) + '</span></div>';
+  h += '<span class="cd-num">' + num + '</span>';
+  if (leds) {
+    const t = Math.min(leds.t, 12), on = leds.t > 12 ? Math.round(leds.n / leds.t * 12) : Math.round(leds.n);
+    h += '<span class="cd-ml">' + Array.from({ length: t }, (_, i) => '<i class="' + (i < on ? 'on' : '') + '"></i>').join('') + '</span>';
+  } else if (sub) h += '<span class="cd-mt">' + _foEsc(sub) + '</span>';
+  return h + '</div>';
+}
+function _foNumerosHtml(ds) {
+  const n = _foNumeros(ds), frac = (a, b) => _foNum(a) + '<small>/' + b + '</small>';
+  let h = '<div class="cd-tiles">'
+    + (n.habitos ? _foTile('Hábitos', frac(n.habitos.n, n.habitos.t), '', n.habitos) : _foTile('Hábitos', null, 'Sin hábitos hoy'))
+    + (n.metas ? _foTile('Metas', frac(n.metas.n, n.metas.t), '', n.metas) : _foTile('Metas', null, 'Sin metas hoy'))
+    + (n.comida ? _foTile('Comida sana', frac(n.comida.n, n.comida.t), '', n.comida) : _foTile('Comida sana', null, 'Sin comidas cargadas'))
+    + (n.estudio ? _foTile('Estudio', _foDur(n.estudio.min), n.estudio.materia) : _foTile('Estudio', null, 'Sin estudio hoy'))
+    + (n.entreno ? _foTile('Entreno', _foEsc(n.entreno.nombre), n.entreno.series + (n.entreno.series === 1 ? ' serie' : ' series')) : _foTile('Entreno', null, 'Sin entreno hoy'))
+    + (n.sueno != null ? _foTile('Sueño', '<span class="' + (n.sueno < FO_HORAS_BUEN_SUENO ? 'cd-am' : '') + '">' + _foDur(n.sueno * 60) + '</span>', 'anoche') : _foTile('Sueño', null, 'Sin dato de anoche'))
+    + '</div>';
+  h += n.gasto
+    ? '<div class="cd-gasto"><span class="cd-lbl">Gastaste hoy</span><span class="cd-num">' + _foPesos(n.gasto.total) + '</span><span class="cd-mt">' + n.gasto.n + (n.gasto.n === 1 ? ' movimiento' : ' movimientos') + (n.gasto.cats ? ' · ' + _foEsc(n.gasto.cats) : '') + '</span></div>'
+    : '<div class="cd-gasto"><span class="cd-lbl">Gastaste hoy</span><span class="cd-mt">No cargaste gastos hoy.</span></div>';
+  return h;
+}
+
+function _foSelDefault(cols) {
+  let i = cols.findIndex(c => !c.sin && c.v);
+  if (i < 0) for (let k = cols.length - 1; k >= 0; k--) if (!cols[k].sin) { i = k; break; }
+  return i < 0 ? 0 : i;
+}
+function _foDetHtml(c) {
+  if (!c) return '';
+  if (c.sin) return '<div class="cd-m">' + _foEsc(c.hora) + '</div><div>No respondiste este aviso.</div>';
+  const pul = v => (v > 0 ? ' · 👍' : v < 0 ? ' · 👎' : '');
+  let h = '<div class="cd-m">' + _foEsc(c.hora) + (c.cat ? ' · ' + _foEsc(c.cat) : '') + ' · energía ' + c.energia + ' de 5' + pul(c.vAct) + '</div>'
+    + (c.actividad ? '<div>«' + _foEsc(c.actividad) + '»</div>' : '<div class="cd-m">Sin texto de actividad.</div>');
+  if (c.pensamiento) h += '<div class="cd-m" style="margin-top:6px">En qué pensabas' + pul(c.vPen) + '</div><div>«' + _foEsc(c.pensamiento) + '»</div>';
+  return h;
+}
+function _foEnergiaHtml(dr, m) {
+  const cols = m.cols;
+  if (!cols.length) return '<div class="cd-empty">Hoy todavía no respondiste ningún registro de energía.</div>';
+  const sel = dr.sel != null && cols[dr.sel] ? dr.sel : _foSelDefault(cols);
+  return '<div class="cd-ecols" style="--n:' + cols.length + '">' + cols.map((c, i) =>
+      '<button type="button" class="cd-ecol' + (c.sin ? ' na' : '') + (i === sel ? ' sel' : '') + '" data-act="sel" data-i="' + i + '" aria-label="Registro de las ' + _foEsc(c.hora) + '">'
+      + '<span class="cd-seg">' + [5, 4, 3, 2, 1].map(n => '<i class="' + (c.energia >= n ? 'on' : '') + '" style="--k:' + (i + 5 - n) + '"></i>').join('') + '</span>'
+      + '<span class="cd-th' + (c.v > 0 ? ' up' : c.v < 0 ? ' dn' : '') + '"></span><span class="cd-h">' + _foEsc(c.hora.slice(0, 2)) + '</span></button>').join('') + '</div>'
+    + '<div class="cd-leg"><span><i class="cd-sq"></i>energía de 1 a 5</span><span><i class="cd-th up"></i>salió bien</span><span><i class="cd-th dn"></i>salió mal</span></div>'
+    + '<div class="cd-edet" id="cd-edet" aria-live="polite">' + _foDetHtml(cols[sel]) + '</div>';
+}
+function _foMarcasHtml(m) {
+  if (!m.marcas.length) return '<div class="cd-empty">Hoy no marcaste ningún 👍 ni 👎 en tus registros.</div>';
+  return m.marcas.map(x => '<div class="cd-mk"><span class="cd-e">' + (x.v > 0 ? '👍' : '👎') + '</span><div><div class="cd-m">' + _foEsc(x.hora) + ' · ' + _foEsc(x.cat || 'Registro') + '</div><div class="cd-q">'
+    + (x.texto ? _foEsc(x.texto) : '<span class="cd-m">Sin texto</span>') + '</div></div></div>').join('');
+}
+function _foCrucesHtml(dr) {
+  const d = _foData(), n = foDiasValidos(d).length;
+  let h = '<div class="cd-ch">Días parecidos <small>' + n + (n === 1 ? ' día cargado' : ' días cargados') + '</small></div>';
+  if (n < FO_MIN_DIAS) return h + '<div class="cd-empty">Faltan datos: llevás ' + n + ' de ' + FO_MIN_DIAS + ' días cargados. Con más cierres vas a ver cómo te fue en días parecidos.</div>';
+  const cr = foArmarCruces(d, _foCtx()), ok = cr.filter(c => c.comparable);
+  if (!ok.length) return h + Array.from(new Set(cr.map(c => c.texto))).map(t => '<div class="cd-empty">' + _foEsc(t) + '</div>').join('');
+  const G = { sueno: ['Tu atención promedio, según cuánto dormiste', '7 h o más', 'Menos de 7 h'], entreno: ['Tu atención promedio, según si entrenaste', 'Con rutina de gym', 'Sin rutina de gym'] };
+  ok.forEach((c, i) => {
+    const g = G[c.clave], hoy = c.clasif(dr.ds), filas = [['a', g[1]], ['b', g[2]]];
+    if (hoy === 'b') filas.reverse();
+    h += '<div class="cd-lbl" style="margin:' + (i ? '14px' : '-4px') + ' 0 10px">' + _foEsc(g[0]) + '</div><div class="cd-cmp">' + filas.map(([k, nom]) => {
+      const x = c.r[k], pct = Math.max(2, Math.min(100, (x.atencion || 0) / 5 * 100));
+      return '<div class="cd-row"><span class="cd-n2">' + _foEsc(nom) + (hoy === k ? '<em>como hoy</em>' : '') + '</span><span class="cd-v">' + foFmt(x.atencion) + '</span>'
+        + '<div class="cd-bar cd-track"><div class="cd-fill' + (hoy && hoy !== k ? ' dim' : '') + '" style="width:' + pct + '%"></div></div>'
+        + '<span class="cd-mt" style="grid-column:1/-1">energía ' + foFmt(x.energia) + ' · ' + x.n + (x.n === 1 ? ' día' : ' días') + '</span></div>';
+    }).join('') + '</div>';
+  });
+  return h + '<p class="cd-note">Muestra qué coincide con qué, no qué lo causa.</p>';
+}
+function _foPaso1(dr, m) {
+  return '<div class="cd-card"><div class="cd-ch">Energía en cada registro <small>tocá una hora</small></div>' + _foEnergiaHtml(dr, m) + '</div>'
+    + '<div class="cd-card"><div class="cd-ch">Los números de hoy</div>' + _foNumerosHtml(dr.ds) + '</div>'
+    + '<div class="cd-card flat"><div class="cd-ch">Lo que marcaste <small>' + (m.respondidos ? m.conMarca + ' de ' + m.respondidos + (m.respondidos === 1 ? ' registro' : ' registros') : '') + '</small></div>' + _foMarcasHtml(m) + '</div>'
+    + '<div class="cd-card flat">' + _foCrucesHtml(dr) + '</div>';
+}
+
+// ── Paso 2 · Qué aprendí ──
+const _foListaFechas = fs => { const f = fs.map(k => 'el ' + _foFechaCorta(k)); return f.length > 1 ? f.slice(0, -1).join(', ') + ' y ' + f[f.length - 1] : f[0]; };
+const _foAprId = t => 'cierre:' + foNorm(t).slice(0, 80);
+const _foPrincipioDe = aid => ((typeof S !== 'undefined' && S.principios && S.principios.principios) || []).some(p => p && p.aprendizajeId === aid);
+function _foSemanaHtml(dr, texto) {
+  const lunes = foLunes(dr.ds), k = foNorm(texto), d = _foData();
+  return '<div class="cd-wk" style="--c:var(--ok)">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l, i) => {
+    const f = foSumarDias(lunes, i), r = d.dias[f];
+    const on = f === dr.ds || (f < dr.ds && r && (Array.isArray(r.repetir) ? r.repetir : []).some(x => foNorm(x) === k));
+    return '<span class="' + (on ? 'on' : f > dr.ds ? 'fut' : '') + '"><i></i><b>' + l + '</b></span>';
+  }).join('') + '</div>';
+}
+function _foCajaHtml(dr, m, rep) {
+  const k = rep ? 'repetir' : 'noRepetir', box = rep ? 'rep' : 'nor', d = _foData();
+  const vistos = new Set(), sug = m.marcas.filter(x => x.v === (rep ? 1 : -1) && x.texto).filter(x => { const q = foNorm(x.texto); if (vistos.has(q)) return false; vistos.add(q); return true; });
+  let h = '<div class="cd-card ' + (rep ? 'g' : 'r') + '"><div class="cd-ch">' + (rep ? 'Repetir' : 'No repetir') + ' <small>' + (dr[k].length || '') + '</small></div>';
+  h += '<div class="cd-sublbl">De tus ' + (rep ? '👍' : '👎') + ' de hoy</div>';
+  h += sug.length ? '<div class="cd-chips">' + sug.map(x => { const t = x.texto.slice(0, 120); return '<button type="button" class="cd-chip' + (dr[k].some(y => foNorm(y) === foNorm(t)) ? ' used' : '') + '" data-act="chip" data-box="' + box + '" data-t="' + _foEsc(t) + '">' + (rep ? '👍 ' : '👎 ') + _foEsc(t) + '</button>'; }).join('') + '</div>'
+    : '<div class="cd-empty">Hoy no marcaste ' + (rep ? '👍' : '👎') + ' en tus registros.</div>';
+  h += dr[k].length ? dr[k].map((t, i) => {
+    let sub = '';
+    if (rep) {
+      const n = foRacha(d, dr.ds, t);
+      sub = (n >= 2 ? _foSemanaHtml(dr, t) : '') + '<div class="cd-srow"><span>' + (n >= 2 ? n + ' días seguidos' : '') + '</span>'
+        + (_foPrincipioDe(_foAprId(t)) ? '<button type="button" class="cd-gb g" disabled>Está en Principios</button>' : '<button type="button" class="cd-gb g" data-act="principio" data-i="' + i + '">Hacer principio</button>') + '</div>';
+    } else {
+      const ya = foYaTePaso(d, (typeof S !== 'undefined' && S.aprendizajes) || [], dr.ds, t);
+      if (ya) {
+        const prop = ya.propuesta.slice(0, 90), yaEsta = dr.debo.some(x => foNorm(x.texto) === foNorm(prop));
+        sub = '<div class="cd-mem"><b>Ya te pasó ' + _foListaFechas(ya.fechas) + '.</b>'
+          + (prop ? ' Esa vez te propusiste: «' + _foEsc(prop) + '».<br>' + (yaEsta ? '<button type="button" class="cd-gb l" disabled>Ya está en mañana</button>' : '<button type="button" class="cd-gb l" data-act="usar" data-i="' + i + '">Usarlo mañana</button>') : '') + '</div>';
+      }
+    }
+    return '<div class="cd-it"><div class="cd-t">' + _foEsc(t) + '</div><button type="button" class="cd-x" data-act="quitar" data-box="' + box + '" data-i="' + i + '" aria-label="Sacar">×</button>' + sub + '</div>';
+  }).join('') : '<div class="cd-empty">Vacía. Tocá algo de arriba o escribí.</div>';
+  h += '<form class="cd-add" data-box="' + box + '"><input class="cd-in" maxlength="120" placeholder="' + (rep ? 'Algo que salió bien' : 'Algo que salió mal') + '" aria-label="Agregar a ' + (rep ? 'Repetir' : 'No repetir') + '"><button class="cd-addb" aria-label="Agregar a ' + (rep ? 'Repetir' : 'No repetir') + '">+</button></form>';
+  return h + '</div>';
+}
+function _foPaso2(dr, m) { return _foCajaHtml(dr, m, true) + _foCajaHtml(dr, m, false); }
+
+// ── Paso 3 · Mañana ──
+function _foAgendaManana(ds) {
+  if (typeof S === 'undefined') return [];
+  const man = foSumarDias(ds, 1), filas = foAgendaDelDia(S, man, Date.now());
+  const P = window.PlanEntreno;
+  if (P && P.itemsDelDia && S.planEntreno) {
+    P.itemsDelDia(S.planEntreno, man).filter(i => i && i.tipo === 'rutina').forEach(i => {
+      const r = (S.routines || []).find(x => x && x.id === i.id);
+      filas.push({ h: 'Entreno', t: r ? r.name : 'Rutina', o: '98:' + (i.franja || '') });
+    });
+    filas.sort((a, b) => a.o.localeCompare(b.o));
+  }
+  return filas;
+}
+function _foPaso3(dr) {
+  const ag = _foAgendaManana(dr.ds), usados = dr.debo.map(x => foNorm(x.texto));
+  const sin = (typeof S !== 'undefined' && Array.isArray(S.goals && S.goals[dr.ds]) ? S.goals[dr.ds] : []).filter(g => g && !g.done && String(g.text || '').trim()).slice(0, 8);
+  const n = dr.debo.filter(x => x.texto.trim()).length;
+  let h = '<div class="cd-card flat"><div class="cd-ch">Mañana ya tenés</div>'
+    + (ag.length ? ag.map(a => '<div class="cd-ag"><b>' + _foEsc(a.h) + '</b><span>' + _foEsc(a.t) + '</span></div>').join('') : '<div class="cd-empty">No hay nada en tu agenda de mañana.</div>') + '</div>';
+  h += '<div class="cd-card l"><div class="cd-ch">Mañana DEBO <small id="cd-dcount">' + n + ' de ' + FO_DEBO_MAX + '</small></div>'
+    + dr.debo.map((x, i) => '<div class="cd-ds' + (dr.flash === i ? ' pop' : '') + '"><span class="cd-dn">' + (i + 1) + '</span>'
+      + '<input class="cd-in cd-dt" data-i="' + i + '" maxlength="90" value="' + _foEsc(x.texto) + '" placeholder="Algo concreto" aria-label="DEBO ' + (i + 1) + '">'
+      + '<input class="cd-in cd-hr" data-i="' + i + '" maxlength="5" inputmode="numeric" value="' + _foEsc(x.hora) + '" placeholder="hora" aria-label="Hora de DEBO ' + (i + 1) + '"></div>').join('');
+  dr.flash = null;
+  h += '<div class="cd-sublbl" style="margin-top:14px">Quedó sin hacer hoy</div>';
+  h += sin.length ? '<div class="cd-chips" id="cd-dchips">' + sin.map(g => { const t = String(g.text).trim().slice(0, 90); return '<button type="button" class="cd-chip' + (usados.includes(foNorm(t)) ? ' used' : '') + '" data-act="debochip" data-t="' + _foEsc(t) + '">' + _foEsc(t) + '</button>'; }).join('') + '</div>'
+    : '<div class="cd-empty">No te quedó nada sin hacer hoy.</div>';
+  h += '<p class="cd-dfull" id="cd-dfull" aria-live="polite">' + _foEsc(dr.aviso) + '</p><p class="cd-note">Pasan a tus metas de mañana, marcadas como DEBO.</p></div>';
+  return h;
+}
+
+// ── Paso 4 · Cerrar ──
+function _foEscalaHtml(campo, val) {
+  return '<div class="cd-scale">' + [1, 2, 3, 4, 5].map(i => '<button type="button" class="fo-n cd-n' + (val === i ? ' on' : val != null && i < val ? ' lit' : '') + '" data-act="esc" data-f="' + campo + '" data-n="' + i + '" aria-label="' + i + ' de 5">' + i + '</button>').join('') + '</div>';
+}
+function _foPaso4(dr, reg) {
+  const nd = dr.debo.filter(x => x.texto.trim()).length;
+  let h = '<div class="cd-card"><div class="cd-ch">Cómo estuviste</div>'
+    + '<div class="cd-qrow"><b>Atención</b><span>' + (dr.atencion != null ? dr.atencion + ' de 5' : '–') + '</span></div>' + _foEscalaHtml('atencion', dr.atencion)
+    + '<div class="cd-ends"><span>dispersa</span><span>enfocada</span></div>'
+    + '<div class="cd-qrow"><b>Energía</b><span>' + (dr.energia != null ? dr.energia + ' de 5' : '–') + '</span></div>' + _foEscalaHtml('energia', dr.energia)
+    + '<div class="cd-ends last"><span>agotado</span><span>con pila</span></div></div>';
+  h += '<div class="cd-card"><div class="cd-ch">Para vaciar la cabeza</div><textarea id="fo-nota" class="cd-in cd-nota" rows="4" maxlength="600" placeholder="Lo que te queda dando vueltas. No hace falta ordenarlo." aria-label="Para vaciar la cabeza">' + _foEsc(dr.notaTmp) + '</textarea></div>';
+  h += '<div class="cd-card flat"><div class="cd-ch">Pregunta de hoy <small>se puede saltear</small></div><div class="cd-pq"><span>' + _foEsc(FO_PREGUNTAS[dr.pi]) + '</span><button type="button" class="cd-gb v" data-act="otra">Otra</button></div>'
+    + '<input id="fo-resp" class="cd-in cd-resp" maxlength="200" placeholder="Una línea" value="' + _foEsc(dr.respuesta) + '" aria-label="Respuesta a la pregunta de hoy"></div>';
+  h += '<div class="cd-card flat"><div class="cd-ch">Se guarda</div><div class="cd-sum">'
+    + '<span>Para repetir</span><b style="color:var(--ok)">' + dr.repetir.length + '</b>'
+    + '<span>Para no repetir</span><b style="color:var(--danger)">' + dr.noRepetir.length + '</b>'
+    + '<span>Mañana DEBO</span><b style="color:var(--cd-laser-in)">' + nd + '</b>'
+    + '<span>Atención · energía</span><b>' + (dr.atencion || '–') + ' · ' + (dr.energia || '–') + '</b></div></div>';
+  return h;
+}
+
 function foCierreHtml() {
-  const d = _foData(), hoy = _foHoy(), dr = _foDraftHoy(), reg = d.dias[hoy];
-  return '<div class="pr-nota">' + (reg ? 'Ya registraste hoy. Podés corregirlo y guardar de nuevo.' : 'Tres datos, menos de un minuto.') + '</div>'
-    + '<label class="pr-l">Atención de hoy (1 = dispersa, 5 = enfocada)</label>' + _foEscala('atencion', dr.atencion)
-    + '<label class="pr-l">Energía de hoy (1 = agotado, 5 = con pila)</label>' + _foEscala('energia', dr.energia)
-    + '<label class="pr-l">¿Dónde se me fue el tiempo?</label><input id="fo-nota" class="pr-in" maxlength="300" placeholder="Una línea" value="' + _foEsc(dr.notaTmp != null ? dr.notaTmp : (reg ? reg.nota : '')) + '" oninput="Foco.nota(this.value)">'
-    + '<div class="pr-form-f"><button type="button" class="pr-btn pr-btn-p fo-btn" onclick="Foco.guardarDia()">' + (reg ? 'Actualizar' : 'Guardar') + '</button></div>';
+  const d = _foData(), dr = _foDraftHoy(), n = dr.paso, reg = d.dias[dr.ds];
+  const m = (n === 1 || n === 2) ? foMarcasDelDia(_foEntradasHoy(dr.ds), _foNomCat) : null;
+  const TT = [['Tu día', _foFechaLarga(dr.ds) + ' · armado con lo que cargaste'], ['Qué aprendí', 'Tocá algo de hoy para pasarlo a su caja, o escribilo.'],
+    ['Mañana', _foFechaLarga(foSumarDias(dr.ds, 1)) + ' · hasta ' + FO_DEBO_MAX + ' cosas que van sí o sí'], ['Cerrar', reg ? 'Ya cerraste este día: podés corregirlo' : 'Dos toques y lo que te quede en la cabeza']];
+  const PASOS = ['Tu día', 'Aprendí', 'Mañana', 'Cerrar'], SIG = ['Seguir · Qué aprendí', 'Seguir · Mañana', 'Seguir · Cerrar'];
+  let h = '<div class="cd-ovh"><div class="cd-eb">Vida · Cierre del día</div><div class="cd-ovt">' + TT[n - 1][0] + '</div><div class="cd-ovd">' + _foEsc(TT[n - 1][1]) + '</div></div>'
+    + '<div class="cd-steps" role="group" aria-label="Paso ' + n + ' de 4">' + PASOS.map((p, i) => '<button type="button" class="cd-st' + (i + 1 < n ? ' done' : i + 1 === n ? ' on' : '') + '" data-act="paso" data-n="' + (i + 1) + '"' + (i + 1 === n ? ' aria-current="step"' : '') + '><i></i><em>' + p + '</em></button>').join('') + '</div>';
+  h += n === 1 ? _foPaso1(dr, m) : n === 2 ? _foPaso2(dr, m) : n === 3 ? _foPaso3(dr) : _foPaso4(dr, reg);
+  h += '<div class="cd-act">' + (n > 1 && !dr.hecho ? '<button type="button" class="cd-back" data-act="atras">Volver</button>' : '');
+  if (n < 4) h += '<button type="button" class="cd-go" data-act="seguir">' + SIG[n - 1] + '</button>';
+  else if (dr.hecho) h += '<div class="cd-done show" aria-live="polite"><div class="cd-dt2">Día cerrado</div><p>Tu lista de mañana quedó guardada.</p><div class="cd-sweep">' + Array.from({ length: 24 }, (_, i) => '<i style="--k:' + i + '"></i>').join('') + '</div></div>';
+  else h += '<button type="button" class="cd-go p" data-act="cerrar">' + (reg ? 'Actualizar el cierre' : 'Cerrar el día') + '</button>';
+  return h + '</div>';
 }
 function _foCierreVuelca() {   // lo tipeado pasa al borrador antes de redibujar o cerrar: nunca se pierde
-  const n = document.getElementById('fo-nota'); if (n) _foDraftHoy().notaTmp = n.value;
+  const dr = _foDraftHoy(), q = s => document.querySelector('#fo-cierre-host ' + s);
+  const n = q('#fo-nota'); if (n) dr.notaTmp = n.value;
+  const r = q('#fo-resp'); if (r) dr.respuesta = r.value;
+  document.querySelectorAll('#fo-cierre-host .cd-dt').forEach(e => { if (dr.debo[+e.dataset.i]) dr.debo[+e.dataset.i].texto = e.value; });
+  document.querySelectorAll('#fo-cierre-host .cd-hr').forEach(e => { if (dr.debo[+e.dataset.i]) dr.debo[+e.dataset.i].hora = e.value; });
 }
-function _foCierreRender() { const h = document.getElementById('fo-cierre-host'); if (h) h.innerHTML = foCierreHtml(); }
+function _foCierreRender(anim) {
+  const h = document.getElementById('fo-cierre-host'); if (!h) return;
+  h.classList.toggle('cd-anim', !!anim);
+  h.innerHTML = foCierreHtml();
+}
+function _foIrPaso(n) {
+  const dr = _foDraftHoy(); dr.paso = Math.max(1, Math.min(4, n)); dr.aviso = '';
+  _foCierreRender(true);
+  const b = document.querySelector('#ov-foco-cierre .cm-ov-body'); if (b) b.scrollTop = 0;
+}
+function _foAddDebo(dr, t) {   // true si quedó en mañana (o ya estaba)
+  t = String(t || '').replace(/\s+/g, ' ').trim().slice(0, 90); if (!t) return false;
+  if (dr.debo.some(x => foNorm(x.texto) === foNorm(t))) return true;
+  const i = dr.debo.findIndex(x => !x.texto.trim());
+  if (i < 0) { dr.aviso = 'Ya tenés ' + FO_DEBO_MAX + '. Si esto pesa más, borrá una.'; return false; }
+  dr.debo[i].texto = t; dr.flash = i; dr.aviso = '';
+  return true;
+}
+function _foAgregarA(dr, k, t) {
+  t = String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120); if (!t) return;
+  dr[k] = foLimpiarLista(dr[k].concat(t));
+}
+function _foCierreClick(e) {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const dr = _foDraftHoy(), a = b.dataset.act, k = b.dataset.box === 'rep' ? 'repetir' : 'noRepetir';
+  _foCierreVuelca();
+  if (a === 'paso') return _foIrPaso(+b.dataset.n);
+  if (a === 'seguir') return _foIrPaso(dr.paso + 1);
+  if (a === 'atras') return _foIrPaso(dr.paso - 1);
+  if (a === 'sel') {   // sin redibujar: solo cambia la columna elegida y su detalle
+    dr.sel = +b.dataset.i;
+    document.querySelectorAll('#fo-cierre-host .cd-ecol').forEach((c, i) => c.classList.toggle('sel', i === dr.sel));
+    const det = document.getElementById('cd-edet'), m = foMarcasDelDia(_foEntradasHoy(dr.ds), _foNomCat);
+    if (det) det.innerHTML = _foDetHtml(m.cols[dr.sel]);
+    return;
+  }
+  if (a === 'chip') _foAgregarA(dr, k, b.dataset.t);
+  else if (a === 'quitar') dr[k].splice(+b.dataset.i, 1);
+  else if (a === 'esc') dr[b.dataset.f] = +b.dataset.n;
+  else if (a === 'otra') dr.pi = (dr.pi + 1) % FO_PREGUNTAS.length;
+  else if (a === 'debochip') _foAddDebo(dr, b.dataset.t);
+  else if (a === 'usar') {
+    const ya = foYaTePaso(_foData(), (typeof S !== 'undefined' && S.aprendizajes) || [], dr.ds, dr.noRepetir[+b.dataset.i]);
+    if (ya && ya.propuesta) _foAddDebo(dr, ya.propuesta);
+    if (dr.aviso) { b.textContent = 'Mañana ya tiene ' + FO_DEBO_MAX + ': sacá una en el paso 3'; dr.aviso = ''; return; }
+  } else if (a === 'principio') Foco.hacerPrincipio(+b.dataset.i);
+  else if (a === 'cerrar') return Foco.guardarDia();
+  _foCierreRender(false);
+}
+function _foCierreInput(e) {
+  const t = e.target, dr = _foDraftHoy();
+  if (t.id === 'fo-nota') dr.notaTmp = t.value;
+  else if (t.id === 'fo-resp') dr.respuesta = t.value;
+  else if (t.classList.contains('cd-dt') || t.classList.contains('cd-hr')) {
+    dr.debo[+t.dataset.i][t.classList.contains('cd-dt') ? 'texto' : 'hora'] = t.value; dr.aviso = '';
+    const c = document.getElementById('cd-dcount'); if (c) c.textContent = dr.debo.filter(x => x.texto.trim()).length + ' de ' + FO_DEBO_MAX;
+    const f = document.getElementById('cd-dfull'); if (f) f.textContent = '';
+    const us = dr.debo.map(x => foNorm(x.texto));
+    document.querySelectorAll('#cd-dchips .cd-chip').forEach(ch => ch.classList.toggle('used', us.includes(foNorm(ch.dataset.t))));
+  }
+}
+function _foCierreSubmit(e) {
+  const f = e.target.closest('form.cd-add'); if (!f) return;
+  e.preventDefault();
+  const inp = f.querySelector('input'), dr = _foDraftHoy();
+  if (!inp.value.trim()) return;
+  _foAgregarA(dr, f.dataset.box === 'rep' ? 'repetir' : 'noRepetir', inp.value);
+  _foCierreRender(false);
+}
 function foAbrirCierre() {
   if (typeof CMOverlay === 'undefined') return;
-  const { overlay, body } = CMOverlay.build({ id: 'ov-foco-cierre', accent: '#6B8EFF', onClose: _foCierreVuelca });
+  const { overlay, body } = CMOverlay.build({ id: 'ov-foco-cierre', accent: 'var(--c-vida)', onClose: _foCierreVuelca });
   if (!overlay._foBuilt) {
-    body.innerHTML = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · FOCO</div><div class="cm-ov-title">Cierre del día</div></div><div id="fo-cierre-host"></div>';
+    body.innerHTML = '<div id="fo-cierre-host" class="cd"></div>';
+    const h = body.querySelector('#fo-cierre-host');
+    h.addEventListener('click', _foCierreClick); h.addEventListener('input', _foCierreInput); h.addEventListener('submit', _foCierreSubmit);
     overlay._foBuilt = true;
   }
+  if (_foDraft && _foDraft.hecho) _foDraft = null;   // un cierre ya hecho se reabre desde lo guardado
   document.body.appendChild(overlay);   // queda por encima de otra ventana abierta (Principios)
-  _foCierreRender(); CMOverlay.open(overlay);
+  _foCierreRender(true); CMOverlay.open(overlay);
 }
 function _foNudgeToca() {   // de 20:00 a 04:00, sin registro de ese día y sin haberlo descartado
   const hr = new Date().getHours(); if (!(hr >= 20 || hr < 4)) return false;
@@ -325,17 +777,36 @@ const Foco = {
   abrirCierre: foAbrirCierre,
   descartarAviso: _foDismissNudge,
   chequearAviso: foCheckNudge,
-  set(campo, v) { _foCierreVuelca(); _foDraftHoy()[campo] = v; _foCierreRender(); },
   guardarDia() {
     _foCierreVuelca();
-    const dr = _foDraftHoy(), nota = document.getElementById('fo-nota');
-    if (dr.atencion == null || dr.energia == null) { _foToast('Elegí atención y energía'); return; }
-    foGuardarDia(_foData(), dr.ds, dr.atencion, dr.energia, nota ? nota.value : '');
-    dr.notaTmp = null; _foSave(); _foRefrescarAviso();
-    if (typeof CMOverlay !== 'undefined') CMOverlay.close('ov-foco-cierre');
-    if (typeof prRender === 'function') prRender(); _foToast('Cierre guardado');
+    const dr = _foDraftHoy();
+    if (dr.atencion == null || dr.energia == null) { dr.paso = 4; _foCierreRender(false); _foToast('Elegí atención y energía'); return; }
+    const debo = dr.debo.map(x => ({ texto: x.texto.trim(), hora: foHoraValida(x.hora), goalId: x.goalId })).filter(x => x.texto);
+    if (debo.some(x => x.hora === null)) { dr.paso = 3; _foCierreRender(true); _foToast('La hora va así: 08:30'); return; }
+    const d = _foData(), prev = d.dias[dr.ds], uid_ = () => (typeof uid === 'function' ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    // Las DEBO pasan a metas de mañana (S.goals[mañana], con debo:true): reeditar el cierre actualiza las mismas, no las duplica.
+    const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, prev && prev.debo, uid_) : debo;
+    foGuardarDia(d, dr.ds, dr.atencion, dr.energia, dr.notaTmp, { repetir: dr.repetir, noRepetir: dr.noRepetir, debo: conMeta, pregunta: FO_PREGUNTAS[dr.pi], respuesta: dr.respuesta });
+    dr.debo.forEach(x => { x.goalId = (conMeta.find(c => foNorm(c.texto) === foNorm(x.texto)) || {}).goalId || ''; });
+    _foSave(); if (typeof renderGoals === 'function') renderGoals(); _foRefrescarAviso();
+    if (typeof prRender === 'function') prRender();
+    dr.hecho = true; _foCierreRender(false); _foToast('Cierre guardado');
+    const quieta = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => { if (_foDraft === dr && typeof CMOverlay !== 'undefined') { CMOverlay.close('ov-foco-cierre'); _foDraft = null; } }, quieta ? 400 : 1500);
   },
-  nota(v) { _foDraftHoy().notaTmp = v; },
+  // «Hacer principio» en Repetir: usa la misma función que Registros (principios.js); un principio por texto, sin duplicar.
+  hacerPrincipio(i) {
+    const dr = _foDraftHoy(), t = dr.repetir[i];
+    if (!t || typeof prCrearDesdeAprendizaje !== 'function') return;
+    const r = prCrearDesdeAprendizaje({ id: _foAprId(t), queHago: t, contexto: '' });
+    if (!r.ok) { _foToast('No se pudo crear el principio'); return; }
+    if (!r.ya) {
+      const p = ((S.principios && S.principios.principios) || []).find(x => x && x.id === r.id);
+      if (p) { p.fuente = 'Cierre del día'; p.porque = 'Lo anoté en el cierre del ' + _foFechaCorta(dr.ds) + '.'; _foSave(); }
+    }
+    _foToast(r.ya ? 'Ya está en Principios' : 'Quedó en Principios');
+    _foCierreRender(false);
+  },
   abrirChequeo() { _foChOpen = true; _foCh = { categoria: null }; if (typeof prRender === 'function') prRender(); },
   cerrarChequeo() { _foChOpen = false; if (typeof prRender === 'function') prRender(); },
   elegirCategoria(c) { _foCh.categoria = c; if (typeof prRender === 'function') prRender(); },
@@ -408,5 +879,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { foFecha, foLunes, foSumarDias, foGuardarDia, foGuardarPantalla, foPromedio, foDiasValidos, foCruceGrupos, foArmarCruces, foFranjas, foEntrenoDelDia, foHoyCierre, foGuardarChequeo, foNormalizarHoras, foReparto };
+  module.exports = { foFecha, foLunes, foSumarDias, foGuardarDia, foGuardarPantalla, foPromedio, foDiasValidos, foCruceGrupos, foArmarCruces, foFranjas, foEntrenoDelDia, foHoyCierre, foGuardarChequeo, foNormalizarHoras, foReparto, foNorm, foLimpiarLista, foHoraValida, foParecido, foYaTePaso, foRacha, foMarcasDelDia, foAgendaDelDia, foSincronizarDebo };
 }
