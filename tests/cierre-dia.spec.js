@@ -174,7 +174,7 @@ test.describe('Cierre del día', () => {
       S.reminders = { vida: [{ id: 'rm1', title: 'Resumen de la tarjeta', datetime: MAN + 'T10:30', priority: 'medium' }], finanzas: [], salud: [], conocimiento: [], ia: [] };
       S.routines = S.routines.concat([{ id: 'rtn_torso', name: 'Torso', exercises: [] }]);
       const d = new Date(2026, 11, 4), dow = String((d.getDay() + 6) % 7);   // día del plan: lunes = 0
-      S.planEntreno = Object.assign(window.PlanEntreno.vacio(), { fijo: Object.assign({}, window.PlanEntreno.vacio().fijo, { [dow]: [{ tipo: 'rutina', id: 'rtn_torso', franja: 'tarde', uid: 'u1' }] }) });
+      S.planEntreno = Object.assign(window.PlanEntreno.vacio(), { fijo: Object.assign({}, window.PlanEntreno.vacio().fijo, { [dow]: { u1: { tipo: 'rutina', id: 'rtn_torso', franja: 'tarde', uid: 'u1', o: 0 } } }) });
     }, { MAN });
     await abrir(page); await irA(page, 3);
     const ag = page.locator('#ov-foco-cierre .cd-ag');
@@ -219,24 +219,27 @@ test.describe('Cierre del día', () => {
     await expect(page.locator('#ov-foco-cierre .cd-n.on')).toHaveCount(2);
     await expect(page.locator('#ov-foco-cierre .cd-n[data-f="atencion"].lit')).toHaveCount(3);
     await page.fill('#fo-nota', 'Me quedó dando vueltas el final');
+    const preg0 = await page.locator('#ov-foco-cierre .cd-pq span').innerText();
     await page.locator('#ov-foco-cierre .cd-pq .cd-gb').click();   // «Otra»
+    await expect(page.locator('#ov-foco-cierre .cd-pq span')).not.toHaveText(preg0);
+    const preg = await page.locator('#ov-foco-cierre .cd-pq span').innerText();
     await page.fill('#fo-resp', 'A mi hermana');
     await expect(page.locator('#ov-foco-cierre .cd-sum')).toContainText('4 · 2');
     await page.locator('#ov-foco-cierre .cd-go.p').click();
     await expect(page.locator('#ov-foco-cierre .cd-done')).toBeVisible();
     await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
     const r = await page.evaluate(({ HOY, MAN }) => ({ dia: S.foco.dias[HOY], metas: S.goals[MAN] }), { HOY, MAN });
-    expect(r.dia).toMatchObject({ atencion: 4, energia: 2, nota: 'Me quedó dando vueltas el final', repetir: ['Cap. 3 con el celular en otra pieza'], noRepetir: ['Mirando videos en el celular después de entrenar'], pregunta: '¿Qué hiciste hoy que hace un año no hacías?', respuesta: 'A mi hermana' });
+    expect(r.dia).toMatchObject({ atencion: 4, energia: 2, nota: 'Me quedó dando vueltas el final', repetir: ['Cap. 3 con el celular en otra pieza'], noRepetir: ['Mirando videos en el celular después de entrenar'], pregunta: preg, respuesta: 'A mi hermana' });
     expect(r.dia.debo.map((d) => [d.texto, d.hora])).toEqual([['Resumen del cap. 4', '08:00'], ['Mandar la propuesta', '']]);
     const debos = r.metas.filter((g) => g.debo);
     expect(debos.map((g) => [g.text, g.time, g.done])).toEqual([['Resumen del cap. 4', '08:00', false], ['Mandar la propuesta', null, false]]);
     expect(r.metas).toHaveLength(3);   // la que ya había + 2 DEBO
+    expect(r.metas.find((g) => g.id === 'gm1')).toEqual({ id: 'gm1', text: 'Algo que ya había', done: false, priority: 'mid', q: 'ni', time: null });   // la que ya existía queda igual, sin marca DEBO
     expect(r.dia.debo.map((d) => d.goalId)).toEqual(debos.map((g) => g.id));
     const ids = debos.map((g) => g.id);
 
     // reabrir: muestra lo guardado y permite editar; cerrar de nuevo actualiza las MISMAS metas
     await abrir(page);
-    await expect(page.locator('#ov-foco-cierre .cd-ovd')).toContainText('Ya cerraste este día');
     await irA(page, 3);
     await expect(page.locator('#ov-foco-cierre .cd-dt').nth(0)).toHaveValue('Resumen del cap. 4');
     await expect(page.locator('#ov-foco-cierre .cd-hr').nth(0)).toHaveValue('08:00');
@@ -248,6 +251,7 @@ test.describe('Cierre del día', () => {
     await expect(page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="2"]')).toHaveClass(/on/);
     await expect(page.locator('#fo-nota')).toHaveValue('Me quedó dando vueltas el final');
     await expect(page.locator('#fo-resp')).toHaveValue('A mi hermana');
+    await expect(page.locator('#ov-foco-cierre .cd-ovd')).toContainText('Ya cerraste este día');   // el aviso vive en el paso Cerrar
     await expect(page.locator('#ov-foco-cierre .cd-go.p')).toHaveText('Actualizar el cierre');
     await page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="3"]').click();
     await page.locator('#ov-foco-cierre .cd-go.p').click();
@@ -264,6 +268,33 @@ test.describe('Cierre del día', () => {
     expect(await page.evaluate((m) => S.goals[m].length, MAN)).toBe(2);
     // el aviso nocturno ya no pide el cierre y Foco/Consejero siguen leyendo los mismos campos
     expect(await page.evaluate(() => window.CMRituales.map((f) => f()).filter(Boolean).length)).toBe(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('una meta de mañana que ya existía y se escribe como DEBO se adopta sin cambiarle el texto; al sacarla del cierre sigue ahí', async ({ cmPage: page, consoleErrors }) => {
+    test.setTimeout(60000);
+    await a(page); await sembrar(page);
+    await page.evaluate(({ MAN }) => { S.goals[MAN] = [{ id: 'gm1', text: 'Algo que ya había', done: false, priority: 'mid', q: 'ni', time: null }]; }, { MAN });
+    await abrir(page); await irA(page, 3);
+    await page.locator('#ov-foco-cierre .cd-dt').nth(0).fill('algo que ya HABIA');
+    await irA(page, 4);
+    await page.locator('#ov-foco-cierre .cd-n[data-f="atencion"][data-n="3"]').click();
+    await page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="3"]').click();
+    await page.locator('#ov-foco-cierre .cd-go.p').click();
+    await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
+    const m1 = await page.evaluate((m) => S.goals[m], MAN);
+    expect(m1).toHaveLength(1);   // no se duplicó
+    expect(m1[0]).toMatchObject({ id: 'gm1', text: 'Algo que ya había', debo: true, done: false });
+    // reabrir y sacarla del cierre: la meta NO se borra, solo pierde la marca
+    await abrir(page); await irA(page, 3);
+    await page.locator('#ov-foco-cierre .cd-dt').nth(0).fill('');
+    await irA(page, 4);
+    await page.locator('#ov-foco-cierre .cd-go.p').click();
+    await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
+    const m2 = await page.evaluate((m) => S.goals[m], MAN);
+    expect(m2).toHaveLength(1);
+    expect(m2[0]).toMatchObject({ id: 'gm1', text: 'Algo que ya había', done: false, priority: 'mid' });
+    expect(m2[0].debo).toBeUndefined();
     expect(consoleErrors).toEqual([]);
   });
 

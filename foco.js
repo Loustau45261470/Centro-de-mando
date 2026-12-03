@@ -241,7 +241,7 @@ function foMarcasDelDia(entradas, nombreCat) {
   let respondidos = 0, conMarca = 0;
   lista.forEach(e => {
     if (!e) return;
-    if (e.tipo === 'sin_respuesta' && e.principal) { cols.push({ hora: e.hora, energia: 0, sin: true }); return; }
+    if (e.tipo === 'sin_respuesta' && (e.principal || e.registroId === 'reg_principal')) { cols.push({ hora: e.hora, energia: 0, sin: true }); return; }
     if (e.tipo !== 'respuesta') return;
     const cat = e.categoria ? nom(e.categoria) : '';
     if (e.principal && foNum15(e.energia) != null) cols.push({ hora: e.hora, energia: foNum15(e.energia), cat, v: e.valAct || e.valPen || 0, actividad: e.actividad || '', pensamiento: e.pensamiento || '', vAct: e.valAct || 0, vPen: e.valPen || 0 });
@@ -461,7 +461,7 @@ function _foDetHtml(c) {
 }
 function _foEnergiaHtml(dr, m) {
   const cols = m.cols;
-  if (!cols.length) return '<div class="cd-empty">Hoy todavía no respondiste ningún registro de energía.</div>';
+  if (!cols.length || cols.every(c => c.sin)) return '<div class="cd-empty">Hoy todavía no respondiste ningún registro de energía.</div>';
   const sel = dr.sel != null && cols[dr.sel] ? dr.sel : _foSelDefault(cols);
   return '<div class="cd-ecols" style="--n:' + cols.length + '">' + cols.map((c, i) =>
       '<button type="button" class="cd-ecol' + (c.sin ? ' na' : '') + (i === sel ? ' sel' : '') + '" data-act="sel" data-i="' + i + '" aria-label="Registro de las ' + _foEsc(c.hora) + '">'
