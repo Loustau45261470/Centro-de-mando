@@ -70,6 +70,16 @@ Nunca leer el archivo completo. Siempre:
 - Sin preámbulos ni resúmenes al final; no expliques lo obvio.
 - Testea el comportamiento antes de dar una tarea por terminada.
 
+## Velocidad: verificación proporcional (acordado 2026-12-02)
+Regla general en el CLAUDE.md global («Verificación proporcional»). En este proyecto:
+- **Pruebas básicas:** `npm run test:humo` (smoke, navigation, persistence, regressions, responsive, sync-arranque-sin-cambios). Siempre, en todo cambio.
+- **Regresión del área:** solo los specs del área tocada (ej. `finanzas*`, `habit*`, `motion*`). La suite completa (`npm test`), una vez antes de cada publicación grande.
+- **Sin verificador aparte:** CSS, diseño, textos, reacomodos visuales → los hago inline con su test + pruebas básicas + captura a 390 y 1280.
+- **Con verificador (20 min máx.):** plata (finanzas.js, tarjetas-motor.js, cuotas.js, reparto-gastos.js), datos/sync (app.js núcleo, `_fbSave`, `loadState`), cálculos, deadlines.js, recordatorios/push.
+- **Workers:** tope de 45 min; un ticket chico por mejora.
+- **Una sola tanda de Playwright a la vez** (cada agente con su puerto, pero no en simultáneo).
+- **Pruebas de animación/tiempos:** deben esperar el valor/estado final (`expect.poll`, `toHaveText` con espera), nunca medir en un instante fijo con `waitForTimeout`.
+
 ## Regla crítica: bugs de sync/datos — DIAGNÓSTICO PRIMERO
 
 El sistema de sync (Firestore ↔ localStorage ↔ múltiples dispositivos) es complejo. Ante cualquier problema de sincronización o pérdida de datos:
