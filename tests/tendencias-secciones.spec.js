@@ -109,7 +109,7 @@ test.describe('Tendencias por sección', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('vida: % de hábitos por día (3 de 4 = 75 %, un día sin hábitos programados no tiene punto) y salud separada', async ({ cmPage: page, consoleErrors }) => {
+  test('vida: % de hábitos de Vida por día (3 de 4 = 75 %, un día sin hábitos programados no tiene punto); los de salud van a Salud', async ({ cmPage: page, consoleErrors }) => {
     test.setTimeout(60000);
     const vw = page.viewportSize().width;
     await page.waitForTimeout(2800);
@@ -122,30 +122,32 @@ test.describe('Tendencias por sección', () => {
     });
     await ir(page, 'salud'); await ir(page, 'vida');
     await expect(page.locator('#tend-vida')).toBeVisible();
-    // sin hábitos de salud: una sola línea con todos
+    // una sola línea: los hábitos de Vida
     await expect(page.locator('#tend-vida .tend-row')).toHaveCount(1);
     const p = await pts(page, 'vida', 'hab');
     expect(p.map((x) => x.d), 'un día sin hábitos programados no tiene punto (ni 0 %)').toEqual([f.d2, f.d1, f.hoy]);
     expect(p.map((x) => x.v)).toEqual([100, 75, 0]);
     expect(p[1].tip).toMatch(/· 75% \(3 de 4\)$/);
     await expect(fila(page, 'vida', 'hab').locator('.tend-val')).toHaveText('58%');   // 7 de 12 en los días con hábitos programados
-    expect(await page.locator('#tend-vida .tend-nota').innerText()).toContain('% de tus hábitos del día que marcaste hechos');
+    expect(await page.locator('#tend-vida .tend-nota').innerText()).toContain('% de tus hábitos de Vida del día que marcaste hechos');
     await sinScrollH(page, 'vida');
     await foto(page, 'vida', `vida-${vw}`);
 
-    // con hábitos de salud: se separan de los demás
-    await page.evaluate(([d2, d1]) => { S.habitTrackers.salud = [{ id: 'hs1', name: 'Agua', days: { [d2]: 'done', [d1]: 'done' } }, { id: 'hs2', name: 'Sueño', days: { [d2]: 'done' } }]; }, [f.d2, f.d1]);
+    // hábitos de salud (y de otras secciones): NO aparecen en Vida; los de salud van a la tarjeta de Salud
+    await page.evaluate(([d2, d1]) => { S.habitTrackers.salud = [{ id: 'hs1', name: 'Agua', days: { [d2]: 'done', [d1]: 'done' } }, { id: 'hs2', name: 'Sueño', days: { [d2]: 'done' } }]; S.habitTrackers.finanzas = [{ id: 'hf1', name: 'Anotar gastos', days: { [d2]: 'done' } }]; }, [f.d2, f.d1]);
     await ir(page, 'salud'); await ir(page, 'vida');
-    await expect(page.locator('#tend-vida .tend-row')).toHaveCount(2);
-    expect((await pts(page, 'vida', 'habs')).map((x) => x.v), 'salud: 2 de 2, 1 de 2, 0 de 2').toEqual([100, 50, 0]);
-    expect((await pts(page, 'vida', 'habo')).map((x) => x.v), 'los demás quedan aparte').toEqual([100, 75, 0]);
-    await expect(fila(page, 'vida', 'habs').locator('.tend-lbl')).toHaveText('Hábitos de salud');
-    await foto(page, 'vida', `vida-salud-${vw}`);
+    await expect(page.locator('#tend-vida .tend-row')).toHaveCount(1);
+    expect((await pts(page, 'vida', 'hab')).map((x) => x.v), 'Vida no cambia con hábitos de otras secciones').toEqual([100, 75, 0]);
+    await ir(page, 'salud');
+    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(2);
+    expect((await pts(page, 'salud', 'habs')).map((x) => x.v), 'salud: 2 de 2, 1 de 2, 0 de 2').toEqual([100, 50, 0]);
+    await expect(fila(page, 'salud', 'habs').locator('.tend-lbl')).toHaveText('Hábitos de salud');
+    await foto(page, 'salud', `salud-habitos-${vw}`);
 
     // un día todo en descanso no tiene punto
     await page.evaluate(([d1]) => { S.habitTrackers.salud.forEach((h) => { h.days[d1] = 'rest'; }); }, [f.d1]);
-    await ir(page, 'salud'); await ir(page, 'vida');
-    expect((await pts(page, 'vida', 'habs')).map((x) => x.v), 'descanso: no cuenta ni como 0').toEqual([100, 0]);
+    await ir(page, 'vida'); await ir(page, 'salud');
+    expect((await pts(page, 'salud', 'habs')).map((x) => x.v), 'descanso: no cuenta ni como 0').toEqual([100, 0]);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -163,7 +165,7 @@ test.describe('Tendencias por sección', () => {
     });
     await ir(page, 'salud');
     await expect(page.locator('#tend-salud')).toBeVisible();
-    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(1);
+    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(2);   // hábitos de salud (el de entrenamiento es uno) + entrenamientos por semana
     const p = await pts(page, 'salud', 'ent');
     expect(p.map((x) => x.v), 'de la semana más vieja a la actual').toEqual([0, 0, 2, 0, 2, 0, 1, 3]);
     expect(p.length).toBe(8);
@@ -184,7 +186,7 @@ test.describe('Tendencias por sección', () => {
     await ir(page, 'vida'); await ir(page, 'salud');
     await expect(fila(page, 'salud', 'ent').locator('.tend-vacio')).toHaveText('Todavía no hay entrenamientos registrados');
     await expect(fila(page, 'salud', 'ent').locator('.tend-val')).toHaveText('—');
-    await expect(page.locator('#tend-salud canvas')).toHaveCount(0);
+    await expect(fila(page, 'salud', 'ent').locator('canvas')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });
 

@@ -139,8 +139,8 @@ const CMMotion = (() => {
 
   // ── 1c. Tarjetas «Tendencias» por sección (HUD D5, fiel a la maqueta) ────
   // Una tarjeta en cada sección, con la MISMA función de dibujo y animación y distintas series (TEND_CFG):
-  //   Finanzas: Patrimonio y Gasto diario · Conocimiento: Horas de estudio · Vida: % de hábitos cumplidos por día (30 días)
-  //   · Salud: entrenamientos por semana (8 semanas).
+  //   Finanzas: Patrimonio y Gasto diario · Conocimiento: Horas de estudio · Vida: % de hábitos de Vida cumplidos por día (30 días)
+  //   · Salud: % de hábitos de salud por día (30 días) y entrenamientos por semana (8 semanas).
   // Cada fila tiene número grande, comparación y un mini gráfico que se dibuja de izquierda a derecha con una luz en la punta;
   // al pasar el mouse o apoyar el dedo muestra fecha y valor. Solo datos con fecha propia dentro del período, sin rellenos:
   // patrimonio = registros diarios (S.nwHistory, solo los del cálculo actual c:1);
@@ -156,7 +156,7 @@ const CMMotion = (() => {
     vida: { datos: () => tendHabitos(), per: 'últimos 30 días' },
     finanzas: { datos: () => tendFinanzas(), per: 'últimos 30 días' },
     conocimiento: { datos: () => tendEstudio(), per: 'últimos 30 días' },
-    salud: { datos: () => [tendEntrenos()], per: 'últimas 8 semanas' },
+    salud: { datos: () => tendSalud(), per: 'últimas 8 semanas' },
   };
   const TEND_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const tFecha = d => (+d.slice(8, 10)) + ' ' + TEND_MES[+d.slice(5, 7) - 1];
@@ -242,13 +242,15 @@ const CMMotion = (() => {
     }
     return o;
   }
+  // Cada sección muestra solo SUS hábitos: Vida los de Vida; los de Salud van en la tarjeta de Salud (con los entrenamientos).
+  const tendHabDesc = (que) => 'El % de ' + que + ' del día que marcaste hechos en los últimos 30 días (los de descanso no cuentan). Un día sin hábitos programados no tiene punto.';
   function tendHabitos() {
-    const x = tendCtx(), sal = _getHabits('salud');
-    const otros = ['vida', 'finanzas', 'conocimiento', 'ia'].reduce((a, s) => a.concat(_getHabits(s)), []);
-    const dsc = (que) => 'El % de ' + que + ' del día que marcaste hechos (los de descanso no cuentan). Un día sin hábitos programados no tiene punto.';
-    if (!sal.length) return [tendHabRow(x, 'hab', 'Hábitos cumplidos', '#16B364', otros, dsc('tus hábitos'))];
-    return [tendHabRow(x, 'habs', 'Hábitos de salud', '#F43F5E', sal, dsc('tus hábitos de salud')),
-      tendHabRow(x, 'habo', 'Otros hábitos', '#3B82F6', otros, dsc('tus otros hábitos'))];
+    return [tendHabRow(tendCtx(), 'hab', 'Hábitos cumplidos', '#16B364', _getHabits('vida'), tendHabDesc('tus hábitos de Vida'))];
+  }
+  function tendSalud() {
+    const sal = _getHabits('salud');
+    return (sal.length ? [Object.assign(tendHabRow(tendCtx(), 'habs', 'Hábitos de salud', '#F43F5E', sal, tendHabDesc('tus hábitos de salud')), { per: 'últimos 30 días' })] : [])
+      .concat(tendEntrenos());
   }
   // Entrenamientos por semana: 8 bloques de 7 días que terminan hoy; solo semanas enteras desde el primer registro.
   function tendEntrenos() {
@@ -289,7 +291,7 @@ const CMMotion = (() => {
     let filas; try { filas = cfg.datos(); } catch (e) { return; }
     const st = card._tend || (card._tend = { card, t0: 0, raf: 0, vis: true, hov: null });
     box.style.setProperty('--tn', filas.length);
-    box.innerHTML = filas.map(r => tendHTML(r, cfg.per)).join('');
+    box.innerHTML = filas.map(r => tendHTML(r, r.per || cfg.per)).join('');
     const nota = card.querySelector('.tend-nota');
     if (nota) nota.innerHTML = filas.map(r => `<span><b>${tEsc(r.lbl)}:</b> ${tEsc(r.desc)}</span>`).join(' ');
     st.filas = filas.map((r, i) => Object.assign(r, { i, cv: box.querySelector(`.tend-row[data-k="${r.k}"] canvas`) }));
