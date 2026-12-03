@@ -25,6 +25,8 @@ async function armar(page, { suelto = false } = {}) {
         { id: 'a1', name: 'Alfa', done: true, grade: 7 },
         { id: 'a2', name: 'Beta', done: false },
         { id: 'a3', name: 'Gamma', done: false },
+        { id: 'a4', name: 'Delta', done: false },
+        { id: 'a5', name: 'Delta II', done: false },
       ] },
     ] };
     S.carrera = { regular: {}, pick: {} };
@@ -116,7 +118,7 @@ test('Plan: la tabla del plan con sus funciones (+ Materia, chips, orden por fec
   // + Materia: crea una fila nueva.
   await t.getByRole('button', { name: '+ Materia' }).click();
   await expect(cmPage.locator('#modal-law-plan')).toHaveClass(/open/);
-  await cmPage.fill('#lawPlanSubject', 'Delta');
+  await cmPage.selectOption('#lawPlanSubject', 'a4');   // la materia se elige de la carrera (ya no se escribe)
   await llenarFecha(cmPage, 'Junio 2099');
   await cmPage.selectOption('#lawPlanComision', 'A');
   await cmPage.click('#modal-law-plan .btn-primary');
@@ -125,8 +127,8 @@ test('Plan: la tabla del plan con sus funciones (+ Materia, chips, orden por fec
   // Editar y borrar.
   await t.locator('tr', { hasText: 'Delta' }).locator('.icon-btn').nth(0).click();
   await expect(cmPage.locator('#modal-law-plan')).toHaveClass(/open/);
-  await expect(cmPage.locator('#lawPlanSubject')).toHaveValue('Delta');
-  await cmPage.fill('#lawPlanSubject', 'Delta II');
+  await expect(cmPage.locator('#lawPlanSubject')).toHaveValue('a4');
+  await cmPage.selectOption('#lawPlanSubject', 'a5');
   await cmPage.click('#modal-law-plan .btn-primary');
   await expect(t.locator('tr', { hasText: 'Delta II' })).toHaveCount(1);
   await t.locator('tr', { hasText: 'Delta II' }).locator('.icon-btn').nth(1).click();
@@ -218,7 +220,9 @@ test('un final suelto (sin fila en el plan) sigue accesible: aparece en la tabla
   // Editar: se le crea su fila en el plan y se abre el modal de esa fila.
   await suelta.locator('.icon-btn').nth(1).click();
   await expect(cmPage.locator('#modal-law-plan')).toHaveClass(/open/);
-  await expect(cmPage.locator('#lawPlanSubject')).toHaveValue('Materia suelta');
+  // Materia fuera de la carrera: el selector queda vacío con un aviso, y si se guarda sin elegir se conserva el texto.
+  await expect(cmPage.locator('#lawPlanSubject')).toHaveValue('');
+  await expect(cmPage.locator('#lawPlanSubjAviso')).toContainText('Materia suelta');
   await expect(cmPage.locator('#lawPlanTipo')).toHaveValue('Final MC');
   await llenarFecha(cmPage, await cmPage.evaluate(() => _lawTargetDeISO(__mas(30))));
   await cmPage.click('#modal-law-plan .btn-primary');

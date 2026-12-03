@@ -44,7 +44,7 @@ test('editar un final del historial eligiendo la materia del plan guarda subject
   await sembrarFinal(cmPage, { id: 'fh', materia: 'Algo viejo', fecha: '2020-01-01', done: true, doneEl: '2020-01-01' });
   await cmPage.evaluate(() => { Finales.open(); Finales.edit('fh'); });
   const opciones = await cmPage.locator('#fin-e-materia-sel option').evaluateAll((os) => os.map((o) => o.value));
-  expect(opciones).toEqual(['', 's2_4', 's2_8', '__otra']); // s1_1 aprobada: fuera
+  expect(opciones).toEqual(['', 's2_4', 's2_8']); // s1_1 aprobada: fuera; sin "Otra (escribir)"
   // Sin elegir materia no guarda.
   await cmPage.selectOption('#fin-e-materia-sel', '');
   await cmPage.click('#ov-finales-list >> text=Guardar');
@@ -55,15 +55,16 @@ test('editar un final del historial eligiendo la materia del plan guarda subject
   expect(await finalDe(cmPage, 'fh')).toMatchObject({ subjectId: 's2_4', materia: 'Constitución, derechos humanos y garantías', done: true });
 });
 
-test('"Otra (escribir)" deja el texto libre sin subjectId', async ({ cmPage }) => {
+test('ya no hay "Otra (escribir)": un final viejo sin materia de la carrera conserva su texto si no se elige otra', async ({ cmPage }) => {
   await armarPlan(cmPage);
   await sembrarFinal(cmPage, { id: 'fh', materia: 'Algo viejo', fecha: '2020-01-01', done: true, doneEl: '2020-01-01' });
   await cmPage.evaluate(() => { Finales.open(); Finales.edit('fh'); });
-  await cmPage.selectOption('#fin-e-materia-sel', '__otra');
-  await cmPage.fill('#fin-e-materia', 'Materia que no está en el plan');
+  await expect(cmPage.locator('#fin-e-materia-sel')).toHaveValue('');
+  await expect(cmPage.locator('#ov-finales-list input[type=text]')).toHaveCount(0);   // sin casilla de texto libre
+  await cmPage.fill('#fin-e-fecha', '2020-02-02');
   await cmPage.click('#ov-finales-list >> text=Guardar');
   const f = await finalDe(cmPage, 'fh');
-  expect(f.materia).toBe('Materia que no está en el plan');
+  expect(f).toMatchObject({ materia: 'Algo viejo', fecha: '2020-02-02' });
   expect(f.subjectId).toBeNull();
 });
 

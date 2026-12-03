@@ -1722,6 +1722,12 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 .law-fecha-hora .inp { flex:1; min-width:0; }
 .law-fecha-sub { font-size:var(--fs-12-5); color:var(--tt); margin-top:2px; }
 .law-fecha-orig { margin:-4px 0 12px; padding:8px 10px; border-radius:8px; background:rgba(255,255,255,.05); color:var(--ts); }
+/* Materia sin enlazar a la carrera: aviso en la fila del Plan de materias y selector "Elegir materia" */
+.law-aviso { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:4px; font-size:var(--fs-12-5); font-weight:400; color:var(--warn); }
+.law-aviso .btn { padding:2px 8px; }
+.fin-pick-txt { font-size:var(--fs-13); color:var(--ts); margin-bottom:10px; overflow-wrap:break-word; }
+.fin-pick-sug { font-size:var(--fs-12-5); color:var(--accent); margin:-4px 0 10px; }
+#modal-elegir-materia select { max-width:100%; }
 .law-fecha-box input[type="date"], .law-fecha-box input[type="time"], .law-fecha-box input[type="month"] { min-height:44px; }
 .law-lag-banner { display:flex; gap:12px; margin-bottom:16px; }
 .law-lag-stat { flex:1; background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center; }

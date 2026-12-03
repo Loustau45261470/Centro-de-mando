@@ -45,7 +45,7 @@ test('el selector ofrece cada opción de la fila compartida por código y con su
   await editarHistorico(cmPage);
   const ops = await cmPage.locator('#fin-e-materia-sel option').evaluateAll((os) => os.map((o) => [o.value, o.textContent]));
   const valores = ops.map((o) => o[0]);
-  expect(valores).toEqual(['', 's3_9#60-4960', 's3_9#60-4970', 's5_11#60-6120', 's5_11#60-6130', 's5_11#60-6140', '__otra']);
+  expect(valores).toEqual(['', 's3_9#60-4960', 's3_9#60-4970', 's5_11#60-6120', 's5_11#60-6130', 's5_11#60-6140']);
   expect(ops[1][1]).toBe('Oratoria jurídica (seminario electivo I) (60-4960)');
   expect(ops[2][1]).toContain('Teoría de la argumentación jurídica');
   expect(ops[2][1]).toContain('(60-4970)');

@@ -566,7 +566,7 @@ function renderLawPlan(keepSort) {
       <thead><tr><th>Materia</th><th class="law-sort" onclick="cycleLawPlanSort()" title="Ordenar por fecha">Fecha / Modalidad <span class="law-sort-ind${_lawPlanSort ? ' on' : ''}">${_lawPlanSort === 1 ? '▲' : _lawPlanSort === 2 ? '▼' : '↕'}</span></th><th></th></tr></thead>
       <tbody>
         ${plan.map(e => `<tr>
-          <td class="law-plan-name">${e.subject}</td>
+          <td class="law-plan-name">${escHtml(e.subject)}${F && F.avisoFila ? F.avisoFila(e) : ''}</td>
           <td>${_lawFechaCell(e)}</td>
           <td style="padding:4px 8px;white-space:nowrap">
             <div style="display:flex;gap:2px;justify-content:flex-end">
@@ -577,7 +577,7 @@ function renderLawPlan(keepSort) {
           </td>
         </tr>`).join('')}
         ${(F && F.sueltos ? F.sueltos() : []).map(f => `<tr class="law-suelto">
-          <td class="law-plan-name">${escHtml(f.materia)}</td>
+          <td class="law-plan-name">${escHtml(f.materia)}${F && F.avisoSuelto ? F.avisoSuelto(f) : ''}</td>
           <td><div class="law-tags">${_lawTargetTag(_lawTargetDeISO(f.fecha))}<span class="law-tag law-tag-mini">${escHtml(f.tipo)}</span></div></td>
           <td style="padding:4px 8px;white-space:nowrap">
             <div style="display:flex;gap:2px;justify-content:flex-end">
@@ -635,10 +635,23 @@ function _lawPlanFillFecha(e) {
   lawPlanFechaTipoChanged();
 }
 
+// La materia se ELIGE de las de la carrera (sin texto libre); la fila guarda subjectId + el nombre de la carrera.
+// Fila vieja cuya materia no se reconoce: el selector queda vacío con un aviso, y si se guarda sin elegir se conserva el texto.
+let _lawPlanSubjLegacy = '';
+function _lawPlanFillSubject(e) {
+  const F = window.Finales, sel = document.getElementById('lawPlanSubject'), av = document.getElementById('lawPlanSubjAviso');
+  const sid = e && F ? F.filaSid(e) : null;
+  _lawPlanSubjLegacy = e && !sid ? (e.subject || '') : '';
+  sel.innerHTML = F ? F.opcionesMateria(sid) : '<option value="">Elegí la materia…</option>';
+  sel.value = sid || '';
+  av.hidden = !_lawPlanSubjLegacy;
+  av.textContent = _lawPlanSubjLegacy ? 'Esta fila dice «' + _lawPlanSubjLegacy + '», que no es una materia de tu carrera. Elegí la que corresponde; si la dejás así, se conserva.' : '';
+}
+
 function openAddLawPlan() {
   document.getElementById('lawPlanModalTitle').textContent = 'Nueva Materia';
   document.getElementById('lawPlanId').value      = '';
-  document.getElementById('lawPlanSubject').value = '';
+  _lawPlanFillSubject(null);
   _lawPlanFillFecha(null);
   _lawPlanFillExtra(null);
   openModal('modal-law-plan');
@@ -649,7 +662,7 @@ function openEditLawPlan(id) {
   if (!e) return;
   document.getElementById('lawPlanModalTitle').textContent = 'Editar Materia';
   document.getElementById('lawPlanId').value      = id;
-  document.getElementById('lawPlanSubject').value = e.subject;
+  _lawPlanFillSubject(e);
   _lawPlanFillFecha(e);
   _lawPlanFillExtra(e);
   openModal('modal-law-plan');
@@ -677,10 +690,11 @@ function _lawPlanLeerFecha() {
 
 function saveLawPlanEntry() {
   const id      = document.getElementById('lawPlanId').value;
-  const subject = document.getElementById('lawPlanSubject').value.trim();
+  const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(document.getElementById('lawPlanSubject').value) : null;
   const comision = document.getElementById('lawPlanComision').value;
   const tipo     = document.getElementById('lawPlanTipo').value;
-  if (!subject) { showToast('Escribe el nombre'); return; }
+  const subject = mat ? mat.name : (id ? _lawPlanSubjLegacy : '');   // fila vieja sin materia de la carrera: se conserva su texto
+  if (!subject) { showToast('Elegí la materia'); return; }
   const campos = _lawPlanLeerFecha();
   if (!campos) return;
   const target = campos.conservar ? null : _lawTargetDeCampos(campos);   // null = no tocar la fecha (texto viejo sin interpretar)
@@ -690,9 +704,10 @@ function saveLawPlanEntry() {
     if (fila) {
       fechaNueva = target !== null && fila.target !== target;
       fila.subject = subject;
+      if (mat) fila.subjectId = mat.id;
     }
   } else {
-    fila = { id: uid(), subject, target: 'Sin fecha' };
+    fila = { id: uid(), subject, subjectId: mat.id, target: 'Sin fecha' };
     S.lawPlan.push(fila);
   }
   if (fila && target !== null) {

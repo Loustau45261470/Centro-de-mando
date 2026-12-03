@@ -57,7 +57,7 @@ test('el modal del plan ofrece Comisión (A, B, C, Unificada) y los tipos de exa
   expect(tipos).toEqual(['', ...(await cmPage.evaluate(() => Finales.TIPOS))]);
   expect(tipos).toContain('Final MC');
 
-  await cmPage.fill('#lawPlanSubject', 'Gamma');
+  await cmPage.selectOption('#lawPlanSubject', 'a3');   // Gamma: la materia se elige de la carrera
   await llenarFecha(cmPage, 'Junio 2099');
   await cmPage.selectOption('#lawPlanComision', 'B');
   await cmPage.selectOption('#lawPlanTipo', 'Final MC');

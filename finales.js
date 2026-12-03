@@ -6,7 +6,7 @@
 // como "Materia · días restantes" ordenado por urgencia. Vencidos se marcan; el check "done" los pasa a historial.
 // La materia se elige del plan de carrera (S.lawProgress, no aprobadas) y se guarda
 // con `subjectId`; al aprobar el final se pide la nota y se marca la materia en la
-// carrera. "Otra (escribir)" deja el texto libre de siempre.
+// carrera. No hay texto libre: un dato viejo sin materia de la carrera se enlaza con "Elegir materia" (el usuario confirma).
 // Plan de estudio por final (f.plan): bloques en el planner hasta el día antes, progreso con el Pomodoro y "Reacomodar".
 // Plan de Materias (S.lawPlan, abogacia.js) ↔ Finales: una fila con día+mes+año crea su final (f.lawPlanId = fila.id) y las
 // fechas/tipo se reflejan en ambos sentidos; ver "Plan de Materias" más abajo.
@@ -27,7 +27,6 @@ const Finales = (() => {
   let _notaId = null;   // id del final que espera la nota en el modal
 
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ').trim();
-  const OTRA = '__otra';
 
   // Materias del plan de carrera (todas, con `done`); [] si el plan no está disponible.
   const plan = () => (window.Correlativas && Correlativas.materiasDelPlan) ? Correlativas.materiasDelPlan(false) : [];
@@ -37,11 +36,133 @@ const Finales = (() => {
   function subjectIdDe(f) {
     if (!f) return null;
     const mats = plan();
+    // Final vinculado a una fila del Plan de materias: manda la materia elegida en la fila.
+    const fila = f.lawPlanId ? filaDe(f) : null;
+    if (fila && fila.subjectId && mats.some(m => m.id === fila.subjectId)) return fila.subjectId;
     if (f.subjectId && mats.some(m => m.id === f.subjectId)) return f.subjectId;
     const n = norm(f.materia);
     if (!n) return null;
     const m = mats.find(x => norm(x.name) === n);
     return m ? m.id : null;
+  }
+
+  // Materia de la carrera de una fila del plan: por su subjectId, o (filas viejas) por nombre exacto. null si no se reconoce.
+  function filaSid(r) {
+    if (!r) return null;
+    if (r.subjectId && plan().some(m => m.id === r.subjectId)) return r.subjectId;
+    return subjectIdDe({ materia: r.subject });
+  }
+  const materiaDe = sid => plan().find(m => m.id === sid) || null;
+
+  // ══════════ Elegir materia (enlazar datos viejos / selector del plan) ══════════
+  // <option> de las materias no aprobadas, con "Próximos exámenes" arriba y el resto por año (igual que el Pomodoro).
+  // `sid` = materia actual (se mantiene aunque ya esté aprobada). Sin texto libre.
+  function opcionesMateria(sid) {
+    const mats = plan().filter(m => !m.done || m.id === sid);
+    const { proximos, resto } = Correlativas.agruparPorFecha(mats, false);
+    const grupos = [];
+    resto.forEach(m => {
+      let g = grupos.find(x => x.anio === m.anio);
+      if (!g) { g = { anio: m.anio, label: m.yearLabel, items: [] }; grupos.push(g); }
+      g.items.push(m);
+    });
+    const op = (m, suf) => `<option value="${esc(m.id)}" ${m.id === sid ? 'selected' : ''}>${esc(suf ? m.name + ' · ' + suf : m.name)}</option>`;
+    const top = proximos.length ? `<optgroup label="Próximos exámenes">${proximos.map(p => op(p.m, p.texto)).join('')}</optgroup>` : '';
+    return `<option value="" ${sid ? '' : 'selected'}>Elegí la materia…</option>` + top
+      + grupos.map(g => `<optgroup label="${esc(g.label)}">${g.items.map(m => op(m)).join('')}</optgroup>`).join('');
+  }
+
+  // Sugerencia: la materia no aprobada de la carrera con más palabras en común con alguno de los `textos` ('' si ninguna se parece).
+  const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en', 'a', 'al', 'o', 'u', 'para', 'por', 'con']);
+  const palabras = s => norm(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w && !PALABRAS_VACIAS.has(w)).map(w => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+  function sugerir(textos) {
+    let mejor = '', mejorP = 0.4;
+    plan().filter(m => !m.done).forEach(m => {
+      const pm = palabras(m.name);
+      textos.forEach(t => {
+        const pt = palabras(t);
+        const comunes = pm.filter(w => pt.includes(w));
+        if (!comunes.some(w => w !== 'derecho')) return;   // solo "derecho" en común no alcanza
+        const dice = 2 * comunes.length / (pm.length + pt.length);
+        if (dice > mejorP) { mejorP = dice; mejor = m.id; }
+      });
+    });
+    return mejor;
+  }
+
+  // Aviso en la fila del plan (rowId) o en un final suelto (finalId) cuando no está enlazado a una materia de la carrera.
+  function avisoHtml(finalId, rowId) {
+    const arg = finalId ? `'${finalId}'` : `null,'${rowId}'`;
+    return `<div class="law-aviso"><span>No está enlazada a una materia de tu carrera.</span> <button class="btn btn-ghost btn-sm" onclick="Finales.elegirMateria(${arg})">Elegir materia</button></div>`;
+  }
+  function avisoFila(r) {
+    if (estadoFila(r.id)) return '';   // final ya rendido
+    const fa = activoDeFila(r.id);
+    return (!filaSid(r) || (fa && !subjectIdDe(fa))) ? avisoHtml(null, r.id) : '';
+  }
+  const avisoSuelto = f => (subjectIdDe(f) ? '' : avisoHtml(f.id));
+
+  let _pick = null;   // { finalId, rowId } del selector abierto
+  function elegirMateria(finalId, rowId) {
+    const f = finalId ? ensureF().find(x => x.id === finalId) : activoDeFila(rowId);
+    const r = rowId ? filasPlan().find(x => x.id === rowId) : filaDe(f);
+    if (!f && !r) return;
+    const textos = [f && f.materia, r && r.subject].filter(Boolean);
+    const sug = sugerir(textos), m = sug && materiaDe(sug);
+    _pick = { finalId: f ? f.id : null, rowId: r ? r.id : null };
+    let ov = document.getElementById('modal-elegir-materia');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'modal-elegir-materia';
+      ov.addEventListener('click', e => { if (e.target === ov) pickCerrar(); });
+      document.body.appendChild(ov);
+    }
+    ov.innerHTML = `<div class="modal">
+      <div class="modal-handle"></div>
+      <div class="modal-title">Elegir materia</div>
+      <div class="fin-pick-txt">En tu plan figura «${esc(textos[0] || '')}», que no es una materia de tu carrera. Elegí a cuál corresponde para que cuente el estudio del Pomodoro.</div>
+      <div class="field"><label for="fin-pick-sel">Materia de la carrera</label><select class="inp" id="fin-pick-sel">${opcionesMateria(sug)}</select></div>
+      ${m ? `<div class="fin-pick-sug">Sugerida: ${esc(m.name)}. Confirmala o elegí otra.</div>` : ''}
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="Finales.pickCerrar()">Cancelar</button>
+        <button class="btn btn-primary" id="fin-pick-ok" onclick="Finales.pickConfirmar()">Enlazar</button>
+      </div>
+    </div>`;
+    ov.classList.add('open');
+  }
+  function pickCerrar() { document.getElementById('modal-elegir-materia')?.classList.remove('open'); _pick = null; }
+  function pickConfirmar() {
+    const sid = document.getElementById('fin-pick-sel')?.value || '';
+    if (!sid) { notify('Elegí la materia'); return; }
+    const p = _pick; pickCerrar();
+    if (p) enlazar(p.finalId, p.rowId, sid);
+  }
+  // Enlaza la fila y/o el final activo a la materia `sid` de la carrera (nombre + subjectId). No toca el Pomodoro ni sus sesiones:
+  // el progreso del plan cuenta las que ya tenían ese subjectId.
+  function enlazar(finalId, rowId, sid) {
+    const m = materiaDe(sid); if (!m) return false;
+    const f = finalId ? ensureF().find(x => x.id === finalId) : null;
+    const r = rowId ? filasPlan().find(x => x.id === rowId) : null;
+    if (!f && !r) return false;
+    if (f) cambiarMateriaFinal(f, m);
+    if (r) { r.subject = m.name; r.subjectId = m.id; }
+    saveState();
+    notify('🔗 Enlazada con ' + m.name);
+    refresh(); refrescarPlanner();
+    return true;
+  }
+  // Pasa un final a la materia `m` de la carrera conservando plan de estudio, fecha y demás; los bloques del planner cambian de texto.
+  function cambiarMateriaFinal(f, m) {
+    bloquesDe(f).forEach(b => { if (b.task.text === 'Estudiar ' + f.materia) b.task.text = 'Estudiar ' + m.name; });
+    if (f.subjectId !== m.id) delete f.codigo;
+    f.materia = m.name; f.subjectId = m.id;
+  }
+  // La fila guardada manda: su materia elegida pasa al final vinculado activo (true si cambió algo).
+  function propagarMateria(r, f) {
+    const m = r.subjectId && materiaDe(r.subjectId);
+    if (!m || f.subjectId === m.id) return false;
+    cambiarMateriaFinal(f, m);
+    return true;
   }
 
   function ensureF() {
@@ -117,7 +238,7 @@ const Finales = (() => {
     if (!p) return `<div class="fin-item-plan"><button class="btn btn-ghost btn-sm" onclick="Finales.planAbrir('${f.id}')">Armar plan de estudio</button></div>`;
     const pr = progreso(f);
     let estado;
-    if (!pr.sid) estado = `<span class="fin-plan-aviso">Registrá el estudio con el Pomodoro eligiendo la materia</span>`;
+    if (!pr.sid) estado = `<span class="fin-plan-aviso">Este final no está enlazado a una materia de tu carrera</span> <button class="btn btn-ghost btn-sm" onclick="Finales.elegirMateria('${f.id}')">Elegir materia</button>`;
     else if (pr.atraso > 0.5) estado = `<span class="fin-plan-atraso">Vas ${fmtHoras(pr.atraso)} h atrasado</span> · <button class="btn btn-ghost btn-sm" onclick="Finales.reacomodar('${f.id}')">Reacomodar</button>`;
     else estado = `<span class="fin-plan-ok">Vas al día · ${fmtHoras(pr.est)} de ${fmtHoras(p.totalHoras)} h</span>`;
     const falta = p.faltan > 0 ? `<div class="fin-plan-atraso">No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana</div>` : '';
@@ -244,7 +365,8 @@ const Finales = (() => {
     let fila = filaDe(f);
     if (!fila) {
       const c = { fechaTipo: 'exacta', fecha: f.fecha };   // campos de fecha del plan (abogacia.js); target se deriva
-      fila = { id: uid(), subject: f.materia, ...c, target: typeof _lawTargetDeCampos === 'function' ? _lawTargetDeCampos(c) : 'Sin fecha' };
+      const sid = subjectIdDe(f), mat = sid && materiaDe(sid);
+      fila = { id: uid(), subject: mat ? mat.name : f.materia, ...(mat ? { subjectId: sid } : {}), ...c, target: typeof _lawTargetDeCampos === 'function' ? _lawTargetDeCampos(c) : 'Sin fecha' };
       if (TIPOS.includes(f.tipo)) fila.tipo = f.tipo;
       filasPlan().push(fila);
       f.lawPlanId = fila.id;
@@ -270,9 +392,12 @@ const Finales = (() => {
   // `fechaNueva` = además cambió su fecha (adopta un final suelto de la misma materia aunque tenga otra fecha).
   // Devuelve true si tocó algo (el que llama guarda).
   function sincronizarFila(r, guardado, fechaNueva) {
-    const iso = typeof _lawTargetISO === 'function' ? _lawTargetISO(r.target) : null;
-    if (!iso) return false;   // sin día, mes y año no se crea nada (y un final ya vinculado se deja como está)
     const arr = ensureF();
+    const vinc = arr.find(x => x.lawPlanId === r.id);
+    // Cambiar la materia de la fila vinculada cambia la materia del final (aunque la fila no tenga fecha completa).
+    const cambioMateria = !!(vinc && guardado && !vinc.done && propagarMateria(r, vinc));
+    const iso = typeof _lawTargetISO === 'function' ? _lawTargetISO(r.target) : null;
+    if (!iso) return cambioMateria;   // sin día, mes y año no se crea nada (y un final ya vinculado se deja como está)
     const mover = (f) => {
       const movio = f.fecha !== iso;
       if (!movio && (!r.tipo || f.tipo === r.tipo)) return false;
@@ -280,10 +405,9 @@ const Finales = (() => {
       if (movio && f.plan) reacomodar(f.id);
       return true;
     };
-    const vinc = arr.find(x => x.lawPlanId === r.id);
-    if (vinc) return guardado && !vinc.done ? mover(vinc) : false;
+    if (vinc) { const movio = guardado && !vinc.done ? mover(vinc) : false; return movio || cambioMateria; }
     if (r.finalOff) return false;
-    const sid = subjectIdDe({ materia: r.subject });
+    const sid = filaSid(r);
     const mat = sid && plan().find(x => x.id === sid);
     if (mat && mat.done) return false;   // materia ya aprobada en la carrera
     const suelto = arr.find(x => !x.done && !x.lawPlanId && mismaMateria(x, r, sid));
@@ -428,7 +552,6 @@ const Finales = (() => {
   function selectorMateria(pre, sid, texto, inp, cod) {
     const mats = plan().filter(m => !m.done || m.id === sid);
     if (!mats.length) return `<input id="${pre}-materia" value="${esc(texto)}" placeholder="Materia" style="${inp};flex:1;min-width:140px">`;
-    const otra = !sid && !!texto;
     // Arriba "Próximos exámenes" (por fecha); abajo el resto por año, sin repetir lo de arriba.
     const { proximos, resto } = Correlativas.agruparPorFecha(mats, true);
     const grupos = [];
@@ -440,10 +563,10 @@ const Finales = (() => {
     const fuera = id => proximos.filter(p => p.m.id === id && p.cod).map(p => p.cod);
     const top = proximos.length ? `<optgroup label="Próximos exámenes">${proximos.map(p => opcionesHtml(p.m, sid, cod, { solo: p.cod, suf: p.texto })).join('')}</optgroup>` : '';
     const opts = top + grupos.map(g => `<optgroup label="${esc(g.label)}">${g.items.map(m => opcionesHtml(m, sid, cod, { fuera: fuera(m.id) })).join('')}</optgroup>`).join('');
-    return `<select id="${pre}-materia-sel" onchange="Finales.onSelMateria('${pre}')" aria-label="Materia" style="${inp};flex:1;min-width:140px;max-width:100%">
-        <option value="" ${!sid && !otra ? 'selected' : ''}>Elegí la materia…</option>${opts}<option value="${OTRA}" ${otra ? 'selected' : ''}>Otra (escribir)</option>
+    return `<select id="${pre}-materia-sel" aria-label="Materia" style="${inp};flex:1;min-width:140px;max-width:100%">
+        <option value="" ${sid ? '' : 'selected'}>Elegí la materia…</option>${opts}
       </select>
-      <input id="${pre}-materia" value="${esc(texto)}" placeholder="Nombre de la materia" style="${inp};flex:1;min-width:140px;${otra ? '' : 'display:none'}">`;
+      <input type="hidden" id="${pre}-materia" value="${esc(texto)}">`;   // texto viejo que no es de la carrera: se conserva si no se elige otra
   }
   // <option> de una materia del plan. Fila compartida (seminarios): una opción por código, con su nombre
   // (value = "idFila#código"). Final viejo de fila compartida sin código: se conserva la genérica hasta que elija.
@@ -458,17 +581,11 @@ const Finales = (() => {
     const lista = ops.filter(o => op.solo ? o.code === op.solo : !(op.fuera || []).includes(o.code));
     return generica + lista.map(o => `<option value="${esc(m.id)}#${esc(o.code)}" ${m.id === sid && o.code === cod ? 'selected' : ''}>${esc(o.nombre + ' (' + o.code + ')' + suf)}</option>`).join('');
   }
-  function onSelMateria(pre) {
-    const sel = document.getElementById(pre + '-materia-sel'), txt = document.getElementById(pre + '-materia');
-    if (!sel || !txt) return;
-    txt.style.display = sel.value === OTRA ? '' : 'none';
-    if (sel.value === OTRA) txt.focus();
-  }
   // Lee el selector: { materia, subjectId, codigo? } o null si falta elegir (ya avisó).
   function leerMateria(pre) {
     const sel = document.getElementById(pre + '-materia-sel');
     const texto = (document.getElementById(pre + '-materia')?.value || '').trim();
-    if (sel && sel.value && sel.value !== OTRA) {
+    if (sel && sel.value) {
       const [sid, codigo] = sel.value.split('#');
       const m = plan().find(x => x.id === sid);
       if (m && codigo) {
@@ -477,8 +594,8 @@ const Finales = (() => {
       }
       if (m) return { materia: m.name, subjectId: m.id };
     }
-    if (sel && !sel.value) { notify('Elegí la materia'); return null; }
-    if (!texto) { notify(pre === 'fin' ? 'Escribí el nombre de la materia' : 'La materia no puede quedar vacía'); return null; }
+    // Sin elegir: un final viejo conserva su texto (no se pierde); lo nuevo tiene que elegir.
+    if (!texto) { notify(sel ? 'Elegí la materia' : 'Escribí el nombre de la materia'); return null; }
     return { materia: texto, subjectId: subjectIdDe({ materia: texto }) };
   }
 
@@ -556,6 +673,9 @@ const Finales = (() => {
         Object.assign(fila, c, { target: _lawTargetDeCampos(c) });
       }
       fila.tipo = f.tipo;
+      // La materia elegida también es la de la fila (subjectIdDe da prioridad a la fila vinculada).
+      const mat = m.subjectId && materiaDe(m.subjectId);
+      if (mat) { fila.subject = mat.name; fila.subjectId = mat.id; }
     }
     saveState(); _editId = null;
     if (movio && f.plan && !f.done) reacomodar(f.id);
@@ -699,7 +819,7 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, onSelMateria, subjectIdDe, notaGuardar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, pickCerrar, pickConfirmar, enlazar, notaGuardar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;
 window.openFinalesOverlay = Finales.open;

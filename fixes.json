@@ -792,6 +792,13 @@
       "desc": "En PC no se pedia el permiso de notificaciones (boton en card oculta; el aviso solo cubria iOS/denied). Aviso con boton Activar con permiso default, boton/estado en la card Vencimientos (remEstadoNotif).",
       "file": "recordatorios.js",
       "marker": "function remEstadoNotif("
+    },
+    {
+      "id": "finales-vinculo-materia-carrera",
+      "fecha": "2026-12-03",
+      "desc": "La materia de una fila del Plan de materias se escribia a mano: al renombrarla el final vinculado quedaba con otra materia y subjectId null (el plan de estudio no contaba las horas del Pomodoro). Ahora se elige de la carrera (subjectId en la fila), cambiarla actualiza el final vinculado (propagarMateria) y los datos viejos se enlazan con 'Elegir materia' confirmando el usuario.",
+      "file": "finales.js",
+      "marker": "function propagarMateria("
     }
   ]
 }
