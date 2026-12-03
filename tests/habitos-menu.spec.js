@@ -2,6 +2,7 @@
 // (en vez de ciclar con varios toques). Hábito sembrado de Salud (habit-entrenamientos).
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { esperarEstable } = require('./support/estable');
 
 const HID = 'habit-entrenamientos';
 const estado = (page) =>
@@ -18,7 +19,9 @@ async function celdaHoy(page, st) {
     if (s) h.days[ds] = s; else delete h.days[ds];
     renderHabitCal('salud');
   }, [HID, st]);
-  return page.locator('#habit-cal-salud .study-cal-day.today-cell .study-cal-dot');
+  const celda = page.locator('#habit-cal-salud .study-cal-day.today-cell .study-cal-dot');
+  await esperarEstable(celda.locator('xpath=ancestor::*[contains(@class,"study-cal-day")][1]'));
+  return celda;
 }
 
 // Celda de un día anterior (hoy - 1) dejada sin marca.
@@ -30,10 +33,12 @@ async function celdaAyer(page) {
     delete h.days[d.toLocaleDateString('sv')];
     renderHabitCal('salud');
   }, HID);
-  return page
+  const ayer = page
     .locator('#habit-cal-salud .study-cal-day.today-cell')
     .locator('xpath=preceding-sibling::div[1]')
     .locator('.study-cal-dot');
+  await esperarEstable(ayer.locator('xpath=ancestor::*[contains(@class,"study-cal-day")][1]'));
+  return ayer;
 }
 
 const menu = (page) => page.locator('.hdm-menu');
@@ -63,6 +68,7 @@ test('elegir cada opción aplica el estado y cierra; Borrar lo quita', async ({ 
   }
   // con marca: aparece Borrar y la opción actual queda marcada
   const c = cmPage.locator('#habit-cal-salud .study-cal-day.today-cell .study-cal-dot');
+  await esperarEstable(c.locator('xpath=ancestor::*[contains(@class,"study-cal-day")][1]'));
   await c.click({ force: true }); // el punto "hecho" pulsa (animación)
   await expect(menu(cmPage).locator('[data-st="done"]')).toHaveClass(/is-current/);
   await menu(cmPage).locator('.hdm-clear').click();
