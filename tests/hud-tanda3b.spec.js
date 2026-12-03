@@ -119,11 +119,11 @@ test.describe('E6 plato de comidas', () => {
       const sec = getComputedStyle(probe).color; probe.remove();
       const cs = (sel) => getComputedStyle(document.querySelector(sel));
       const s = cs('#comPlato .com-plato-p.s[data-i="0"]'), n = cs('#comPlato .com-plato-p.n[data-i="0"]');
-      return { sec, sStroke: s.stroke, nStroke: n.stroke, sOp: Number(s.opacity), nOp: Number(n.opacity) };
+      return { sec, sStroke: s.stroke, nStroke: n.stroke, sW: parseFloat(s.strokeWidth), nW: parseFloat(n.strokeWidth) };
     });
     expect(est.sStroke).toBe(est.sec);
     expect(est.nStroke).toBe(est.sec);                 // mismo color de la sección…
-    expect(est.sOp).toBeGreaterThan(est.nOp + 0.3);   // …con otra intensidad para la no sana
+    expect(est.nW * 2.5).toBeLessThan(est.sW);         // …pero la no sana es una línea fina y la sana una banda gruesa (se distingue de un vistazo)
     const pintados = await p.evaluate(() => [...document.querySelectorAll('#comPlato .com-plato-p')].filter((e) => { const d = e.style.strokeDasharray.split(/[ ,]+/).map(Number); return d[2] > 0; }).length);
     expect(pintados).toBe(3);                          // desayuno sana + desayuno no sana + almuerzo sana
     await p.screenshot(SHOT('e6-' + (await p.evaluate(() => innerWidth))));

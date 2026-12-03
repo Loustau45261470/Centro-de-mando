@@ -7888,16 +7888,17 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .com-plato-in { fill: rgba(100,150,210,.05); stroke: rgba(100,155,220,.2); stroke-width: 1; }
 .com-plato-p { fill: none; stroke: var(--pl); stroke-width: 11; stroke-linecap: butt; transition: stroke-dasharray .7s cubic-bezier(.3,.7,.2,1); }
 .com-plato-p.s { filter: drop-shadow(0 0 4px var(--pl)); }
-.com-plato-p.n { opacity: .36; }
-.com-plato-p.u { opacity: .16; }
+.com-plato-p.n { stroke-width: 3.5; }   /* no sana: línea fina del mismo rojo; sana es la banda gruesa que brilla */
+.com-plato-p.u { stroke-width: 3.5; opacity: .3; }
 .com-plato-ct { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .com-plato-ct b { font: 700 22px/1 var(--mono); color: var(--tp); text-shadow: 0 0 14px var(--pl); }
 .com-plato-ct span { font: 600 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ts); margin-top: 4px; }
 .com-plato-leg { display: grid; gap: 6px; font-size: var(--fs-13); color: var(--ts); }
 .com-plato-leg span { display: flex; align-items: center; gap: 8px; }
 .com-plato-leg i { width: 16px; height: 8px; border-radius: 2px; background: var(--pl); flex: none; }
-.com-plato-leg i.n { opacity: .36; }
-.com-plato-leg i.u { opacity: .16; }
+.com-plato-leg i { box-shadow: 0 0 6px var(--pl); }
+.com-plato-leg i.n, .com-plato-leg i.u { height: 3px; box-shadow: none; }
+.com-plato-leg i.u { opacity: .3; }
 @media (prefers-reduced-motion: reduce) { .com-plato-p { transition: none; } }
 
 /* E8 */
