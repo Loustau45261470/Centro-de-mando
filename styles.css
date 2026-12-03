@@ -8337,3 +8337,5 @@ textarea.cd-in { resize: vertical; min-height: 96px; }
 }
 .pomo-chip.on { color: #EDF4FF; background: rgba(107,142,255,.22); border-color: rgba(107,142,255,.6); }
 .pomo-form-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+/* Los bloques del anillo son cajas de 216px rotadas: sus esquinas tapaban la parte de arriba de «Reiniciar» y se comían el clic. */
+.pomo-segs, .pomo-blk { pointer-events: none; }

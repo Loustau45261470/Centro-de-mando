@@ -20,8 +20,9 @@ async function armar(page) {
     S.sgc.finales = [];
     S.pomodoroHistory = [];
     S.pomodoroRun = null;
-    const h = S.habitTrackers.conocimiento.find((x) => x.id === 'habit-estudio');
-    if (h) h.days = {};
+    let h = S.habitTrackers.conocimiento.find((x) => x.id === 'habit-estudio');
+    if (!h) { h = { id: 'habit-estudio', name: 'Calendario de estudio', days: {} }; S.habitTrackers.conocimiento.push(h); }
+    h.days = {};
     saveState();
   });
 }
@@ -145,6 +146,35 @@ test.describe('B — la pausa no cuenta', () => {
     await cmPage.clock.fastForward('02:00');
     await cmPage.click('#ov-pomodoro button:has-text("Finalizar sesión")');
     expect((await cmPage.evaluate(() => S.pomodoroHistory))[0]).toMatchObject({ minutes: 7, full: false });
+  });
+});
+
+test.describe('B — pausa abierta más de 6 horas', () => {
+  test('se cierra sola y guarda solo los minutos estudiados, nunca el tiempo en pausa', async ({ cmPage }) => {
+    await armar(cmPage);
+    const ahora = await cmPage.evaluate(() => Date.now());
+    // estudió 5 min (restan 20:00) y dejó la pausa abierta hace 7 h
+    const run = runGuardado({ faseInicio: ahora - 7 * 60 * MIN - 5 * MIN, faseFin: ahora + 20 * MIN, pausadoRestante: 20 * 60, pausadoEn: ahora - 7 * 60 * MIN });
+    const r = await cmPage.evaluate((r0) => {
+      S.pomodoroRun = JSON.parse(JSON.stringify(r0)); Pomodoro.recuperar();
+      return { h: S.pomodoroHistory, run: S.pomodoroRun, dia: foHoyCierre(r0.faseInicio) };
+    }, run);
+    expect(r.h).toHaveLength(1);
+    expect(r.h[0]).toMatchObject({ id: 'pm-rA-1', minutes: 5, full: false, subjectId: 's2_4', date: r.dia });
+    expect(r.run).toBeNull();
+    expect((await habito(cmPage))[r.dia]).toBe('partial');
+  });
+
+  test('una pausa de menos de 6 horas queda en pausa, sin guardar nada', async ({ cmPage }) => {
+    await armar(cmPage);
+    const ahora = await cmPage.evaluate(() => Date.now());
+    const run = runGuardado({ faseInicio: ahora - 2 * 60 * MIN, faseFin: ahora + 20 * MIN, pausadoRestante: 20 * 60, pausadoEn: ahora - 2 * 60 * MIN });
+    const r = await cmPage.evaluate((r0) => {
+      S.pomodoroRun = JSON.parse(JSON.stringify(r0)); Pomodoro.recuperar();
+      return { n: S.pomodoroHistory.length, run: S.pomodoroRun };
+    }, run);
+    expect(r.n).toBe(0);
+    expect(r.run).toMatchObject({ id: 'rA', pausadoRestante: 20 * 60 });
   });
 });
 

@@ -135,8 +135,8 @@ test.describe('avisos con la app abierta', () => {
       Pomodoro.start();
     });
     await expect.poll(() => cmPage.evaluate(() => window.__fetches.length)).toBe(1);
-    // Vence la fase de estudio en vivo.
-    await cmPage.evaluate(() => { const real = Date.now; Date.now = () => real.call(Date) + 3 * 3600000; });
+    // Vence la fase de estudio en vivo (26 min: justo termina el bloque de 25 y empieza el descanso; un salto de horas ahora cierra todo el Pomodoro).
+    await cmPage.evaluate(() => { const real = Date.now; Date.now = () => real.call(Date) + 26 * 60000; });
     await expect.poll(() => cmPage.evaluate(() => window.__fetches.filter(f => f.u.includes('/schedule/')).length), { timeout: 8000 }).toBe(2);
     const f1 = await cmPage.evaluate(() => ({ f: window.__fetches, id: _pushDeviceId() }));
     expect(f1.f.some(f => f.u.includes('/cancel/'))).toBe(false);                                  // no se canceló nada al vencer
