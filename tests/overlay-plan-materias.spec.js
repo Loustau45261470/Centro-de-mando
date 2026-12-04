@@ -233,11 +233,14 @@ test('un final suelto (sin fila en el plan) sigue accesible: aparece en la tabla
 
   // ✓ y borrar sobre otro suelto.
   await cmPage.evaluate(() => { S.sgc.finales.push({ id: 'fs2', materia: 'Otra suelta', subjectId: null, fecha: __mas(5), tipo: 'Final Escrito', done: false, doneEl: null }); saveState(); Finales.open('plan'); });
-  await t.locator('tr.law-suelto', { hasText: 'Otra suelta' }).locator('.law-rendida').click();   // materia fuera de la carrera: va directo al historial
+  await t.locator('tr.law-suelto', { hasText: 'Otra suelta' }).locator('.law-rendida').click();   // materia fuera de la carrera: el modal pide la nota; sin nota va al historial
+  await cmPage.click('#modal-final-nota .btn-ghost >> text=Sin cargar nota');
   await expect(t.locator('tr.law-suelto')).toHaveCount(0);
   expect((await finalDe(cmPage, 'fs2')).done).toBe(true);
   await cmPage.evaluate(() => { S.sgc.finales.push({ id: 'fs3', materia: 'Tercera suelta', subjectId: null, fecha: __mas(6), tipo: 'Final Escrito', done: false, doneEl: null }); saveState(); Finales.open('plan'); });
   await t.locator('tr.law-suelto', { hasText: 'Tercera suelta' }).locator('.icon-btn').nth(2).click();
+  expect(await finalDe(cmPage, 'fs3')).not.toBeNull();   // borrar pide confirmación antes de borrar
+  await cmPage.click('#fin-borrar-ok');
   expect(await finalDe(cmPage, 'fs3')).toBeNull();
   expect(consoleErrors).toEqual([]);
 });

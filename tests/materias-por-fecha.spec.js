@@ -110,7 +110,7 @@ test('Pomodoro: mismo orden y grupos, la fila compartida sube entera y no se rep
   expect(consoleErrors).toEqual([]);
 });
 
-test('sin finales manda el Plan de Materias; con final vencido la materia queda abajo aunque el plan tenga fecha futura', async ({ cmPage, consoleErrors }) => {
+test('sin finales manda el Plan de Materias; un final suelto vencido sin cerrar ya no bloquea: la fila con fecha futura crea el suyo y ese manda', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
   await cmPage.evaluate(() => {
     const d = new Date(getActiveDate() + 'T12:00:00'); d.setDate(d.getDate() - 3);
@@ -119,8 +119,8 @@ test('sin finales manda el Plan de Materias; con final vencido la materia queda 
   });
   await editarHistorico(cmPage);
   const vals = await cmPage.locator('#fin-e-materia-sel option').evaluateAll((os) => os.map((o) => o.value));
-  // Delta tiene final vencido (+lawPlan futuro): el final manda → abajo. Epsilon ahora sale del lawPlan (+10).
-  expect(vals).toEqual(['', 'b2', 'a2', 'a3', 'b1', 'b3', 'b4', 's3_9#60-4960', 's3_9#60-4970']);   // sin "Otra (escribir)"
+  // Delta tiene un suelto vencido sin cerrar (el viejo bloqueaba a su fila) + lawPlan futuro: la fila crea su final (+20) y ese manda → sube.
+  expect(vals).toEqual(['', 'b2', 'b1', 'a2', 'a3', 'b3', 'b4', 's3_9#60-4960', 's3_9#60-4970']);   // sin "Otra (escribir)"
   expect(consoleErrors).toEqual([]);
 });
 

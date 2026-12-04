@@ -820,6 +820,20 @@
       "desc": "Un Pomodoro guardado a medias o dañado (sin faseFin, fase inválida, study 0) dejaba el temporizador en NaN:NaN o en bucle. recuperar() valida el run con runValido(): si no sirve, lo descarta y avisa que se cargue con «+ Cargar estudio».",
       "file": "pomodoro.js",
       "marker": "function runValido("
+    },
+    {
+      "id": "finales-fila-cerrada-no-bloquea",
+      "fecha": "2026-12-03",
+      "desc": "Un final cerrado sin Desaprobe (Sin cargar nota, o cerrado por otro camino) seguia vinculado a la fila del Plan de materias y la bloqueaba: con una fecha nueva no se creaba el final. Ahora, sin final activo, la fila crea uno nuevo si cambia la fecha y la materia sigue sin aprobar (el cerrado queda en el historial, sin vinculo).",
+      "file": "finales.js",
+      "marker": "const soltarCerrado = () =>"
+    },
+    {
+      "id": "finales-tocar-afuera-no-cierra",
+      "fecha": "2026-12-03",
+      "desc": "Tocar fuera del modal de nota cerraba el final como rendido (llamaba a notaMasTarde). Ahora solo cierra el modal y el final sigue activo.",
+      "file": "finales.js",
+      "marker": "tocar afuera solo cierra el modal, el final queda activo"
     }
   ]
 }

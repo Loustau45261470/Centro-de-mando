@@ -195,6 +195,7 @@ test('borrar el final vinculado deja la fila con su fecha y finalOff; cambiar la
   const t20 = await cmPage.evaluate(() => __txt(20));
 
   await cmPage.evaluate((i) => Finales.del(i), id);
+  await cmPage.click('#fin-borrar-ok');   // borrar pide confirmación
   expect((await finales(cmPage)).length).toBe(0);
   expect(await fila(cmPage, 'r1')).toMatchObject({ target: t20, finalOff: true });
   await cmPage.evaluate(() => { renderLawPlan(); renderLawPlan(true); });
@@ -244,6 +245,7 @@ test('aprobar el final marca la fila "Rendida" (con la nota) y reactivarlo la de
   // Cerrado sin cargar nota (la carrera no se toca): igual figura rendida, sin nota.
   await cmPage.evaluate(() => { S.lawProgress.years[0].subjects.find((x) => x.id === 'a2').done = false; });   // la nota de arriba la había aprobado
   await cmPage.evaluate((i) => Finales.del(i), id);
+  await cmPage.click('#fin-borrar-ok');   // borrar pide confirmación
   await cmPage.evaluate(() => { openEditLawPlan('r1'); });
   await llenarFecha(cmPage, await cmPage.evaluate(() => __txt(21)));
   await cmPage.click('#modal-law-plan .btn-primary');

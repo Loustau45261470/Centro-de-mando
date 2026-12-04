@@ -127,9 +127,11 @@ test('final viejo sin subjectId se vincula por nombre (tildes/mayúsculas) y al 
   await cmPage.click('#modal-final-nota .btn-primary');
   expect(await fila(cmPage, 's2_4')).toEqual({ done: true, grade: 9.5 });
 
-  // El que no coincide sigue como hoy: directo al historial, sin modal.
+  // El que no coincide (texto libre) ya no se cierra solo: el modal pide la nota y deja elegir la materia; sin nota va al historial.
   await cmPage.evaluate(() => Finales.done('f2'));
-  await expect(cmPage.locator('#modal-final-nota')).not.toHaveClass(/open/);
+  await expect(cmPage.locator('#modal-final-nota')).toHaveClass(/open/);
+  expect((await finalDe(cmPage, 'f2')).done).toBe(false);
+  await cmPage.click('#modal-final-nota .btn-ghost >> text=Sin cargar nota');
   expect((await finalDe(cmPage, 'f2')).done).toBe(true);
 });
 

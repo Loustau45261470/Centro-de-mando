@@ -31,7 +31,6 @@ const Constelacion = (() => {
   };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const nm = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ').trim();
   const pad = n => String(n).padStart(2, '0');
 
   // ══════════ Datos estáticos del plan (una vez) ══════════
@@ -105,19 +104,21 @@ const Constelacion = (() => {
   }
   function calcular() {
     const C = Correlativas;
-    const porSid = {}, porNombre = {};
+    const porSid = {}, porFila = {};
     if (window.Finales && Finales.activos && Finales.subjectIdDe) {
       Finales.activos().forEach(f => { const sid = Finales.subjectIdDe(f); if (sid) (porSid[sid] = porSid[sid] || []).push(f); });
     }
-    (Array.isArray(S.lawPlan) ? S.lawPlan : []).forEach(e => { if (e && e.subject) porNombre[nm(e.subject)] = e; });
-    const nombres = {};
-    (C.materiasDelPlan ? C.materiasDelPlan(false) : []).forEach(m => { nombres[m.id] = m.name; });
+    // Fila del Plan de materias de cada materia: por su subjectId (Finales.filaSid; el nombre solo para filas viejas sin materia elegida).
+    (Array.isArray(S.lawPlan) ? S.lawPlan : []).forEach(e => {
+      const s = e && window.Finales && Finales.filaSid ? Finales.filaSid(e) : null;
+      if (s) porFila[s] = e;
+    });
 
     return N.map(n => {
       const sid = C.subIdDe ? C.subIdDe(n.code) : null;
       const compartida = sid && C.opcionesDeFila && C.opcionesDeFila(sid).length > 0;
       let fin = (porSid[sid] || []).filter(f => !compartida || (f.codigo && f.codigo === n.code))[0] || null;
-      const row = sid ? porNombre[nm(nombres[sid])] : null;
+      const row = sid ? porFila[sid] || null : null;
       const own = C.estado(n.code), cs = C.computeStatus(n.subj);
       let st;
       if (cs === 'aprobada') st = 'ap';

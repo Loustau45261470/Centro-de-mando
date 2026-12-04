@@ -91,15 +91,16 @@ test('fila de tres opciones (s5_11): aprobar 60-6140 deja las otras dos en "ning
   expect(c.est.slice(2)).toEqual(['ninguna', 'ninguna', 'aprobada']);
 });
 
-test('final viejo de fila compartida sin código ni pick: se cierra sin tocar la carrera y avisa', async ({ cmPage }) => {
+test('final viejo de fila compartida sin código ni pick: el modal pide elegir el seminario y, sin nota, se cierra sin tocar la carrera', async ({ cmPage }) => {
   await armarPlan(cmPage);
   await sembrarFinal(cmPage, { id: 'f1', materia: 'Seminario electivo I', subjectId: 's3_9' });
-  await aprobarConNota(cmPage, 'f1', 7);
+  await cmPage.evaluate(() => Finales.done('f1'));
+  await expect(cmPage.locator('#fin-nota-sem')).toBeVisible();   // antes la nota se perdía: ahora se elige el seminario
+  await cmPage.click('#modal-final-nota .btn-ghost >> text=Sin cargar nota');
   const c = await carrera(cmPage);
   expect(c.fila[0]).toEqual({ id: 's3_9', done: false });
   expect(c.pick).toEqual({});
   expect(await cmPage.evaluate(() => S.sgc.finales[0].done)).toBe(true);
-  await expect(cmPage.locator('#toast')).toContainText('Elegí cuál seminario aprobaste en el plan');
 });
 
 test('final viejo sin código pero con pick ya elegido en el plan: usa ese pick', async ({ cmPage }) => {

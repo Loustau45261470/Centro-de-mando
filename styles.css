@@ -1727,7 +1727,7 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 .law-aviso .btn { padding:2px 8px; }
 .fin-pick-txt { font-size:var(--fs-13); color:var(--ts); margin-bottom:10px; overflow-wrap:break-word; }
 .fin-pick-sug { font-size:var(--fs-12-5); color:var(--accent); margin:-4px 0 10px; }
-#modal-elegir-materia select { max-width:100%; }
+#modal-elegir-materia select, #modal-final-nota select { max-width:100%; }
 .law-fecha-box input[type="date"], .law-fecha-box input[type="time"], .law-fecha-box input[type="month"] { min-height:44px; }
 .law-lag-banner { display:flex; gap:12px; margin-bottom:16px; }
 .law-lag-stat { flex:1; background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:center; }

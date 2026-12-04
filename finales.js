@@ -292,6 +292,9 @@ const Finales = (() => {
     const hora = document.getElementById('plan-hora')?.value || '';
     if (!(horasSemana > 0) || horasSemana > 40) { notify('Poné las horas por semana (entre 0,5 y 40)'); return; }
     if (!dias.length) { notify('Elegí al menos un día'); return; }
+    // Cada día entra como mucho TOPE_DIA_MIN: más horas por semana que días × tope no se pueden repartir.
+    const maxSem = dias.length * TOPE_DIA_MIN / 60;
+    if (horasSemana > maxSem) { notify(`Con ${dias.length} ${dias.length === 1 ? 'día' : 'días'} el máximo es ${fmtHoras(maxSem)} h por semana (tope de ${TOPE_DIA_MIN / 60} h por día). Sumá días o bajá las horas`); return; }
     if (!/^\d{2}:\d{2}$/.test(hora)) { notify('Elegí la hora de inicio'); return; }
     const dEnd = diasRest(f.fecha);
     if (dEnd < 1) { notify('El final es hoy o ya pasó: no queda ningún día para estudiar'); return; }
@@ -315,9 +318,9 @@ const Finales = (() => {
     refresh(); refrescarPlanner();
   }
   // Rehace los bloques de hoy en adelante con las horas que faltan (total − estudiadas), tope 6 h por día.
-  function reacomodar(id) {
-    const f = ensureF().find(x => x.id === id); if (!f || !f.plan) return;
-    if (!plannerOk()) { notify('El planificador no está disponible'); return; }
+  // Solo muta el estado (sin guardar ni repintar) y devuelve el aviso. Final con fecha ya pasada: no toca nada.
+  function repartir(f) {
+    if (diasRest(f.fecha) < 0) return '⏳ El final ya pasó: el plan de estudio no se reacomodó';
     const p = f.plan, pr = progreso(f);
     const rest = Math.max(0, p.totalHoras - pr.est);
     borrarBloques(f, hoy());
@@ -336,9 +339,17 @@ const Finales = (() => {
       }
       aviso = p.faltan > 0 ? `No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana` : '📚 Plan reacomodado: ' + fmtHoras(rest) + ' h repartidas en ' + fechas.length + ' días';
     }
+    return aviso;
+  }
+  // `sinAviso`: el que llama muestra el aviso (lo devuelve). Un final reactivado con plan recupera sus bloques con esto mismo.
+  function reacomodar(id, sinAviso) {
+    const f = ensureF().find(x => x.id === id); if (!f || !f.plan) return '';
+    if (!plannerOk()) { notify('El planificador no está disponible'); return ''; }
+    const aviso = repartir(f);
     saveState();
-    notify(aviso);
+    if (!sinAviso) notify(aviso);
     refresh(); refrescarPlanner();
+    return aviso;
   }
 
   // ══════════ Plan de Materias ↔ Finales ══════════
@@ -366,9 +377,27 @@ const Finales = (() => {
     if (!fila) {
       const c = { fechaTipo: 'exacta', fecha: f.fecha };   // campos de fecha del plan (abogacia.js); target se deriva
       const sid = subjectIdDe(f), mat = sid && materiaDe(sid);
-      fila = { id: uid(), subject: mat ? mat.name : f.materia, ...(mat ? { subjectId: sid } : {}), ...c, target: typeof _lawTargetDeCampos === 'function' ? _lawTargetDeCampos(c) : 'Sin fecha' };
-      if (TIPOS.includes(f.tipo)) fila.tipo = f.tipo;
-      filasPlan().push(fila);
+      const target = typeof _lawTargetDeCampos === 'function' ? _lawTargetDeCampos(c) : 'Sin fecha';
+      // ¿La materia ya tiene fila en el plan? Se usa esa (por subjectId; por nombre solo si el final no está enlazado): no se duplica.
+      const existente = filasPlan().find(r => (sid ? filaSid(r) === sid : norm(r.subject) === norm(f.materia)));
+      if (existente && activoDeFila(existente.id)) {
+        notify('Esa materia ya tiene su fila en el plan: editala desde ahí');
+        if (typeof openEditLawPlan === 'function') openEditLawPlan(existente.id);
+        return;
+      }
+      if (existente) {
+        // Sin final activo propio: la fila adopta este final y toma su fecha y tipo (el final es lo que se está editando).
+        ['fechaTipo', 'fecha', 'mes', 'hora', 'durMin', 'sem', 'anio'].forEach(k => delete existente[k]);
+        Object.assign(existente, c, { target });
+        if (TIPOS.includes(f.tipo)) existente.tipo = f.tipo;
+        if (sid && !existente.subjectId) existente.subjectId = sid;
+        delete existente.finalOff;
+        fila = existente;
+      } else {
+        fila = { id: uid(), subject: mat ? mat.name : f.materia, ...(mat ? { subjectId: sid } : {}), ...c, target };
+        if (TIPOS.includes(f.tipo)) fila.tipo = f.tipo;
+        filasPlan().push(fila);
+      }
       f.lawPlanId = fila.id;
       saveState();
       rerender();
@@ -378,8 +407,9 @@ const Finales = (() => {
 
   // Para la fila del plan: null si su final vinculado no está rendido; si lo está, { nota } (nota de la carrera o null).
   function estadoFila(rowId) {
-    const f = ensureF().find(x => x.lawPlanId === rowId);
-    if (!f || !f.done) return null;
+    const vs = ensureF().filter(x => x.lawPlanId === rowId);
+    if (!vs.length || vs.some(x => !x.done)) return null;   // con un final activo la fila no figura rendida
+    const f = vs.slice().sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
     const sid = subjectIdDe(f);
     let nota = null;
     ((S.lawProgress && S.lawProgress.years) || []).forEach(y => (y.subjects || []).forEach(s => {
@@ -393,7 +423,10 @@ const Finales = (() => {
   // Devuelve true si tocó algo (el que llama guarda).
   function sincronizarFila(r, guardado, fechaNueva) {
     const arr = ensureF();
-    const vinc = arr.find(x => x.lawPlanId === r.id);
+    // Final vinculado ACTIVO; si no hay, el último cerrado (rendido / sin nota): ese ya no bloquea a la fila.
+    const vincs = arr.filter(x => x.lawPlanId === r.id);
+    const vinc = vincs.find(x => !x.done) || null;
+    const cerrado = vinc ? null : vincs.slice().sort((a, b) => b.fecha.localeCompare(a.fecha))[0] || null;
     // Cambiar la materia de la fila vinculada cambia la materia del final (aunque la fila no tenga fecha completa).
     const cambioMateria = !!(vinc && guardado && !vinc.done && propagarMateria(r, vinc));
     const iso = typeof _lawTargetISO === 'function' ? _lawTargetISO(r.target) : null;
@@ -406,20 +439,29 @@ const Finales = (() => {
       return true;
     };
     if (vinc) { const movio = guardado && !vinc.done ? mover(vinc) : false; return movio || cambioMateria; }
+    // Final vinculado ya cerrado: la fila lo da por rendido hasta que se le cargue una fecha nueva (y la materia siga sin aprobar).
+    if (cerrado && (!fechaNueva || cerrado.aprobo)) return false;
     if (r.finalOff) return false;
     const sid = filaSid(r);
     const mat = sid && plan().find(x => x.id === sid);
     if (mat && mat.done) return false;   // materia ya aprobada en la carrera
-    const suelto = arr.find(x => !x.done && !x.lawPlanId && mismaMateria(x, r, sid));
+    // La fila toma su final nuevo: el cerrado queda en el historial sin vínculo (si no, la fila seguiría diciendo «Rendida»).
+    const soltarCerrado = () => { if (cerrado) delete cerrado.lawPlanId; };
+    // Un suelto vencido y sin cerrar no se adopta (ni bloquea): sigue aparte para que lo cierren.
+    const suelto = arr.find(x => !x.done && !x.lawPlanId && mismaMateria(x, r, sid) && (x.fecha === iso || diasRest(x.fecha) >= 0));
     if (suelto) {
-      if (suelto.fecha === iso) { suelto.lawPlanId = r.id; return true; }
+      if (suelto.fecha === iso) { suelto.lawPlanId = r.id; soltarCerrado(); return true; }
       if (!fechaNueva) return false;   // al iniciar no se pisa un final cargado a mano con otra fecha
-      suelto.lawPlanId = r.id; mover(suelto);
+      suelto.lawPlanId = r.id; soltarCerrado(); mover(suelto);
       return true;
     }
     if (iso < hoy()) return false;
-    // id fijo por fila y fecha: si dos dispositivos lo crean a la vez, es el mismo final y no se duplica.
-    arr.push({ id: 'lp_' + r.id + '_' + iso, materia: mat ? mat.name : r.subject, subjectId: sid, fecha: iso, tipo: r.tipo || TIPOS[0], done: false, doneEl: null, lawPlanId: r.id });
+    soltarCerrado();
+    // id fijo por fila y fecha: si dos dispositivos lo crean a la vez, es el mismo final y no se duplica
+    // (si ya hay otro con ese id —uno viejo cerrado de esa misma fecha— se numera de forma determinística).
+    let nid = 'lp_' + r.id + '_' + iso;
+    for (let n = 2; arr.some(x => x.id === nid); n++) nid = 'lp_' + r.id + '_' + iso + '_' + n;
+    arr.push({ id: nid, materia: mat ? mat.name : r.subject, subjectId: sid, fecha: iso, tipo: r.tipo || TIPOS[0], done: false, doneEl: null, lawPlanId: r.id });
     return true;
   }
   // Al iniciar / cada vez que se dibuja el Plan de Materias: crea los finales que falten. Idempotente.
@@ -658,8 +700,10 @@ const Finales = (() => {
     const fechaAntes = f.fecha;
     f.materia = m.materia; f.subjectId = m.subjectId; f.fecha = fecha; f.tipo = tipo;
     if (m.codigo) f.codigo = m.codigo; else delete f.codigo;
+    delete f.fechaProg;   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
     // Editar la fecha reactiva un final vencido/rendido.
-    if (f.done && diasRest(fecha) >= 0) { f.done = false; f.doneEl = null; delete f.aprobo; }
+    const reactivado = f.done && diasRest(fecha) >= 0;
+    if (reactivado) { f.done = false; f.doneEl = null; delete f.aprobo; }
     // Final vinculado al Plan de Materias: la fila copia fecha y tipo; si tiene plan de estudio y cambió la fecha, se reacomoda.
     const movio = fecha !== fechaAntes;
     const fila = filaDe(f);
@@ -678,8 +722,9 @@ const Finales = (() => {
       if (mat) { fila.subject = mat.name; fila.subjectId = mat.id; }
     }
     saveState(); _editId = null;
-    if (movio && f.plan && !f.done) reacomodar(f.id);
-    notify('✏️ Final actualizado');
+    // Con plan de estudio: fecha movida o final reactivado (sin bloques) → se reparten de nuevo; fecha ya pasada → avisa y no toca.
+    const avisoPlan = (movio || reactivado) && f.plan && !f.done ? reacomodar(f.id, true) : '';
+    notify('✏️ Final actualizado' + (avisoPlan ? ' · ' + avisoPlan : ''));
     refresh();
   }
   // Pasa el final al historial. `aviso` reemplaza al toast por defecto.
@@ -693,29 +738,42 @@ const Finales = (() => {
     refresh(); if (f.plan) refrescarPlanner();
   }
   // Final con materia del plan todavía no aprobada → pide la nota (modal); si no, solo historial.
+  // Final de texto libre (sin materia de la carrera): el modal también pide la nota y deja elegir a qué materia corresponde.
   function done(id) {
     const f = ensureF().find(x => x.id === id); if (!f || f.done) return;
     const sid = subjectIdDe(f);
     const m = sid && plan().find(x => x.id === sid);
     if (m && !m.done) { pedirNota(f, m); return; }
+    if (!sid && plan().length) { pedirNota(f, null); return; }
     cerrar(f);
   }
 
   // ── Modal de nota (reusa .modal-overlay/.modal; z-index por encima de los overlays) ──
-  function pedirNota(f, m) {
+  // Seminarios: ¿la opción aprobada ya está elegida en la carrera (S.carrera.pick)?
+  const pickValido = sid => { const pk = S.carrera && S.carrera.pick && S.carrera.pick[sid]; return Correlativas.opcionesDeFila(sid).some(o => o.code === pk); };
+  function pedirNota(f, m, nota) {
     let ov = document.getElementById('modal-final-nota');
     if (!ov) {
       ov = document.createElement('div');
       ov.className = 'modal-overlay'; ov.id = 'modal-final-nota';
-      ov.addEventListener('click', e => { if (e.target === ov) notaMasTarde(); });
+      ov.addEventListener('click', e => { if (e.target === ov) cerrarModalNota(); });   // tocar afuera solo cierra el modal, el final queda activo
       document.body.appendChild(ov);
     }
     _notaId = f.id;
+    // Elegir de una lista, nunca escribir: texto libre → materia de la carrera; seminario sin opción elegida → cuál de las opciones.
+    let extra = '';
+    if (!m) {
+      extra = `<div class="field"><label for="fin-nota-mat">¿A qué materia de tu carrera corresponde?</label><select class="inp" id="fin-nota-mat">${opcionesMateria('')}</select></div>`;
+    } else if (compartidaSid(m.id) && !f.codigo) {
+      const ops = Correlativas.opcionesDeFila(m.id);
+      if (!pickValido(m.id)) extra = `<div class="field"><label for="fin-nota-sem">¿Cuál seminario aprobaste?</label><select class="inp" id="fin-nota-sem"><option value="">Elegí el seminario…</option>${ops.map(o => `<option value="${esc(o.code)}">${esc(o.nombre + ' (' + o.code + ')')}</option>`).join('')}</select></div>`;
+    }
     ov.innerHTML = `<div class="modal">
       <div class="modal-handle"></div>
-      <div class="modal-title">${esc(m.name)}</div>
+      <div class="modal-title">${esc(m ? m.name : f.materia)}</div>
+      ${extra}
       <div class="field"><label>Si aprobaste, ¿con qué nota? (1 a 10)</label>
-        <input class="inp" id="fin-nota" type="number" inputmode="decimal" min="1" max="10" step="0.5" placeholder="Ej: 8" onkeydown="if(event.key==='Enter')Finales.notaGuardar()"></div>
+        <input class="inp" id="fin-nota" type="number" inputmode="decimal" min="1" max="10" step="0.5" placeholder="Ej: 8" value="${nota == null ? '' : esc(nota)}" onkeydown="if(event.key==='Enter')Finales.notaGuardar()"></div>
       <div class="modal-actions" style="flex-wrap:wrap">
         <button class="btn btn-ghost" onclick="Finales.notaMasTarde()">Sin cargar nota</button>
         <button class="btn btn-ghost" onclick="Finales.notaDesaprobe()">Desaprobé / no rendí</button>
@@ -734,8 +792,23 @@ const Finales = (() => {
     const f = ensureF().find(x => x.id === _notaId); if (!f) { cerrarModalNota(); return; }
     const n = parseFloat(String(document.getElementById('fin-nota')?.value || '').replace(',', '.'));
     if (isNaN(n) || n < 1 || n > 10) { notify('Poné una nota entre 1 y 10'); return; }
-    const sid = subjectIdDe(f);
+    let sid = subjectIdDe(f);
+    // Se valida todo ANTES de cerrar el modal: si falta elegir algo, el modal sigue abierto y la nota no se pierde.
+    const selMat = document.getElementById('fin-nota-mat'), selSem = document.getElementById('fin-nota-sem');
+    let elegida = null;
+    if (!sid && selMat) {
+      elegida = materiaDe(selMat.value);
+      if (!elegida) { notify('Elegí la materia de la carrera para guardar la nota'); return; }
+    }
+    const opSem = selSem ? Correlativas.opcionesDeFila(sid).find(o => o.code === selSem.value) : null;
+    if (selSem && !opSem) { notify('Elegí cuál seminario aprobaste'); return; }
+    if (elegida) {
+      enlazar(f.id, f.lawPlanId || null, elegida.id); sid = elegida.id;
+      // Eligió una fila de seminarios: falta saber cuál opción; el modal se vuelve a armar con esa lista y la nota ya escrita.
+      if (compartidaSid(sid) && !pickValido(sid)) { pedirNota(f, elegida, n); notify('Elegí cuál seminario aprobaste'); return; }
+    }
     cerrarModalNota();
+    if (opSem) { f.codigo = opSem.code; f.materia = opSem.nombre; }
     if (!sid) { cerrar(f); return; }
     // finalId: este final lo cierra `cerrar` más abajo (no lo cierra la carrera → sin bucle); fecha: cuándo se aprobó.
     if (!Correlativas.aprobarMateria(sid, n, f.codigo, { fecha: f.fecha, finalId: f.id })) {
@@ -760,9 +833,20 @@ const Finales = (() => {
       if (f.id === exceptoId || subjectIdDe(f) !== sid) return;
       if (comp && (!code || f.codigo !== code)) return;
       f.done = true; f.doneEl = hoy(); f.aprobo = true;
+      // Aprobada por la carrera antes de la fecha del final (p. ej. promoción): queda la fecha real de aprobación, no la
+      // del examen que nunca se rindió (Reportes cuenta por f.fecha). La fecha cargada se guarda para restaurarla.
+      if (f.fecha > hoy()) { f.fechaProg = f.fecha; f.fecha = hoy(); }
       if (f.plan) { borrarBloques(f, hoy()); plan = true; }
     });
     if (plan) refrescarPlanner();
+  }
+  // Devuelve a un final reactivado la fecha cargada que alAprobar cambió por la de aprobación.
+  function restaurarFecha(f) { if (f.fechaProg) { f.fecha = f.fechaProg; delete f.fechaProg; } }
+  // Un final reactivado con plan de estudio recupera sus bloques en el planner (el cierre los borró). Sin guardar ni repintar.
+  function rearmarBloques(f) {
+    if (!f.plan || f.done || !plannerOk()) return false;
+    repartir(f);
+    return true;
   }
   // Reactiva el final más reciente que cerró la aprobación de esa materia (marca `aprobo`). true si reactivó alguno.
   function alDesaprobar(sid, code) {
@@ -771,6 +855,8 @@ const Finales = (() => {
       .sort((a, b) => ((b.doneEl || '') + b.fecha).localeCompare((a.doneEl || '') + a.fecha))[0];
     if (!f) return false;
     f.done = false; f.doneEl = null; delete f.aprobo;
+    restaurarFecha(f);
+    if (rearmarBloques(f)) refrescarPlanner();
     return true;
   }
   // Final activo más cercano (de hoy en adelante) entre las materias `ids` (ids de S.lawProgress): { materia, fecha, dias } o null.
@@ -802,11 +888,38 @@ const Finales = (() => {
   function reactivar(id) {
     const f = ensureF().find(x => x.id === id); if (!f) return;
     f.done = false; f.doneEl = null; delete f.aprobo;
+    restaurarFecha(f);
+    const bloques = rearmarBloques(f);
     saveState();
     notify('↩ ' + f.materia + ' reactivado (si ya figura aprobada en la carrera, se cambia desde el plan)');
-    refresh();
+    refresh(); if (bloques) refrescarPlanner();
   }
+  // Borrar pide confirmación (modal propio; tocar afuera solo lo cierra).
+  let _delId = null;
   function del(id) {
+    const f = ensureF().find(x => x.id === id); if (!f) return;
+    let ov = document.getElementById('modal-final-borrar');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'modal-final-borrar';
+      ov.addEventListener('click', e => { if (e.target === ov) delCerrar(); });
+      document.body.appendChild(ov);
+    }
+    _delId = id;
+    ov.innerHTML = `<div class="modal">
+      <div class="modal-handle"></div>
+      <div class="modal-title">¿Eliminar este final?</div>
+      <div class="fin-pick-txt">${esc(f.materia)} · ${fmtF(f.fecha)}. No se puede deshacer${f.plan ? ' y se borra su plan de estudio' : ''}.</div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="Finales.delCerrar()">Cancelar</button>
+        <button class="btn btn-danger" id="fin-borrar-ok" onclick="Finales.delConfirmar()">Eliminar</button>
+      </div>
+    </div>`;
+    ov.classList.add('open');
+  }
+  function delCerrar() { document.getElementById('modal-final-borrar')?.classList.remove('open'); _delId = null; }
+  function delConfirmar() { const id = _delId; delCerrar(); if (id) borrar(id); }
+  function borrar(id) {
     const arr = ensureF(); const i = arr.findIndex(x => x.id === id);
     if (i < 0) return;
     const nombre = arr[i].materia, tenia = !!arr[i].plan;
@@ -819,7 +932,7 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, pickCerrar, pickConfirmar, enlazar, notaGuardar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;
 window.openFinalesOverlay = Finales.open;
