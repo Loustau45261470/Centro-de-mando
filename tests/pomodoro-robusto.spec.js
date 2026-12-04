@@ -39,7 +39,8 @@ async function sembrarYRecargar(page, run) {
   await page.evaluate((r) => { S.pomodoroRun = r; saveState(); }, run);
   await page.reload();
   await waitForBoot(page);
-  await completeLoginOverlay(page);
+  // tras recargar, el login puede o no aparecer (sesión ya abierta): se completa solo si está
+  if (await page.locator('#login-user').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) await completeLoginOverlay(page);
 }
 async function fijarReloj(page, fecha) {
   await page.clock.install({ time: fecha });
@@ -104,6 +105,26 @@ test.describe('A — el Pomodoro en curso sobrevive a recargar', () => {
       return S.pomodoroHistory.length;
     }, run);
     expect(n).toBe(1);
+  });
+
+  test('un run guardado a medias o dañado se descarta con aviso: nada de NaN, no se registra nada y el Pomodoro queda usable', async ({ cmPage }) => {
+    await armar(cmPage);
+    const ahora = await cmPage.evaluate(() => Date.now());
+    const malos = [
+      { id: 'x', fase: 'study', study: 25, cycles: 1, cycle: 1 },                                   // sin faseFin
+      runGuardado({ faseInicio: ahora - 10 * MIN, faseFin: 'ayer' }),
+      runGuardado({ faseInicio: ahora - 10 * MIN, faseFin: ahora + 5 * MIN, fase: 'foo' }),
+      runGuardado({ faseInicio: ahora - 10 * MIN, faseFin: ahora + 5 * MIN, study: 0, brk: 0, cycles: 99999 }),
+      'texto', [1, 2],
+    ];
+    for (const r of malos) {
+      const out = await cmPage.evaluate((r0) => { S.pomodoroRun = r0; Pomodoro.recuperar(); return { run: S.pomodoroRun, n: (S.pomodoroHistory || []).length }; }, r);
+      expect(out).toEqual({ run: null, n: 0 });
+    }
+    await cmPage.evaluate(() => openSesionEstudioOverlay());
+    // quieto y usable: sin reloj trabado y con «Iniciar» a mano
+    await expect(cmPage.locator('#ov-pomodoro')).not.toContainText('NaN');
+    await expect(cmPage.locator('#ov-pomodoro').getByRole('button', { name: /Iniciar Pomodoro/ })).toBeVisible();
   });
 
   test('iniciar guarda el run y el hábito NO pasa a parcial hasta que hay minutos guardados', async ({ cmPage }) => {

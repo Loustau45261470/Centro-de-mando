@@ -813,6 +813,13 @@
       "desc": "Finalizar sesion tras una pausa contaba el tiempo en pausa (recalculaba con phaseEndsAt viejo): 5 min reales guardaban 25. Si esta en pausa vale el restante congelado.",
       "file": "pomodoro.js",
       "marker": "function minutosDelBloque("
+    },
+    {
+      "id": "pomodoro-run-danado",
+      "fecha": "2026-12-04",
+      "desc": "Un Pomodoro guardado a medias o dañado (sin faseFin, fase inválida, study 0) dejaba el temporizador en NaN:NaN o en bucle. recuperar() valida el run con runValido(): si no sirve, lo descarta y avisa que se cargue con «+ Cargar estudio».",
+      "file": "pomodoro.js",
+      "marker": "function runValido("
     }
   ]
 }

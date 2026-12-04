@@ -205,12 +205,22 @@ const Pomodoro = (() => {
   // Cierra un run: limpia memoria y estado guardado.
   function soltarRun() { run = null; persistRun(); }
 
+  // Un run guardado a medias o dañado (otra versión, sync parcial) no se puede avanzar con el reloj: se descarta y se avisa,
+  // en vez de dejar el temporizador en NaN o en un bucle.
+  function runValido(g) {
+    const ent = (v, a, b) => Number.isInteger(v) && v >= a && v <= b, num = v => typeof v === 'number' && Number.isFinite(v);
+    return !!g && typeof g === 'object' && !Array.isArray(g) && !!g.id && (g.fase === 'study' || g.fase === 'break')
+      && ent(g.study, 1, 720) && ent(g.brk, 1, 720) && ent(g.cycles, 1, MAX_CYCLES) && ent(g.cycle, 1, g.cycles)
+      && num(g.faseFin) && num(g.faseInicio) && g.faseFin > g.faseInicio
+      && (g.pausadoRestante == null || (num(g.pausadoRestante) && g.pausadoRestante >= 0));
+  }
   // Al abrir la app / volver a ella: registra lo que terminó mientras no estaba y retoma lo que sigue en curso.
   function recuperar() {
     try {
       if (typeof S === 'undefined' || run) return;
       const g = S.pomodoroRun;
-      if (!g || !g.id || !g.fase) return;
+      if (!g) return;
+      if (!runValido(g)) { persistRun(); toastError('Había un Pomodoro guardado incompleto y no se pudo retomar. Si estudiaste, cargalo con «+ Cargar estudio».'); return; }
       run = JSON.parse(JSON.stringify(g));
       if (run.pausadoRestante != null) {
         if (Date.now() - (run.pausadoEn || 0) > PAUSA_MAX_MS) { cerrarPausaVieja(); return; }
