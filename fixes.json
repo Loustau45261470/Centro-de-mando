@@ -834,6 +834,13 @@
       "desc": "Tocar fuera del modal de nota cerraba el final como rendido (llamaba a notaMasTarde). Ahora solo cierra el modal y el final sigue activo.",
       "file": "finales.js",
       "marker": "tocar afuera solo cierra el modal, el final queda activo"
+    },
+    {
+      "id": "patrimonio-sin-hueco-pantalla-ancha",
+      "fecha": "2026-12-04",
+      "desc": "En pantalla ancha, Hábitos (calendario + mapa de calor) quedaba más alto de lo que el gráfico de Patrimonio absorbía con su tope de 420 px y el alineador estiraba la tarjeta: hueco vacío debajo de Cuentas. Ahora el gráfico no tiene techo y absorbe todo lo que sobra.",
+      "file": "alinear-columnas.js",
+      "marker": "Math.max(FIN_MIN, target - (bot(card) - cur))"
     }
   ]
 }

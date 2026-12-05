@@ -178,3 +178,28 @@ test('390px: sin scroll horizontal, la lista del día completa y el gráfico de 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: process.env.ALIN_DIR ? `${process.env.ALIN_DIR}/finanzas-390.png` : undefined });
 });
+
+// Hábitos alto (pantalla ancha: calendario + mapa de calor crecen con el ancho; y meses de historia): la tarjeta queda más alta de lo que el gráfico
+// de Patrimonio absorbía con su viejo tope de 420 px: quedaba un hueco vacío debajo de Cuentas. Ahora el gráfico crece lo que haga falta.
+for (const ancho of [1280, 1920]) {
+  test(`Finanzas ${ancho}px con Hábitos más alto que Patrimonio: el gráfico crece, sin hueco debajo de Cuentas y a la par de Hábitos`, async ({ cmPage: page }) => {
+    await irA(page, 'finanzas', ancho, 1000);
+    await page.waitForFunction(() => typeof nwLineInst !== 'undefined' && !!nwLineInst);
+    await sembrarFinanzas(page, 6); await esperar(page);
+    // Hábitos real con meses de historia (calendario, mapa de calor y gráfico por mes) es mucho más alto que el del ejemplo: se simula con un bloque de 700 px.
+    await page.evaluate(() => document.querySelector('#finanzas-habits-wrap > .card').insertAdjacentHTML('beforeend', '<div class="zz-alto" style="height:700px"></div>'));
+    await esperar(page);
+    const m = await page.evaluate(() => {
+      const pos = (el) => { let t = 0; for (let e = el; e; e = e.offsetParent) t += e.offsetTop; return t; };
+      const fin = (el) => pos(el) + el.getBoundingClientRect().height;
+      const card = document.getElementById('nwLineChart').closest('.card');
+      const hab = document.querySelector('#finanzas-habits-wrap > .card');
+      const last = [...document.getElementById('accountList').children].reverse().find((c) => c.offsetHeight > 0);
+      return { aire: fin(card) - fin(last), dFin: fin(hab) - fin(card), h: document.querySelector('#nwLineChart').closest('.chart-wrap').getBoundingClientRect().height };
+    });
+    console.log(`ANCHA w=${ancho} aire=${m.aire.toFixed(1)} dFin=${m.dFin.toFixed(1)} grafico=${m.h}`);
+    expect(m.aire).toBeLessThanOrEqual(24);          // Patrimonio sin relleno vacío
+    expect(Math.abs(m.dFin)).toBeLessThanOrEqual(3); // termina a la par de Hábitos
+    expect(m.h).toBeGreaterThan(420);                // el caso de pantalla ancha: el gráfico pasa del viejo tope
+  });
+}

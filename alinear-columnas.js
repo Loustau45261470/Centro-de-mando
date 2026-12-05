@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const FIN_MIN = 110, FIN_MAX = 420;   // rango del gráfico de Patrimonio (px de la caja, con su padding)
+  const FIN_MIN = 110;   // piso del gráfico de Patrimonio (px de la caja, con su padding). Sin techo: si tuviera tope, lo que no absorbe quedaba como hueco vacío debajo de Cuentas (pantallas anchas, Hábitos alto).
   let _raf = 0;
 
   function activa(tabId) { const t = $(tabId); return !!(t && t.classList.contains('active')); }
@@ -92,7 +92,7 @@
     if (!activa('tab-finanzas') || !ladoALado('tab-finanzas') || !hab.children.length) { if (wrap.style.height) wrap.style.height = ''; return; }
     const cur = wrap.getBoundingClientRect().height;
     const target = fondo(hab);
-    const h = Math.round(Math.min(FIN_MAX, Math.max(FIN_MIN, target - (bot(card) - cur))) * 10) / 10;
+    const h = Math.round(Math.max(FIN_MIN, target - (bot(card) - cur)) * 10) / 10;
     if (Math.abs(h - cur) > 0.5) wrap.style.height = h + 'px';
     // Un solo criterio: el gráfico crece/achica hasta llegar a Hábitos; si ni en su piso alcanza (Patrimonio más largo), se estira Hábitos.
     if (hc && bot(card) > target + 0.5) estirar(hc, bot(card)); else estirar(card, target);
