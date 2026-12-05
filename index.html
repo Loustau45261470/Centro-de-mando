@@ -21,7 +21,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=362">
+<link rel="stylesheet" href="styles.css?v=363">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css">
 <link rel="stylesheet" href="overlay-core.css">
@@ -163,6 +163,8 @@
 
   <!-- ████ JARVIS CORE TAB ████ -->
   <div id="tab-jarvis" class="tab-panel jarvis-tab active">
+    <!-- «Hoy DEBO» + «Lo que te dejaste dicho» (cierre del día de anoche): lo pinta jarvis-core-stats.js; oculto si no hay nada -->
+    <div class="dh-wrap" id="debo-hoy" hidden></div>
     <div class="jarvis-arena">
       <!-- Red neuronal JARVIS real (canvas del FX, montado por JS) -->
       <div class="jarvis-net" id="jarvis-net" aria-hidden="true"></div>
@@ -2174,7 +2176,7 @@
 </div>
 
 <script src="errores.js?v=1"></script>
-<script src="deadlines.js?v=17"></script>
+<script src="deadlines.js?v=18"></script>
 <script src="motion.js?v=11"></script>
 <script src="descifrar.js?v=3"></script>
 <script src="app.js?v=265"></script>

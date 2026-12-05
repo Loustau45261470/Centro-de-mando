@@ -9,7 +9,47 @@
     const fg = el.querySelector('.jr-fg');
     if (fg){ const C = 119.38, p = Math.max(0, Math.min(1, pct || 0)); fg.style.strokeDashoffset = (C * (1 - p)).toFixed(1); }
   }
+  // ── «Hoy DEBO» (arriba de todo en Inicio) ─────────────────────────────────────────────────────────
+  // Las DEBO son metas de HOY con debo:true (las crea el cierre del día de anoche, foco.js). La casilla tilda LA MISMA meta que
+  // Metas del día (toggleGoalById): una sola fuente de verdad. Abajo, lo primero que anoche se dijo «Repetí» y «Evitá».
+  const _esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function _ayer(d){ const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - 1); return localStr(x); }
+  function renderDeboHoy(){
+    const host = document.getElementById('debo-hoy'); if (!host) return;
+    let St; try { St = S; } catch(e){ St = null; }
+    const hoy = _date();
+    const debo = ((St && St.goals && St.goals[hoy]) || []).filter(g => g && g.debo && String(g.text || '').trim());
+    const reg = (St && St.foco && St.foco.dias && St.foco.dias[_ayer(hoy)]) || {};
+    const primero = l => (Array.isArray(l) ? l : []).map(x => String(x || '').trim()).find(Boolean) || '';
+    const rep = primero(reg.repetir), nor = primero(reg.noRepetir);
+    let h = '';
+    if (debo.length){
+      const n = debo.filter(g => g.done).length;
+      h += '<section class="dh-card l" aria-label="Hoy DEBO"><div class="dh-ch"><span>Hoy DEBO</span><small>' + n + ' de ' + debo.length + '</small></div>'
+        + '<div class="dh-leds" aria-hidden="true">' + [0, 1, 2].map(i => '<i' + (i < n ? ' class="on"' : '') + '></i>').join('') + '</div>'
+        + debo.map(g => '<label class="dh-row' + (g.done ? ' ok' : '') + '"><span class="dh-t">' + _esc(g.text) + '</span>'
+          + '<span class="dh-h">' + (/^\d{2}:\d{2}/.test(g.time || '') ? _esc(g.time.slice(0, 5)) : '') + '</span>'
+          + '<input type="checkbox" class="dh-ck" data-id="' + _esc(g.id) + '"' + (g.done ? ' checked' : '') + ' aria-label="Hecho: ' + _esc(g.text) + '"></label>').join('')
+        + '</section>';
+    }
+    if (rep || nor){
+      h += '<section class="dh-card" aria-label="Lo que te dejaste dicho"><div class="dh-ch"><span>Lo que te dejaste dicho</span></div><div class="dh-said">'
+        + (rep ? '<div><em class="rep">Repetí</em><span>' + _esc(rep) + '</span></div>' : '')
+        + (nor ? '<div><em class="nor">Evitá</em><span>' + _esc(nor) + '</span></div>' : '')
+        + '</div></section>';
+    }
+    if (host._h === h) return;   // sin cambios: no se toca el DOM (se re-pinta cada 10 s y no debe robar el foco a la casilla)
+    host._h = h; host.innerHTML = h; host.hidden = !h;
+  }
+  window.renderDeboHoy = renderDeboHoy;
+  document.addEventListener('change', e => {
+    const c = e.target && e.target.closest && e.target.closest('#debo-hoy .dh-ck'); if (!c) return;
+    toggleGoalById(_date(), c.dataset.id);
+    renderDeboHoy();
+  });
+
   window.renderJarvisCore = function(){
+    try { renderDeboHoy(); } catch(e){ console.warn('debo hoy', e); }
     let St; try { St = S; } catch(e){ St = {}; }
     if (!St) St = {};
     const d = _date();
