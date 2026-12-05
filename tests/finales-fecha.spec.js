@@ -51,12 +51,17 @@ test.describe('deadlines.js: final con hora', () => {
   test('avisos del final con hora: escalonados por días + hoy 09:00 + 10 min antes; sin hora siguen igual', () => {
     const claves = (s) => D.collect(s, { now: ms('2026-12-01', '10:00'), tz: TZ }).find((i) => i.kind === 'final').alerts.map((a) => a.key.replace('final_f1@', ''));
     expect(claves(estado({ hora: '18:30' }))).toEqual([
-      '2026-12-10T18:30_d60', '2026-12-10T18:30_d30', '2026-12-10T18:30_d15', '2026-12-10T18:30_d7', '2026-12-10T18:30_hoy', '2026-12-10T18:30_10m',
+      '2026-12-10T18:30_d60', '2026-12-10T18:30_d30', '2026-12-10T18:30_d15', '2026-12-10T18:30_d7', '2026-12-10T18:30_d3', '2026-12-10T18:30_d1', '2026-12-10T18:30_hoy', '2026-12-10T18:30_10m',
     ]);
     expect(claves(estado({ hora: '08:30' })).some((k) => k.endsWith('_hoy'))).toBe(false);   // examen a primera hora: el aviso de las 09:00 no tiene sentido
     expect(claves(estado({}))).toEqual([
-      '2026-12-10T23:59_d60', '2026-12-10T23:59_d30', '2026-12-10T23:59_d15', '2026-12-10T23:59_d7', '2026-12-10T23:59_due',
+      '2026-12-10T23:59_d60', '2026-12-10T23:59_d30', '2026-12-10T23:59_d15', '2026-12-10T23:59_d7', '2026-12-10T23:59_d3', '2026-12-10T23:59_d1', '2026-12-10T23:59_due',
     ]);
+    // #22: también 3 días y 1 día antes, a las 09:00, con su texto.
+    const al = D.collect(estado({ hora: '18:30' }), { now: ms('2026-12-01', '10:00'), tz: TZ }).find((i) => i.kind === 'final').alerts;
+    expect(al.find((a) => a.key.endsWith('_d3')).title).toBe('🎓 En 3 días: Beta (18:30)');
+    expect(al.find((a) => a.key.endsWith('_d1')).title).toBe('🎓 Mañana: Beta (18:30)');
+    expect(al.find((a) => a.key.endsWith('_d1')).at).toBe(ms('2026-12-09', '09:00'));
     // El aviso de 10 min antes dispara a las 18:20 y una sola vez.
     const s = estado({ hora: '18:30' });
     const seen = {};

@@ -54,7 +54,7 @@ const CMDeadlines = (() => {
   // anticipación) + otro a las 09:00 del día que vence.
   // Ítem con hora: 10 min antes (+ al momento, salvo las actividades del planner).
   const LEADS = {
-    final:       [60, 30, 15, 7],   // pedido de Tobías: alerta temprana y escalonada
+    final:       [60, 30, 15, 7, 3, 1],   // pedido de Tobías: alerta temprana y escalonada; + 3 días y el día anterior (#22: entre 7 días y el día del final no había aviso)
     tp:          [30, 15, 7],
     proy:        [7],
     cursada:     [1],               // clases y foros
