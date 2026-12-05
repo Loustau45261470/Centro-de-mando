@@ -17,6 +17,7 @@ const CMDeadlines = (() => {
   const MIN = 60000, HOUR = 3600000, DAY = 86400000;
   const TABS = ['vida', 'finanzas', 'salud', 'conocimiento', 'ia'];
   const ALLDAY_HOUR = '09:00';   // hora a la que avisa lo que solo tiene fecha
+  const DEBO_HORA   = '07:15';   // aviso matinal «Hoy DEBO»
   const ACT_WINDOW  = 2;         // días hacia adelante que se expanden metas y actividades
 
   // Tareas del día con franja (sin hora exacta): aviso a la hora de arranque de la franja.
@@ -86,6 +87,10 @@ const CMDeadlines = (() => {
       // Chequeo de Foco y principio por horario: un solo aviso "es ahora" (tarde ya no sirve), con destino dentro de la app.
       // winMs propio (60 min): si el cron de Actions se atrasa más que la ventana corta, el chequeo no se pierde.
       out.push({ key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: false, url: it.url, winMs: FOCO_WIN_MS });
+    } else if (it.kind === 'debo') {
+      // «Hoy DEBO» (cierre del día, foco.js): un aviso por día a las 07:15 con las metas del día marcadas debo:true y sin hacer.
+      // Clave estable por fecha (debo_YYYY-MM-DD). lead:true → si el cron se atrasa, sigue sirviendo dentro de la ventana de 60 min.
+      out.push({ key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: true });
     } else if (it.kind === 'registro') {
       // Ocurrencia de un registro (registros.js): un solo aviso "es ahora", con la clave id@YYYY-MM-DDTHH:MM de ESA ocurrencia
       // y la url que abre su formulario. winMs propio (60 min), igual que el chequeo de Foco.
@@ -524,6 +529,16 @@ const CMDeadlines = (() => {
               cuerpo: prin ? 'Tocá para anotar qué hacías y en qué pensabas.' : 'Tocá para responder.',
               url: REG_URL + encodeURIComponent(reg.id) + '@' + o.datetime, priority: 'low' });
       });
+    }
+
+    // 14) «Hoy DEBO»: metas de HOY con debo:true todavía sin hacer → un aviso a las 07:15 (hora del tz recibido).
+    //     Sin `tab` → solo genera el aviso (la tarjeta de Inicio y Metas del día ya las muestran). Con todo hecho o sin DEBO no hay ítem.
+    const deboHoy = ((S.goals && S.goals[today]) || []).filter(g => g && g.debo && !g.done && String(g.text || '').trim());
+    if (deboHoy.length) {
+      const p = deboHoy[0], h = isTime(p.time) ? p.time.slice(0, 5) : '';
+      add({ id: 'debo_' + today, kind: 'debo', kindLabel: 'Hoy DEBO', icon: '🎯', date: today, time: DEBO_HORA, allDay: false,
+            title: 'Centro de Mando', priority: 'high',
+            cuerpo: 'Hoy DEBO: ' + String(p.text).trim() + (h ? ' (' + h + ')' : '') + (deboHoy.length > 1 ? ' y ' + (deboHoy.length - 1) + ' más.' : '.') });
     }
 
     return items.sort((a, b) => a.at - b.at);
