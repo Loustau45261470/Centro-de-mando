@@ -389,7 +389,7 @@ function gmLogro(id, cat, rareza, name, desc, progreso, meta) {
 }
 // Helpers de métricas para logros
 function gmKwMaxRun(kws) { return gmKwHabits(kws).reduce((m, h) => Math.max(m, gmHabitRuns(h).reduce((a, b) => Math.max(a, b), 0)), 0); }
-function gmCareerAvg() { const g = []; ((S.lawProgress && S.lawProgress.years) || []).forEach(y => (y.subjects || []).forEach(s => { if (s.grade != null && !isNaN(s.grade)) g.push(+s.grade); })); return g.length ? g.reduce((a, b) => a + b, 0) / g.length : 0; }
+function gmCareerAvg() { return CMReportes.repPromedioNotas(((S.lawProgress && S.lawProgress.years) || []).flatMap(y => y.subjects || [])) || 0; }
 function gmMaxGrade() { let mx = 0; ((S.lawProgress && S.lawProgress.years) || []).forEach(y => (y.subjects || []).forEach(s => { if (s.grade != null && +s.grade > mx) mx = +s.grade; })); return mx; }
 function gmBalancePositiveMonths() { const m = {}; (S.transactions || []).forEach(t => { const k = (t.date || '').slice(0, 7); if (!k || t.refundOf) return; m[k] = m[k] || { i: 0, e: 0 }; if (t.type === 'income') m[k].i += (+t.amount || 0); else m[k].e += (+t.amount || 0); }); if (window.CMReintegros) Object.keys(m).forEach(k => { m[k].e -= CMReintegros.restarMes(S, k); }); return Object.values(m).filter(x => x.i > x.e).length; }
 function gmWeekKeyOf(d) { const dd = new Date(d + 'T12:00:00'); dd.setDate(dd.getDate() - ((dd.getDay() + 6) % 7)); return localStr(dd); }

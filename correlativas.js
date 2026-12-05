@@ -129,7 +129,7 @@ const Correlativas = (() => {
     if (!S.carrera.regular) S.carrera.regular = {};
     if (!S.carrera.pick) S.carrera.pick = {};
     const y4 = S.lawProgress && S.lawProgress.years && S.lawProgress.years.find(y => y.id === 'y4');
-    if (y4 && !y4.subjects.some(s => _norm(s.name) === 'derecho procesal penal i')) {
+    if (y4 && !y4.subjects.some(s => s.id === 's4_10' || _norm(s.name) === 'derecho procesal penal i')) {   // por id: una fila renombrada no se duplica
       y4.subjects.push({ id: 's4_10', name: 'Derecho procesal penal I', done: false });
     }
     // "Derecho público" (s5_5) no existe en el plan 2019 — es un duplicado degenerado de
@@ -171,7 +171,7 @@ const Correlativas = (() => {
     return 'ninguna';
   }
 
-  function setEstado(code, val) {
+  function setEstado(code, val, confirmado) {
     ensureCarrera();
     const cur = estado(code);
     const target = cur === val ? 'ninguna' : val; // click sobre el estado activo → toggle a ninguna
@@ -179,6 +179,14 @@ const Correlativas = (() => {
     const subId = _SUBID_ALL[code];
     const siblings = _siblings(code);
     const pickAnt = siblings.length ? (S.carrera.pick[subId] || code) : null;   // opción que estaba aprobada (fila compartida)
+    // Con la fila ya aprobada, desaprobarla o cambiar de opción (seminarios) pide confirmación: un toque suelto no pierde la aprobación.
+    const cambiaOpcion = siblings.length && pickAnt !== code;
+    if (!confirmado && row && row.sub.done && (target !== 'aprobada' || cambiaOpcion) && window.Finales && Finales.confirmar) {
+      Finales.confirmar({ titulo: cambiaOpcion ? '¿Cambiar de opción?' : '¿Desaprobar esta materia?', okTxt: cambiaOpcion ? 'Cambiar' : 'Desaprobar', peligro: true,
+        texto: cambiaOpcion ? (nombrePorCodigo(pickAnt) + ' figura aprobada. Si seguís, deja de estarlo.') : (row.sub.name + '. Se guarda la fecha en que la aprobaste por si la volvés a marcar.'),
+        alOk: () => setEstado(code, val, true) });
+      return;
+    }
     const antes = _fotoEstados();
 
     // El `done` de la fila pasa siempre por los mismos helpers que usan el resto de los caminos (Progreso, Finales).
@@ -234,13 +242,12 @@ const Correlativas = (() => {
 
   // Separa `mats` (materiasDelPlan ya filtradas por el selector) en "próximos exámenes" y resto.
   // Fecha de cada materia: (a) final activo vinculado (Finales.activos + subjectIdDe) → su fecha; si no,
-  // (b) fila de S.lawPlan con el mismo nombre normalizado → _lawTargetDate, solo si nombra un mes (el "Online 2027",
+  // (b) fila de S.lawPlan de esa materia (Finales.filaSid: por id; filas viejas, por nombre exacto) → _lawTargetDate, solo si nombra un mes (el "Online 2027",
   // "Promoción…" y "Sin fecha" no tienen mes → sin fecha). Las fechas ya pasadas no van arriba.
   // Devuelve { proximos: [{ m, cod?, ts, texto }] (más cercana primero), resto: [m] }; `texto` = "25/11" o "nov 2026".
   // `porCodigo` (Finales): una fila compartida (seminarios) sube solo con la opción de su final (`cod`) y la
   // fila sigue en `resto` para las demás opciones; sin porCodigo (Pomodoro) sube entera.
   function agruparPorFecha(mats, porCodigo) {
-    const nm = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ').trim();
     const hoyISO = typeof getActiveDate === 'function' ? getActiveDate() : new Date().toISOString().slice(0, 10);
     const t0 = new Date(hoyISO + 'T00:00:00').getTime(), yHoy = +hoyISO.slice(0, 4);
     const pad = n => String(n).padStart(2, '0');
@@ -262,7 +269,7 @@ const Correlativas = (() => {
         deFinal[k] = mejor(deFinal[k], { sid, cod, ts, texto: conAnio(d, pad(d.getDate()) + '/' + pad(d.getMonth() + 1)) });
       });
     }
-    // (b) Plan de Materias (S.lawPlan) por nombre.
+    // (b) Plan de Materias (S.lawPlan) por materia de la carrera (id: Finales.filaSid; filas viejas, nombre exacto).
     const dePlan = {};
     if (typeof S !== 'undefined' && Array.isArray(S.lawPlan) && typeof _lawTargetDate === 'function' && typeof _LAW_MONTHS !== 'undefined') {
       S.lawPlan.forEach(e => {
@@ -272,7 +279,8 @@ const Correlativas = (() => {
         if (ts === null) return;
         const d = new Date(ts), soloMes = d.getHours() !== 0;   // solo mes → fin de ese mes (23:59:59)
         const texto = soloMes ? _LAW_MONTHS[mi].slice(0, 3) + ' ' + d.getFullYear() : conAnio(d, pad(d.getDate()) + '/' + pad(d.getMonth() + 1));
-        const k = nm(e.subject);
+        const k = window.Finales && Finales.filaSid ? Finales.filaSid(e) : null;
+        if (!k) return;
         dePlan[k] = mejor(dePlan[k], { ts, texto });
       });
     }
@@ -285,7 +293,7 @@ const Correlativas = (() => {
         else { const x = finales.reduce(mejor, null); todos.push({ m, ts: x.ts, texto: x.texto }); }
         return;
       }
-      const p = !(porCodigo && opcionesDeFila(m.id).length) && dePlan[nm(m.name)];
+      const p = !(porCodigo && opcionesDeFila(m.id).length) && dePlan[m.id];
       if (p) todos.push({ m, ts: p.ts, texto: p.texto });
     });
     // Un final por materia manda aunque esté vencido (entonces la materia queda abajo).
@@ -314,8 +322,9 @@ const Correlativas = (() => {
     sub.done = true;
     if (!yaEra || !sub.doneAt) {
       const f = opts && opts.fecha;
-      sub.doneAt = f && f <= _hoy() ? f : _hoy();
+      sub.doneAt = f && f <= _hoy() ? f : (sub.doneAtAnterior || _hoy());   // sin fecha del final: la que tenía antes de desaprobarla
     }
+    delete sub.doneAtAnterior;
     const n = parseFloat(String(nota).replace(',', '.'));
     if (!isNaN(n)) sub.grade = Math.max(1, Math.min(10, Math.round(n * 10) / 10));
     const compartidaSinOpcion = opcionesDeFila(subId).length > 0 && !elegida;
@@ -324,6 +333,7 @@ const Correlativas = (() => {
   }
   function _aplicarDesaprobada(sub, subId, code) {
     sub.done = false;
+    if (sub.doneAt) sub.doneAtAnterior = sub.doneAt;   // por si se vuelve a aprobar: se restaura, no pasa a ser la de hoy
     delete sub.doneAt;
     if (window.Finales && Finales.alDesaprobar) Finales.alDesaprobar(subId, code);
   }

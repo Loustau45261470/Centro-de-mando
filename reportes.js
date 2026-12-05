@@ -173,6 +173,15 @@ function repMetasMensuales(monthlyGoals, rango) {
 // ═══ KPIs (puros: reciben las porciones de S por parámetro). Forma común: { valor, anterior?, comparacion?, motivo? } ═══
 // Si no se puede calcular honestamente: valor null + motivo en español simple.
 const _repRedondeo = (n, d) => { const k = Math.pow(10, d == null ? 2 : d); return Math.round(n * k) / k; };
+// Notas válidas (numéricas, 1–10) de las materias APROBADAS; '' / null / texto / fuera de rango no cuentan (no son un 0).
+// Única fuente del promedio de la carrera: Progreso (abogacia.js), Logros (gamemode.js) y estos reportes.
+function repNotasValidas(subs) {
+  return (subs || []).filter(s => s && s.done).map(s => {
+    const g = s.grade;
+    return typeof g === 'number' ? g : (typeof g === 'string' && g.trim() !== '' ? parseFloat(g.replace(',', '.')) : NaN);
+  }).filter(n => n >= 1 && n <= 10);
+}
+function repPromedioNotas(subs) { const g = repNotasValidas(subs); return g.length ? g.reduce((a, b) => a + b, 0) / g.length : null; }
 const _repEn = (f, r) => !!f && f >= r.desde && f <= r.hasta;
 const _repEsArs = x => !x || !x.currency || x.currency === 'ARS';
 const _repNulo = motivo => ({ valor: null, motivo });
@@ -457,7 +466,7 @@ function repKpiConocimiento(datos, rango, rangoAnt) {
   const sinFecha = aprobadas.filter(s => !s.doneAt).length;
   const pomo = r => (datos.pomodoroHistory || []).filter(e => e && _repEn(e.date, r));   // pomodoro.js:115
   const horas = r => _repRedondeo(pomo(r).reduce((s, e) => s + (+e.minutes || 0), 0) / 60, 1);
-  const grades = r => aprobadas.filter(s => _repEn(s.doneAt, r) && s.grade != null && !isNaN(s.grade)).map(s => +s.grade);
+  const grades = r => repNotasValidas(aprobadas.filter(s => _repEn(s.doneAt, r)));
   const prom = a => a.length ? _repRedondeo(a.reduce((x, y) => x + y, 0) / a.length, 2) : null;
   const alCierre = r => aprobadas.filter(s => !s.doneAt || s.doneAt <= r.hasta);   // sin fecha: cuenta desde el principio (convención de abogacia.js:228)
   const kpi = fn => _repPar(fn, rango, rangoAnt);
@@ -474,7 +483,7 @@ function repKpiConocimiento(datos, rango, rangoAnt) {
     sesionesPomodoro: conAviso(kpi(r => ({ valor: pomo(r).length }))),
     finalesAprobados: kpi(r => ({ valor: (datos.finales || []).filter(f => f && f.aprobo && _repEn(f.fecha, r)).length })),
     promedioPeriodo: kpi(r => { const p = prom(grades(r)); return p == null ? _repNulo('No hubo notas cargadas en el período') : { valor: p }; }),
-    promedioCarrera: kpi(r => { const p = prom(alCierre(r).filter(s => s.grade != null && !isNaN(s.grade)).map(s => +s.grade)); return p == null ? _repNulo('No hay notas cargadas') : { valor: p }; }),
+    promedioCarrera: kpi(r => { const p = prom(repNotasValidas(alCierre(r))); return p == null ? _repNulo('No hay notas cargadas') : { valor: p }; }),
     rachaEstudio: kpi(r => ({ valor: _repRachaMax(datos.studyDays, r) })),
     avanceCarrera: kpi(r => materias.length ? { valor: _repRedondeo(alCierre(r).length / materias.length * 100, 1) } : _repNulo('No hay materias cargadas')),
   };
@@ -628,6 +637,6 @@ function repConvertirFila(data, item, fila, tipo, fuente, nuevoId) {
   return { creado: true, tipo, id };
 }
 
-const CMReportes = { repFecha, repParse, repSumarDias, repDiasEntre, repRango, repClaveDe, repAnterior, repMeses, repParcial, repRangoComparable, repComparar, repHabitos, repHabitosComparados, repObjetivosPorCategoria, repMetasMensuales, repExamenesPorMes, repKpiEconomia, repGastos: _repGastos, repPresupuesto: _repPresupuesto, repKpiConocimiento, repFoco, repKpiSueno, REP_SECCIONES, repItemKey, repItemNuevo, repItemCompletar, repItemTieneContenido, repResumenItem, repHistorial, repHayConflicto, repHorizonteDe, repPrincipioDeFila, repObjetivoDeFila, repBuscarConversion, repConvertirFila };
+const CMReportes = { repNotasValidas, repPromedioNotas, repFecha, repParse, repSumarDias, repDiasEntre, repRango, repClaveDe, repAnterior, repMeses, repParcial, repRangoComparable, repComparar, repHabitos, repHabitosComparados, repObjetivosPorCategoria, repMetasMensuales, repExamenesPorMes, repKpiEconomia, repGastos: _repGastos, repPresupuesto: _repPresupuesto, repKpiConocimiento, repFoco, repKpiSueno, REP_SECCIONES, repItemKey, repItemNuevo, repItemCompletar, repItemTieneContenido, repResumenItem, repHistorial, repHayConflicto, repHorizonteDe, repPrincipioDeFila, repObjetivoDeFila, repBuscarConversion, repConvertirFila };
 if (typeof window !== 'undefined') window.CMReportes = CMReportes;
 if (typeof module !== 'undefined' && module.exports) module.exports = CMReportes;

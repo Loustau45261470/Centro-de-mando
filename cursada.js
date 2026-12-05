@@ -6,8 +6,11 @@
 // resumen (solo próximos 5 + vencidos, no crece con el tiempo).
 // Datos en S.cursada — no toca la lógica de sync.
 //
+// La materia se ELIGE de las de la carrera (select) y se guarda con `subjectId` (+ `materia` = su nombre). Un ítem viejo con
+// texto libre se conserva: si coincide exacto con una materia se enlaza solo; si no, muestra «Elegir materia» (patrón de finales.js).
+//
 // Recurrencia semanal: NO se generan filas futuras. Al marcar hecho un ítem
-// 'weekly' se le corre la fecha +7 días (contador `hechas`) en vez de
+// 'weekly' se le corre la fecha a la primera semana que cae hoy o después (contador `hechas`) en vez de
 // archivarlo. Los ítems 'none' marcados hechos pasan a historial (done:true),
 // igual que finales.js.
 // ════════════════════════════════════════════════════════════════════════
@@ -24,6 +27,12 @@ const Cursada = (() => {
   const fmtF = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4) : '—';
   const notify = m => (typeof showToast === 'function' ? showToast(m) : alert(m));
   const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+
+  // Materia de la carrera de un ítem: por subjectId o (datos viejos) por nombre exacto; null si no se reconoce.
+  const sidDe = it => (window.Finales && Finales.subjectIdDe) ? Finales.subjectIdDe({ materia: it.materia, subjectId: it.subjectId }) : null;
+  const nombreDe = it => { const sid = sidDe(it), m = sid && Finales.materiaDe(sid); return m ? m.name : it.materia; };
+  const opcionesMateria = sid => (window.Finales && Finales.opcionesMateria) ? Finales.opcionesMateria(sid || '') : '<option value="">Elegí la materia…</option>';
+  const avisoMateria = it => sidDe(it) ? '' : `<div class="law-aviso"><span>No está enlazada a una materia de tu carrera.</span> <button class="btn btn-ghost btn-sm" onclick="Cursada.elegirMateria('${it.id}')">Elegir materia</button></div>`;
 
   let _editId = null;    // id del ítem en edición dentro del overlay
   let _filtTipo = 'todos'; // filtro de tipo en el overlay
@@ -55,7 +64,7 @@ const Cursada = (() => {
     return `<div class="curs-item ${venc ? 'venc' : ''}" style="animation-delay:${i * 60}ms">
       ${badge(it)}
       <div class="curs-item-main">
-        <div class="curs-item-name">${esc(it.materia)}${it.titulo ? ' · ' + esc(it.titulo) : ''}</div>
+        <div class="curs-item-name">${esc(nombreDe(it))}${it.titulo ? ' · ' + esc(it.titulo) : ''}</div>
         <div class="curs-item-meta">${fmtF(it.fecha)}${it.hora ? ' · ' + esc(it.hora) : ''}</div>
       </div>
       <div class="curs-item-est">${etiqueta(it)}</div>
@@ -113,7 +122,7 @@ const Cursada = (() => {
     el.innerHTML = `
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <select id="curs-tipo" style="${inp}">${Object.keys(TIPOS).map(k => `<option value="${k}">${TIPOS[k].icon} ${TIPOS[k].label}</option>`).join('')}</select>
-        <input id="curs-materia" placeholder="Materia" style="${inp};flex:1;min-width:120px">
+        <select id="curs-materia" aria-label="Materia" style="${inp};flex:1;min-width:120px;max-width:100%">${opcionesMateria('')}</select>
         <input id="curs-titulo" placeholder="Título / consigna (opcional)" style="${inp};flex:1;min-width:140px">
         <input id="curs-fecha" type="date" value="${hoy()}" style="${inp}">
         <input id="curs-hora" type="time" style="${inp}">
@@ -135,7 +144,7 @@ const Cursada = (() => {
     const inp = 'background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:6px 8px;font-size:var(--fs-12-5);color:inherit';
     return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--c-conocimiento);border-radius:8px;margin-bottom:6px">
       <select id="curs-e-tipo" style="${inp}">${Object.keys(TIPOS).map(k => `<option value="${k}" ${k === it.tipo ? 'selected' : ''}>${TIPOS[k].icon} ${TIPOS[k].label}</option>`).join('')}</select>
-      <input id="curs-e-materia" value="${esc(it.materia)}" style="${inp};flex:1;min-width:100px">
+      <select id="curs-e-materia" aria-label="Materia" style="${inp};flex:1;min-width:100px;max-width:100%">${opcionesMateria(sidDe(it))}</select>
       <input id="curs-e-titulo" value="${esc(it.titulo || '')}" placeholder="Título / consigna" style="${inp};flex:1;min-width:120px">
       <input id="curs-e-fecha" type="date" value="${it.fecha}" style="${inp}">
       <input id="curs-e-hora" type="time" value="${it.hora || ''}" style="${inp}">
@@ -150,21 +159,22 @@ const Cursada = (() => {
   function filaActiva(it) {
     if (_editId === it.id) return filaEdit(it);
     const rep = it.repeat === 'weekly' ? ` · 🔁 semanal${it.hechas ? ` (${it.hechas})` : ''}` : '';
-    return `<div class="curs-row">
+    const aviso = avisoMateria(it);
+    return `<div class="curs-row${aviso ? ' curs-row-sin' : ''}">
       <label for="curs-chk-${it.id}" class="curs-row-main">
-        <span class="curs-row-txt">${badge(it)} <b>${esc(it.materia)}</b>${it.titulo ? ` <span class="curs-row-sub">· ${esc(it.titulo)}</span>` : ''} <span class="curs-row-sub">· ${fmtF(it.fecha)}${it.hora ? ' ' + esc(it.hora) : ''}${rep}</span></span>
+        <span class="curs-row-txt">${badge(it)} <b>${esc(nombreDe(it))}</b>${it.titulo ? ` <span class="curs-row-sub">· ${esc(it.titulo)}</span>` : ''} <span class="curs-row-sub">· ${fmtF(it.fecha)}${it.hora ? ' ' + esc(it.hora) : ''}${rep}</span></span>
       </label>
       <span class="curs-row-acts">${etiqueta(it)}
         <button class="btn btn-ghost btn-sm" onclick="Cursada.edit('${it.id}')">✎</button>
         <button class="btn btn-ghost btn-sm curs-row-del" onclick="Cursada.del('${it.id}')">🗑</button></span>
-      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}')" title="Marcar hecho">
+      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}')" title="Marcar hecho">${aviso}
     </div>`;
   }
 
   function filaHist(it) {
     if (_editId === it.id) return filaEdit(it);
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;font-size:var(--fs-12-5);color:var(--tt);border-bottom:1px solid rgba(255,255,255,.05)">
-      <span style="min-width:0;overflow-wrap:anywhere">✅ ${badge(it)} <b>${esc(it.materia)}</b>${it.titulo ? ` · ${esc(it.titulo)}` : ''} · ${fmtF(it.fecha)}</span>
+      <span style="min-width:0;overflow-wrap:anywhere">✅ ${badge(it)} <b>${esc(nombreDe(it))}</b>${it.titulo ? ` · ${esc(it.titulo)}` : ''} · ${fmtF(it.fecha)}</span>
       <span style="white-space:nowrap">
         <button class="btn btn-ghost btn-sm" style="padding:2px 6px" onclick="Cursada.edit('${it.id}')" title="Editar / reactivar">✎</button>
         <button class="btn btn-ghost btn-sm" style="padding:2px 6px" onclick="Cursada.reactivar('${it.id}')" title="Reactivar">↩</button>
@@ -187,14 +197,15 @@ const Cursada = (() => {
   // ══════════ CRUD ══════════
   function add() {
     const tipo = document.getElementById('curs-tipo')?.value || 'clase';
-    const materia = (document.getElementById('curs-materia')?.value || '').trim();
+    const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(document.getElementById('curs-materia')?.value || '') : null;
     const titulo = (document.getElementById('curs-titulo')?.value || '').trim();
     const fecha = document.getElementById('curs-fecha')?.value || '';
     const hora = document.getElementById('curs-hora')?.value || '';
     const repeat = document.getElementById('curs-repeat')?.checked ? 'weekly' : 'none';
-    if (!materia) { notify('Escribí la materia'); return; }
+    if (!mat) { notify('Elegí la materia'); return; }
     if (!fecha) { notify('Elegí la fecha'); return; }
-    ensureCursada().push({ id: uid(), tipo, materia, titulo, fecha, hora, repeat, done: false, doneEl: null, hechas: 0, notas: '' });
+    const materia = mat.name;
+    ensureCursada().push({ id: uid(), tipo, materia, subjectId: mat.id, titulo, fecha, hora, repeat, done: false, doneEl: null, hechas: 0, notas: '' });
     saveState();
     document.getElementById('curs-materia').value = '';
     document.getElementById('curs-titulo').value = '';
@@ -206,14 +217,16 @@ const Cursada = (() => {
   function saveEdit(id) {
     const it = ensureCursada().find(x => x.id === id); if (!it) { cancelEdit(); return; }
     const tipo = document.getElementById('curs-e-tipo')?.value || it.tipo;
-    const materia = (document.getElementById('curs-e-materia')?.value || '').trim();
+    const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(document.getElementById('curs-e-materia')?.value || '') : null;
     const titulo = (document.getElementById('curs-e-titulo')?.value || '').trim();
     const fecha = document.getElementById('curs-e-fecha')?.value || '';
     const hora = document.getElementById('curs-e-hora')?.value || '';
     const repeat = document.getElementById('curs-e-repeat')?.checked ? 'weekly' : 'none';
-    if (!materia) { notify('La materia no puede quedar vacía'); return; }
+    // Un ítem viejo sin materia de la carrera puede guardarse sin elegir (se conserva su texto); uno enlazado no puede quedar vacío.
+    if (!mat && (sidDe(it) || !it.materia)) { notify('Elegí la materia'); return; }
     if (!fecha) { notify('Elegí una fecha'); return; }
-    it.tipo = tipo; it.materia = materia; it.titulo = titulo; it.fecha = fecha; it.hora = hora; it.repeat = repeat;
+    if (mat) { it.materia = mat.name; it.subjectId = mat.id; }
+    it.tipo = tipo; it.titulo = titulo; it.fecha = fecha; it.hora = hora; it.repeat = repeat;
     // Editar la fecha reactiva un ítem vencido/hecho de una sola vez.
     if (it.done && diasRest(fecha) >= 0) { it.done = false; it.doneEl = null; }
     saveState(); _editId = null;
@@ -224,11 +237,12 @@ const Cursada = (() => {
     const it = ensureCursada().find(x => x.id === id); if (!it) return;
     if (it.repeat === 'weekly') {
       it.fecha = addDays(it.fecha, 7);
+      while (it.fecha < hoy()) it.fecha = addDays(it.fecha, 7);   // vencida hace semanas: salta a la primera clase de hoy en adelante
       it.hechas = (it.hechas || 0) + 1;
-      notify(`✅ ${it.materia} → próxima ${fmtF(it.fecha)}`);
+      notify(`✅ ${nombreDe(it)} → próxima ${fmtF(it.fecha)}`);
     } else {
       it.done = true; it.doneEl = hoy();
-      notify('✅ ' + it.materia + ' → historial');
+      notify('✅ ' + nombreDe(it) + ' → historial');
     }
     saveState();
     refresh();
@@ -237,19 +251,37 @@ const Cursada = (() => {
     const it = ensureCursada().find(x => x.id === id); if (!it) return;
     it.done = false; it.doneEl = null;
     saveState();
-    notify('↩ ' + it.materia + ' reactivado');
+    notify('↩ ' + nombreDe(it) + ' reactivado');
     refresh();
   }
+  // Borrar pide confirmación (el mismo modal que borrar un final).
   function del(id) {
-    const arr = ensureCursada(); const i = arr.findIndex(x => x.id === id);
-    if (i < 0) return;
-    const nombre = arr[i].materia;
-    arr.splice(i, 1);
-    saveState(); if (_editId === id) _editId = null;
-    notify('🗑 ' + nombre + ' eliminado');
-    refresh();
+    const it = ensureCursada().find(x => x.id === id);
+    if (!it) return;
+    const borrar = () => {
+      const arr = ensureCursada(), i = arr.findIndex(x => x.id === id);
+      if (i < 0) return;
+      const nombre = nombreDe(arr[i]);
+      arr.splice(i, 1);
+      saveState(); if (_editId === id) _editId = null;
+      notify('🗑 ' + nombre + ' eliminado');
+      refresh();
+    };
+    if (window.Finales && Finales.confirmar) Finales.confirmar({ titulo: '¿Eliminar este ítem?', okTxt: 'Eliminar', peligro: true,
+      texto: nombreDe(it) + (it.titulo ? ' · ' + it.titulo : '') + ' · ' + fmtF(it.fecha) + '. No se puede deshacer.', alOk: borrar });
+    else borrar();
+  }
+  // Datos viejos con la materia escrita a mano: se enlaza a una de la carrera con un toque.
+  function elegirMateria(id) {
+    const it = ensureCursada().find(x => x.id === id);
+    if (!it || !window.Finales || !Finales.elegirMateriaPara) return;
+    Finales.elegirMateriaPara(it.materia, sid => {
+      const m = Finales.materiaDe(sid); if (!m) return;
+      it.materia = m.name; it.subjectId = m.id;
+      saveState(); notify('🔗 Enlazada con ' + m.name); refresh();
+    });
   }
 
-  return { ensureCursada, renderPrincipal, open, add, edit, cancelEdit, saveEdit, done, reactivar, del, setFiltro };
+  return { ensureCursada, renderPrincipal, open, add, edit, cancelEdit, saveEdit, done, reactivar, del, setFiltro, elegirMateria };
 })();
 window.Cursada = Cursada;

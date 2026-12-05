@@ -841,6 +841,34 @@
       "desc": "En pantalla ancha, Hábitos (calendario + mapa de calor) quedaba más alto de lo que el gráfico de Patrimonio absorbía con su tope de 420 px y el alineador estiraba la tarjeta: hueco vacío debajo de Cuentas. Ahora el gráfico no tiene techo y absorbe todo lo que sobra.",
       "file": "alinear-columnas.js",
       "marker": "Math.max(FIN_MIN, target - (bot(card) - cur))"
+    },
+    {
+      "id": "carrera-promedio-unico",
+      "fecha": "2026-12-04",
+      "desc": "Progreso, Logros y Reportes calculaban el promedio distinto: una nota vacia contaba como 0 y entraban notas de materias no aprobadas. Ahora un solo calculo (solo aprobadas, solo notas numericas 1 a 10).",
+      "file": "reportes.js",
+      "marker": "function repPromedioNotas(subs)"
+    },
+    {
+      "id": "carrera-desaprobar-confirma-y-restaura-fecha",
+      "fecha": "2026-12-04",
+      "desc": "Desaprobar una materia desde la casilla de la carrera (Progreso o Plan de carrera) pedia nada y perdia la fecha de aprobacion; en seminarios, cambiar de opcion desaprobaba sin avisar. Ahora pide confirmacion y la fecha anterior se guarda (doneAtAnterior) y se restaura al volver a aprobar.",
+      "file": "correlativas.js",
+      "marker": "sub.doneAtAnterior = sub.doneAt"
+    },
+    {
+      "id": "jarvis-deshacer-materia-camino-normal",
+      "fecha": "2026-12-04",
+      "desc": "El deshacer de JARVIS sobre una materia ponia done directo: quedaba la fecha de aprobacion y el final cerrado como aprobado. Ahora pasa por Correlativas.aprobarMateria/desaprobarMateria.",
+      "file": "jarvis-brain.js",
+      "marker": "Correlativas.desaprobarMateria(sub.id)"
+    },
+    {
+      "id": "cursada-materia-elegida-por-id",
+      "fecha": "2026-12-04",
+      "desc": "La materia de la Cursada se escribia a mano en cada clase/TP/foro. Ahora se elige de la lista de la carrera y se guarda subjectId; los datos viejos con texto libre se conservan (enlace automatico por nombre exacto o aviso Elegir materia).",
+      "file": "cursada.js",
+      "marker": "const sidDe = it =>"
     }
   ]
 }

@@ -10,15 +10,14 @@ function renderLawProgress() {
   const totalSubs = years.reduce((s, y) => s + y.subjects.length, 0);
   const totalDone = years.reduce((s, y) => s + y.subjects.filter(sub => sub.done).length, 0);
   const totalPct  = totalSubs ? Math.round(totalDone / totalSubs * 100) : 0;
-  const allGrades = years.flatMap(y => y.subjects.map(s => s.grade)).filter(g => g != null && !isNaN(g));
-  const careerAvg = allGrades.length ? allGrades.reduce((a, b) => a + (+b), 0) / allGrades.length : null;
+  // Promedio: un solo cálculo (reportes.js) — solo materias aprobadas con nota numérica válida.
+  const careerAvg = CMReportes.repPromedioNotas(years.flatMap(y => y.subjects));
 
   const slideHTML = years.map((y, yi) => {
     const yDone  = y.subjects.filter(s => s.done).length;
     const yTotal = y.subjects.length;
     const yPct   = yTotal ? Math.round(yDone / yTotal * 100) : 0;
-    const yGrades = y.subjects.map(s => s.grade).filter(g => g != null && !isNaN(g));
-    const yAvg = yGrades.length ? yGrades.reduce((a, b) => a + (+b), 0) / yGrades.length : null;
+    const yAvg = CMReportes.repPromedioNotas(y.subjects);
     // Final activo más cercano de las materias que faltan de este año (Finales); nada si no hay.
     const prox = window.Finales && Finales.proximoDe ? Finales.proximoDe(y.subjects.filter(s => !s.done).map(s => s.id)) : null;
     const proxHtml = prox ? `<div class="law-next-final">Próximo final: <strong>${escHtml(prox.materia)}</strong> · ${prox.fecha.slice(8, 10)}/${prox.fecha.slice(5, 7)} (${prox.dias === 0 ? 'hoy' : prox.dias === 1 ? 'mañana' : prox.dias + ' días'})</div>` : '';
@@ -29,19 +28,19 @@ function renderLawProgress() {
         <button class="law-nav-btn" onclick="lawNav(1)" ${yi === years.length - 1 ? 'style="visibility:hidden"' : ''}>Siguiente ›</button>
       </div>
       <div class="law-year-top">
-        <span class="law-year-name">${y.label}</span>
+        <span class="law-year-name">${escHtml(y.label)}</span>
         <span class="law-year-pct">${yAvg != null ? `<span class="law-year-avg">prom ${yAvg.toFixed(1)}</span>` : ''}${yPct}%</span>
       </div>
       <div class="law-year-bar"><div class="law-year-bar-fill" style="width:${yPct}%"></div></div>
       <div class="law-subjects">
         ${y.subjects.map(sub => `
           <div class="law-subject-row${sub.done ? ' done' : ''}">
-            <span class="law-subject-name">${sub.name}</span>
+            <span class="law-subject-name">${escHtml(sub.name)}</span>
             <input type="number" class="law-grade" min="1" max="10" step="0.1"
               value="${sub.grade != null ? sub.grade : ''}" placeholder="–" title="Nota del final"
               onclick="event.stopPropagation()" onchange="setLawGrade('${y.id}','${sub.id}',this.value)">
             <input type="checkbox" class="law-check" ${sub.done ? 'checked' : ''}
-              onchange="toggleLawSubject('${y.id}','${sub.id}')">
+              onchange="lawSubjectCheck('${y.id}','${sub.id}')">
           </div>`).join('')}
       </div>
       ${proxHtml}
@@ -128,6 +127,16 @@ function setLawGrade(yearId, subId, value) {
   if (window.Correlativas && Correlativas.repintar) Correlativas.repintar(); else renderLawProgress();
 }
 
+// Casilla de la carrera: aprobar es directo; DESAPROBAR (la casilla ya estaba tildada) pide confirmación. JARVIS usa toggleLawSubject.
+function lawSubjectCheck(yearId, subId) {
+  const y = S.lawProgress.years.find(y => y.id === yearId), sub = y && y.subjects.find(s => s.id === subId);
+  if (!sub) return;
+  if (!sub.done || !window.Finales || !Finales.confirmar) { toggleLawSubject(yearId, subId); return; }
+  renderLawProgress();   // la casilla vuelve a su estado hasta que se confirme
+  Finales.confirmar({ titulo: '¿Desaprobar esta materia?', okTxt: 'Desaprobar', peligro: true,
+    texto: sub.name + '. Se guarda la fecha en que la aprobaste por si la volvés a marcar.', alOk: () => toggleLawSubject(yearId, subId) });
+}
+
 function toggleLawSubject(yearId, subId) {
   const y = S.lawProgress.years.find(y => y.id === yearId);
   if (!y) return;
@@ -170,17 +179,29 @@ function toggleLawSubject(yearId, subId) {
 // ════════════════════════════════════════════════════════
 let _lawMilestoneChart = null;
 
+// 'DD/MM/AA' (también 'D/M/AAAA': un año de 4 cifras no se suma a 2000).
 function _parseMilestoneDate(str) {
-  const [d, m, y] = str.split('/').map(Number);
-  return new Date(2000 + y, m - 1, d);
+  const [d, m, y] = String(str).split('/').map(Number);
+  return new Date(y < 100 ? 2000 + y : y, m - 1, d);
+}
+// 'DD/MM/AA' → 'YYYY-MM-DD' para el campo de fecha ('' si no se puede leer).
+function _msDateToISO(str) {
+  const d = _parseMilestoneDate(str);
+  return isNaN(d) ? '' : localStr(d);
+}
+// 'YYYY-MM-DD' → 'DD/MM/AA' (el formato que guarda y lee todo el resto).
+function _msDateFromISO(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : '';
 }
 
 function _lawTargetTag(target) {
   const t = target.toLowerCase();
-  if (t === 'sin fecha')       return `<span class="law-tag law-tag-none">${target}</span>`;
-  if (t.includes('promoción')) return `<span class="law-tag law-tag-promo">${target}</span>`;
-  if (t.includes('online') || t.includes('libre')) return `<span class="law-tag law-tag-online">${target}</span>`;
-  return `<span class="law-tag law-tag-date">${target}</span>`;
+  const tg = escHtml(target);
+  if (t === 'sin fecha')       return `<span class="law-tag law-tag-none">${tg}</span>`;
+  if (t.includes('promoción')) return `<span class="law-tag law-tag-promo">${tg}</span>`;
+  if (t.includes('online') || t.includes('libre')) return `<span class="law-tag law-tag-online">${tg}</span>`;
+  return `<span class="law-tag law-tag-date">${tg}</span>`;
 }
 
 const _LAW_MONTHS = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
@@ -366,7 +387,7 @@ function renderLawMilestones() {
       diffClass = diff >= 0 ? 'diff-ok' : 'diff-bad';
     }
     return `<tr>
-      <td style="font-family:var(--mono);font-size:var(--fs-12-5)">${m.date}</td>
+      <td style="font-family:var(--mono);font-size:var(--fs-12-5)">${escHtml(m.date)}</td>
       <td class="num">${realDisp}${info ? `<sup style="font-size:var(--fs-12-5);color:var(--tt)">${info.kind === 'fecha' ? '†' : '*'}</sup>` : ''}</td>
       <td class="num" style="color:var(--ok)">${m.expected}</td>
       <td class="diff ${diffClass}">${diffDisp}</td>
@@ -477,7 +498,7 @@ function openEditMilestone(id) {
   if (!m) return;
   document.getElementById('lmModalTitle').textContent = 'Editar Punto';
   document.getElementById('lmId').value       = id;
-  document.getElementById('lmDate').value     = m.date;
+  document.getElementById('lmDate').value     = _msDateToISO(m.date);
   document.getElementById('lmLabel').value    = m.label;
   document.getElementById('lmReal').value     = m.real !== null ? m.real : '';
   document.getElementById('lmExpected').value = m.expected;
@@ -486,7 +507,7 @@ function openEditMilestone(id) {
 
 function saveMilestone() {
   const id       = document.getElementById('lmId').value;
-  const date     = document.getElementById('lmDate').value.trim();
+  const date     = _msDateFromISO(document.getElementById('lmDate').value);
   const label    = document.getElementById('lmLabel').value.trim();
   const realRaw  = document.getElementById('lmReal').value.trim();
   const expRaw   = document.getElementById('lmExpected').value.trim();
@@ -504,8 +525,11 @@ function saveMilestone() {
 }
 
 function deleteMilestone(id) {
-  S.lawMilestones = S.lawMilestones.filter(m => m.id !== id);
-  saveState(); renderLawMilestones();
+  const m = S.lawMilestones.find(x => x.id === id);
+  if (!m) return;
+  const borrar = () => { S.lawMilestones = S.lawMilestones.filter(x => x.id !== id); saveState(); renderLawMilestones(); };
+  if (window.Finales && Finales.confirmar) Finales.confirmar({ titulo: '¿Eliminar este punto?', okTxt: 'Eliminar', peligro: true, texto: m.label + ' · ' + m.date + '. No se puede deshacer.', alOk: borrar });
+  else borrar();
 }
 
 // ── Law Plan ──
@@ -724,6 +748,9 @@ function saveLawPlanEntry() {
 }
 
 function deleteLawPlan(id) {
-  S.lawPlan = S.lawPlan.filter(e => e.id !== id);
-  saveState(); renderLawPlan(true);
+  const e = S.lawPlan.find(x => x.id === id);
+  if (!e) return;
+  const borrar = () => { S.lawPlan = S.lawPlan.filter(x => x.id !== id); saveState(); renderLawPlan(true); };
+  if (window.Finales && Finales.confirmar) Finales.confirmar({ titulo: '¿Eliminar esta fila del plan?', okTxt: 'Eliminar', peligro: true, texto: e.subject + ' · ' + e.target + '. No se puede deshacer.', alOk: borrar });
+  else borrar();
 }

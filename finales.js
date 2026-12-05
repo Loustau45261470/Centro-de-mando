@@ -56,9 +56,9 @@ const Finales = (() => {
 
   // ══════════ Elegir materia (enlazar datos viejos / selector del plan) ══════════
   // <option> de las materias no aprobadas, con "Próximos exámenes" arriba y el resto por año (igual que el Pomodoro).
-  // `sid` = materia actual (se mantiene aunque ya esté aprobada). Sin texto libre.
-  function opcionesMateria(sid) {
-    const mats = plan().filter(m => !m.done || m.id === sid);
+  // `sid` = materia actual (se mantiene aunque ya esté aprobada). `todas` = también las aprobadas (Notas de estudio). Sin texto libre.
+  function opcionesMateria(sid, todas) {
+    const mats = plan().filter(m => todas || !m.done || m.id === sid);
     const { proximos, resto } = Correlativas.agruparPorFecha(mats, false);
     const grupos = [];
     resto.forEach(m => {
@@ -102,14 +102,21 @@ const Finales = (() => {
   }
   const avisoSuelto = f => (subjectIdDe(f) ? '' : avisoHtml(f.id));
 
-  let _pick = null;   // { finalId, rowId } del selector abierto
+  let _pick = null;   // { finalId, rowId } o { alElegir } del selector abierto
   function elegirMateria(finalId, rowId) {
     const f = finalId ? ensureF().find(x => x.id === finalId) : activoDeFila(rowId);
     const r = rowId ? filasPlan().find(x => x.id === rowId) : filaDe(f);
     if (!f && !r) return;
-    const textos = [f && f.materia, r && r.subject].filter(Boolean);
-    const sug = sugerir(textos), m = sug && materiaDe(sug);
     _pick = { finalId: f ? f.id : null, rowId: r ? r.id : null };
+    abrirPicker([f && f.materia, r && r.subject].filter(Boolean), 'Elegí a cuál corresponde para que cuente el estudio del Pomodoro.');
+  }
+  // Mismo selector para otras secciones (Cursada, Notas de estudio): `texto` = lo que figura hoy; `alElegir(sid)` recibe la materia elegida.
+  function elegirMateriaPara(texto, alElegir, ayuda, todas) {
+    _pick = { alElegir };
+    abrirPicker([texto].filter(Boolean), ayuda || 'Elegí a cuál corresponde.', 'Figura', todas);
+  }
+  function abrirPicker(textos, ayuda, figura, todas) {
+    const sug = sugerir(textos), m = sug && materiaDe(sug);
     let ov = document.getElementById('modal-elegir-materia');
     if (!ov) {
       ov = document.createElement('div');
@@ -120,8 +127,8 @@ const Finales = (() => {
     ov.innerHTML = `<div class="modal">
       <div class="modal-handle"></div>
       <div class="modal-title">Elegir materia</div>
-      <div class="fin-pick-txt">En tu plan figura «${esc(textos[0] || '')}», que no es una materia de tu carrera. Elegí a cuál corresponde para que cuente el estudio del Pomodoro.</div>
-      <div class="field"><label for="fin-pick-sel">Materia de la carrera</label><select class="inp" id="fin-pick-sel">${opcionesMateria(sug)}</select></div>
+      <div class="fin-pick-txt">${figura || 'En tu plan figura'} «${esc(textos[0] || '')}», que no es una materia de tu carrera. ${esc(ayuda)}</div>
+      <div class="field"><label for="fin-pick-sel">Materia de la carrera</label><select class="inp" id="fin-pick-sel">${opcionesMateria(sug, todas)}</select></div>
       ${m ? `<div class="fin-pick-sug">Sugerida: ${esc(m.name)}. Confirmala o elegí otra.</div>` : ''}
       <div class="modal-actions">
         <button class="btn btn-ghost" onclick="Finales.pickCerrar()">Cancelar</button>
@@ -135,7 +142,8 @@ const Finales = (() => {
     const sid = document.getElementById('fin-pick-sel')?.value || '';
     if (!sid) { notify('Elegí la materia'); return; }
     const p = _pick; pickCerrar();
-    if (p) enlazar(p.finalId, p.rowId, sid);
+    if (p && p.alElegir) p.alElegir(sid);
+    else if (p) enlazar(p.finalId, p.rowId, sid);
   }
   // Enlaza la fila y/o el final activo a la materia `sid` de la carrera (nombre + subjectId). No toca el Pomodoro ni sus sesiones:
   // el progreso del plan cuenta las que ya tenían ese subjectId.
@@ -894,31 +902,40 @@ const Finales = (() => {
     notify('↩ ' + f.materia + ' reactivado (si ya figura aprobada en la carrera, se cambia desde el plan)');
     refresh(); if (bloques) refrescarPlanner();
   }
-  // Borrar pide confirmación (modal propio; tocar afuera solo lo cierra).
-  let _delId = null;
-  function del(id) {
-    const f = ensureF().find(x => x.id === id); if (!f) return;
-    let ov = document.getElementById('modal-final-borrar');
+  // Confirmación genérica (mismo modal que el de borrar un final; tocar afuera solo lo cierra).
+  // o = { titulo, texto, okTxt, peligro, alOk, ovId?, okId? } — `texto` es texto plano.
+  let _confirmCb = null;
+  function confirmar(o) {
+    const ovId = o.ovId || 'modal-confirmar';
+    let ov = document.getElementById(ovId);
     if (!ov) {
       ov = document.createElement('div');
-      ov.className = 'modal-overlay'; ov.id = 'modal-final-borrar';
-      ov.addEventListener('click', e => { if (e.target === ov) delCerrar(); });
+      ov.className = 'modal-overlay'; ov.id = ovId;
+      ov.addEventListener('click', e => { if (e.target === ov) confirmarCerrar(ovId); });
       document.body.appendChild(ov);
     }
-    _delId = id;
+    _confirmCb = o.alOk;
     ov.innerHTML = `<div class="modal">
       <div class="modal-handle"></div>
-      <div class="modal-title">¿Eliminar este final?</div>
-      <div class="fin-pick-txt">${esc(f.materia)} · ${fmtF(f.fecha)}. No se puede deshacer${f.plan ? ' y se borra su plan de estudio' : ''}.</div>
+      <div class="modal-title">${esc(o.titulo)}</div>
+      <div class="fin-pick-txt">${esc(o.texto)}</div>
       <div class="modal-actions">
-        <button class="btn btn-ghost" onclick="Finales.delCerrar()">Cancelar</button>
-        <button class="btn btn-danger" id="fin-borrar-ok" onclick="Finales.delConfirmar()">Eliminar</button>
+        <button class="btn btn-ghost" onclick="Finales.confirmarCerrar('${ovId}')">Cancelar</button>
+        <button class="btn ${o.peligro ? 'btn-danger' : 'btn-primary'}" id="${o.okId || 'fin-confirmar-ok'}" onclick="Finales.confirmarOk('${ovId}')">${esc(o.okTxt || 'Aceptar')}</button>
       </div>
     </div>`;
     ov.classList.add('open');
   }
-  function delCerrar() { document.getElementById('modal-final-borrar')?.classList.remove('open'); _delId = null; }
-  function delConfirmar() { const id = _delId; delCerrar(); if (id) borrar(id); }
+  function confirmarCerrar(ovId) { document.getElementById(ovId || 'modal-confirmar')?.classList.remove('open'); _confirmCb = null; }
+  function confirmarOk(ovId) { const cb = _confirmCb; confirmarCerrar(ovId); if (cb) cb(); }
+  // Borrar un final pide confirmación.
+  function del(id) {
+    const f = ensureF().find(x => x.id === id); if (!f) return;
+    confirmar({ ovId: 'modal-final-borrar', okId: 'fin-borrar-ok', titulo: '¿Eliminar este final?', peligro: true, okTxt: 'Eliminar',
+      texto: `${f.materia} · ${fmtF(f.fecha)}. No se puede deshacer${f.plan ? ' y se borra su plan de estudio' : ''}.`, alOk: () => borrar(id) });
+  }
+  const delCerrar = () => confirmarCerrar('modal-final-borrar');
+  const delConfirmar = () => confirmarOk('modal-final-borrar');
   function borrar(id) {
     const arr = ensureF(); const i = arr.findIndex(x => x.id === id);
     if (i < 0) return;
@@ -932,7 +949,7 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;
 window.openFinalesOverlay = Finales.open;

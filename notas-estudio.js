@@ -4,7 +4,7 @@
 // Materias (carpetas, autoagrupadas por tag de año) → páginas (título + texto plano).
 // Se renderiza dentro de #notas-body reutilizando clases .nt-*. Routing desde
 // notas-intelecto.js: _ntView === 'estudio' → estudioRenderHTML().
-// Modelo relacional: S.estudioMaterias = [{id,nombre,anio}],
+// Modelo relacional: S.estudioMaterias = [{id,nombre,subjectId,anio}] (la materia se ELIGE de la carrera: subjectId + su nombre),
 //                    S.estudioPaginas  = [{id,materiaId,titulo,texto,fecha}].
 // ════════════════════════════════════════════════════════════════════════
 
@@ -34,6 +34,8 @@ function _esPagsOf(mid) { return _esPaginas().filter(p => p.materiaId === mid); 
 function _esFmtDate(iso) { return (typeof fmtDate === 'function') ? fmtDate(iso) : (iso || ''); }
 function _esToday() { return (typeof localStr === 'function') ? localStr(new Date()) : new Date().toISOString().slice(0, 10); }
 function _esUid() { return (typeof uid === 'function') ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+// Materia de la carrera de una carpeta: por subjectId o (carpetas viejas) por nombre exacto; null si no se reconoce.
+function _esSid(m) { return (window.Finales && Finales.subjectIdDe) ? Finales.subjectIdDe({ materia: m.nombre, subjectId: m.subjectId }) : null; }
 function _esVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
 
 // Años distintos presentes (para la barra de filtro)
@@ -142,6 +144,7 @@ function _esMateriasView() {
             <span class="nt-rect-count">${pags.length}</span>
           </span>
         </div>
+        ${_esSid(m) ? '' : '<div class="law-aviso"><span>Sin enlazar a una materia de tu carrera · abrila para elegirla</span></div>'}
         <div class="nt-rect-prev">${preview}</div>
       </span>
     </div>`;
@@ -175,6 +178,7 @@ function _esPaginasView(mid) {
       <div class="nt-cat-ttl"><span class="nt-cat-tag">${(m.anio || '').trim() ? _esEsc(m.anio) : 'MATERIA'}</span><span class="nt-cat-name">${_esEsc(m.nombre || '(sin nombre)')}</span></div>
       <button class="nt-x" title="Volver a materias" onclick="estudioShowMaterias()">✕</button>
     </div>
+    ${_esSid(m) ? '' : `<div class="law-aviso"><span>No está enlazada a una materia de tu carrera.</span> <button class="btn btn-ghost btn-sm" onclick="estudioElegirMateria('${m.id}')">Elegir materia</button></div>`}
     <div class="nt-tools">
       <div class="nt-search-wrap">
         <svg class="nt-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
@@ -224,8 +228,9 @@ function _esMateriaForm() {
       <button class="nt-x" title="Cancelar" onclick="estudioCancel()">✕</button>
     </div>
     <div class="nt-form">
-      <label class="nt-flbl">Nombre de la materia</label>
-      <input class="nt-input" id="es-f-first" type="text" value="${_esEsc(v.nombre || '')}" placeholder="Ej: Derecho Civil">
+      <label class="nt-flbl" for="es-f-first">Materia de la carrera</label>
+      <select class="nt-input" id="es-f-first">${window.Finales ? Finales.opcionesMateria(editing ? _esSid(editing) : '', true) : ''}</select>
+      ${editing && !_esSid(editing) ? `<div class="law-aviso"><span>Esta carpeta dice «${_esEsc(v.nombre || '')}», que no es una materia de tu carrera. Elegí la que corresponde; si la dejás así, se conserva.</span></div>` : ''}
       <label class="nt-flbl">Año</label>
       <input class="nt-input" id="es-f-anio" type="text" list="es-anio-list" value="${_esEsc(v.anio || '')}" placeholder="Ej: 2026, 3er año…">
       <datalist id="es-anio-list">${_esAnios().map(a => `<option value="${_esEsc(a)}"></option>`).join('')}</datalist>
@@ -282,12 +287,26 @@ function estudioEditMateria(id) { _esEditing = 'mat-' + id; notasRender(); }
 function estudioCancel() { _esEditing = null; _esView = 'materias'; notasRender(); }
 function estudioSaveMateria() {
   const editing = _esEditing !== 'mat-new' ? _esMateria(_esEditing.slice(4)) : null;
-  const data = { nombre: _esVal('es-f-first'), anio: _esVal('es-f-anio') };
+  const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(_esVal('es-f-first')) : null;
+  // La materia se elige de la carrera. Una carpeta vieja sin materia reconocida puede guardarse sin elegir (se conserva su texto).
+  if (!mat && (!editing || _esSid(editing) || !(editing.nombre || '').trim())) { if (typeof showToast === 'function') showToast('Elegí la materia'); return; }
+  const data = { anio: _esVal('es-f-anio') };
+  if (mat) { data.nombre = mat.name; data.subjectId = mat.id; }
   const all = _esMaterias().slice();
   if (editing) { const i = all.findIndex(m => m.id === editing.id); if (i >= 0) all[i] = { ...all[i], ...data }; }
   else { all.push({ id: _esUid(), ...data }); }
   _esPersistM(all);
   _esEditing = null; _esView = 'materias'; notasRender();
+}
+// Carpeta vieja con el nombre escrito a mano: se enlaza a una materia de la carrera con un toque.
+function estudioElegirMateria(id) {
+  const m = _esMateria(id);
+  if (!m || !window.Finales || !Finales.elegirMateriaPara) return;
+  Finales.elegirMateriaPara(m.nombre, sid => {
+    const mat = Finales.materiaDe(sid); if (!mat) return;
+    _esPersistM(_esMaterias().map(x => x.id === id ? { ...x, nombre: mat.name, subjectId: mat.id } : x));
+    notasRender();
+  }, 'Elegí a cuál corresponde.', true);
 }
 function estudioDeleteMateria(id) {
   const m = _esMateria(id);

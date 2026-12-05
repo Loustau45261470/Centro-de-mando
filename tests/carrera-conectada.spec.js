@@ -45,6 +45,7 @@ const hoy = (page) => page.evaluate(() => getActiveDate());
 const tildarProgreso = (page, nombre) => page.evaluate((n) => {
   const row = [...document.querySelectorAll('#law-progress-wrap .law-subject-row')].find((r) => r.textContent.includes(n));
   row.querySelector('.law-check').click();
+  document.querySelector('#modal-confirmar.open .btn-danger')?.click();   // desmarcar una aprobada pide confirmación (F2 #9)
 }, nombre);
 const cardPlan = (page, nombre) => page.locator('#corr-list .corr-card', { hasText: nombre });
 
@@ -79,14 +80,15 @@ test('aprobar desde el Plan de carrera hace lo mismo y desmarcar reactiva el fin
   expect(await sub(cmPage, 's1_1')).toMatchObject({ done: true, doneAt: await hoy(cmPage) });
   expect(await fin(cmPage, 'f1')).toEqual({ done: true, doneEl: await hoy(cmPage), aprobo: true });
 
-  await cmPage.locator("#corr-list button[onclick*=\"'5-100','aprobada'\"]").click();   // toggle a "No cursada"
+  await cmPage.locator("#corr-list button[onclick*=\"'5-100','aprobada'\"]").click();   // toggle a "No cursada": pide confirmación (F2 #9)
+  await cmPage.click('#modal-confirmar .btn-danger');
   expect(await sub(cmPage, 's1_1')).toMatchObject({ done: false, doneAt: null });
   expect(await fin(cmPage, 'f1')).toEqual({ done: false, doneEl: null, aprobo: false });
 
   // Regularizada desde "aprobada" también reactiva (la materia deja de estar aprobada).
   await cmPage.evaluate(() => Correlativas.setEstado('5-100', 'aprobada'));
   expect((await fin(cmPage, 'f1')).done).toBe(true);
-  await cmPage.evaluate(() => Correlativas.setEstado('5-100', 'regular'));
+  await cmPage.evaluate(() => Correlativas.setEstado('5-100', 'regular', true));   // true = ya confirmado (F2 #9)
   expect(await sub(cmPage, 's1_1')).toMatchObject({ done: false, doneAt: null });
   expect((await fin(cmPage, 'f1')).done).toBe(false);
   expect(consoleErrors).toEqual([]);

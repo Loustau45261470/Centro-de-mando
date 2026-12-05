@@ -132,6 +132,7 @@ test('Plan: la tabla del plan con sus funciones (+ Materia, chips, orden por fec
   await cmPage.click('#modal-law-plan .btn-primary');
   await expect(t.locator('tr', { hasText: 'Delta II' })).toHaveCount(1);
   await t.locator('tr', { hasText: 'Delta II' }).locator('.icon-btn').nth(1).click();
+  await cmPage.click('#modal-confirmar .btn-danger');   // borrar una fila del plan pide confirmación (F2 #27)
   await expect(t.locator('tr', { hasText: 'Delta II' })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });
