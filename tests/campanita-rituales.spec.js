@@ -39,9 +39,9 @@ test.describe('Rituales en la campanita', () => {
     await expect(item(cmPage, 'Cerrá la semana')).toBeVisible();
     await expect(item(cmPage, 'Cerrá el día')).toHaveCount(0);   // a las 10:00 solo la semana
     await item(cmPage, 'Cerrá la semana').locator('.pr-btn-p').click();
-    await expect(cmPage.locator('#ov-revision-semanal.show')).toBeVisible();
-    await cmPage.evaluate(() => _rsFinalizar());
-    await expect(cmPage.locator('#ov-revision-semanal.show')).toHaveCount(0);
+    await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();   // la campanita abre la revisión nueva (T3b), no el ritual de 4 pasos
+    await expect(cmPage.locator('#ov-revision-semanal')).toHaveCount(0);
+    await cmPage.locator('#ov-revision-semana [data-a="cerrar"]:visible').click();
     await expect(cmPage.locator('#pr-avisos .pr-bell-n')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });

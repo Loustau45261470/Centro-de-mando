@@ -713,7 +713,7 @@
     const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: () => { if (_tmr) guardar(); } });
     _ov = overlay; _ovBody = body;
     let html;
-    try { html = render(modelo(hoy)); } catch (e) { console.error('[revision-semanal-vista]', e); html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · REVISIÓN SEMANAL</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
+    try { html = render(modelo(hoy)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · REVISIÓN SEMANAL</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
     body.innerHTML = html;
     if (!body.dataset.rsmEv) { body.dataset.rsmEv = '1'; eventos(body); }
     enlazar();

@@ -143,7 +143,7 @@ test.describe('Revisión semanal (informe): overlay', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('celular 390: pestaña Números, B y C vacías, sin scroll horizontal', async ({ cmPage, consoleErrors }, testInfo) => {
+  test('celular 390: pestaña Números, B y C con su contenido (T3b), sin scroll horizontal', async ({ cmPage, consoleErrors }, testInfo) => {
     await cmPage.setViewportSize({ width: 390, height: 844 });
     await sembrar(cmPage);
     await abrir(cmPage);
@@ -158,11 +158,11 @@ test.describe('Revisión semanal (informe): overlay', () => {
     expect(await sinScrollH(cmPage)).toBe(true);
     await cmPage.screenshot({ path: testInfo.outputPath('revision-semana-390.png') });
     await tabs.nth(1).click();
-    await expect(ov.locator('.rsm-pane[data-pane="b"]')).not.toHaveAttribute('hidden', /.*/);   // vacía a propósito: T3b la llena
-    await expect(ov.locator('.rsm-pane[data-pane="b"]')).toBeEmpty();
+    await expect(ov.locator('.rsm-pane[data-pane="b"]')).not.toHaveAttribute('hidden', /.*/);
+    await expect(ov.locator('.rsm-pane[data-pane="b"]')).not.toBeEmpty();   // T3b la llena (detalle en revision-semanal-b.spec.js)
     await expect(ov.locator('.rsm-pane[data-pane="a"]')).toHaveAttribute('hidden', '');
     await tabs.nth(2).click();
-    await expect(ov.locator('.rsm-pane[data-pane="c"]')).toBeEmpty();
+    await expect(ov.locator('.rsm-pane[data-pane="c"]')).not.toBeEmpty();
     expect(await sinScrollH(cmPage)).toBe(true);
     expect(consoleErrors).toEqual([]);
   });
