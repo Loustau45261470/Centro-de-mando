@@ -3615,10 +3615,17 @@ function plannerAhoraPintar(root) {
     ln.style.top = ((now - PCAL_START_MIN) / 60 * parseFloat(tr.dataset.hourpx)) + 'px';
     ln.dataset.hora = _minToTime(Math.floor(now));
   });
-  root.querySelectorAll('[data-ini][data-fin]').forEach(el => {
-    const ini = +el.dataset.ini, fin = +el.dataset.fin, prog = el.querySelector(':scope > .pcal-prog');
+  root.querySelectorAll('[data-ini]').forEach(el => {
+    const ini = +el.dataset.ini, fin = el.dataset.fin == null ? ini : +el.dataset.fin, prog = el.querySelector(':scope > .pcal-prog');
     const en = now >= ini && now < fin && fin > ini;
+    const pasado = !en && now >= fin;   // solo se apaga: la casilla (t.done) no se toca
+    const era = el.classList.contains('pcal-actual');
     el.classList.toggle('pcal-actual', en);
+    el.classList.toggle('pcal-pasado', pasado);
+    if (era && pasado && el.classList.contains('pcal-row')) {   // terminó la actividad en curso: destello breve
+      el.classList.remove('pcal-fin'); void el.offsetWidth; el.classList.add('pcal-fin');
+      el.addEventListener('animationend', () => el.classList.remove('pcal-fin'), { once: true });
+    }
     if (prog) prog.style.setProperty('--pr', en ? ((now - ini) / (fin - ini)).toFixed(4) : '0');
   });
   root.querySelectorAll('.pcal-list').forEach(ls => {
@@ -3654,6 +3661,7 @@ function plannerListRowHTML(date, t) {
     ${sel ? `onclick="plannerSelToggle('${rid}')"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${label}${isFin ? '' : ' · ' + prioCfg.label}">
     ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
+    <i class="pcal-eje" aria-hidden="true"></i>
     <span class="pcal-row-time">${range}</span>
     <div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
     ${isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? '<span class="pcal-row-tag">Tarea</span>' : ''}
