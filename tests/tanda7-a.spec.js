@@ -116,7 +116,7 @@ test.describe('Tanda 7 A', () => {
       const c = page.locator('#t7-proximo-final');
       await expect(c.locator('.t7-vacio')).toContainText('Todavía no armaste el plan de estudio');
       await expect(c.locator('.t7-hr')).toHaveCount(0);
-      await page.evaluate(() => { S.sgc.finales = []; Finales.renderPrincipal(); });
+      await page.evaluate(() => { S.lawPlan = []; S.sgc.finales = []; Finales.renderPrincipal(); });   // sin la fila del plan, que si no recrea el final
       await expect(c).toBeEmpty();
       await expect.poll(async () => (await c.boundingBox())?.height || 0).toBe(0);
     });
