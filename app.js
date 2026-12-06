@@ -4615,7 +4615,8 @@ function _renderWellnessStrips() {
       <span>Sueño 7 días: <b>${avg7 !== null ? avg7 + 'h' : '—'}</b> promedio</span>
       <span><b>${inRng}</b> de ${last7.length || 0} noches en rango 7-9h</span>
     </div>
-    ${_sleepStatsHtml(today)}`;
+    ${_sleepStatsHtml(today)}${window.T7B ? T7B.nochesHtml(today) : ''}`;
+  if (window.T7B) T7B.nochesPintar();
 }
 
 // Horarios de sueño (CMSueno, sueno-stats.js): fichas chicas con selector 7/30 días. El selector es solo de pantalla (no se guarda).

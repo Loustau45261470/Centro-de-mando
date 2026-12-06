@@ -69,6 +69,7 @@ function _entStripPlanHtml() {
   }).join('') + '</div>';
 }
 function renderEntrenamientoResumen() {
+  if (window.T7B) T7B.renderSemana();   // card «Semana de entrenamiento» (J2), arriba de este resumen
   const body = document.getElementById('entrenoResumenBody'); if (!body) return;
   const days = _gymDays();
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), today = now.getDate();
