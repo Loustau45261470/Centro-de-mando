@@ -167,6 +167,7 @@ function renderFinanzasTab(opts) {
   _finParte('budgetBody', renderBudget, dif);
   _finParte('budgetSummaryBody', renderBudgetSummary, dif);
   if (nwPieInst) updateNWCharts();
+  if (window.CMCascada) CMCascada.render();   // J9: cascada del patrimonio (finanzas-cascada.js)
 }
 
 // Cifras enormes: el total reduce su tipografía hasta entrar al lado de la dona (nunca desborda la card).

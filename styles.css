@@ -8937,3 +8937,51 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 .bsum-cat-fill.fast { background: var(--warn); box-shadow: 0 0 8px -1px var(--warn); }
 .bsum-cat-rt { margin-top: 3px; font-size: var(--fs-12); font-weight: 700; letter-spacing: .02em; color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .qobj-gap { animation: none; } }
+
+/* ═══ Tanda 7 · J9 — Cascada del patrimonio: de dónde salió la diferencia (finanzas-cascada.js) ═══ */
+.nwc { padding: 4px 14px 14px; border-top: 1px solid var(--border); margin-top: 6px; min-width: 0; }
+.nwc-t { font-size: var(--fs-13); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ts); margin: 12px 0 4px; }
+.nwc-t small { font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .04em; color: var(--c-finanzas); margin-left: 6px; text-transform: none; }
+.nwc-sub { font-size: var(--fs-12-5); color: var(--ts); margin: 0 0 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.nwc-vacio { font-size: var(--fs-13); color: var(--ts); margin: 0; padding: 12px; border: 1px dashed var(--border); border-radius: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.nwc-k { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-bottom: 12px; }
+.nwc-k > div { display: grid; gap: 4px; min-width: 0; }
+.nwc-l { font-size: var(--fs-12); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ts); }
+.nwc-k b { font-size: 22px; font-weight: 700; line-height: 1; color: #BBF7D0; text-shadow: 0 0 14px rgba(34,197,94,.5); overflow-wrap: anywhere; }
+.nwc-k b.w { color: var(--tp); text-shadow: none; }
+.nwc-k b.neg { color: #FF8FA3; text-shadow: 0 0 14px rgba(255,51,88,.45); }
+.nwc-plot { overflow: hidden; }
+.nwc-plot svg { display: block; width: 100%; }
+.nwc-plot text { font-family: inherit; }
+.nwc-grid { stroke: rgba(22,179,100,.1); }
+.nwc-link { stroke: rgba(139,165,192,.5); stroke-dasharray: 2 3; }
+.nwc-bar { transform-box: fill-box; transform-origin: 50% 100%; }
+.nwc-h .nwc-bar { transform-origin: 0 50%; }
+rect.nwb-t { fill: rgba(187,247,208,.88); }
+rect.nwb-p { fill: var(--ok); filter: drop-shadow(0 0 6px rgba(22,179,100,.45)); }
+rect.nwb-n { fill: var(--danger); filter: drop-shadow(0 0 6px rgba(255,51,88,.45)); }
+rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.nwc-zig { fill: none; stroke: #03070D; stroke-width: 4; }
+.nwc-val { font-size: 12.5px; font-weight: 700; }
+.nwc-vt { fill: var(--tp); }
+.nwc-vp { fill: #BBF7D0; }
+.nwc-vn { fill: #FF8FA3; }
+.nwc-vu { fill: #C5D3E3; }
+.nwc-nom { font-size: 11.5px; font-weight: 600; fill: var(--ts); }
+.nwc-anim .nwc-bar { animation: nwcIn .6s cubic-bezier(.16, 1, .3, 1) both; }
+.nwc-anim.nwc-h .nwc-bar { animation-name: nwcInX; }
+@keyframes nwcIn { from { opacity: 0; transform: scaleY(.05); } to { opacity: 1; transform: none; } }
+@keyframes nwcInX { from { opacity: 0; transform: scaleX(.05); } to { opacity: 1; transform: none; } }
+.nwc-eje { margin: 6px 0 0; font-size: var(--fs-12); color: var(--tt, var(--ts)); }
+.nwc-ins { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); border: 1px solid color-mix(in srgb, var(--c-finanzas) 20%, transparent); font-size: var(--fs-13); color: var(--ts); line-height: 1.5; overflow-wrap: anywhere; }
+.nwc-ins b { color: var(--tp); font-weight: 600; }
+.nwc-split { display: flex; height: 10px; border-radius: 3px; overflow: hidden; margin-top: 8px; gap: 2px; }
+.nwc-split i { display: block; }
+.nwc-sa { background: var(--ok); box-shadow: 0 0 8px rgba(22,179,100,.6); }
+.nwc-si { background: repeating-linear-gradient(115deg, var(--ok) 0 4px, rgba(22,179,100,.35) 4px 7px); }
+.nwc-su { background: rgba(139,165,192,.5); }
+.nwc-spl { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-12); color: var(--tt, var(--ts)); margin-top: 5px; }
+.nwc-notas { margin: 10px 0 0; padding-left: 18px; font-size: var(--fs-12); color: var(--ts); line-height: 1.45; }
+.nwc-notas li { margin: 3px 0; overflow-wrap: anywhere; }
+.nwc-notas b { color: var(--tp); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .nwc-anim .nwc-bar, .nwc-anim.nwc-h .nwc-bar { animation: none; } }
