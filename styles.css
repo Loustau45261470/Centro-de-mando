@@ -7631,7 +7631,7 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .pe-menu button:hover { background: rgba(244,63,94,.1); }
 .pe-menu-plan { margin-left: 0; margin-top: 8px; }
 .pe-del { position: relative; overflow: hidden; color: #FF6B83 !important; touch-action: none; user-select: none; -webkit-user-select: none; }
-.pe-hold-fill { position: absolute; inset: 0; width: 0; background: rgba(244,63,94,.35); }
+.pe-hold-fill { position: absolute; inset: 0; width: 0; background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--c-salud, #F43F5E) 60%, transparent) 0 8px, color-mix(in srgb, var(--c-salud, #F43F5E) 40%, transparent) 8px 16px); }
 .pe-del.pe-holding .pe-hold-fill { width: 100%; transition: width .5s linear; }
 .pe-hold-txt { position: relative; }
 /* acciones / pendiente */
@@ -7913,6 +7913,15 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
   0%   { box-shadow: 0 0 16px var(--hud-glow), inset 0 0 12px rgba(56,189,248,.08), 0 0 0 0 color-mix(in srgb, var(--hud) 45%, transparent); }
   70%, 100% { box-shadow: 0 0 16px var(--hud-glow), inset 0 0 12px rgba(56,189,248,.08), 0 0 0 12px transparent; }
 }
+/* Fidelidad D4: el botón secundario dibuja su marco con luz (dos esquinas que crecen) al pasar el mouse o enfocarlo con el teclado; en pantallas táctiles no hay mouse y no se dibuja. El color es el de la sección (--accent). */
+@media (hover: hover) and (pointer: fine) {
+  :where(.btn-ghost) { position: relative; }
+  .btn-ghost::before, .btn-ghost::after { content: ""; position: absolute; width: 10px; height: 10px; border: 0 solid var(--accent, var(--hud-bright)); opacity: 0; pointer-events: none; filter: drop-shadow(0 0 4px var(--accent, var(--hud))); transition: width .28s ease, height .28s ease, opacity .2s; }
+  .btn-ghost::before { left: -4px; top: -4px; border-width: 2px 0 0 2px; }
+  .btn-ghost::after { right: -4px; bottom: -4px; border-width: 0 2px 2px 0; }
+  .btn-ghost:hover:not(:disabled)::before, .btn-ghost:hover:not(:disabled)::after, .btn-ghost:focus-visible::before, .btn-ghost:focus-visible::after { opacity: 1; width: calc(100% + 8px); height: calc(100% + 8px); }
+}
+@media (prefers-reduced-motion: reduce) { .btn-ghost::before, .btn-ghost::after { transition: none; } }
 .cm-rpl { position: fixed; z-index: 1090; pointer-events: none; overflow: hidden; }
 .cm-rpl i { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: rgba(255,255,255,.55); animation: cmRpl .6s ease-out forwards; }
 @keyframes cmRpl { to { transform: scale(18); opacity: 0; } }
