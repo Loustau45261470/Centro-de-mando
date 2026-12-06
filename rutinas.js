@@ -522,7 +522,7 @@ function renderRutinas() {
       ? r.exercises.map((exRaw, i, arr) => { const ex = exDisplay(exRaw); return `
           <div class="rtn-ex-row">
             <span class="rtn-equip-tag">${ex.equipment}</span>
-            <span class="rtn-ex-name" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px" onclick="event.stopPropagation();openExHistByLib('${ex.libId}')">${ex.name}</span>
+            <span class="rtn-ex-name" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px" onclick="event.stopPropagation();openExHistByLib('${ex.libId}')">${escHtml(ex.name)}</span>
             <span class="rtn-ex-rest">⏱ ${fmtRestTime(ex.restSecs)}</span>
             <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
               <button title="Subir" onclick="event.stopPropagation();moveRtnEx('${r.id}','${ex.id}',-1)" style="${_ordBtn}${i === 0 ? _ordOff : ''}">↑</button>
@@ -542,7 +542,7 @@ function renderRutinas() {
         <div class="rtn-header" onclick="toggleRutina('${r.id}')">
           <span class="rtn-icon">${r.icon}</span>
           <div class="rtn-info">
-            <div class="rtn-name">${r.name}</div>
+            <div class="rtn-name">${escHtml(r.name)}</div>
             <div class="rtn-preview" style="margin-top:1px;font-size:var(--fs-12-5);color:var(--tt)">${r.exercises.length} ejercicios</div>
           </div>
           <button class="icon-btn" onclick="event.stopPropagation();openEditRoutine('${r.id}')" style="color:var(--tt);flex-shrink:0">

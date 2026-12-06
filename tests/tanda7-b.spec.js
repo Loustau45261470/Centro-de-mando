@@ -420,4 +420,16 @@ test.describe('Tanda 7 B', () => {
       await expect(page.locator('#t7b-j7plot .t7b-bar').first()).toBeVisible();
     });
   });
+
+  test('las tarjetas de rutinas muestran como texto un nombre de rutina o de ejercicio con código', async ({ cmPage: page, consoleErrors }) => {
+    let alerta = false; page.on('dialog', d => { alerta = true; d.dismiss(); });
+    await sembrar(page);
+    await page.evaluate(XSS => { S.routines[0].name = XSS; S.routines[0].exercises.push({ id: 'ix', libId: 'lib-xss' }); renderRutinas(); }, XSS);
+    const wrap = page.locator('#rutinas-wrap');
+    await expect(wrap.locator('.rtn-name', { hasText: 'onerror' })).toHaveText(XSS);
+    await expect(wrap.locator('.rtn-ex-name', { hasText: 'onerror' })).toHaveText(XSS);
+    await expect(wrap.locator('img')).toHaveCount(0);
+    expect(alerta).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
 });
