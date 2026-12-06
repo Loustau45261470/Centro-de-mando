@@ -313,6 +313,7 @@ function renderDieta() {
 
 // Resumen de la sección Salud: solo cuántas comidas del día tienen algo cargado.
 function renderDietaResumen() {
+  if (window.T7J10) T7J10.render();   // card «Semana de platos» (J10), junto a este resumen
   const body = document.getElementById('dietaResumenBody');
   if (!body) return;
   const ds = getActiveDate();

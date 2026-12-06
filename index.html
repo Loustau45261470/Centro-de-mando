@@ -21,7 +21,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=369">
+<link rel="stylesheet" href="styles.css?v=370">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css">
 <link rel="stylesheet" href="overlay-core.css">
@@ -429,6 +429,9 @@
           <div class="card-title">🥗 Dieta</div>
           <div id="dietaResumenBody"></div>
         </div>
+
+        <!-- Semana de platos (J10, tanda 7): la pinta T7J10.render() desde renderDietaResumen -->
+        <div class="card t7j" id="t7j10-card"></div>
       </div>
       <div class="fin-col">
         <div id="salud-habits-wrap"></div>
@@ -2203,7 +2206,7 @@
 <script src="plan-entreno-ui.js?v=6"></script>
 <script src="entreno-progreso.js?v=2"></script>
 <script src="entreno-historial.js?v=2"></script>
-<script src="comidas.js?v=4"></script>
+<script src="comidas.js?v=5"></script>
 <script src="tarjetas-motor.js?v=12"></script>
 <script src="reintegros.js?v=1"></script>
 <script src="finanzas.js?v=64"></script>
@@ -2217,6 +2220,7 @@
 <script src="registros.js?v=7"></script>
 <script src="sueno-stats.js?v=2"></script>
 <script src="salud-t7b.js?v=1"></script>
+<script src="salud-t7j10.js?v=1"></script>
 <script src="reportes.js?v=15"></script>
 <script src="reportes-vista.js?v=17"></script>
 <script src="revision-semanal-calc.js?v=2"></script>
