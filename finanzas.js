@@ -4502,7 +4502,7 @@ function renderBudgetSummary() {
       </div>
     </div>
     <div class="bsum-sec">Por categoría · % del plan</div>
-    ${_hayMarca ? `<div class="bsum-ritmo-sub">Día <b>${_diaR} de ${_diasMesR}</b> · Pasarte de la marca = gastar rápido · Se supone un ritmo parejo</div>` : ''}
+    ${_hayMarca ? `<div class="bsum-ritmo-sub">Día <b>${_diaR} de ${_diasMesR}</b> · Bastante por encima de la marca = gastar rápido · Se supone un ritmo parejo</div>` : ''}
     ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
     <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
   renderBudgetTrend();

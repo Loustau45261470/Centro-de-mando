@@ -180,7 +180,7 @@ test.describe('J8 · Presupuesto por categoría', () => {
       reservados: [['clean_food', 100000], ['pet', 100000], ['friends', 100000], ['home', 0], ['books', 50000]],
       gastos: [['clean_food', 130000], ['pet', 60000], ['friends', 44000], ['home', 5000]],
     });
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveText('Día 12 de 30 · Pasarte de la marca = gastar rápido · Se supone un ritmo parejo');
+    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveText('Día 12 de 30 · Bastante por encima de la marca = gastar rápido · Se supone un ritmo parejo');
     // con plan: clean_food, pet, friends, books (4). Sin plan (home, plan 0): ninguna marca.
     await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(4);
     for (const n of ['Alimentación Sana', 'Mascota', 'Amigos', 'Libros']) expect(await izq(cat(page, n).locator('.bsum-ritmo'))).toBeCloseTo(40, 2);   // 12/30
