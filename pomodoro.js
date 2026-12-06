@@ -442,6 +442,20 @@ const Pomodoro = (() => {
     return e ? `<div class="pomo-plan-line"><span class="${e.atrasado ? 'fin-plan-atraso' : 'fin-plan-ok'}">${esc(e.texto)}</span></div>` : '';
   }
 
+  // Final de la materia (tanda 7 · J5 recortado): «Final en N días» y el avance hacia las horas sugeridas de su plan de estudio.
+  // Sin final de esa materia no muestra nada; sin plan de estudio no inventa horas. Lee Finales.resumenFinalDe (no guarda nada).
+  function finalLineHtml(sid) {
+    const r = (sid && window.Finales && Finales.resumenFinalDe) ? Finales.resumenFinalDe(sid) : null;
+    if (!r) return '';
+    const cuando = r.dias === 0 ? 'Final hoy' : r.dias === 1 ? 'Final mañana' : 'Final en ' + r.dias + ' días';
+    if (r.sug == null) return `<div class="t7-pomo-final"><b>${cuando}</b><span class="t7-pomo-sin">sin plan de estudio</span></div>`;
+    const fh = h => (Math.round(h * 10) / 10).toString().replace('.', ',');
+    const pct = r.sug > 0 ? Math.min(1, r.est / r.sug) : 0, N = 20, lit = Math.round(pct * N);
+    let led = '';
+    for (let i = 0; i < N; i++) led += '<i' + (i < lit ? ' class="on"' : '') + '></i>';
+    return `<div class="t7-pomo-final"><b>${cuando}</b><span class="t7-pomo-leds" aria-hidden="true">${led}</span><span class="t7-pomo-h">${fh(r.est)} de ${fh(r.sug)} h sugeridas</span></div>`;
+  }
+
   // Opciones del selector de materia (el mismo en el Pomodoro, en la bitácora y en «Cargar estudio»).
   // `extraId`: una materia ya aprobada que igual hay que poder mostrar/elegir (sesión vieja de una materia que ya se rindió).
   function opcionesMateriaHtml(sel, extraId) {
@@ -466,7 +480,7 @@ const Pomodoro = (() => {
     return `<div class="pomo-materia">
       <label class="pomo-materia-lbl" for="pomo-materia-sel">Materia</label>
       <select id="pomo-materia-sel" class="inp" onchange="Pomodoro.setMateria(this.value)">${opcionesMateriaHtml(sel)}</select>
-    </div>${planLineHtml(sel)}`;
+    </div>${planLineHtml(sel)}${finalLineHtml(sel)}`;
   }
 
   const POMO_SEGS = 60;
@@ -506,7 +520,7 @@ const Pomodoro = (() => {
             ${paused ? '<div class="pomo-paused-tag">⏸ EN PAUSA</div>' : ''}
           </div>
         </div>
-        ${runMateria ? `<div class="pomo-materia-tag">📖 ${esc(runMateria)}</div>` : ''}
+        ${runMateria ? `<div class="pomo-materia-tag">📖 ${esc(runMateria)}</div>` : ''}${finalLineHtml(runSubjectId)}
         ${resetAsk ? `<div class="pomo-reset-ask" role="alertdialog" aria-label="Guardar lo estudiado">
           <div class="pomo-reset-q">¿Guardar los ${resetAsk} min que llevás?</div>
           <div class="pomo-controls">
