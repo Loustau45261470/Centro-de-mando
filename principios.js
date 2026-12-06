@@ -874,10 +874,10 @@ function _prAvPintar() {
   if (!el) { el = document.createElement('div'); el.id = 'pr-avisos'; el.className = 'pr-avisos'; document.body.appendChild(el); }
   const n = _prAvItems.length + _prAvRit.length, ab = _prAvAbierto, enPanel = !!el.querySelector('#pr-av-panel:focus-within, #pr-av-panel:focus');
   const card = ab ? [] : _prAvCard.map(k => _prAvItems.find(i => i.k === k)).filter(Boolean);
-  const anim = !_prSinAnim(), late = anim && n > _prAvNPrev, abre = anim && ab && !_prAvPanelPrev;
+  const anim = !_prSinAnim(), late = anim && n > _prAvNPrev, roll = anim && n !== _prAvNPrev, abre = anim && ab && !_prAvPanelPrev;
   const viejos = ab && _prAvPanelPrev ? [...el.querySelectorAll('#pr-av-panel .pr-av-item')].map(x => ({ n: x, k: x.dataset.k, h: x.offsetHeight })) : [];
   let h = '<button type="button" class="pr-bell' + (n ? ' tiene' : '') + (late ? ' pr-bell-late' : '') + '" aria-label="Avisos' + (n ? ': ' + n + (n === 1 ? ' pendiente' : ' pendientes') : ': ninguno') + '" aria-expanded="' + ab + '" aria-controls="pr-av-panel" onclick="Principios.campana()">'
-    + _PR_BELL_SVG + (n ? '<span class="pr-bell-n" aria-hidden="true">' + (n > 9 ? '9+' : n) + '</span>' : '') + '</button>';
+    + _PR_BELL_SVG + (n ? '<span class="pr-bell-n' + (roll ? ' pr-bell-roll' : '') + '" aria-hidden="true">' + (n > 9 ? '9+' : n) + '</span>' : '') + '</button>';
   if (card.length) {
     h += '<div class="pr-av-card" role="status" aria-live="polite">' + _prAvTexto(card[0]) + _prSugsHtml(card[0].p, false)
       + '<div class="pr-av-fin">' + _prAvBtn(card.length > 1 ? 'y ' + (card.length - 1) + ' más' : 'Posponer…', card.length > 1 ? 'Ver los demás avisos' : 'Ver opciones para posponer', 'Principios.campana()', '', 'pr-btn-p')
