@@ -247,12 +247,17 @@
       ${res.pct != null ? `<div><span class="nwc-l">En porcentaje</span><b class="${up ? '' : 'neg'}">${up ? '+' : '−'}${esc(pct1(Math.abs(res.pct)))} %</b></div>` : ''}</div>`;
     const partes = [`Por lo que ahorraste vos (ingresos menos gastos y cuotas): <b>${esc(signed(res.ahorro))}</b>.`];
     if (res.rend !== null) partes.push(`Por lo que hicieron tus inversiones: <b>${esc(signed(res.rend))}</b>.`);
-    if (Math.abs(res.resto) >= 0.5) partes.push(`Sin explicar: <b>${esc(signed(res.resto))}</b>. Son ajustes de saldo y movimientos que la app no registró; no se reparten entre los demás escalones.`);
+    const rendSinMedir = res.rend === null && res.faltan.some(f => f.id === 'rend' && /^la cuenta/.test(f.motivo));
+    if (Math.abs(res.resto) >= 0.5) partes.push(`Sin explicar: <b>${esc(signed(res.resto))}</b>. ${rendSinMedir ? 'Incluye lo que hicieron tus inversiones, que este mes no se pudo medir, y' : 'Son'} ajustes de saldo y movimientos que la app no registró; no se reparten entre los demás escalones.`);
     let split = '';
     if (res.variacion > 0 && res.ahorro >= 0 && (res.rend || 0) >= 0 && res.resto >= 0 && (res.ahorro + (res.rend || 0) + res.resto) > 0) {
       const t = res.ahorro + (res.rend || 0) + res.resto;
+      // Porcentajes que suman 100: se redondea y la diferencia de redondeo va a la parte más grande.
+      const pz = [res.ahorro, res.rend || 0, res.resto].map(v => (v > 0 ? Math.round(v / t * 100) : 0));
+      const dif = 100 - pz.reduce((x, y) => x + y, 0);
+      if (dif) { const k = [res.ahorro, res.rend || 0, res.resto].reduce((m, v, i, arr) => (v > arr[m] ? i : m), 0); pz[k] += dif; }
       split = `<div class="nwc-split" aria-hidden="true">${[['a', res.ahorro], ['i', res.rend || 0], ['u', res.resto]].filter(p => p[1] > 0).map(p => `<i class="nwc-s${p[0]}" style="flex:${p[1] / t}"></i>`).join('')}</div>
-        <div class="nwc-spl">${res.ahorro > 0 ? `<span>Ahorro propio · ${Math.round(res.ahorro / t * 100)} %</span>` : ''}${(res.rend || 0) > 0 ? `<span>Inversiones · ${Math.round(res.rend / t * 100)} %</span>` : ''}${res.resto > 0 ? `<span>Sin explicar · ${Math.round(res.resto / t * 100)} %</span>` : ''}</div>`;
+        <div class="nwc-spl">${res.ahorro > 0 ? `<span>Ahorro propio · ${pz[0]} %</span>` : ''}${(res.rend || 0) > 0 ? `<span>Inversiones · ${pz[1]} %</span>` : ''}${res.resto > 0 ? `<span>Sin explicar · ${pz[2]} %</span>` : ''}</div>`;
     }
     const notas = [`<b>Cuotas</b>: las compras con tarjeta hechas en el período, por su total. El patrimonio baja el día que comprás, no cuota por cuota.`]
       .concat(res.faltan.map(f => `<b>${esc(f.label)}</b> no se muestra: ${esc(f.motivo)}`));

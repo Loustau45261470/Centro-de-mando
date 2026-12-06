@@ -122,8 +122,18 @@ test.describe('J9 · Cascada del patrimonio', () => {
     await expect(caja(page).locator('#nwcPlot svg rect.nwb-u')).toHaveCount(1);
     expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join('|'))).toContain('Sin explicar');
     await expect(caja(page).locator('.nwc-ins')).toContainText('Sin explicar: + $5.000');
+    await expect(caja(page).locator('.nwc-ins')).toContainText('Son ajustes de saldo');
     await expect(caja(page).locator('#nwcPlot svg')).toHaveAttribute('aria-label', /Sin explicar \+ \$5\.000/);
     await foto(page, caja(page), 'j9-cascada-resto');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('los porcentajes de ahorro propio, inversiones y sin explicar suman 100 aunque el redondeo dé 101', async ({ cmPage: page, consoleErrors }) => {
+    await sembrar(page, { finValor: 1096500 });
+    // variación 96.500 = ahorro 70.000 + rendimiento 25.000 + sin explicar 1.500.
+    // Redondeo suelto: 72,54 → 73 · 25,91 → 26 · 1,55 → 2 = 101. La diferencia va a la parte más grande (ahorro): 72 · 26 · 2.
+    const t = await caja(page).locator('.nwc-spl span').allTextContents();
+    expect(t).toEqual(['Ahorro propio · 72 %', 'Inversiones · 26 %', 'Sin explicar · 2 %']);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -146,6 +156,7 @@ test.describe('J9 · Cascada del patrimonio', () => {
     expect(r.rend).toBeNull();
     await expect(caja(page)).toContainText('Rendimiento no se muestra');
     await expect(caja(page)).toContainText('«Inversión» no tiene saldo registrado');
+    await expect(caja(page).locator('.nwc-ins')).toContainText('Incluye lo que hicieron tus inversiones, que este mes no se pudo medir');
     expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join('|'))).not.toContain('Rendimiento');
     expect(consoleErrors).toEqual([]);
   });
