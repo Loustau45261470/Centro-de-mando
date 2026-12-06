@@ -147,7 +147,7 @@ function gmRenderLogroCard(l) {
   const r = GM_RARITY[l.rareza] || GM_RARITY.comun;
   const pct = l.meta ? Math.min(100, Math.round((l.progreso / l.meta) * 100)) : 0;
   return `<div class="gm-logro ${l.desbloqueado ? 'unlocked' : 'locked'}" style="--rc:${r.color}">
-    <div class="gm-logro-top"><span class="gm-logro-name">${_gmEsc(l.name)}</span><span class="gm-logro-rar">${r.label}</span></div>
+    <div class="gm-logro-top"><span class="gm-logro-nm"><svg class="gm-logro-hex" viewBox="0 0 64 76" aria-hidden="true"><path class="gx-hx" d="M32 4 L58 19 V57 L32 72 L6 57 V19 Z"/><path class="gx-ck" d="M20 40 L29 49 L46 30"/></svg><span class="gm-logro-name">${_gmEsc(l.name)}</span></span><span class="gm-logro-rar">${r.label}</span></div>
     <div class="gm-logro-desc">${_gmEsc(l.desc)}</div>
     ${l.desbloqueado ? `<div class="gm-logro-done">✓ Desbloqueado</div>` : `<div class="gm-bar"><div class="gm-bar-fill" style="width:${pct}%;background:var(--rc)"></div></div><div class="gm-logro-prog">${l.progreso}/${l.meta}</div>`}
   </div>`;
@@ -572,7 +572,7 @@ function gmLogroToast(l) {
   const el = document.createElement('div');
   el.className = 'gm-toast gm-toast-logro'; el.style.setProperty('--rc', r.color);
   // Insignia que se enciende (HUD E12): hexágono que vibra, carga el borde, se enciende con destello y suelta chispas. Solo en el momento del desbloqueo.
-  el.innerHTML = `<span class="gm-toast-ico gm-hex"><svg viewBox="0 0 64 76" aria-hidden="true"><path class="gx-hx" d="M32 4 L58 19 V57 L32 72 L6 57 V19 Z"/><path class="gx-cg" pathLength="1" d="M32 4 L58 19 V57 L32 72 L6 57 V19 Z"/></svg><i>🏅</i></span><div><div class="gm-toast-t">${_gmEsc(l.name)}</div><div class="gm-toast-s">${r.label}</div></div>`;
+  el.innerHTML = `<span class="gm-toast-ico gm-hex"><svg viewBox="0 0 64 76" aria-hidden="true"><path class="gx-hx" d="M32 4 L58 19 V57 L32 72 L6 57 V19 Z"/><path class="gx-cg" pathLength="1" d="M32 4 L58 19 V57 L32 72 L6 57 V19 Z"/></svg><i>🏅</i></span><div><div class="gm-toast-k">Logro desbloqueado</div><div class="gm-toast-t">${_gmEsc(l.name)}</div><div class="gm-toast-s">${r.label}</div></div>`;
   _gmToastEl().appendChild(el);
   requestAnimationFrame(() => el.classList.add('in'));
   const rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -582,9 +582,9 @@ function gmLogroToast(l) {
     setTimeout(() => {
       el.classList.remove('gx-chg'); el.classList.add('gx-on');
       const hx = el.querySelector('.gm-hex');
-      if (hx && hx.animate) for (let k = 0; k < 14; k++) {
+      if (hx && hx.animate) for (let k = 0; k < 24; k++) {
         const sp = document.createElement('b'); sp.className = 'gx-sp'; hx.appendChild(sp);
-        const a = Math.random() * Math.PI * 2, d = 26 + Math.random() * 30;
+        const a = Math.random() * Math.PI * 2, d = 34 + Math.random() * 46;
         sp.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(a) * d}px),calc(-50% + ${Math.sin(a) * d}px)) scale(.2)`, opacity: 0 }], { duration: 600 + Math.random() * 400, easing: 'ease-out' }).onfinish = () => sp.remove();
       }
     }, 900);

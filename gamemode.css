@@ -433,6 +433,14 @@
 .gm-toast-logro.gx-on .gm-hex i { filter: none; opacity: 1; }
 .gm-toast-logro.gx-on .gm-hex { animation: gx-flash .6s ease-out; }
 .gx-sp { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%; background: var(--rc); box-shadow: 0 0 8px var(--rc); pointer-events: none; }
+/* Insignia en las tarjetas de logros: apagada si está bloqueado, encendida con el color de su rareza si ya se desbloqueó. */
+.gm-logro-nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gm-logro-hex { width: 18px; height: 21px; flex: none; overflow: visible; }
+.gm-logro .gx-hx { stroke-width: 3; }
+.gm-logro.unlocked .gx-hx { fill: color-mix(in srgb, var(--rc) 18%, transparent); stroke: var(--rc); filter: drop-shadow(0 0 5px var(--rc)); }
+.gx-ck { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.gm-logro.unlocked .gx-ck { opacity: 1; }
+.gm-toast-k { font: 700 var(--fs-12-5) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--rc); }
 @keyframes gx-chg { to { stroke-dashoffset: 0; } }
 @keyframes gx-shk { 20% { transform: translateX(-2px); } 40% { transform: translateX(2px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
 @keyframes gx-flash { 0% { filter: brightness(3); } 40% { transform: scale(1.18); } 100% { filter: none; transform: none; } }
