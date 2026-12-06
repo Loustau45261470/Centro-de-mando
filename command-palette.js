@@ -55,7 +55,7 @@
     {ic:'◢', lbl:'Ir a Inteligencia', cat:'Navegar', kw:'ia inteligencia', run:()=>nav('ia')},
     {ic:'＋', lbl:'Nueva meta — Hoy', cat:'Crear', kw:'meta objetivo dia tarea nueva', run:()=>M('modal-add-goal')},
     {ic:'◉', lbl:'Revisión semanal', cat:'Crear', kw:'revision semanal semana cierre balance promesas ritual domingo',
-      run:()=>{ if (typeof abrirRevisionSemanal==='function') abrirRevisionSemanal(); else showToast('La revisión semanal no está disponible'); }},
+      run:()=>{ if (typeof abrirRevisionSemanalVista==='function') abrirRevisionSemanalVista(); else if (typeof abrirRevisionSemanal==='function') abrirRevisionSemanal(); else showToast('La revisión semanal no está disponible'); }},
     {ic:'★', lbl:'Principios', cat:'Vida', kw:'principios objetivos categorias huecos foco chequeo',
       run:()=>{ if (window.Principios) Principios.abrir(); else showToast('Principios no está disponible'); }},
     {ic:'☀', lbl:'Principio del día', cat:'Vida', kw:'principio del dia hoy recordar jarvis decir voz sugerencias opciones',
