@@ -734,6 +734,7 @@ const Finales = (() => {
   }
   // Reloj en vivo: solo actualiza los dígitos; si pasó la hora (o el fin del examen) vuelve a dibujar.
   function t7Tick() {
+    if (document.hidden) return;   // con la app de fondo no hay nada que mostrar; al volver, el próximo tick lo pone al día
     const ahora = Date.now();
     document.querySelectorAll('[data-t7-ms]').forEach(c => {
       const ms = +c.dataset.t7Ms - ahora;
