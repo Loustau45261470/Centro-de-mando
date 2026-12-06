@@ -8670,3 +8670,97 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 @media (max-width: 900px) { .rsm-cgrid, .rsm-temas, .rsm-mcp, .rsm-promwrap, .rsm-closebar { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .rsm-ap { grid-template-columns: 78px minmax(0, 1fr) 30px; } .rsm-ap .rsm-wk { display: none; } .rsm-ms { grid-template-columns: 34px minmax(0, 1fr); } .rsm-ms em { grid-column: 2; text-align: left; } .rsm-mh { grid-template-columns: 34px minmax(0, 1fr); } .rsm-mh .rsm-btns { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { .rsm-gb, .rsm-go { transition: none; } }
+
+/* ═══ Tanda 7 · J3 Próximo final · J6 Día de examen · J5 final en el Pomodoro ═══ */
+.t7-pf { --sc: var(--c-conocimiento); }
+.t7-pf .t7-tipo { font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .08em; color: var(--ts); text-transform: none; }
+.t7-grid { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+.t7-grid > * { min-width: 0; }
+@media (min-width: 900px) { .t7-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; } }
+.t7-ev { font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ts); }
+.t7-mat { font-size: 22px; font-weight: 700; letter-spacing: -.015em; margin: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; }
+.t7-cd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; }
+.t7-big { display: inline-block; font-size: 72px; font-weight: 700; letter-spacing: -.035em; line-height: .85; color: #fff; text-shadow: 0 0 16px color-mix(in srgb, var(--sc) 60%, transparent); }
+.t7-u { display: block; margin-top: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
+.t7-hms { display: flex; align-items: baseline; gap: 4px; padding-bottom: 2px; color: #fff; font-weight: 700; font-size: 26px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.t7-hms i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--tt); letter-spacing: .06em; margin-right: 6px; }
+.t7-hms .s { color: var(--sc); }
+.t7-ya { font-size: 18px; font-weight: 700; color: var(--warn); }
+.t7-mt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.t7-mt .lbl { font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
+.t7-mt b { font-size: 28px; font-weight: 700; color: #fff; }
+.t7-mt b small { font-size: 14px; color: var(--ts); font-weight: 600; }
+.t7-st { font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.t7-st.short { color: var(--warn); } .t7-st.ok { color: var(--sc); }
+.t7-hr { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
+.t7-hr i { flex: 1 0 8px; max-width: 26px; min-width: 6px; height: 14px; border-radius: 2px; background: color-mix(in srgb, var(--sc) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 18%, transparent); }
+.t7-hr i.dn { background: #CFE0FF; box-shadow: 0 0 7px var(--sc); }
+.t7-hr i.pl { background: var(--sc); box-shadow: 0 0 7px color-mix(in srgb, var(--sc) 80%, transparent); }
+.t7-hr i.ms { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warn); animation: t7-ms 1.6s ease-in-out infinite; }
+@keyframes t7-ms { 50% { opacity: .4; } }
+.t7-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--tt); }
+.t7-leg span { display: inline-flex; gap: 6px; align-items: center; }
+.t7-leg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.t7-leg i.dn { background: #CFE0FF; } .t7-leg i.pl { background: var(--sc); } .t7-leg i.ms { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.t7-nota { margin-top: 4px; font-size: 12px; color: var(--tt); }
+.t7-trk { display: flex; gap: 6px; margin-top: 18px; } .t7-trk > * { flex: 1 1 0; }
+.t7-day { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; display: grid; gap: 5px; justify-items: center; min-width: 0; }
+.t7-day:disabled { cursor: default; }
+.t7-day:focus-visible { outline: 2px solid var(--sc); outline-offset: 2px; border-radius: 4px; }
+.t7-h1 { font-size: 12px; font-weight: 700; color: #fff; height: 16px; white-space: nowrap; }
+.t7-stk { display: flex; flex-direction: column-reverse; gap: 3px; width: 100%; max-width: 46px; }
+.t7-stk i { height: 13px; border-radius: 2px; border: 1px dashed transparent; }
+.t7-stk i.p { background: var(--sc); box-shadow: 0 0 7px color-mix(in srgb, var(--sc) 75%, transparent); }
+.t7-stk i.f { border-color: color-mix(in srgb, var(--sc) 45%, transparent); }
+.t7-stk i.n { background: rgba(255,255,255,.025); }
+.t7-stk i.new { animation: t7-new .6s cubic-bezier(.16,1,.3,1); }
+@keyframes t7-new { 0% { background: #fff; box-shadow: 0 0 16px #fff; } }
+.t7-dl { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--ts); text-align: center; line-height: 1.25; }
+.t7-dl small { display: block; font-weight: 500; color: var(--tt); letter-spacing: 0; font-size: 11px; }
+.t7-day.hoy .t7-dl { color: var(--sc); }
+.t7-day.ex .t7-stk { height: 77px; justify-content: center; align-items: center; border-radius: 6px; border: 1.5px solid var(--sc); background: color-mix(in srgb, var(--sc) 18%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--sc) 45%, transparent); font-size: 10.5px; font-weight: 800; letter-spacing: .14em; color: #fff; writing-mode: vertical-rl; transform: rotate(180deg); }
+.t7-day.ex .t7-dl { color: var(--sc); }
+.t7-sug { margin-top: 14px; padding: 10px 12px; border-radius: 8px; font-size: 13.5px; color: var(--ts); background: rgba(0,0,0,.25); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.t7-sug.ok { border-color: color-mix(in srgb, var(--sc) 35%, transparent); }
+.t7-sug b { color: #fff; font-weight: 600; }
+.t7-vacio { font-size: 13.5px; color: var(--ts); padding: 4px 0; }
+
+/* J6 · día de examen: toma la cabecera de Conocimiento */
+#tab-conocimiento.t7-dia-examen .tab-header, #tab-conocimiento.t7-dia-examen .affirmation-strip { display: none; }
+#tab-conocimiento.t7-dia-examen #kpi-conocimiento { opacity: .45; }
+#t7-examen { --sc: var(--c-conocimiento); margin-bottom: 14px; }
+#t7-examen[hidden] { display: none; }
+.t7-xhero { position: relative; border-radius: 12px; padding: 16px; border: 1px solid color-mix(in srgb, var(--sc) 55%, transparent); background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--sc) 20%, transparent), transparent 60%), rgba(6,14,28,.85); box-shadow: 0 0 30px color-mix(in srgb, var(--sc) 18%, transparent), inset 0 1px 0 rgba(255,255,255,.06); overflow: hidden; }
+.t7-xhero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--sc), transparent); box-shadow: 0 0 12px var(--sc); }
+.t7-xey { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 800; letter-spacing: .2em; color: var(--sc); }
+.t7-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); box-shadow: 0 0 8px var(--sc); animation: t7-ms 1.2s ease-in-out infinite; flex: none; }
+.t7-xrow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 20px; align-items: flex-end; margin-top: 8px; }
+.t7-xmat { font-size: 21px; font-weight: 700; letter-spacing: -.015em; line-height: 1.15; overflow-wrap: anywhere; }
+.t7-xmeta { font-size: 13px; color: var(--ts); margin-top: 3px; }
+.t7-xcd { text-align: right; font-size: 12.5px; color: var(--ts); }
+.t7-xbig { display: inline-block; font-size: 40px; font-weight: 700; letter-spacing: -.035em; line-height: 1; color: #fff; text-shadow: 0 0 16px color-mix(in srgb, var(--sc) 60%, transparent); font-variant-numeric: tabular-nums; }
+.t7-xbig small { font-size: 18px; letter-spacing: 0; margin: 0 3px 0 1px; color: var(--ts); text-shadow: none; font-weight: 600; }
+.t7-xcd b { color: #fff; }
+.t7-tarde, .t7-tarde b { color: var(--warn); }
+.t7-xll { margin-top: 14px; }
+.t7-xllt { font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
+.t7-xck { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 6px; margin-top: 8px; }
+.t7-xck label { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--sc) 20%, transparent); background: rgba(0,0,0,.22); font-size: 13.5px; cursor: pointer; }
+.t7-xck label:has(.t7-ck:checked) { border-color: color-mix(in srgb, var(--sc) 50%, transparent); color: var(--ts); }
+.t7-ck { width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--sc); }
+.t7-xpie { margin-top: 12px; display: flex; justify-content: flex-end; }
+.t7-xq { font-size: 17px; font-weight: 700; margin-top: 10px; overflow-wrap: anywhere; }
+.t7-xopts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.t7-nota-sel { width: auto; min-width: 84px; }
+.t7-xnota { font-size: 12.5px; color: var(--tt); margin-top: 8px; }
+
+/* J5 recortado · en el Pomodoro: final de la materia y avance hacia las horas sugeridas */
+.t7-pomo-final { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; font-size: var(--fs-12-5); color: var(--ts); margin: -10px 0 16px; }
+.t7-pomo-final b { color: var(--c-conocimiento); font-weight: 700; letter-spacing: .04em; }
+.t7-pomo-leds { display: inline-flex; gap: 2px; }
+.t7-pomo-leds i { width: 5px; height: 10px; border-radius: 1px; background: rgba(59,130,246,.14); }
+.t7-pomo-leds i.on { background: var(--c-conocimiento); box-shadow: 0 0 5px var(--c-conocimiento); }
+.t7-pomo-sin { color: var(--tt); }
+@media (prefers-reduced-motion: reduce) {
+  .t7-hr i.ms, .t7-dot, .t7-stk i.new { animation: none; }
+}

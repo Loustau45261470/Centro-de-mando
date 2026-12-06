@@ -525,7 +525,7 @@ const Finales = (() => {
   }
 
   function renderPrincipal() {
-    renderPrep();
+    renderPrep(); renderProximo(); renderExamen();
     const el = document.getElementById('finales-wrap-conocimiento'); if (!el) return;
     // Primero los 3 no rendidos NO vencidos más cercanos (el resto está en "Ir a Finales / Plan de materias");
     // debajo, TODOS los vencidos sin rendir, a la vista. Las horas estudiadas viven en la Sesión de estudio.
@@ -549,6 +549,212 @@ const Finales = (() => {
       : `<div class="empty-state" style="padding:12px 0">Sin finales próximos. ${vencidos.length ? "" : "Cargalos en el Plan de materias."}</div>`;
     if (vencidos.length) rows += `<div class="rnotif-group is-overdue">Vencidos · ${vencidos.length}</div><div class="fin-list fin-over">` + vencidos.map(fila).join("") + "</div>";
     el.innerHTML = `<div class="card"><div class="card-title">🎓 Finales <span style="font-size:var(--fs-12-5);font-weight:400;color:var(--tt)">días restantes</span><button class="btn btn-ghost btn-sm" id="fin-ir-plan" onclick="Finales.open('plan')">Ir a Finales / Plan de materias</button></div>${rows}</div>`;
+  }
+
+  // ══════════ Próximo final (J3) y día de examen (J6) — tanda 7 ══════════
+  // J3: card de Conocimiento con el reloj del próximo final activo, las horas de estudio (hechas / planificadas / faltan) y los días con lugar libre.
+  // J6: el día del final (getActiveDate) la card toma la cabecera de Conocimiento: hora de salida, qué llevar y «¿Cómo te fue?».
+  // Lee: S.sgc.finales (+ f.plan, f.lawPlanId → hora en S.lawPlan vía CMDeadlines.finalHora), S.dayPlan (bloques studyPlan y agenda del día),
+  // S.pomodoroHistory (horas estudiadas). Escribe: f.llevar (casillas de «qué llevar», por final) y bloques studyPlan:f.id en S.dayPlan (sumar una hora).
+  // La nota y el cierre van por el camino de siempre (registrarNota / desaprobar → cerrar); no hay campo nuevo para eso.
+  const T7_SALIDA_MIN = 60;               // «Salí a las»: margen fijo de 1 h antes del examen (no hay dato de traslado)
+  const T7_VENT = [480, 1320];            // «lugar libre» = horas enteras sin nada en la agenda entre las 08:00 y las 22:00
+  const T7_LLEVAR = [['dni', 'DNI'], ['libreta', 'Libreta universitaria'], ['lapicera', 'Lapicera de repuesto'], ['material', 'Código o material permitido'], ['agua', 'Agua y algo para comer']];
+  const T7_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const T7_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  let _t7Nuevo = null;   // día al que se le acaba de sumar una hora (para el destello)
+  let _t7Rendi = null;   // id del final que se marcó «Ya rendí» a mano (sin hora cargada no hay otra forma de saberlo)
+  const p2 = n => String(n).padStart(2, '0');
+  const minDe = h => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
+  const hhmm = m => p2(Math.floor(m / 60)) + ':' + p2(m % 60);
+  const ahoraMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  const horaDe = f => (window.CMDeadlines && CMDeadlines.finalHora ? CMDeadlines.finalHora(S, f) : null);
+  const fechaLarga = iso => { const d = new Date(iso + 'T12:00:00'); const s = T7_DIAS[d.getDay()]; return s[0].toUpperCase() + s.slice(1) + ' ' + d.getDate() + ' de ' + T7_MESES[d.getMonth()]; };
+  const msFinal = (f, hr) => new Date(f.fecha + 'T' + hr.hora + ':00').getTime();
+
+  // Horas enteras libres de un día (inicio en minutos), según la agenda real. Hoy: solo desde la próxima hora en punto.
+  function libresDe(date) {
+    const habia = !!(S.dayPlan && S.dayPlan[date]);
+    let ocupado = [];
+    try { ocupado = plannerDayAgenda(date).filter(t => t.time).map(t => [minDe(t.time), minDe(t.time) + (t.duration || 30)]); } catch (e) {}
+    const d = S.dayPlan && S.dayPlan[date];   // leer la agenda no deja días vacíos nuevos en el estado
+    if (!habia && d && !d.tasks.length && Object.keys(d).length === 1) delete S.dayPlan[date];
+    let ini = T7_VENT[0];
+    if (date === hoy()) ini = Math.max(ini, Math.ceil(ahoraMin() / 60) * 60);
+    const out = [];
+    for (let m = ini; m + 60 <= T7_VENT[1]; m += 60) if (!ocupado.some(([a, b]) => a < m + 60 && b > m)) out.push(m);
+    return out;
+  }
+  // Horas del plan del final: hechas (Pomodoro desde que se armó el plan), planificadas (bloques que todavía no pasaron) y las sugeridas.
+  function horasDe(f) {
+    if (!f.plan) return { modo: 'sinplan' };
+    const sid = subjectIdDe(f); if (!sid) return { modo: 'sinmateria' };
+    const h = hoy(), nm = ahoraMin(), porDia = {};
+    let P = 0;
+    bloquesDe(f).forEach(b => {
+      if (b.task.done) return;
+      const fin = b.task.time ? minDe(b.task.time) + b.duration : 0;
+      if (b.date < h || (b.date === h && fin <= nm)) return;
+      P += b.duration / 60; porDia[b.date] = (porDia[b.date] || 0) + b.duration / 60;
+    });
+    const D = window.Pomodoro ? Pomodoro.horasPorMateria(sid, f.plan.creado, h) : 0;
+    return { modo: 'plan', D, P, S: f.plan.totalHoras, porDia };
+  }
+  // «1 h = 1 luz»; si son demasiadas, cada luz vale varias horas.
+  function lucesHtml(H) {
+    const tope = Math.max(Math.round(H.S), Math.round(H.D + H.P));
+    const u = Math.max(1, Math.ceil(tope / 48));
+    const d = Math.round(H.D / u), pl = Math.max(0, Math.round((H.D + H.P) / u) - d), n = Math.max(Math.round(H.S / u), d + pl);
+    let h = '';
+    for (let k = 0; k < n; k++) h += `<i class="${k < d ? 'dn' : k < d + pl ? 'pl' : 'ms'}"></i>`;
+    return `<div class="t7-hr" aria-hidden="true">${h}</div>` + (u > 1 ? `<div class="t7-nota">1 luz = ${u} h</div>` : '');
+  }
+  const partesMs = ms => { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return { d, h, m, s: s - m * 60 }; };
+
+  function relojHtml(f, hr) {
+    const dias = diasRest(f.fecha);
+    if (!hr) return `<div class="t7-cd"><div><span class="big t7-big">${dias === 0 ? 'HOY' : dias}</span>${dias === 0 ? '' : `<span class="lbl t7-u">${dias === 1 ? 'día' : 'días'}</span>`}</div></div>`;
+    const ms = msFinal(f, hr) - Date.now();
+    if (ms <= 0) return `<div class="t7-cd"><div class="t7-ya">Ya es la hora del final</div></div>`;
+    const t = partesMs(ms);
+    return `<div class="t7-cd" data-t7-ms="${msFinal(f, hr)}">
+      <div><span class="big t7-big t7-d">${t.d}</span><span class="lbl t7-u">${t.d === 1 ? 'día' : 'días'}</span></div>
+      <div class="t7-hms"><b class="t7-h">${p2(t.h)}</b><i>h</i><b class="t7-m">${p2(t.m)}</b><i>min</i><b class="s t7-s">${p2(t.s)}</b><i>s</i></div>
+    </div>`;
+  }
+
+  function renderProximo() {
+    const el = document.getElementById('t7-proximo-final'); if (!el) return;
+    const f = activos().find(x => diasRest(x.fecha) >= 0);
+    if (!f) { el.innerHTML = ''; return; }   // sin finales próximos la card no ocupa lugar
+    const hr = horaDe(f), dias = diasRest(f.fecha), H = horasDe(f);
+    const com = comisionDe(f);
+    let horas = '', pista = '';
+    if (H.modo === 'sinplan') horas = `<div class="t7-vacio">Todavía no armaste el plan de estudio de este final. <button class="btn btn-ghost btn-sm" onclick="Finales.planAbrir('${f.id}')">Armar plan de estudio</button></div>`;
+    else if (H.modo === 'sinmateria') horas = `<div class="t7-vacio">Este final no está enlazado a una materia de tu carrera. <button class="btn btn-ghost btn-sm" onclick="Finales.elegirMateria('${f.id}')">Elegir materia</button></div>`;
+    else {
+      const falta = Math.max(0, H.S - H.D - H.P), faltan = falta > 0.05;
+      horas = `<div class="t7-mt"><div><span class="lbl">Horas de estudio</span><br><b>${fmtHoras(H.D + H.P)} <small>de ${fmtHoras(H.S)} h sugeridas</small></b></div>
+          <span class="t7-st ${faltan ? 'short' : 'ok'}">${faltan ? 'Faltan ' + fmtHoras(falta) + ' h' : 'Te alcanza'}</span></div>
+        ${lucesHtml(H)}
+        <div class="t7-leg"><span><i class="dn"></i>Ya estudiadas ${fmtHoras(H.D)} h</span><span><i class="pl"></i>Planificadas ${fmtHoras(H.P)} h</span><span><i class="ms"></i>Faltan</span></div>`;
+      // Días desde hoy hasta el final (máximo 7), con lo planificado y las horas libres de la agenda.
+      const n = Math.min(7, dias), cols = [];
+      for (let i = 0; i < n; i++) {
+        const date = addDias(hoy(), i), hrs = H.porDia[date] || 0, libres = libresDe(date).length;
+        const pc = Math.min(5, Math.ceil(hrs - 1e-9)), fc = Math.min(libres, 5 - pc);
+        let blk = '';
+        for (let k = 0; k < 5; k++) blk += `<i class="${k < pc ? 'p' + (_t7Nuevo === date && k === pc - 1 ? ' new' : '') : k < pc + fc ? 'f' : 'n'}"></i>`;
+        const dd = new Date(date + 'T12:00:00');
+        cols.push({ date, libres, hrs, html: `<button type="button" class="t7-day${i === 0 ? ' hoy' : ''}" data-date="${date}" ${libres ? '' : 'disabled'} aria-label="Sumar una hora el ${esc(fechaLarga(date))}"><span class="t7-h1">${hrs ? fmtHoras(hrs) + ' h' : ''}</span><span class="t7-stk">${blk}</span><span class="t7-dl">${T7_DIAS[dd.getDay()].slice(0, 3).toUpperCase()}<small>${i === 0 ? 'hoy' : dd.getDate()}</small></span></button>`.replace('<button type="button"', `<button type="button" onclick="Finales.t7SumarHora('${f.id}','${date}')"`) });
+      }
+      const fin = dias <= 7 ? `<div class="t7-day ex"><span class="t7-h1"></span><span class="t7-stk">FINAL</span><span class="t7-dl">${T7_DIAS[new Date(f.fecha + 'T12:00:00').getDay()].slice(0, 3).toUpperCase()}<small>${+f.fecha.slice(8)}</small></span></div>` : '';
+      if (n) horas += `<div class="t7-trk">${cols.map(c => c.html).join('')}${fin}</div>`;
+      const mejores = cols.filter(c => c.libres).sort((a, b) => b.libres - a.libres).slice(0, 2);
+      if (faltan) pista = mejores.length
+        ? `Te faltan <b>${fmtHoras(falta)} h</b> para lo sugerido. Tenés lugar ${mejores.map(c => `<b>${c.date === hoy() ? 'hoy' : 'el ' + T7_DIAS[new Date(c.date + 'T12:00:00').getDay()]}</b> (${c.libres} h libres)`).join(' y ')} en Planificación. Tocá un día para sumar una hora.`
+        : `Te faltan <b>${fmtHoras(falta)} h</b> para lo sugerido y en los próximos días no queda lugar libre en tu agenda.`;
+      else pista = `<b>Llegás a las ${fmtHoras(H.S)} h sugeridas.</b>`;
+    }
+    el.innerHTML = `<div class="card t7-pf">
+      <div class="card-title">⏱ Próximo final <span class="t7-tipo">${esc(f.tipo)}${com ? ' · ' + esc(comisionTxt(com)) : ''}</span></div>
+      <div class="t7-grid">
+        <div>
+          <div class="t7-ev">${esc(fechaLarga(f.fecha))} · ${hr ? hr.hora : 'sin hora cargada'}</div>
+          <div class="t7-mat">${esc(f.materia)}</div>
+          ${relojHtml(f, hr)}
+        </div>
+        <div>${horas}${pista ? `<div class="t7-sug ${/Llegás/.test(pista) ? 'ok' : ''}">${pista}</div>` : ''}</div>
+      </div>
+    </div>`;
+    _t7Nuevo = null;
+  }
+
+  // Suma una hora de estudio ese día en el primer hueco libre (bloque normal del plan de estudio de ese final).
+  function t7SumarHora(fid, date) {
+    const f = ensureF().find(x => x.id === fid); if (!f || f.done || !f.plan || !plannerOk() || date >= f.fecha) return;
+    const libres = libresDe(date);
+    if (!libres.length) { notify('Ese día no tiene lugar libre'); return; }
+    getDayPlan(date).tasks.push({ id: _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(libres[0]), duration: 60, habit: null, done: false, studyPlan: f.id });
+    _t7Nuevo = date;
+    saveState(); refrescarPlanner(); renderProximo();
+    notify('📚 Sumaste 1 h de estudio a las ' + hhmm(libres[0]));
+  }
+
+  // ── J6: día de examen ──
+  function renderExamen() {
+    const el = document.getElementById('t7-examen'), tab = document.getElementById('tab-conocimiento');
+    if (!el) return;
+    const f = activos().find(x => x.fecha === hoy());
+    if (tab) tab.classList.toggle('t7-dia-examen', !!f);
+    if (!f) { el.innerHTML = ''; el.hidden = true; _t7Rendi = null; return; }
+    el.hidden = false;
+    const hr = horaDe(f), ini = hr ? minDe(hr.hora) : null, fin = hr ? ini + hr.durMin : null;
+    const despues = _t7Rendi === f.id || (fin != null && ahoraMin() >= fin);
+    const com = comisionDe(f), tipo = esc(f.tipo).toUpperCase();
+    let cuerpo;
+    if (!despues) {
+      let der = '';
+      if (hr) {
+        const ms = msFinal(f, hr) - Date.now();
+        const sal = ini - T7_SALIDA_MIN, pasada = ahoraMin() >= sal;
+        der = ms > 0
+          ? `<div class="t7-xcd" data-t7-ms="${msFinal(f, hr)}"><span class="big t7-xbig"><b class="t7-h">${Math.floor(partesMs(ms).h + partesMs(ms).d * 24)}</b><small>h</small><b class="t7-m">${p2(partesMs(ms).m)}</b><small>min</small></span><div class="${pasada ? 't7-tarde' : ''}">Salí a las <b>${hhmm(sal)}</b> · margen de 1 h</div></div>`
+          : `<div class="t7-xcd"><div class="t7-tarde"><b>Ya empezó</b></div></div>`;
+      } else der = `<div class="t7-xcd"><div>Sin hora cargada</div></div>`;
+      const marc = new Set(Array.isArray(f.llevar) ? f.llevar : []);
+      const llevo = T7_LLEVAR.filter(([k]) => marc.has(k)).length;
+      cuerpo = `<div class="t7-xrow"><div><div class="t7-xmat">${esc(f.materia)}</div><div class="t7-xmeta">${hr ? hr.hora : 'Sin hora cargada'}${com ? ' · ' + esc(comisionTxt(com)) : ''}</div></div>${der}</div>
+        <div class="t7-xll"><span class="t7-xllt">Qué llevar · ${llevo} de ${T7_LLEVAR.length}</span>
+        <div class="t7-xck">${T7_LLEVAR.map(([k, n]) => `<label>${esc(n)}<input type="checkbox" class="t7-ck" ${marc.has(k) ? 'checked' : ''} onchange="Finales.t7Llevar('${f.id}','${k}')"></label>`).join('')}</div></div>
+        <div class="t7-xpie"><button class="btn btn-ghost btn-sm" onclick="Finales.t7Rendi('${f.id}',true)">Ya rendí</button></div>`;
+    } else {
+      cuerpo = `<div class="t7-xq">¿Cómo te fue en ${esc(f.materia)}?</div>
+        <div class="t7-xopts">
+          <select class="inp t7-nota-sel" id="t7-nota" aria-label="Nota"><option value="">Nota</option>${[4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}">${n}</option>`).join('')}</select>
+          <button class="btn btn-primary btn-sm" onclick="Finales.t7Aprobe('${f.id}')">Aprobé</button>
+          <button class="btn btn-ghost btn-sm" onclick="Finales.rendirSinAprobar('${f.id}')">Desaprobé / no rendí</button>
+          ${_t7Rendi === f.id ? `<button class="btn btn-ghost btn-sm" onclick="Finales.t7Rendi('${f.id}',false)">Todavía no rendí</button>` : ''}
+        </div>
+        <div class="t7-xnota">Se guarda en tu plan de materias y el final pasa al historial.</div>`;
+    }
+    el.innerHTML = `<div class="t7-xhero"><div class="t7-xey"><span class="t7-dot"></span>HOY RINDÉS · ${tipo}</div>${cuerpo}</div>`;
+  }
+  function t7Llevar(fid, k) {
+    const f = ensureF().find(x => x.id === fid); if (!f || !T7_LLEVAR.some(x => x[0] === k)) return;
+    const a = Array.isArray(f.llevar) ? f.llevar : [];
+    f.llevar = a.includes(k) ? a.filter(x => x !== k) : a.concat(k);
+    saveState(); renderExamen();
+  }
+  function t7Rendi(fid, on) { _t7Rendi = on ? fid : null; renderExamen(); }
+  function t7Aprobe(fid) {
+    const v = document.getElementById('t7-nota')?.value || '';
+    if (!v) { notify('Elegí la nota'); return; }
+    cerrarConNota(fid, v);
+  }
+  // Reloj en vivo: solo actualiza los dígitos; si pasó la hora (o el fin del examen) vuelve a dibujar.
+  function t7Tick() {
+    const ahora = Date.now();
+    document.querySelectorAll('[data-t7-ms]').forEach(c => {
+      const ms = +c.dataset.t7Ms - ahora;
+      if (ms <= 0) { renderProximo(); renderExamen(); return; }
+      const t = partesMs(ms), q = s => c.querySelector(s);
+      if (q('.t7-d')) { q('.t7-d').textContent = t.d; q('.t7-h').textContent = p2(t.h); } else q('.t7-h').textContent = Math.floor(t.h + t.d * 24);
+      q('.t7-m').textContent = p2(t.m);
+      if (q('.t7-s')) q('.t7-s').textContent = p2(t.s);
+    });
+    const x = document.querySelector('#t7-examen .t7-xhero');
+    if (x && x.querySelector('.t7-xll')) { const f = activos().find(y => y.fecha === hoy()), hr = f && horaDe(f); if (hr && ahoraMin() >= minDe(hr.hora) + hr.durMin) renderExamen(); }
+  }
+  setInterval(t7Tick, 1000);
+
+  // Resumen para el Pomodoro (J5 recortado): días hasta el final de la materia y avance hacia sus horas sugeridas. null si no hay final.
+  function resumenFinalDe(sid) {
+    if (!sid) return null;
+    const f = activos().find(x => diasRest(x.fecha) >= 0 && subjectIdDe(x) === sid); if (!f) return null;
+    const dias = diasRest(f.fecha);
+    if (!f.plan) return { dias, sug: null, est: null };
+    return { dias, sug: f.plan.totalHoras, est: progreso(f).est };
   }
 
   // ══════════ Overlay ══════════
@@ -816,6 +1022,10 @@ const Finales = (() => {
       if (compartidaSid(sid) && !pickValido(sid)) { pedirNota(f, elegida, n); notify('Elegí cuál seminario aprobaste'); return; }
     }
     cerrarModalNota();
+    registrarNota(f, n, sid, opSem);
+  }
+  // Aprueba el final `f` con la nota `n` (todo ya validado). Un solo camino: lo usan el modal de nota y la card de día de examen.
+  function registrarNota(f, n, sid, opSem) {
     if (opSem) { f.codigo = opSem.code; f.materia = opSem.nombre; }
     if (!sid) { cerrar(f); return; }
     // finalId: este final lo cierra `cerrar` más abajo (no lo cierra la carrera → sin bucle); fecha: cuándo se aprobó.
@@ -828,6 +1038,18 @@ const Finales = (() => {
     f.subjectId = sid;
     const av = Correlativas.avisoDesbloqueo();
     cerrar(f, '🎓 ' + f.materia + ' aprobada con ' + (Math.round(n * 10) / 10) + ' → carrera actualizada' + (av ? ' · ' + av : ''), true);
+  }
+  // «¿Cómo te fue?» de la card de día de examen: misma regla que `done` + el modal, con la nota ya elegida. Si falta elegir algo
+  // de una lista (materia de la carrera, seminario), abre el modal de nota con el valor puesto; nada se escribe a ciegas.
+  function cerrarConNota(id, nota) {
+    const f = ensureF().find(x => x.id === id); if (!f || f.done) return;
+    const n = parseFloat(String(nota).replace(',', '.'));
+    if (isNaN(n) || n < 1 || n > 10) { notify('Poné una nota entre 1 y 10'); return; }
+    const sid = subjectIdDe(f), m = sid && plan().find(x => x.id === sid);
+    if (!sid && plan().length) { pedirNota(f, null, n); return; }
+    if (!m || m.done) { cerrar(f); return; }
+    if (compartidaSid(sid) && !f.codigo && !pickValido(sid)) { pedirNota(f, m, n); return; }
+    registrarNota(f, n, sid, null);
   }
 
   // ── Conexión con la carrera (Progreso de carrera / Plan de carrera aprueban sin pasar por el modal de nota) ──
@@ -883,6 +1105,10 @@ const Finales = (() => {
   }
   function notaDesaprobe() {
     const f = cerrarModalNota(); if (!f) return;
+    desaprobar(f);
+  }
+  const rendirSinAprobar = id => { const f = ensureF().find(x => x.id === id); if (f && !f.done) desaprobar(f); };
+  function desaprobar(f) {
     // Desaprobado: se desvincula del Plan de Materias (la fila no figura "Rendida") y la fila no lo recrea con
     // la misma fecha; al cargarle una fecha nueva se borra finalOff y aparece el final nuevo.
     if (f.lawPlanId) {
@@ -949,7 +1175,7 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7SumarHora, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;
 window.openFinalesOverlay = Finales.open;
