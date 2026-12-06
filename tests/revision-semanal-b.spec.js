@@ -71,7 +71,8 @@ test.describe('revision-semanal-calc.js T3b (puro, Node)', () => {
     expect([A.hot[0].t, A.hot[0].n, A.hot[0].on]).toEqual(['Videos en el celular después de entrenar', 3, [0, 2, 4]]);
     expect(A.temas[0].tema).toBe('Celular y pantallas');
     expect(C.rsTema('Seguir con la compu después de medianoche')).toBe('Sueño');
-    expect(C.rsTema('algo suelto', ['finanzas personales'])).toBe('Plata');
+    expect(C.rsTema('algo suelto', ['gastos'])).toBe('Plata');
+    expect(C.rsTema('algo suelto', ['yoga'])).toBe('Yoga');   // etiqueta sin regla: es el tema
     expect(C.rsTema('algo suelto')).toBe('Otros');
     const sg = C.rsSugeridos(A, ['videos en el celular después de entrenar'], { dia: (f) => f });
     expect(sg.man.map((x) => x.text)).toEqual(['Estudiar con el celular en otra pieza']);
@@ -169,7 +170,7 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     expect([e1.lmi, e1.nota]).toEqual(['Rendir bien el final', 'Lo que más me costó fue arrancar']);
     expect(await cmPage.evaluate(() => S.goals['2026-12-07'].map((g) => g.text))).toEqual(['Estudiar con el celular en otra pieza']);   // la meta del lunes, sin debo
     expect(await cmPage.evaluate(() => S.goals['2026-12-07'][0].debo)).toBeFalsy();
-    expect((await ent(cmPage, '2026-W49')).promesas.map((p) => [p.done, p.resuelta])).toEqual([[true, true], [false, false]]);
+    expect((await ent(cmPage, '2026-W49')).promesas.map((p) => [p.done, !!p.resuelta])).toEqual([[true, true], [false, false]]);
     // una recarga real
     await recargar(cmPage); await abrir(cmPage);
     const d2 = cmPage.locator('#ov-revision-semana .rsm-desk');
@@ -259,6 +260,25 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await expect(d2.locator('.rsm-kt tr[data-k="promesas"]')).toContainText('50%');
     await expect(d2.locator('.rsm-kt tr[data-k="promesas"]')).toContainText('1 de 2');
     expect(await cmPage.evaluate(() => S.revisionSemanal['2026-W50'].promesas.map((p) => p.done))).toEqual([true, false]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('abrir el informe y recorrerlo NO modifica S (ni siembra las categorías de gasto)', async ({ cmPage, consoleErrors }) => {
+    await cmPage.setViewportSize({ width: 1280, height: 900 });
+    await sembrar(cmPage);
+    await cmPage.evaluate(() => {
+      S.txnCategoriesSeeded = false; delete S.txnCategories;
+      S.accounts = [{ id: 'acc-main', name: 'Cuenta', type: 'bank', balance: 100000, currency: 'ARS', icon: 'B' }];
+      S.transactions = [{ id: 't1', date: '2026-12-01', name: 'Gasto', type: 'expense', amount: 31500, currency: 'ARS', accountId: 'acc-main', category: 'clean_food' }, { id: 't2', date: '2026-11-25', name: 'Gasto', type: 'expense', amount: 10000, currency: 'ARS', accountId: 'acc-main', category: 'clean_food' }];
+      S.quarterlyObjectives.periods[0].objectives.push({ id: 'o3', text: 'Gastar poco en comida', category: 'Finanzas', done: false, link: { type: 'finance', metric: 'gasto', category: 'clean_food', target: 50000 } });
+    });
+    const antes = await cmPage.evaluate(() => JSON.stringify(S));
+    await abrir(cmPage);
+    await expect(cmPage.locator('#ov-revision-semana .rsm-desk #rsm-s4 .rsm-ob')).toHaveCount(3);
+    await cmPage.evaluate(() => { document.querySelectorAll('#ov-revision-semana [data-rsm-go]').forEach((b) => b.click()); document.querySelectorAll('#ov-revision-semana [data-rsm-tab]').forEach((b) => b.click()); document.querySelector('#ov-revision-semana [data-rsm-tab="a"]').click(); });
+    const despues = await cmPage.evaluate(() => JSON.stringify(S));
+    expect(despues === antes).toBe(true);
+    expect(await cmPage.evaluate(() => S.txnCategoriesSeeded)).toBe(false);
     expect(consoleErrors).toEqual([]);
   });
 

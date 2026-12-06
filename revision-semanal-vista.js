@@ -195,12 +195,17 @@
   }
 
   // Gasto por día (esta semana contra la anterior) + categorías + cuotas del día 1.
+  // Etiqueta de categoría SIN tocar S (_qobjCatLabel siembra S.txnCategories al llamarla): la de S, si no la de fábrica, si no el id.
+  function catEtiqueta(id) {
+    const c = (S.txnCategories || {})[id] || (typeof _defaultTxnCategories === 'function' ? _defaultTxnCategories()[id] : null);
+    return c ? ((c.icon || '') + ' ' + c.label).trim() : id;
+  }
   function gastoBloque(M) {
     const rep = R(), s = M.sem, D = M.D, deps = M.deps;
     const act = M.dias.map(d => d.gas), antDias = []; for (let i = 0; i < 7; i++) antDias.push(deps.gastoDia(rep.repSumarDias(s.anterior.desde, i)));
     if (act.every(x => x == null)) return null;
     const e = deps.eco({ desde: s.desde, hasta: s.hasta }, { desde: s.anterior.desde, hasta: s.anterior.hasta });
-    const cats = (e.gastos.porCategoria || []).filter(c => c.valor || c.anterior).slice(0, 7).map(c => ({ nombre: typeof _qobjCatLabel === 'function' ? _qobjCatLabel(c.categoria) : c.categoria, v: c.valor, a: c.anterior == null ? null : c.anterior }));
+    const cats = (e.gastos.porCategoria || []).filter(c => c.valor || c.anterior).slice(0, 7).map(c => ({ nombre: catEtiqueta(c.categoria), v: c.valor, a: c.anterior == null ? null : c.anterior }));
     const tot = e.gastos.valor, totA = e.gastos.anterior;
     let top = null; if (totA != null && tot - totA > 0) { const c = cats.filter(x => x.a != null).sort((x, y) => (y.v - y.a) - (x.v - x.a))[0]; if (c && (c.v - c.a) >= 0.6 * (tot - totA)) top = { nombre: c.nombre.replace(/^\S+\s/, ''), dif: c.v - c.a }; }
     const cu = e.gastos.cuotasTarjetaDia1 && e.gastos.cuotasTarjetaDia1.valor ? e.gastos.cuotasTarjetaDia1.valor : 0;
@@ -451,7 +456,10 @@
           f.st = o.done || f.pct >= 100 ? ['ok', 'Cumplido'] : ritmo ? (f.pct >= ritmo.pct ? ['ok', 'Adelantado'] : ['bad', 'Atrasado']) : ['neu', 'En curso'];
         }
       } else if (l && typeof qobjLinkProgress === 'function') {
-        let p = null; try { p = qobjLinkProgress(per.id, l, o.text); } catch (e) { p = null; }
+        let p = null;
+        const sembrada = S.txnCategoriesSeeded, cats = S.txnCategories;   // qobjLinkProgress de plata siembra las categorías: al abrir no se toca S
+        try { p = qobjLinkProgress(per.id, l, o.text); } catch (e) { p = null; }
+        if (!sembrada && S.txnCategoriesSeeded) { S.txnCategoriesSeeded = sembrada; if (cats === undefined) delete S.txnCategories; else S.txnCategories = cats; }
         if (p) {
           Object.assign(f, { kind: p.kind === 'pct' ? 'pct' : 'acum', pct: p.pct, meta: p.meta, ritmo: ritmo && ritmo.pct, vtxt: p.kind === 'pct' ? p.val + '%' : '', sub: p.label });
           f.st = o.done ? ['ok', 'Cumplido'] : p.estado ? [p.ok ? 'ok' : 'bad', p.estado] : p.exceeded ? ['bad', 'Por encima del presupuesto'] : ['neu', 'En curso'];
