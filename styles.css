@@ -8376,7 +8376,7 @@ textarea.cd-in { resize: vertical; min-height: 96px; }
 
 /* ═══ Revisión semanal (informe de gestión · T3a) — prefijo .rsm- ═══ */
 #ov-revision-semana .cm-panel { max-width: 1180px; }
-.rsm-sub { font-size: var(--fs-13); color: var(--ts); margin: -8px 4px 10px; }
+.rsm-sub { font-size: var(--fs-13); color: var(--ts); margin: 6px 4px 12px; }
 .rsm-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px 6px; }
 .rsm-pill { font-size: var(--fs-12-5); padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--ts); background: var(--card); font-family: inherit; }
 .rsm-pill.live { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, transparent); background: color-mix(in oklab, var(--warn) 10%, transparent); }
@@ -8414,7 +8414,7 @@ p.rsm-hall { font-size: 15px; font-weight: 600; margin: 0; }
 .rsm-idxn small { color: var(--ts); }
 .rsm-idxd { font-size: var(--fs-13); color: var(--ts); margin: 6px 0 12px; line-height: 1.7; }
 .rsm-comps { display: grid; gap: 7px; }
-.rsm-comps > div { display: grid; grid-template-columns: 104px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: var(--fs-13); color: var(--ts); }
+.rsm-comps > div { display: grid; grid-template-columns: 124px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: var(--fs-13); color: var(--ts); }
 .rsm-comps i, .rsm-tr i, .rsm-cmp i.bar { display: block; height: 7px; border-radius: 4px; background: rgba(120,160,255,.12); overflow: hidden; }
 .rsm-comps u, .rsm-tr u, .rsm-cmp u { display: block; height: 100%; border-radius: 4px; background: var(--c-vida); }
 .rsm-comps b { text-align: right; color: var(--tp); }

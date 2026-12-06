@@ -117,7 +117,7 @@
     const mejor = con.filter(f => f.vsAnt.tono === 'bien').sort((a, b) => mag(b) - mag(a))[0];
     const peor = con.filter(f => f.vsAnt.tono === 'mal').sort((a, b) => mag(b) - mag(a))[0];
     const corto = f => f.corto.replace(' 👎', ' marcado como inútil').toLowerCase();
-    const cambio = f => { const t = deltaHtml(f, f.vsAnt, true).replace(/<[^>]+>/g, ''); return t; };
+    const cambio = f => { return deltaHtml(f, f.vsAnt, true).replace(/<[^>]+>/g, '').replace(/[▲▼]/g, ''); };
     if (mejor && peor) return 'Lo que más mejoró: ' + corto(mejor) + ' (' + cambio(mejor) + '). Lo que más empeoró: ' + corto(peor) + ' (' + cambio(peor) + ').';
     if (mejor) return 'Lo que más mejoró: ' + corto(mejor) + ' (' + cambio(mejor) + '). Nada empeoró contra la semana anterior.';
     if (peor) return 'Lo que más empeoró: ' + corto(peor) + ' (' + cambio(peor) + '). Nada mejoró contra la semana anterior.';
