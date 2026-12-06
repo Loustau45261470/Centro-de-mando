@@ -368,9 +368,11 @@
     try { if (localStorage.getItem('cm_rs_dismiss_' + info.entryWeekKey) === '1') return false; } catch (e) {}
     return true;
   }
+  // La revisión semanal es ahora la vista nueva (revision-semanal-vista.js); este ritual de 4 pasos queda solo por sus funciones de datos (mover/archivar metas, entrada de la semana) y por compatibilidad.
+  function _rsAbrirActual() { return typeof window.abrirRevisionSemanalVista === 'function' ? window.abrirRevisionSemanalVista() : abrir(); }
   function _rsCheckNudge() { if (typeof prChequearAvisos === 'function') prChequearAvisos(); }
   (window.CMRituales = window.CMRituales || []).push(() => _rsToca()
-    ? { k: 'ritual:semana', titulo: 'Cerrá la semana', sub: 'Todavía no hiciste la revisión semanal', label: 'Revisar', abrir: abrir, descartar: _rsDismissNudge } : null);
+    ? { k: 'ritual:semana', titulo: 'Cerrá la semana', sub: 'Todavía no hiciste la revisión semanal', label: 'Revisar', abrir: _rsAbrirActual, descartar: _rsDismissNudge } : null);
   // El boot real (post-login) llama renderGoals() apenas loadState() resuelve
   // (ver _initApp en app.js) — no hay evento "app lista", así que se engancha
   // ahí (mismo patrón que telemetry.js con switchTab).
@@ -389,7 +391,14 @@
 
   // ── API pública ───────────────────────────────────────────────────────
   window.CMRevisionSemanal = {
-    abrir,
+    abrir: _rsAbrirActual,
+    // Datos que reusa la vista nueva (mismas estructuras de S.revisionSemanal; nada de un segundo modelo)
+    entrada: (weekKey, create) => _rsEntry(weekKey, create),
+    claveEntrante: () => _rsComputeInfo().entryWeekKey,
+    metasPendientes: () => { _rsInfo = _rsComputeInfo(); return _rsMetasIncumplidas(); },
+    moverMeta: (date, id) => { _rsInfo = _rsComputeInfo(); _rsMoverMeta(date, id); },
+    archivarMeta: (date, id) => { _rsInfo = _rsComputeInfo(); _rsArchivarMeta(date, id); },
+    avisar: _rsCheckNudge,
     semanaActual: () => _isoWeekKey(getActiveDate()),
     promesasVigentes: () => {
       _rsEnsureState();

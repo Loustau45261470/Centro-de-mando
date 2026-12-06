@@ -285,7 +285,116 @@
     return filas;
   }
 
+  // ── T3b · Compromisos, aprendizajes, sugeridos ─────────────────────────
+  const norm = t => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+  const conHora = g => /^\d{2}:\d{2}/.test((g && g.time) || '');
+  // DEBO de la semana (rango = sem.cerrado): cuántas, con/sin hora y cuáles quedaron sin hacer. Las archivadas no cuentan.
+  function rsDeboSemana(goals, rango) {
+    const con = { hechas: 0, total: 0 }, sin = { hechas: 0, total: 0 }, fallidas = []; let h = 0, t = 0;
+    _dias(rango).forEach(f => ((goals || {})[f] || []).forEach(g => {
+      if (!g || g.archived || !g.debo) return;
+      t++; if (g.done) h++;
+      const k = conHora(g) ? con : sin; k.total++; if (g.done) k.hechas++;
+      if (!g.done) fallidas.push({ fecha: f, id: g.id, text: String(g.text || ''), time: g.time || null });
+    }));
+    return { hechas: h, total: t, pct: pctDe(h, t), conHora: con, sinHora: sin, fallidas };
+  }
+  // ¿Qué pasó después con una meta que no se cumplió? La misma meta (mismo texto) en los días siguientes hasta hoy: 'hecha' (con fecha) o 'pendiente'. null si no reapareció.
+  function rsDesenlace(goals, fecha, texto, hoy) {
+    const r = R(), k = norm(texto); let res = null;
+    for (let d = r.repSumarDias(fecha, 1); d <= hoy; d = r.repSumarDias(d, 1)) {
+      const g = ((goals || {})[d] || []).find(x => x && !x.archived && norm(x.text) === k);
+      if (g) { if (g.done) return { estado: 'hecha', fecha: d }; res = { estado: 'pendiente', fecha: d }; }
+    }
+    return res;
+  }
+  // Metas (no repetitivas) que quedaron sin hacer en `minDias` días distintos o más: «se arrastra». Más días primero.
+  function rsArrastradas(goals, rango, minDias) {
+    const por = {};
+    _dias(rango).forEach(f => ((goals || {})[f] || []).forEach(g => {
+      if (!g || g.archived || g.done || g.repId || !String(g.text || '').trim()) return;
+      const k = norm(g.text), e = (por[k] = por[k] || { texto: String(g.text).trim(), dias: [], ids: [], debo: false });
+      if (!e.dias.includes(f)) e.dias.push(f); e.ids.push({ fecha: f, id: g.id }); if (g.debo) e.debo = true;
+    }));
+    return Object.keys(por).map(k => por[k]).filter(e => e.dias.length >= (minDias || 3)).sort((a, b) => b.dias.length - a.dias.length);
+  }
+
+  // Tema de una frase por palabras clave (reglas fijas; puede juntar de más o de menos).
+  const TEMAS = [['Celular y pantallas', /celular|pantalla|video|redes|instagram|tiktok|youtube|scroll/], ['Sueño', /sue[ñn]|dorm|medianoche|madrugad|desvel|acost/],
+    ['Estudio', /estudi|final|apunte|examen|leer|lectura|pomodoro|resum|materia|facu/], ['Entreno', /gym|entren|rutina|pesas|correr|boxeo|jiu/],
+    ['Trabajo', /trabaj|propuesta|cliente|reunion|mail|correo|automat/], ['Plata', /plata|gast|delivery|compra|super|presupuesto|tarjeta|cuota/],
+    ['Comida', /comi|dieta|cena|almuerzo|desayun|azucar|snack/], ['Social', /social|amig|famil|cumple|salida|pareja/]];
+  function rsTema(texto, etiquetas) {
+    const por = t => { const n = norm(t); const x = TEMAS.find(a => a[1].test(n)); return x ? x[0] : null; };
+    for (const e of (etiquetas || [])) { const t = por(e); if (t) return t; }
+    const t = por(texto); if (t) return t;
+    const e0 = (etiquetas || []).map(x => String(x || '').trim()).find(Boolean);
+    return e0 ? e0.charAt(0).toUpperCase() + e0.slice(1) : 'Otros';
+  }
+  // Repetir / No repetir de los cierres del día (S.foco.dias[].repetir/noRepetir) y aprendizajes de Registros (S.aprendizajes) de la semana, agrupados por tema.
+  // D = { foco:{dias}, aprendizajes:[] }; opts.parecido(a,b) = frases parecidas (foParecido en el navegador; sin eso, texto igual).
+  // Un «repetir/no repetir» cuenta los DÍAS distintos en que apareció (n); los aprendizajes de Registros no se agrupan.
+  function rsAprendizajes(D, rango, opts) {
+    const par = (opts && opts.parecido) || ((a, b) => norm(a) === norm(b)), dias = _dias(rango), items = [];
+    dias.forEach((f, i) => {
+      const e = ((D.foco && D.foco.dias) || {})[f]; if (!e) return;
+      [['rep', e.repetir], ['nor', e.noRepetir]].forEach(([k, l]) => (Array.isArray(l) ? l : []).forEach(x => {
+        const t = String(x == null ? '' : x).trim(); if (!t) return;
+        let g = items.find(y => y.k === k && par(y.t, t));
+        if (!g) { g = { k, t, on: [], entradas: 0 }; items.push(g); }
+        if (!g.on.includes(i)) g.on.push(i);
+        g.entradas++;
+      }));
+    });
+    (D.aprendizajes || []).forEach(a => {
+      const t = String((a && a.queHago) || '').trim(); if (!a || !t || a.fecha < rango.desde || a.fecha > rango.hasta) return;
+      const i = dias.indexOf(a.fecha); items.push({ k: 'apr', t, on: i >= 0 ? [i] : [], entradas: 1, fecha: a.fecha, etiquetas: a.etiquetas || [] });
+    });
+    items.forEach(g => { g.n = g.k === 'apr' ? 0 : g.on.length; g.tema = rsTema(g.t, g.etiquetas); });
+    const temas = {}; items.forEach(g => { (temas[g.tema] = temas[g.tema] || { tema: g.tema, veces: 0, items: [] }); temas[g.tema].veces += g.k === 'apr' ? 1 : g.n; temas[g.tema].items.push(g); });
+    const ord = { rep: 0, nor: 1, apr: 2 };
+    const lista = Object.keys(temas).map(k => temas[k]).sort((a, b) => b.veces - a.veces || a.tema.localeCompare(b.tema));
+    lista.forEach(t => t.items.sort((a, b) => b.n - a.n || ord[a.k] - ord[b.k]));
+    const cuenta = k => items.filter(g => g.k === k).reduce((s, g) => s + g.entradas, 0);
+    return { items, temas: lista, hot: items.filter(g => g.k === 'nor' && g.n >= 2).sort((a, b) => b.n - a.n), rep: cuenta('rep'), nor: cuenta('nor'), apr: cuenta('apr') };
+  }
+
+  // Sugeridos de Mantener / Cambiar / Probar (reglas fijas sobre los aprendizajes; el dueño los edita, borra o suma los suyos).
+  //  · Mantener: lo que anotaste en «repetir» 2 o más días (si no hay, lo más repetido).
+  //  · Cambiar: lo que anotaste en «no repetir» 2 o más días; si en Registros ya aprendiste algo del mismo tema, ese aprendizaje va como reemplazo.
+  //  · Probar: aprendizajes de Registros que todavía no se usaron como reemplazo.
+  // prevCambiar = textos del Cambiar de la semana anterior (si se repite, se avisa que no alcanzó). dia(fecha) → nombre del día.
+  function _hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  const _id = (k, t) => 's_' + k + '_' + _hash(norm(t));
+  function rsSugeridos(A, prevCambiar, opts) {
+    const par = (opts && opts.parecido) || ((a, b) => norm(a) === norm(b)), dia = (opts && opts.dia) || (f => f), vez = n => n + (n === 1 ? ' día' : ' días');
+    const usados = new Set(), man = [], cam = [], pro = [];
+    const reps = A.items.filter(g => g.k === 'rep').sort((a, b) => b.n - a.n), dobles = reps.filter(g => g.n >= 2);
+    (dobles.length ? dobles : reps).slice(0, 3).forEach(g => man.push({ id: _id('man', g.t), text: g.t, why: 'Lo anotaste para repetir ' + vez(g.n) + ' esta semana.' }));
+    A.hot.slice(0, 3).forEach(g => {
+      const rem = A.items.find(a => a.k === 'apr' && a.tema === g.tema && !usados.has(a));
+      const ya = (prevCambiar || []).some(p => par(p, g.t));
+      let why = 'Lo anotaste para no repetir ' + vez(g.n) + ' esta semana.' + (ya ? ' Ya estaba en Cambiar la semana pasada y no alcanzó.' : '');
+      if (rem) { usados.add(rem); why += ' Reemplazo: lo que aprendiste el ' + dia(rem.fecha) + ' en Registros.'; }
+      cam.push({ id: _id('cam', g.t), text: rem ? rem.t : g.t, from: rem ? g.t : '', why });
+    });
+    A.items.filter(g => g.k === 'apr' && !usados.has(g)).slice(0, 2).forEach(g => pro.push({ id: _id('pro', g.t), text: g.t, why: 'Lo aprendiste el ' + dia(g.fecha) + ' en Registros.' }));
+    const uniq = l => l.filter((x, i) => l.findIndex(y => y.id === x.id) === i);
+    return { man: uniq(man), cam: uniq(cam), pro: uniq(pro) };
+  }
+
+  const RS_PREGUNTAS = ['¿Qué hiciste esta semana que querés que se vuelva costumbre?', '¿Qué te costó más de lo que esperabas, y por qué?', '¿En qué se te fue energía que no volvió?',
+    '¿Qué decisión venís postergando?', '¿Qué le dirías a vos mismo el lunes pasado?'];
+  // Pregunta de partida de la semana (la clave ISO decide cuál, así no es siempre la misma).
+  const rsPreguntaIdx = clave => (+String(clave || '').slice(-2) || 0) % RS_PREGUNTAS.length;
+  // Cuánto del período pasó (0 a 100) y qué día es: para comparar el avance de un objetivo contra «ir parejo».
+  function rsRitmo(desde, hasta, hoy) {
+    const r = R(), total = r.repDiasEntre(desde, hasta) + 1, dia = Math.max(0, Math.min(total, r.repDiasEntre(desde, hoy < hasta ? hoy : hasta) + 1));
+    return { pct: total ? Math.round(dia / total * 1000) / 10 : 0, dia, total };
+  }
+
   const API = { rsSemana, rsPromedio4, rsComparar, rsDeltaDomingos, rsAvanceObjetivo, rsHabitos, rsMetas, rsPromesas, rsEntreno, rsHayEntrenos, rsComidaSana, rsSueno, rsEstudio,
-    rsIndice, rsIndiceDia, rsMejorPeor, rsDias, rsIndicadores, rsReparto, rsEnergiaPorHora, rsEnergiaPorCategoria, rsMejorPeorHora, HORAS_BUEN_SUENO };
+    rsIndice, rsIndiceDia, rsMejorPeor, rsDias, rsIndicadores, rsReparto, rsEnergiaPorHora, rsEnergiaPorCategoria, rsMejorPeorHora, HORAS_BUEN_SUENO,
+    rsDeboSemana, rsDesenlace, rsArrastradas, rsTema, rsAprendizajes, rsSugeridos, RS_PREGUNTAS, rsPreguntaIdx, rsRitmo, rsNorm: norm };
   if (isNode) module.exports = API; else root.CMRevSem = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -32,6 +32,12 @@
           + '<input type="checkbox" class="dh-ck" data-id="' + _esc(g.id) + '"' + (g.done ? ' checked' : '') + ' aria-label="Hecho: ' + _esc(g.text) + '"></label>').join('')
         + '</section>';
     }
+    // Promesas de la semana (hasta 3), elegidas en la revisión semanal del domingo: revision-semanal.js las guarda en S.revisionSemanal[<semana ISO>].promesas
+    let prom = []; try { prom = ((window.CMRevisionSemanal && window.CMRevisionSemanal.promesasVigentes()) || []).filter(p => p && String(p.text || '').trim()).slice(0, 3); } catch(e){ prom = []; }
+    if (prom.length){
+      h += '<section class="dh-card l" aria-label="Promesas de la semana"><div class="dh-ch"><span>Tus promesas de la semana</span><small>' + prom.length + (prom.length === 1 ? ' promesa' : ' promesas') + '</small></div><div class="dh-prom">'
+        + prom.map((p, i) => '<div><b>' + (i + 1) + '</b><span>' + _esc(p.text) + '</span></div>').join('') + '</div></section>';
+    }
     if (rep || nor){
       h += '<section class="dh-card" aria-label="Lo que te dejaste dicho"><div class="dh-ch"><span>Lo que te dejaste dicho</span></div><div class="dh-said">'
         + (rep ? '<div><em class="rep">Repetí</em><span>' + _esc(rep) + '</span></div>' : '')
