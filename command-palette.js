@@ -20,12 +20,18 @@
     #cmdk-input{flex:1;background:none;border:none;outline:none;color:var(--tp);font-family:var(--mono);font-size:var(--fs-16);letter-spacing:.02em;min-width:0}
     #cmdk-input::placeholder{color:var(--tt)}
     .cmdk-hint{font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt);letter-spacing:.1em;border:1px solid var(--border);border-radius:5px;padding:2px 6px}
-    #cmdk-list{overflow-y:auto;padding:6px}
+    #cmdk-list{position:relative;overflow-y:auto;padding:6px}
     .cmdk-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;cursor:pointer;border:1px solid transparent}
-    .cmdk-item .ci-ic{width:22px;text-align:center;color:var(--hud);font-family:var(--mono);font-size:var(--fs-13);flex-shrink:0}
+    .cmdk-item .ci-ic{width:22px;display:flex;justify-content:center;flex-shrink:0}
+    .cmdk-item .ci-ic i{width:7px;height:7px;border-radius:50%;background:var(--c,var(--hud));box-shadow:0 0 8px var(--c,var(--hud))}
+    .cmdk-item .ci-lbl mark{background:none;color:var(--hud-bright);font-weight:700;text-shadow:0 0 8px var(--hud)}
     .cmdk-item .ci-lbl{flex:1;font-size:var(--fs-14);color:var(--ts);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .cmdk-item .ci-cat{font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.1em;text-transform:uppercase;color:var(--tt);flex-shrink:0}
-    .cmdk-item.sel{background:rgba(56,189,248,0.10);border-color:var(--hud-dim);box-shadow:inset 0 0 14px rgba(56,189,248,0.08)}
+    /* Barra de color que se desliza entre resultados (HUD E4): la pinta .cmdk-hl con el color de la sección del resultado elegido. */
+    .cmdk-hl{position:absolute;left:6px;right:6px;top:0;height:0;border-radius:9px;border-left:2px solid var(--hc,var(--hud));background:linear-gradient(90deg,color-mix(in srgb,var(--hc,var(--hud)) 22%,transparent),transparent 85%);box-shadow:inset 0 0 18px -8px var(--hc,var(--hud));pointer-events:none;transition:transform .22s cubic-bezier(.3,1.2,.5,1),height .22s,border-color .2s}
+    .cmdk-hl.nt{transition:none}
+    .cmdk-ft{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px dashed rgba(100,155,220,.2);font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt)}
+    @media (max-width:520px){.cmdk-ft .cmdk-ft-k{display:none}}
     .cmdk-item.sel .ci-lbl{color:var(--tp)}
     .cmdk-item .ci-sub{font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt);flex-shrink:0;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .cmdk-sep{padding:10px 12px 4px;font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.12em;text-transform:uppercase;color:var(--tt);border-top:1px solid var(--border);margin-top:4px}
@@ -38,7 +44,7 @@
     #cmdk-list.fx .cmdk-item::after{content:"";position:absolute;inset:0;border-radius:9px;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgba(125,211,252,.22) 50%,transparent 70%);transform:translateX(-110%);animation:cmdk-sw .5s ease-out both;animation-delay:calc(var(--r)*40ms)}
     #cmdk-list .cmdk-item{position:relative;overflow:hidden}
     @keyframes cmdk-it{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
-    @media (prefers-reduced-motion:reduce){#cmdk-panel.fx::after,#cmdk-list.fx .cmdk-item,#cmdk-list.fx .cmdk-item::after{animation:none}}`;
+    @media (prefers-reduced-motion:reduce){#cmdk-panel.fx::after,#cmdk-list.fx .cmdk-item,#cmdk-list.fx .cmdk-item::after{animation:none}.cmdk-hl{transition:none}}`;
   document.head.appendChild(style);
 
   const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -91,17 +97,42 @@
       '<div class="cmdk-top"><span class="cmdk-prompt">⌁</span>'+
         '<input id="cmdk-input" placeholder="Comando o pedido a JARVIS…" autocomplete="off" spellcheck="false">'+
         '<span class="cmdk-hint">ESC</span></div>'+
-      '<div id="cmdk-list"></div></div>';
+      '<div id="cmdk-list"></div>'+
+      '<div class="cmdk-ft"><span class="cmdk-ft-k">↑ ↓ moverse · Enter ejecutar</span><span id="cmdk-count"></span></div></div>';
   document.body.appendChild(overlay);
   const input=overlay.querySelector('#cmdk-input');
   const list=overlay.querySelector('#cmdk-list');
   const panel=overlay.querySelector('#cmdk-panel');
+  const count=overlay.querySelector('#cmdk-count');
 
   overlay.addEventListener('click', e=>{ if(e.target===overlay) closePalette(); });
 
+  // Color de la sección donde vive cada resultado (variables --c-* de styles.css); sin sección clara, el azul del HUD.
+  const SECS=['vida','finanzas','salud','conocimiento','ia'];
+  const DATA_SEC={movimientos:'finanzas',metas:'vida',recordatorios:'vida',notas:'conocimiento',entrenamiento:'salud',materias:'conocimiento',personas:'vida'};
+  function secOf(c){
+    if(c.sec) return c.sec;
+    const cat=norm(c.cat), lbl=norm(c.lbl);
+    if(cat==='navegar') return lbl.includes('inteligencia')?'ia':SECS.find(x=>lbl.endsWith(x))||'';
+    if(cat==='habitos') return SECS.find(x=>lbl.endsWith(x))||'';
+    if(cat==='crear'||cat==='vida') return 'vida';
+    if(cat==='finanzas') return 'finanzas';
+    if(cat==='intel'||cat==='jarvis') return 'ia';
+    return '';
+  }
+  const colorOf=c=>{ const k=secOf(c); return k?'var(--c-'+k+')':'var(--hud)'; };
+  // Marca las letras que coinciden con lo escrito (la búsqueda ignora tildes y mayúsculas; se busca por caracter para no desalinear).
+  function hl(text,q){
+    const nq=norm(q).trim(); if(!nq) return esc(text);
+    let acc='', map=[];
+    for(let i=0;i<text.length;i++){ const n=norm(text[i]); for(let k=0;k<n.length;k++) map.push(i); acc+=n; }
+    const at=acc.indexOf(nq); if(at<0) return esc(text);
+    const a=map[at], b=map[at+nq.length-1]+1;
+    return esc(text.slice(0,a))+'<mark>'+esc(text.slice(a,b))+'</mark>'+esc(text.slice(b));
+  }
   function build(q){
     const nq=norm(q).trim(); results=[]; sepLabels={};
-    if(nq) results.push({ic:'⌁', lbl:'Ejecutar: “'+esc(q.trim())+'”', cat:'JARVIS', run:()=>{ if(window.JARVIS_EARS) JARVIS_EARS.handleCommand(q.trim()); }});
+    if(nq) results.push({ic:'⌁', lbl:'Ejecutar: “'+esc(q.trim())+'”', cat:'JARVIS', raw:true, run:()=>{ if(window.JARVIS_EARS) JARVIS_EARS.handleCommand(q.trim()); }});
     CMDS.map(c=>{
       if(!nq) return {c,s:0};
       const hay=norm(c.lbl+' '+c.cat+' '+(c.kw||''));
@@ -117,30 +148,34 @@
         let lastCat=null;
         hallados.forEach(r=>{
           if(r.seccion!==lastCat){ sepLabels[results.length]=r.seccion; lastCat=r.seccion; }
-          results.push({ic:'▸', lbl:r.titulo, cat:r.subtitulo||'', run:r.ir});
+          results.push({ic:'▸', lbl:r.titulo, cat:r.subtitulo||'', sec:DATA_SEC[norm(r.seccion)]||'', run:r.ir});
         });
       }catch(e){ console.warn('cmdk buscar', e); }
     }
-    sel=0; renderList();
+    sel=0; renderList(q);
   }
-  function renderList(){
+  function renderList(q){
     list.classList.remove('fx'); void list.offsetWidth;
+    count.textContent=results.length?results.length+(results.length===1?' resultado':' resultados'):'';
     if(!results.length){ list.innerHTML='<div class="cmdk-empty">Sin coincidencias</div>'; return; }
     list.innerHTML=results.map((c,i)=>
       (sepLabels[i]!=null ? '<div class="cmdk-sep">'+esc(sepLabels[i])+'</div>' : '')+
-      '<div class="cmdk-item'+(i===sel?' sel':'')+'" data-i="'+i+'" style="--r:'+Math.min(i,6)+'">'+
-        '<span class="ci-ic">'+esc(c.ic)+'</span><span class="ci-lbl">'+esc(c.lbl)+'</span><span class="ci-cat">'+esc(c.cat)+'</span></div>').join('');
+      '<div class="cmdk-item'+(i===sel?' sel':'')+'" data-i="'+i+'" style="--r:'+Math.min(i,6)+';--c:'+colorOf(c)+'">'+
+        '<span class="ci-ic" aria-hidden="true"><i></i></span><span class="ci-lbl">'+(c.raw?c.lbl:hl(c.lbl,q))+'</span><span class="ci-cat">'+esc(c.cat)+'</span></div>').join('')+'<div class="cmdk-hl nt"></div>';
     list.classList.add('fx');
     list.querySelectorAll('.cmdk-item').forEach(el=>{
       el.onmousemove=()=>{ const i=+el.dataset.i; if(i!==sel){ sel=i; paint(); } };
       el.onclick=()=>{ sel=+el.dataset.i; runSel(); };
     });
     paint();
+    void list.offsetWidth; const h=list.querySelector('.cmdk-hl'); if(h) h.classList.remove('nt');
   }
   function paint(){
     const items=list.querySelectorAll('.cmdk-item');
     items.forEach((el,i)=>el.classList.toggle('sel', i===sel));
-    if(items[sel]) items[sel].scrollIntoView({block:'nearest'});
+    const el=items[sel], h=list.querySelector('.cmdk-hl');
+    if(el&&h){ h.style.height=el.offsetHeight+'px'; h.style.transform='translateY('+el.offsetTop+'px)'; h.style.setProperty('--hc',colorOf(results[sel])); }
+    if(el) el.scrollIntoView({block:'nearest'});
   }
   function runSel(){ const c=results[sel]; if(!c) return; closePalette(); try { c.run(); } catch(e){ console.warn('cmdk', e); } }
   function openPalette(){
