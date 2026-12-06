@@ -1,5 +1,5 @@
 // Entrenamiento · pestañas Progreso y Ejercicios (etapa 4): resumen por período con la MISMA lógica de estadísticas de siempre,
-// evolución por ejercicio con crosshair HUD, entrenos por semana, músculos (6 + "Ver los N"), actividades del plan, récords (4 + "Ver todos"),
+// peso y sensaciones por sesión (J1, tanda 7), entrenos por semana, músculos (6 + "Ver los N"), actividades del plan, récords (4 + "Ver todos"),
 // mapa muscular plegable; Ejercicios con buscador, filtros, último peso, historial y "+ Nuevo". Datos inventados.
 // Capturas si ENTRENO_CAPTURAS apunta a una carpeta.
 'use strict';
@@ -84,32 +84,28 @@ for (const vp of [{ w: 390, h: 844 }, { w: 1280, h: 900 }]) {
       expect(consoleErrors).toEqual([]);
     });
 
-    test('Progreso: evolución por ejercicio con crosshair HUD que engancha cada sesión (etiqueta "kg · hace N ses.")', async ({ cmPage: page, consoleErrors }) => {
+    test('Progreso: peso y sensaciones por sesión (reemplaza «Evolución por ejercicio»): cada columna marca su sesión y se puede cambiar de ejercicio', async ({ cmPage: page, consoleErrors }) => {
       await preparar(page);
       await irA(page, 'Progreso');
+      await expect(page.locator('#prg-evo')).toHaveCount(0);
       const info = await page.evaluate(() => {
-        const ses = S.exerciseHistory[document.querySelector('#prg-evo .prg-chip.on').dataset.ex].slice(-12);
+        const ses = S.exerciseHistory[document.querySelector('#t7b-j1 .prg-chip.on').dataset.ex].slice(-10);
         return ses.map(e => Math.max(...e.sets.map(s => s.weight)));
       });
       expect(info.length).toBe(10);
-      const svg = page.locator('#prg-ch svg');
+      const svg = page.locator('#t7b-plot svg');
       await expect(svg).toBeVisible();
-      await expect(page.locator('#prg-clab')).toHaveText(/ · última$/);   // arranca en la última sesión
-      const box = await svg.boundingBox();
+      await expect(page.locator('#t7b-j1 .t7b-w .t7b-big')).toHaveText(`${String(info[9]).replace('.', ',')}kg`);   // arranca en la última sesión
+      await svg.scrollIntoViewIfNeeded();
+      const box = await svg.boundingBox(), lab = box.width < 560 ? 34 : 118, cw = (box.width - lab) / info.length;
       for (let i = 0; i < info.length; i++) {
-        const x = box.x + (22 + i * (276 / (info.length - 1))) / 320 * box.width;
-        await page.mouse.move(x, box.y + box.height / 2);
-        const atras = info.length - 1 - i;
-        await expect(page.locator('#prg-clab')).toHaveText(`${String(info[i]).replace('.', ',')} kg · ${atras === 0 ? 'última' : 'hace ' + atras + ' ses.'}`);
+        await page.mouse.click(box.x + lab + (i + .5) * cw, box.y + box.height / 2);
+        await expect(page.locator('#t7b-j1 .t7b-w .t7b-big')).toHaveText(`${String(info[i]).replace('.', ',')}kg`);
       }
-      // la línea punteada acompaña al punto
-      const cx = await page.evaluate(() => [document.getElementById('prg-cxl').getAttribute('x1'), document.getElementById('prg-cxc').getAttribute('cx')]);
-      expect(cx[0]).toBe(cx[1]);
       // otro ejercicio con historial: cambia la serie
-      const otro = page.locator('#prg-evo .prg-chip:not(.on)').first();
-      await otro.click();
-      await expect(page.locator('#prg-clab')).toHaveText(/kg · última/);
-      await shot(page, `progreso-crosshair-${vp.w}`);
+      await page.locator('#t7b-j1 .prg-chip:not(.on)').first().click();
+      await expect(page.locator('#t7b-j1 .t7b-w .t7b-big')).toContainText('kg');
+      await shot(page, `progreso-peso-sensaciones-${vp.w}`);
       expect(consoleErrors).toEqual([]);
     });
 

@@ -7828,15 +7828,6 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .prg-vacio { color: var(--tt); font-size: var(--fs-12-5); margin: 4px 0; }
 .prg-note { color: var(--tt); font-size: var(--fs-12-5); margin: 8px 0 0; }
 .prg-lnk { background: none; border: 0; color: #FF8FA3; font-size: var(--fs-12-5); text-decoration: underline; padding: 6px 2px; min-height: 36px; cursor: pointer; }
-/* gráfico con crosshair HUD */
-.prg-ch { position: relative; touch-action: pan-y; cursor: crosshair; margin-top: 4px; padding-top: 22px; user-select: none; -webkit-user-select: none; }
-.prg-ch svg { display: block; width: 100%; height: auto; }
-.prg-grid-l { stroke: rgba(244,63,94,.14); stroke-width: 1; }
-.prg-line { fill: none; stroke: #FF8FA3; stroke-width: 2.2; stroke-linejoin: round; filter: drop-shadow(0 0 4px #F43F5E); }
-.prg-cxl { stroke: #FF8FA3; stroke-width: 1; stroke-dasharray: 3 3; }
-.prg-cxd { fill: #F43F5E; opacity: .3; }
-.prg-cxc { fill: #fff; stroke: #F43F5E; stroke-width: 2; filter: drop-shadow(0 0 5px #fff); }
-.prg-clab { position: absolute; top: 0; transform: translateX(-50%); font: 700 11px var(--mono); padding: 3px 7px; border-radius: 6px; background: rgba(8,14,26,.94); border: 1px solid rgba(244,63,94,.85); white-space: nowrap; pointer-events: none; box-shadow: 0 0 12px -2px rgba(244,63,94,.8); color: #fff; }
 /* entrenos por semana: bloques LED */
 .prg-wcol { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; align-items: end; margin-top: 4px; }
 .prg-wcol div { display: flex; flex-direction: column-reverse; gap: 2px; }
@@ -8763,4 +8754,42 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 .t7-pomo-sin { color: var(--tt); }
 @media (prefers-reduced-motion: reduce) {
   .t7-hr i.ms, .t7-dot, .t7-stk i.new { animation: none; }
+}
+
+/* ═══ Tanda 7 B · J1 peso y sensaciones por sesión ═══ */
+.t7b-j1 { --sc: var(--c-salud); --t7b-expo: cubic-bezier(.16, 1, .3, 1); }
+.t7b-lbl { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
+.t7b-hint, .t7b-sub2 { font-size: var(--fs-12-5); color: var(--ts); }
+.t7b-sub2 b, .t7b-ins b, .t7b-det b, .t7b-ro b { color: #fff; font-weight: 600; }
+.t7b-big { display: block; font-size: 38px; font-weight: 700; letter-spacing: -.025em; line-height: 1; color: #fff; text-shadow: 0 0 14px color-mix(in srgb, var(--sc) 55%, transparent); }
+.t7b-big small { font-size: 17px; color: var(--ts); text-shadow: none; letter-spacing: 0; margin-left: 4px; font-weight: 600; }
+.t7b-hd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.t7b-sub { font-size: var(--fs-12-5); color: var(--ts); }
+.t7b-vacio { margin: 10px 0 0; font-size: 13.5px; color: var(--ts); }
+/* J1 */
+.t7b-read { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 26px; margin-top: 10px; }
+.t7b-w .t7b-lbl { margin-bottom: 6px; color: var(--ts); }
+.t7b-w .t7b-big { font-size: 44px; }
+.t7b-w .t7b-hint { margin-top: 6px; }
+.t7b-ms { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.t7b-m { display: grid; gap: 5px; min-width: 74px; align-content: start; }
+.t7b-m b { font-size: 22px; font-weight: 700; color: #fff; line-height: 1; }
+.t7b-m b small { font-size: 12px; color: var(--tt); font-weight: 600; }
+.t7b-seg { display: flex; gap: 2px; }
+.t7b-seg i { width: 6px; height: 6px; border-radius: 1px; background: color-mix(in srgb, var(--sc) 14%, transparent); }
+.t7b-seg i.on { background: var(--sc); box-shadow: 0 0 5px var(--sc); }
+.t7b-plot { position: relative; margin-top: 14px; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; min-width: 0; }
+.t7b-plot svg { display: block; width: 100%; overflow: visible; }
+.t7b-line { fill: none; stroke: var(--sc); stroke-width: 2.2; stroke-linejoin: round; filter: drop-shadow(0 0 5px rgba(244,63,94,.7)); }
+.t7b-cell { transform-box: fill-box; transform-origin: 50% 100%; }
+.t7b-ins { margin: 12px 0 0; padding-top: 11px; border-top: 1px solid color-mix(in srgb, var(--sc) 16%, transparent); font-size: 13.5px; color: var(--ts); }
+.t7b-play .t7b-line { animation: t7b-draw 1.1s var(--t7b-expo) both; }
+.t7b-play .t7b-cell { animation: t7b-cell .5s ease both; }
+@keyframes t7b-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes t7b-cell { from { opacity: 0; transform: scaleY(.2); } to { opacity: 1; transform: none; } }
+@media (max-width: 520px) {
+  .t7b-w .t7b-big { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t7b-play .t7b-line, .t7b-play .t7b-cell { animation: none; }
 }

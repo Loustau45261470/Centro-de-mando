@@ -13,14 +13,17 @@ const EntrenoProg = (() => {
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const PERIODOS = [['mes', '1M', '1 mes'], ['trimestre', '3M', '3 meses'], ['semestre', '6M', '6 meses'], ['año', '1A', '1 año']];
   const GRUPOS = [['cardio', 'Cardio'], ['combate', 'Combate'], ['fuerza', 'Fuerza']];
-  const MUS_VISIBLES = 6, REC_VISIBLES = 4, CHIPS_VISIBLES = 8, PTS = 12, SEM = 12;
+  const MUS_VISIBLES = 6, REC_VISIBLES = 4, CHIPS_VISIBLES = 8, PTS = 10, SEM = 12;
 
   // Estado de la vista (no se guarda en S)
   let animar = true;       // la próxima pintura descifra los números (al entrar a la pestaña o cambiar de período)
   let mapaAbierto = false; // sección plegable "Mapa muscular"
-  let exSel = null;        // libId elegido en "Evolución por ejercicio"
+  let exSel = null;        // libId elegido en "Peso y sensaciones por sesión" (J1)
   let consulta = '';       // buscador de Ejercicios
-  let chartPts = [];       // puntos del gráfico actual (para el crosshair)
+  let j1Ses = [];          // sesiones del gráfico actual (J1): [{ date, w, reps, med }]
+  let j1Tot = 0;           // sesiones totales del ejercicio elegido (el número de sesión que se muestra)
+  let j1Sel = -1;          // columna marcada (-1 = la última)
+  let j1Play = true;       // la próxima pintura anima (al entrar o cambiar de ejercicio)
 
   // ── Datos ──
   const hoy = () => getActiveDate();
@@ -72,42 +75,133 @@ const EntrenoProg = (() => {
       <div class="prg-stats">${stat(String(c.sess), 'Entrenos', 0)}${stat(c.volStr, 'Volumen kg', 1)}${stat(String(c.sets), 'Series', 2)}${stat(c.timeStr, 'Tiempo', 3)}</div></section>`;
   }
 
-  function evoChartHtml() {
-    const ses = exSel ? sesionesDe(exSel).slice(-PTS) : [];
-    chartPts = ses.map(e => ({ v: mejorPeso(e), d: e.date }));
-    if (chartPts.length < 2) return `<p class="prg-vacio">${chartPts.length ? 'Falta una sesión más para dibujar la evolución.' : 'Todavía no hay sesiones con series de este ejercicio.'}</p>`;
-    const W = 320, H = 150, p = 22, vs = chartPts.map(q => q.v), mn = Math.min(...vs) - 2.5, mx = Math.max(...vs) + 2.5;
-    const X = i => p + i * (W - 2 * p) / (chartPts.length - 1), Y = v => H - p - (v - mn) / (mx - mn) * (H - 2 * p);
-    const line = chartPts.map((q, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(q.v).toFixed(1)).join(' ');
-    return `<div class="prg-ch" id="prg-ch"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mejor peso por sesión, últimas ${chartPts.length} sesiones">
-      <defs><linearGradient id="prg-ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F43F5E" stop-opacity=".35"/><stop offset="1" stop-color="#F43F5E" stop-opacity="0"/></linearGradient></defs>
-      ${[0, 1, 2, 3].map(k => `<line x1="${p}" x2="${W - p}" y1="${p + k * (H - 2 * p) / 3}" y2="${p + k * (H - 2 * p) / 3}" class="prg-grid-l"/>`).join('')}
-      <path d="${line} L${X(chartPts.length - 1).toFixed(1)} ${H - p} L${X(0).toFixed(1)} ${H - p}Z" fill="url(#prg-ga)"/>
-      <path d="${line}" class="prg-line"/>
-      <line id="prg-cxl" y1="${p - 6}" y2="${H - p}" class="prg-cxl"/>
-      <circle id="prg-cxd" r="9" class="prg-cxd"/><circle id="prg-cxc" r="4" class="prg-cxc"/></svg><div class="prg-clab" id="prg-clab"></div></div>`;
+  // ── J1 · peso por sesión + tres filas de luces (intensidad, concentración, sensación) ──
+  // "Cómo salió" se carga por ejercicio al terminarlo (EntrenoNotas): routineLog[rid][i].exMedidas[instId] = {int 1-10, con 1-10, sens 1-5}.
+  // Se enlaza con S.exerciseHistory[libId] por (rutina, fecha) en orden; una sesión sin ese dato queda con la celda vacía (nunca un cero inventado).
+  const SENS = ['', 'Mal', 'Flojo', 'Normal', 'Bien', 'Genial'];
+  function libDeInst(rid, e, id) {   // libId de un ejercicio de una sesión: exInfo (sesiones nuevas) o la rutina (viejas)
+    const inf = e.exInfo && e.exInfo[id];
+    if (inf && inf.libId) return inf.libId;
+    const rt = (S.routines || []).find(r => r.id === rid), ex = rt && (rt.exercises || []).find(x => x.id === id);
+    return ex ? ex.libId : null;
   }
-  function cruce(i) {   // mueve el crosshair al punto i (línea punteada, punto con brillo, etiqueta "62,5 kg · hace 2 ses.")
-    const ch = document.getElementById('prg-ch'); if (!ch || chartPts.length < 2) return;
-    const W = 320, H = 150, p = 22, vs = chartPts.map(q => q.v), mn = Math.min(...vs) - 2.5, mx = Math.max(...vs) + 2.5;
-    i = Math.max(0, Math.min(chartPts.length - 1, i));
-    const x = p + i * (W - 2 * p) / (chartPts.length - 1), y = H - p - (chartPts[i].v - mn) / (mx - mn) * (H - 2 * p);
-    const set = (id, a) => { const el = document.getElementById(id); if (el) Object.entries(a).forEach(([k, v]) => el.setAttribute(k, v)); };
-    set('prg-cxl', { x1: x, x2: x }); set('prg-cxd', { cx: x, cy: y }); set('prg-cxc', { cx: x, cy: y });
-    const l = document.getElementById('prg-clab');
-    l.style.left = Math.max(14, Math.min(86, x / W * 100)) + '%';
-    const atras = chartPts.length - 1 - i;
-    l.textContent = `${coma(chartPts[i].v)} kg · ${atras === 0 ? 'última' : 'hace ' + atras + ' ses.'}`;
-    ch.dataset.i = i;
+  function medidasDe(libId) {   // { 'rid|fecha': [med|null, ...] } en el orden en que quedaron en routineLog
+    const out = {};
+    Object.entries(S.routineLog || {}).forEach(([rid, h]) => (h || []).forEach(e => {
+      if (!e || !e.date || !e.exSets) return;
+      Object.keys(e.exSets).forEach(id => {
+        if (libDeInst(rid, e, id) !== libId || !(e.exSets[id] || []).some(s => (s.reps || 0) > 0)) return;
+        (out[rid + '|' + e.date] = out[rid + '|' + e.date] || []).push((e.exMedidas && e.exMedidas[id]) || null);
+      });
+    }));
+    return out;
+  }
+  function repsTxt(e) {
+    const n = e.sets.length, r0 = e.sets[0].reps;
+    return e.sets.every(s => s.reps === r0) ? n + '×' + r0 : n + ' series';
+  }
+  function j1Datos() {   // últimas PTS sesiones del ejercicio elegido con su peso y sus medidas
+    if (!exSel) return [];
+    const med = medidasDe(exSel), vistos = {}, todas = sesionesDe(exSel).map(e => {
+      const k = (e.routineId || '') + '|' + e.date, i = vistos[k] = (vistos[k] || 0) + 1;
+      const m = (med[k] || [])[i - 1] || null;
+      return { date: e.date, w: mejorPeso(e), reps: repsTxt(e), med: m };
+    });
+    return todas.slice(-PTS);
+  }
+  const fechaCorta = f => String(f || '').slice(8, 10) + '/' + String(f || '').slice(5, 7);
+  const luces = (v, n) => { let h = ''; for (let k = 1; k <= n; k++) h += `<i class="${v && k <= v ? 'on' : ''}"></i>`; return h; };
+  function j1Lectura(ses) {   // cuántas veces subió o mantuvo el peso con buena sensación, y no pudo subir con mala (sensación 1-5: Bien o Genial = 4-5, Mal o Flojo = 1-2)
+    let a = 0, b = 0, c = 0, d = 0;
+    for (let i = 1; i < ses.length; i++) {
+      const s = ses[i].med && ses[i].med.sens, dd = ses[i].w - ses[i - 1].w;
+      if (!s) continue;
+      if (s >= 4) { a++; if (dd >= 0) b++; }
+      if (s <= 2) { c++; if (dd <= 0) d++; }
+    }
+    if (!a && !c) return 'Todavía no hay sesiones con la sensación cargada (Bien o Genial, Mal o Flojo) para sacar una lectura. Se carga en «Cómo salió», al terminar cada ejercicio.';
+    return '<b>Lectura:</b> ' + [a ? `en ${a === 1 ? 'la única sesión' : 'las ' + a + ' sesiones'} con sensación Bien o Genial, ${a === 1 ? (b ? 'subiste o mantuviste' : 'no subiste ni mantuviste') : 'subiste o mantuviste'} el peso${a === 1 ? '' : ' en <b>' + b + '</b>'}.` : 'no hay sesiones con sensación Bien o Genial.',
+      c ? `En ${c === 1 ? 'la única' : 'las ' + c} con Mal o Flojo, ${c === 1 ? (d ? '<b>no</b> pudiste subir' : 'subiste') : 'en <b>' + d + '</b> no pudiste subir'}.` : 'No hay sesiones con Mal o Flojo.'].join(' ');
+  }
+  function j1LeerHtml(ses, i) {
+    const x = ses[i], m = x.med || {}, prev = i > 0 ? x.w - ses[i - 1].w : null;
+    const dl = prev == null ? 'primera sesión del gráfico' : prev > 0 ? `+${coma(prev)} kg vs la anterior` : prev < 0 ? `${coma(prev)} kg vs la anterior` : 'igual que la anterior';
+    const med = (n, v, max, txt) => `<div class="t7b-m"><span class="t7b-lbl">${n}</span><b>${v ? txt : '—'}${v ? `<small> /${max}</small>` : ''}</b><span class="t7b-seg">${luces(v, max)}</span></div>`;
+    return `<div class="t7b-w"><span class="t7b-lbl">Sesión ${j1Tot - (ses.length - 1 - i)} · ${fechaCorta(x.date)} · ${esc(x.reps)}</span>
+      <span class="t7b-big" data-w="${x.w}">${x.w > 0 ? coma(x.w) + '<small>kg</small>' : '<small>peso corporal</small>'}</span><div class="t7b-hint">${dl}</div></div>
+      <div class="t7b-ms">${med('Intensidad', m.int, 10, m.int)}${med('Concentración', m.con, 10, m.con)}${med('Sensación', m.sens, 5, m.sens ? SENS[m.sens] : '')}</div>`;
+  }
+  function j1PlotSvg(ses, W, sel) {
+    const N = ses.length, chico = W < 560, lab = chico ? 34 : 118, cw = (W - lab) / N, top = 34, ch = chico ? 118 : 150;
+    const ws = ses.map(q => q.w), mn = Math.min(...ws), mx = Math.max(...ws);
+    let lo = Math.floor((mn - 1) / 2.5) * 2.5, hi = Math.ceil((mx + 1) / 2.5) * 2.5; if (lo < 0) lo = 0;
+    const y = v => top + ch - (v - lo) / (hi - lo) * ch, x = i => lab + (i + .5) * cw;
+    const dy = top + ch + 18, r0 = dy + 14, rh = chico ? 22 : 25, rg = 4, H = r0 + 3 * (rh + rg);
+    const mid = lo + Math.round((hi - lo) / 2 / 2.5) * 2.5, f1 = v => coma(Math.round(v * 10) / 10);
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Peso y sensaciones de las últimas ${N} sesiones"><defs><linearGradient id="t7b-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F43F5E" stop-opacity=".30"/><stop offset="1" stop-color="#F43F5E" stop-opacity="0"/></linearGradient></defs>`;
+    [lo, mid, hi].forEach(v => { s += `<line x1="${lab}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(244,63,94,.12)" stroke-dasharray="2 4"/><text x="${lab - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#5D6F87">${f1(v)}</text>`; });
+    s += `<rect x="${lab + sel * cw + 1}" y="${top - 26}" width="${cw - 2}" height="${H - top + 26}" rx="4" fill="rgba(244,63,94,.07)" stroke="rgba(244,63,94,.25)"/>`;
+    const pts = ws.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    if (N > 1) s += `<path d="M${pts.join('L')}L${x(N - 1)},${top + ch}L${x(0)},${top + ch}Z" fill="url(#t7b-g)"/><path class="t7b-line" pathLength="1" stroke-dasharray="1" d="M${pts.join('L')}"/>`;
+    ws.forEach((v, i) => { s += i === sel ? `<circle cx="${x(i)}" cy="${y(v)}" r="9" fill="rgba(244,63,94,.25)"/><circle cx="${x(i)}" cy="${y(v)}" r="5" fill="#fff" stroke="#F43F5E" stroke-width="2.5"/>` : `<circle cx="${x(i)}" cy="${y(v)}" r="3.2" fill="#0A0D14" stroke="#F43F5E" stroke-width="1.8"/>`; });
+    const tl = ses[sel].w > 0 ? `${f1(ses[sel].w)} kg` : 'peso corporal', tw = tl.length * 7 + 14, tX = Math.min(Math.max(x(sel) - tw / 2, lab), W - tw), tY = Math.max(y(ws[sel]) - 34, 2);
+    s += `<rect x="${tX}" y="${tY}" width="${tw}" height="21" rx="4" fill="#06090F" stroke="rgba(255,255,255,.85)"/><text x="${tX + tw / 2}" y="${tY + 15}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${tl}</text>`;
+    const step = cw < 44 ? 2 : 1;
+    for (let i = 0; i < N; i++) { if ((N - 1 - i) % step) continue; s += `<text x="${x(i)}" y="${dy}" text-anchor="middle" font-size="11" fill="${i === sel ? '#fff' : '#5D6F87'}" font-weight="${i === sel ? 700 : 500}">${fechaCorta(ses[i].date)}</text>`; }
+    [['INTENSIDAD', 'INT', 'int', 10], ['CONCENTRACIÓN', 'CON', 'con', 10], ['SENSACIÓN', 'SEN', 'sens', 5]].forEach(([L, l, k, max], r) => {
+      const ry = r0 + r * (rh + rg);
+      s += `<text x="0" y="${ry + rh / 2 + 4}" font-size="${chico ? 10.5 : 11}" font-weight="700" letter-spacing="1.2" fill="#8BA5C0">${chico ? l : L}</text>`;
+      ses.forEach((q, i) => {
+        const v = q.med && q.med[k], sl = i === sel, cx = lab + i * cw + 2;
+        if (!v) { s += `<rect x="${cx}" y="${ry}" width="${cw - 4}" height="${rh}" rx="3" fill="none" stroke="${sl ? '#fff' : 'rgba(244,63,94,.22)'}" stroke-dasharray="3 3"/>`; return; }
+        const t = (v - 1) / (max - 1), a = (.1 + .85 * Math.pow(t, 1.35)).toFixed(2), alto = t >= .7;
+        s += `<rect class="t7b-cell" style="animation-delay:${i * 35 + r * 70}ms" x="${cx}" y="${ry}" width="${cw - 4}" height="${rh}" rx="3" fill="rgba(244,63,94,${a})" stroke="${sl ? '#fff' : alto ? 'rgba(255,170,185,.6)' : 'none'}" stroke-width="${sl ? 1.4 : 1}"/>`;
+        if (cw >= 20) s += `<text x="${x(i)}" y="${ry + rh / 2 + 4}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${t >= .45 ? '#fff' : 'rgba(255,200,210,.75)'}">${v}</text>`;
+      });
+    });
+    for (let i = 0; i < N; i++) s += `<rect data-i="${i}" x="${lab + i * cw}" y="0" width="${cw}" height="${H}" fill="transparent"/>`;
+    return s + '</svg>';
+  }
+  function j1Pintar(anim) {
+    const card = document.getElementById('t7b-j1'); if (!card) return;
+    const box = card.querySelector('#t7b-plot'), leer = card.querySelector('#t7b-read'), ins = card.querySelector('#t7b-ins');
+    if (!j1Ses.length) return;
+    const W = box.clientWidth; if (!W) return;   // oculta: el ResizeObserver vuelve a pintar cuando se muestra
+    const sel = j1Sel < 0 || j1Sel >= j1Ses.length ? j1Ses.length - 1 : j1Sel;
+    leer.innerHTML = j1LeerHtml(j1Ses, sel);
+    box.innerHTML = j1PlotSvg(j1Ses, W, sel);
+    ins.innerHTML = j1Lectura(j1Ses);
+    if (!anim) card.classList.remove('t7b-play');   // al tocar otra sesión no se vuelve a animar
+    if (anim && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      card.classList.remove('t7b-play'); void card.offsetWidth; card.classList.add('t7b-play');
+      clearTimeout(card._pt); card._pt = setTimeout(() => card.classList.remove('t7b-play'), 1900);
+    }
+  }
+  function j1Elegir(e) {   // columna bajo el mouse / el dedo
+    const svg = document.querySelector('#t7b-plot svg'); if (!svg) return;
+    const r = svg.getBoundingClientRect(), chico = r.width < 560, lab = chico ? 34 : 118, cw = (r.width - lab) / j1Ses.length;
+    const i = Math.max(0, Math.min(j1Ses.length - 1, Math.floor((e.clientX - r.left - lab) / cw)));
+    if (i !== j1Sel) { j1Sel = i; j1Pintar(false); }
+  }
+  function j1Enganchar() {
+    const box = document.getElementById('t7b-plot'); if (!box || !j1Ses.length) return;
+    box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') j1Elegir(e); });
+    box.addEventListener('click', j1Elegir);
+    box.addEventListener('pointerleave', () => { if (j1Sel >= 0) { j1Sel = -1; j1Pintar(false); } });
+    if (window.ResizeObserver) { let w0 = box.clientWidth; new ResizeObserver(() => { const w = box.clientWidth; if (w && w !== w0) { w0 = w; j1Pintar(false); } }).observe(box); }
+    j1Pintar(j1Play); j1Play = false;
   }
   function evoHtml() {
     const lista = ejerciciosConHistorial();
-    if (!lista.length) return `<section class="prg-card" id="prg-evo"><span class="prg-h">Evolución por ejercicio</span><p class="prg-vacio">Todavía no hay ejercicios con historial.</p></section>`;
+    if (!lista.length) { j1Ses = []; return `<section class="prg-card" id="t7b-j1"><span class="prg-h">Peso y sensaciones por sesión</span><p class="prg-vacio">Todavía no hay ejercicios con historial.</p></section>`; }
     if (!exSel || !lista.some(x => x.id === exSel)) exSel = lista[0].id;
-    const chip = (x, i) => `<button type="button" class="prg-chip${x.id === exSel ? ' on' : ''}"${i >= CHIPS_VISIBLES && x.id !== exSel ? ' data-more="ex" hidden' : ''} data-ex="${esc(x.id)}" onclick="EntrenoProg.elegir('${esc(x.id)}')">${esc(x.name)}</button>`;
-    return `<section class="prg-card" id="prg-evo"><span class="prg-h">Evolución por ejercicio</span>
-      <div class="prg-chips">${lista.map(chip).join('')}</div>${lista.length > CHIPS_VISIBLES ? `<button type="button" class="prg-lnk" onclick="EntrenoProg.mas('ex',this)" data-t="Ver los ${lista.length} ejercicios">Ver los ${lista.length} ejercicios</button>` : ''}
-      <div id="prg-evo-ch">${evoChartHtml()}</div></section>`;
+    j1Ses = j1Datos(); j1Tot = sesionesDe(exSel).length;
+    const chip = (x, i) => `<button type="button" class="prg-chip${x.id === exSel ? ' on' : ''}"${i >= CHIPS_VISIBLES && x.id !== exSel ? ' data-more="ex" hidden' : ''} data-ex="${esc(x.id)}" aria-pressed="${x.id === exSel}" onclick="EntrenoProg.elegir('${esc(x.id)}')">${esc(x.name)}</button>`;
+    const cuerpo = j1Ses.length ? `<div class="t7b-read" id="t7b-read"></div><div id="t7b-plot" class="t7b-plot" aria-label="Gráfico de peso y sensaciones por sesión"></div><p class="t7b-ins" id="t7b-ins"></p>`
+      : '<p class="prg-vacio">Todavía no hay sesiones con series de este ejercicio.</p>';
+    return `<section class="prg-card t7b-j1" id="t7b-j1"><div class="t7b-hd"><span class="prg-h">Peso y sensaciones por sesión</span><small class="t7b-sub">Últimas ${PTS} sesiones</small></div>
+      <div class="prg-chips" role="group" aria-label="Ejercicio">${lista.map(chip).join('')}</div>${lista.length > CHIPS_VISIBLES ? `<button type="button" class="prg-lnk" onclick="EntrenoProg.mas('ex',this)" data-t="Ver los ${lista.length} ejercicios">Ver los ${lista.length} ejercicios</button>` : ''}
+      ${cuerpo}</section>`;
   }
 
   function semanasHtml() {
@@ -198,37 +292,22 @@ const EntrenoProg = (() => {
   // ── Después de pintar ──
   function post(tab) {
     if (tab === 'progreso') {
-      if (chartPts.length >= 2) {
-        const ch = document.getElementById('prg-ch');
-        if (ch) engancharCrosshair(ch);
-      }
+      j1Enganchar();
       if (animar && window.cmDescifrar) {
         document.querySelectorAll('#rutinas-wrap .prg-num').forEach(el => { if (el.getClientRects().length) window.cmDescifrar(el, el.textContent, { full: true }); });
       }
       animar = false;
     }
   }
-  function engancharCrosshair(ch) {
-    cruce(chartPts.length - 1);
-    const mover = e => {
-      const r = ch.querySelector('svg').getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 320;
-      cruce(Math.round((x - 22) / (276 / (chartPts.length - 1))));
-    };
-    ch.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons > 0 || ch._tap) mover(e); });
-    ch.addEventListener('pointerdown', e => { ch._tap = true; mover(e); });
-    ['pointerup', 'pointercancel'].forEach(n => ch.addEventListener(n, () => { ch._tap = false; }));
-  }
-
   const api = {
     progresoHtml, ejerciciosHtml, post,
-    entrar() { animar = true; },
+    entrar() { animar = true; j1Play = true; j1Sel = -1; },
     periodo(k) { animar = true; setStatsPeriod(k); },
     elegir(id) {
-      exSel = id;
-      const card = document.getElementById('prg-evo'); if (!card) return;
-      card.querySelectorAll('[data-ex]').forEach(b => { b.classList.toggle('on', b.dataset.ex === id); });
-      document.getElementById('prg-evo-ch').innerHTML = evoChartHtml();
-      const ch = document.getElementById('prg-ch'); if (ch) engancharCrosshair(ch);
+      exSel = id; j1Sel = -1; j1Play = true;
+      const card = document.getElementById('t7b-j1'); if (!card) return;
+      const nuevo = document.createElement('div'); nuevo.innerHTML = evoHtml();
+      card.replaceWith(nuevo.firstElementChild); j1Enganchar();
     },
     mas(t, btn) {   // "Ver los N / Ver todos / Ver menos" sin re-render
       const els = document.querySelectorAll(`[data-more="${t}"]`); if (!els.length) return;
