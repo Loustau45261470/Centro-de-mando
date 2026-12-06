@@ -63,9 +63,11 @@ async function cargarEjemplo(page) {
       { id: 'pf2', name: 'Viaje', emoji: '✈️', monthlyAmount: 50000, accountId: 'bco', condition: null, createdMonth: '2026-09' },
     ];
     S.reminders = S.reminders || {};
+    // Fechas relativas al día real: deadlines.js descarta los vencidos de más de 30 días contra el reloj real.
+    const enDias = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('sv-SE');
     S.reminders.finanzas = [
-      { id: 'rem1', title: 'Pagar el resumen de Naranja', datetime: '2026-10-20T10:00', priority: 'high' },
-      { id: 'rem2', title: 'Revisar inversiones', datetime: '2026-10-25T10:00', priority: 'medium' },
+      { id: 'rem1', title: 'Pagar el resumen de Naranja', datetime: enDias(2) + 'T10:00', priority: 'high' },
+      { id: 'rem2', title: 'Revisar inversiones', datetime: enDias(5) + 'T10:00', priority: 'medium' },
     ];
     const qo = S.quarterlyObjectives;
     let period = qo.periods.find((p) => p.id === qo.activePeriod) || qo.periods[0];

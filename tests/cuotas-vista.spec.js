@@ -95,7 +95,7 @@ for (const ancho of [1280, 390]) {
       expect(guardados).toBeGreaterThan(0);
       await expect(page.locator('.cq-row[data-charge-id="q1"] .cq-ck')).toHaveAttribute('aria-checked', 'true');
       await expect(page.locator('.cq-row[data-charge-id="q3"] .cq-ck')).toHaveAttribute('aria-checked', 'true');
-      await expect(page.locator('#cq-total')).toHaveText('$1.660.000');
+      await expect(page.locator('#cq-total')).toHaveText('$1.660.000', { timeout: 30000 });   // cuenta regresiva animada: se espera el valor final
       await expect(page.locator('.cq-f7 .cq-meta')).toHaveText('3 de 4 pagas este mes');
       await expect(page.locator('.cq-row[data-charge-id="q1"] .cq-l').nth(6)).toHaveClass(/cq-pa/);
       // Lo que ya se pagó no se vuelve a cobrar el día del vencimiento.
@@ -108,7 +108,7 @@ for (const ancho of [1280, 390]) {
       await page.locator('.cq-row[data-charge-id="q1"] .cq-ck').click();
       expect(await page.evaluate(() => S.cardPayments.some((p) => p.key === 'auto:visa:2026-12-10'))).toBe(false);
       expect(await saldo(page)).toBe(antesDeshacer + 200000);
-      await expect(page.locator('#cq-total')).toHaveText('$1.800.000');
+      await expect(page.locator('#cq-total')).toHaveText('$1.800.000', { timeout: 30000 });
       expect(consoleErrors).toEqual([]);
     });
 

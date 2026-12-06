@@ -17,6 +17,7 @@ async function preparar(page) {
     S.accounts = [
       { id: 'uala', name: 'Ualá', type: 'bank', balance: 1000000, currency: 'ARS', icon: '🏦' },
       { id: 'efe', name: 'Efectivo', type: 'cash', balance: 50000, currency: 'ARS', icon: '💵' },
+      { id: 'usd', name: 'Dólares', type: 'cash', balance: 500, currency: 'USD', icon: '💲' },
     ];
     S.cards = [{ id: 'nar', name: 'Naranja', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'uala' }];
     S.transactions = []; S.cardCharges = []; S.cardPayments = []; S.cardDues = []; S.moves = [];
@@ -53,18 +54,18 @@ test('1) un movimiento nuevo arranca en Gasto, pesos y sin medio de pago si nunc
 
 test('2) recuerda el último medio de pago de un gasto y vuelve a Gasto/pesos aunque antes se haya elegido otra cosa', async ({ cmPage, consoleErrors }) => {
   await preparar(cmPage);
-  await registrar(cmPage, { tipo: 'expense', moneda: 'USD', cuenta: 'uala' });
-  expect(await cmPage.evaluate((l) => localStorage.getItem(l), LLAVE)).toBe('uala');
+  await registrar(cmPage, { tipo: 'expense', moneda: 'USD', cuenta: 'usd' });   // gasto en dólares desde una cuenta en dólares (la moneda del movimiento tiene que ser la de la cuenta)
+  expect(await cmPage.evaluate((l) => localStorage.getItem(l), LLAVE)).toBe('usd');
   await abrir(cmPage);
   await expect(cmPage.locator('#txnType')).toHaveValue('expense');
   await expect(cmPage.locator('#txnCurrency')).toHaveValue('ARS');
-  await expect(cmPage.locator('#txnAccount')).toHaveValue('uala');
+  await expect(cmPage.locator('#txnAccount')).toHaveValue('usd');
   await cerrar(cmPage);
   // Un ingreso no cambia el medio recordado.
   await registrar(cmPage, { tipo: 'income', cuenta: 'efe', nombre: 'Honorarios' });
   await abrir(cmPage);
   await expect(cmPage.locator('#txnType')).toHaveValue('expense');
-  await expect(cmPage.locator('#txnAccount')).toHaveValue('uala');
+  await expect(cmPage.locator('#txnAccount')).toHaveValue('usd');
   await cerrar(cmPage);
   // Otro gasto con otro medio lo reemplaza.
   await registrar(cmPage, { cuenta: 'efe', nombre: 'Kiosco' });

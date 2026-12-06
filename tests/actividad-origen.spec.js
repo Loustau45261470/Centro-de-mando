@@ -20,6 +20,7 @@ test('el origen de los fondos aparece en cuentas, tarjetas y préstamo; sin medi
       { id: 't2', date: '2026-11-02', name: 'Regalo', type: 'expense', amount: 5000, currency: 'ARS', accountId: 'prestamos_amorcito', category: '' },
       { id: 't3', date: '2026-11-02', name: 'Chedar', type: 'expense', amount: 5000, currency: 'ARS', accountId: '', category: '' },
     ];
+    setTxnMonth('2026-11');   // Actividad abre en el mes de hoy: se elige noviembre 2026, donde están los movimientos (no depende de la fecha real)
     renderFinanzasTab();
   });
   const linea = (nombre) => cmPage.locator('#activityList .activity-row', { hasText: nombre }).locator('.act-date');

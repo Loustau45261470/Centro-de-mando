@@ -8,14 +8,14 @@ const { cerrarTarjetas } = require('./support/tarjetas-ui');
 const NARANJA = { id: 'nar', name: 'Naranja', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'uala' };
 const MP = { id: 'mp', name: 'Mercado Pago', limit: 1000000, closeDay: 5, dueDay: 10, openingUsed: 0, payAccountId: 'uala' };
 
-async function preparar(page, pagos) {
+async function preparar(page, pagos, openingUsedNar = 0) {
   await cerrarTarjetas(page);
   await page.click('.nav-btn[data-tab="finanzas"]');
   await expect(page.locator('#tab-finanzas')).toHaveClass(/active/);
-  await page.evaluate(({ NARANJA, MP, pagos }) => {
+  await page.evaluate(({ NARANJA, MP, pagos, openingUsedNar }) => {
     window.getActiveDate = () => '2026-11-03';
     S.accounts = [{ id: 'uala', name: 'Ualá', type: 'bank', balance: 1000000, currency: 'ARS', icon: '🏦' }];
-    S.cards = [{ ...NARANJA }, { ...MP }];
+    S.cards = [{ ...NARANJA, openingUsed: openingUsedNar }, { ...MP }];
     // Naranja: 100.000 vence el 10/11 y 60.000 el 10/12. Mercado Pago: 30.000 el 10/11.
     S.cardCharges = [
       { id: 'c1', cardId: 'nar', date: '2026-10-20', amount: 100000, mode: 'now1', installments: 1, name: 'Zapatillas', category: '' },
@@ -25,7 +25,7 @@ async function preparar(page, pagos) {
     S.cardDues = []; S.moves = []; S.transactions = [];
     S.cardPayments = pagos.map((p, i) => ({ id: 'm' + i, key: 'manual:m' + i, kind: 'manual', accountId: 'uala', ...p }));
     renderFinanzasTab();
-  }, { NARANJA, MP, pagos });
+  }, { NARANJA, MP, pagos, openingUsedNar });
 }
 const vence = (page, name) => page.locator('#tj-pane-calendario .cc-due-card', { hasText: name });
 const recordatorios = (page) => page.evaluate(() => CMDeadlines.collect(S, { now: new Date('2026-11-03T12:00:00-03:00').getTime(), tz: '-03:00' })
@@ -72,7 +72,7 @@ test('el pago del resumen anterior (octubre) no se corre a noviembre ni empuja e
   await preparar(cmPage, [
     { cardId: 'nar', date: '2026-10-08', amount: 300000 },   // pagó el resumen que vencía el 10/10 (que la app no tenía cargado)
     { cardId: 'nar', date: '2026-11-03', amount: 100000 },   // pagó el del 10/11
-  ]);
+  ], 300000);   // la deuda anterior que ese pago de octubre cancela (con openingUsed 0 sería un sobrante, no un pago del resumen)
   await expect(vence(cmPage, 'Naranja')).not.toContainText('10/11');
   await expect(vence(cmPage, 'Naranja')).toContainText('A pagar el 10/12: $60.000');
   await expect(vence(cmPage, 'Naranja')).not.toContainText('ya adelantaste');

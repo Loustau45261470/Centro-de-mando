@@ -336,6 +336,8 @@ test.describe('Cierre del día', () => {
     await page.locator('#ov-foco-cierre .cd-n[data-f="atencion"][data-n="5"]').click();
     await page.locator('#ov-foco-cierre .cd-n[data-f="energia"][data-n="2"]').click();
     await page.fill('#fo-nota', 'Nota a medio escribir, con más');   // lo último tipeado, sin tocar nada después
+    // El fixture escribe cdm_avisoNotifDia con la fecha REAL en su init script (corre antes que el reloj simulado): sin esto, tras recargar, el aviso de notificaciones bloqueadas del día simulado tapa el cierre.
+    await page.addInitScript((dia) => { try { localStorage.setItem('cdm_avisoNotifDia', dia); } catch (e) {} }, HOY);
     await page.reload(); await waitForBoot(page); await completeLoginOverlay(page);
     await a(page); await abrir(page);
     await expect(titulo(page)).toHaveText('Cerrar');

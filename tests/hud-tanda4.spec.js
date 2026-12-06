@@ -171,7 +171,7 @@ test.describe('HUD tanda 4', () => {
 
       // Se paga el mes (mismo pago automático que ya marca "pagada" en "Ver cuotas"): esa cuota pasa a verde y la próxima queda ámbar.
       await page.evaluate(() => {
-        S.cardPayments.push({ id: 'auto:nar:2026-11-10', key: 'auto:nar:2026-11-10', cardId: 'nar', date: '2026-11-10', amount: 10000, accountId: 'uala', kind: 'auto' });
+        S.cardPayments.push({ id: 'auto:nar:2026-11-10', key: 'auto:nar:2026-11-10', cardId: 'nar', date: '2026-11-10', amount: 19000, accountId: 'uala', kind: 'auto' });   // el resumen entero de noviembre: cuota de 10.000 + el pago único de 9.000 (un pago parcial corta en la primera compra que no entra)
         renderCardsOverlay();
       });
       expect(await estados()).toEqual(['cc-q-pagada', 'cc-q-corriente', 'cc-q-futura', 'cc-q-futura']);

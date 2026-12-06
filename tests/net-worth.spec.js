@@ -47,7 +47,7 @@ test('1) efectivo 200k + Ualá 500k + deuda a favor 100k + inversiones 300k − 
   expect(await nw(cmPage)).toBe(500000);
   // Lo que ve el usuario
   await expect.poll(async () => digitos(await cmPage.locator('#nwTotal').innerText())).toBe('500000');
-  expect(digitos(await cmPage.locator('#nwCash').innerText())).toBe('800000');
+  await expect.poll(async () => digitos(await cmPage.locator('#nwCash').innerText()), { timeout: 20000 }).toBe('800000');   // el número se descifra animado: se espera el valor final
   // Reorganización de Finanzas: el balance real es el número grande y el cash va en pequeño debajo; sin desglose ni etiquetas.
   await expect(cmPage.locator('#nwCash').locator('xpath=..')).toHaveText('Cash $800.000');
   expect(await cmPage.locator('#nwBreakdown, #tab-finanzas .nw-label, #tab-finanzas .nw-label-cash').count()).toBe(0);
@@ -115,7 +115,7 @@ test('5) una cuenta de tipo Otro suma en el balance real pero no en el cash', as
   await preparar(cmPage, { cuentas: [...CUENTAS, { id: 'otro', name: 'Otro', type: 'other', balance: 40000, currency: 'ARS', icon: '🏦' }] });
   expect(await cmPage.evaluate(() => calcCash())).toBe(800000);
   expect(await nw(cmPage)).toBe(540000);
-  expect(digitos(await cmPage.locator('#nwCash').innerText())).toBe('800000');
+  await expect.poll(async () => digitos(await cmPage.locator('#nwCash').innerText()), { timeout: 20000 }).toBe('800000');   // el número se descifra animado: se espera el valor final
   await expect.poll(async () => digitos(await cmPage.locator('#nwTotal').innerText())).toBe('540000');   // el desglose textual ya no se muestra
 });
 
