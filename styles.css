@@ -8917,3 +8917,23 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 @media (prefers-reduced-motion: reduce) {
   .t7j-play .t7j-arc, .t7j-d.hoy .t7j-dl::before { animation: none; }
 }
+
+/* ═══ Tanda 7 · J8 — Marca de ritmo: ¿voy al día? (objetivos del trimestre y presupuesto por categoría) ═══ */
+.qobj-ritmo-sub, .bsum-ritmo-sub { font-size: var(--fs-12-5); color: var(--ts); margin: 0 2px 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.qobj-ritmo-sub b, .bsum-ritmo-sub b { color: var(--tp); font-weight: 700; }
+.bsum-ritmo-sub { margin-bottom: 10px; }
+/* Marca blanca de hoy sobre la barra (la meta de los objetivos de % sigue siendo el láser magenta; esta es otra cosa y otro color) */
+.qobj-ritmo { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; z-index: 2; background: #fff; border-radius: 1px; box-shadow: 0 0 8px rgba(255,255,255,.85); pointer-events: auto; }
+.qobj-ritmo::before { content: ''; position: absolute; left: -3px; top: -4px; border: 4px solid transparent; border-top-color: #fff; border-bottom: 0; }
+/* Tramo que falta entre lo hecho y la marca: ámbar con las mismas luces de la barra, late suave */
+.qobj-gap { position: absolute; inset: 0; background: color-mix(in srgb, var(--warn) 55%, transparent); -webkit-mask: var(--led-seg); mask: var(--led-seg); clip-path: inset(0 calc(100% - var(--g1)) 0 var(--g0)); animation: qobj-gap-pulse 1.8s ease-in-out infinite; pointer-events: none; }
+@keyframes qobj-gap-pulse { 50% { opacity: .45; } }
+.qobj-ritmo-txt { order: 3; flex: 0 0 100%; font-size: var(--fs-12-5); font-weight: 600; margin-top: -2px; }
+.qobj-ritmo-txt.atras { color: var(--warn); }
+.qobj-ritmo-txt.ok { color: var(--ok); }
+/* Presupuesto: la barra de cada categoría vive en un contenedor para que la marca pueda sobresalir sin recortarse */
+.bsum-cat-track { position: relative; }
+.bsum-ritmo { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; z-index: 1; background: #fff; border-radius: 1px; box-shadow: 0 0 6px rgba(255,255,255,.8); pointer-events: none; }
+.bsum-cat-fill.fast { background: var(--warn); box-shadow: 0 0 8px -1px var(--warn); }
+.bsum-cat-rt { margin-top: 3px; font-size: var(--fs-12); font-weight: 700; letter-spacing: .02em; color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .qobj-gap { animation: none; } }

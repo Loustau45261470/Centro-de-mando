@@ -4434,15 +4434,25 @@ function renderBudgetSummary() {
   const cats =[...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
     .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 5);
 
+  // Marca de ritmo (J8): el mes calendario de hoy (día 1 = 1 de N; hoy cuenta como día pasado). Solo categorías con plan > 0; ritmo parejo todo el mes.
+  const _hoyR = getActiveDate(), _diaR = +_hoyR.slice(8), _diasMesR = new Date(+_hoyR.slice(0, 4), +_hoyR.slice(5, 7), 0).getDate();
+  const _fR = _diaR / _diasMesR;
+  let _hayMarca = false;
   const catRows = cats.map(c => {
     const ci = getCatInfo(c, 'expense'); const plan = budByCat[c] || 0, real = realByCat[c] || 0;
     const w = plan > 0 ? Math.min(real / plan * 100, 100) : (real > 0 ? 100 : 0);
     const ov = plan > 0 && real > plan;
     // Opción C (03/12): en dos columnas con el % del plan; los montos quedan en el title (tocar/pasar el mouse).
     const pct = plan > 0 ? Math.round(real / plan * 100) + ' %' : 'sin plan';
-    return `<div class="bsum-cat" title="${escHtml(fmtMoney(real, 'ARS') + ' de ' + fmtMoney(plan, 'ARS'))}">
+    // Rápido = gastó más que lo que marca el día, con 6 puntos de margen; si ya se pasó del plan manda el rojo de siempre.
+    const rapido = plan > 0 && !ov && real > 0 && real / plan > _fR + 0.06;
+    if (plan > 0) _hayMarca = true;
+    const marca = plan > 0 ? `<span class="bsum-ritmo" style="left:${(_fR * 100).toFixed(2)}%"></span>` : '';
+    const tit = fmtMoney(real, 'ARS') + ' de ' + fmtMoney(plan, 'ARS') + (plan > 0 ? ' · a esta altura del mes el plan marca ' + fmtMoney(Math.round(plan * _fR), 'ARS') : '');
+    return `<div class="bsum-cat" title="${escHtml(tit)}">
       <div class="bsum-cat-top"><span class="bsum-cat-name">${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</span><span class="bsum-cat-val ${ov ? 'text-danger' : plan > 0 ? 'text-ok' : ''}">${pct}</span></div>
-      <div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : ''}" style="width:${w}%"></div></div>
+      <div class="bsum-cat-track"><div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : rapido ? ' fast' : ''}" style="width:${w}%"></div></div>${marca}</div>
+      ${rapido ? '<div class="bsum-cat-rt">Vas rápido</div>' : ''}
     </div>`;
   }).join('');
 
@@ -4492,6 +4502,7 @@ function renderBudgetSummary() {
       </div>
     </div>
     <div class="bsum-sec">Por categoría · % del plan</div>
+    ${_hayMarca ? `<div class="bsum-ritmo-sub">Día <b>${_diaR} de ${_diasMesR}</b> · Pasarte de la marca = gastar rápido · Se supone un ritmo parejo</div>` : ''}
     ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
     <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
   renderBudgetTrend();

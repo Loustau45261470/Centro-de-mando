@@ -98,14 +98,14 @@ function _gymLinkProgress(link, periodId) {
   let n = 0;
   Object.values(S.routineLog || {}).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(e => { if (e && e.date >= rg.desde && e.date <= rg.fin) n++; }));
   const target = +link.target || 0;
-  return { label: `🏋 Entrenamientos · ${n}/${target} sesiones`, pct: _qobjCountPct(n, target) };
+  return { label: `🏋 Entrenamientos · ${n}/${target} sesiones`, pct: _qobjCountPct(n, target), ritmo: target > 0 ? { v: n, t: target, u: 'sesión', up: 'sesiones' } : null };
 }
 
 function _estudioLinkProgress(link, periodId) {
   const rg = _qobjRange(periodId);
   const min = (S.pomodoroHistory || []).reduce((a, e) => (e && e.date >= rg.desde && e.date <= rg.fin) ? a + (+e.minutes || 0) : a, 0);
   const h = Math.round(min / 6) / 10, target = +link.target || 0;
-  return { label: `📚 Estudio · ${h}/${target} h`, pct: _qobjCountPct(h, target) };
+  return { label: `📚 Estudio · ${h}/${target} h`, pct: _qobjCountPct(h, target), ritmo: target > 0 ? { v: h, t: target, u: 'h', up: 'h' } : null };
 }
 
 function _habitLinkProgress(link, text) {
@@ -184,7 +184,7 @@ function _financeLinkProgress(link, periodId) {
     const meses = _periodMonths(periodId).filter(m => m + '-01' <= getActiveDate()).length || 1;
     const prom = link.modo === 'promedio' && meses > 1;
     const val = prom ? Math.round(neto / meses) : neto;
-    return { label: `📈 Superávit${prom ? ' promedio por mes' : ''} · ${fmtMoney(val,'ARS')}/${fmtMoney(target,'ARS')}`, pct: target > 0 ? Math.min(100, Math.max(0, Math.round(val / target * 100))) : 0 };
+    return { label: `📈 Superávit${prom ? ' promedio por mes' : ''} · ${fmtMoney(val,'ARS')}/${fmtMoney(target,'ARS')}`, pct: target > 0 ? Math.min(100, Math.max(0, Math.round(val / target * 100))) : 0, ritmo: target > 0 && !prom ? { v: val, t: target, money: true } : null };
   }
   if (link.metric === 'ingreso') {
     const total = (S.transactions || [])
@@ -192,7 +192,7 @@ function _financeLinkProgress(link, periodId) {
       .reduce((s, t) => s + (+t.amount || 0), 0);
     const target = +link.target || 0;
     const pct = target ? Math.round(total / target * 100) : 0;
-    return { label: `💚 Ingresos · ${fmtMoney(total,'ARS')}/${fmtMoney(target,'ARS')}`, pct: Math.min(100, pct) };
+    return { label: `💚 Ingresos · ${fmtMoney(total,'ARS')}/${fmtMoney(target,'ARS')}`, pct: Math.min(100, pct), ritmo: target > 0 ? { v: total, t: target, money: true } : null };
   }
   if (link.metric === 'presupuesto') {
     const months = _periodMonths(periodId);
@@ -225,9 +225,52 @@ function qobjLinkProgress(periodId, link, text) {
   return null;
 }
 
-function qobjLinkHTML(periodId, link, text) {
+// ── Marca de ritmo (J8) ──────────────────────────────────────────────────────────────────────────
+// Solo trimestres calendario (t4-2026): el período tiene fechas reales de inicio y fin. Hoy cuenta como día pasado (igual que _qobjRange:
+// las sesiones/horas de hoy ya suman). Fuera del período (futuro o ya cerrado) no hay marca. Se supone un ritmo parejo todo el trimestre.
+function _qobjDiasPeriodo(periodId) {
+  const r = /^t[1-4]-\d{4}$/.test(String(periodId)) ? _periodDateRange(periodId) : null;
+  if (!r) return null;
+  const hoy = getActiveDate();
+  if (hoy < r[0] || hoy > r[1]) return null;
+  const ms = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return { pasados: Math.round((ms(hoy) - ms(r[0])) / 864e5) + 1, total: Math.round((ms(r[1]) - ms(r[0])) / 864e5) + 1 };
+}
+// Solo los objetivos que se cuentan hacia una meta dentro del período (sesiones, horas, ingresos, superávit total). Los de %, patrimonio, cuentas,
+// topes de gasto y finales no llevan marca: no suben parejo con los días o no se pueden atribuir al período.
+function _qobjRitmoDe(periodId, p) {
+  const d = p && p.ritmo ? _qobjDiasPeriodo(periodId) : null;
+  if (!d || !(p.ritmo.t > 0)) return null;
+  const { v, t, money, u, up } = p.ritmo, f = d.pasados / d.total, esperado = f * t, dif = esperado - v;
+  const atras = money ? dif >= 1000 : dif >= 1;
+  const falta = !atras ? 0 : money ? Math.ceil(dif / 1000) * 1000 : Math.max(1, Math.round(dif));
+  const num = n => (Math.round(n * 10) / 10).toLocaleString('es-AR');
+  const uni = money ? '' : u === 'h' ? ' h' : ' ' + up;
+  const txt = !atras ? 'Vas al día'
+    : 'Atrás de la marca · para ponerte al día: ' + (money ? fmtMoney(falta, 'ARS') : falta + (u === 'h' ? ' h' : ' ' + (falta === 1 ? u : up)));
+  return {
+    f, atras, falta, txt, vPct: Math.max(0, Math.min(100, v / t * 100)),
+    title: 'A esta altura del trimestre te tocaría ir en ' + (money ? fmtMoney(Math.round(esperado), 'ARS') + ' de ' + fmtMoney(t, 'ARS') : num(esperado) + ' de ' + num(t) + uni)
+  };
+}
+function qobjRitmoCabeceraHTML(periodId, objs) {
+  const d = _qobjDiasPeriodo(periodId);
+  if (!d || !objs.some(o => _qobjRitmoDe(periodId, qobjLinkProgress(periodId, o.link, o.text)))) return '';
+  return `<div class="qobj-ritmo-sub">Pasaron <b>${d.pasados} de ${d.total} días</b> · La marca blanca = hoy · Se supone un ritmo parejo</div>`;
+}
+
+function qobjLinkHTML(periodId, link, text, conRitmo) {
   const p = qobjLinkProgress(periodId, link, text);
   if (!p) return '';
+  const rt = conRitmo ? _qobjRitmoDe(periodId, p) : null;
+  if (rt) {
+    const gap = rt.atras ? `<span class="qobj-gap" style="--g0:${rt.vPct}%;--g1:${rt.f * 100}%"></span>` : '';
+    return `<div class="qobj-link-progress qobj-con-ritmo${p.exceeded?' led-low':''}">
+    <span class="qobj-link-label">${p.label}</span>
+    <div class="qobj-link-bar-wrap"><div class="qobj-link-bar${p.exceeded?' exceeded':''}" style="width:${p.pct}%"></div>${gap}<span class="qobj-ritmo" style="left:${rt.f * 100}%" title="${rt.title}"></span></div>
+    <span class="qobj-ritmo-txt ${rt.atras ? 'atras' : 'ok'}">${rt.txt}</span>
+  </div>`;
+  }
   if (p.kind === 'pct') {
     const marca = p.meta ? `<span class="qobj-link-meta" style="left:${p.meta}%"></span>` : '';
     const est = p.estado ? `<span class="qobj-link-estado ${p.ok ? 'ok' : 'low'}">${p.estado}</span>` : '';
@@ -680,7 +723,7 @@ function renderQObjForTab(tabName) {
       }).join('');
     }
 
-    contentHTML = `${noteHTML}
+    contentHTML = `${noteHTML}${qobjRitmoCabeceraHTML(period.id, objs)}
     <div class="qobj-progress-row">
       <span class="qobj-progress-num">${done}</span>
       <span class="qobj-progress-den">/${total}</span>
@@ -774,7 +817,7 @@ function qobjItemHTML(periodId, o) {
   return `<div class="qobj-item${o.done?' done':''}">
     <div class="qobj-item-body">
       <span class="qobj-item-text">${o.text}</span>
-      ${qobjLinkHTML(periodId, o.link, o.text)}
+      ${qobjLinkHTML(periodId, o.link, o.text, true)}
     </div>
     <div class="qobj-item-actions">
       <button class="qobj-act-btn" onclick="openEditQObj('${periodId}',${o.id})" title="Editar">✎</button>
