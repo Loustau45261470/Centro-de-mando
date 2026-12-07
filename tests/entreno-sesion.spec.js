@@ -153,8 +153,12 @@ for (const vp of [{ w: 390, h: 844 }, { w: 1280, h: 900 }]) {
         document.dispatchEvent(new Event('visibilitychange'));
         _rtnTimerEndsAt[_restFocus] = Date.now() - 25000;
       });
-      await page.waitForTimeout(150);
-      expect(await page.evaluate(() => _sesRaf)).toBe(0);                                      // un solo rAF, pausado con la pestaña oculta
+      // El rAF que ya estaba pedido cuando se "ocultó" la pestaña corre una última vez y no se vuelve a pedir (_sesLoop sale por document.hidden).
+      // En headless ese último cuadro puede tardar 150-300 ms (medido: 3-8 fps), así que se espera al estado final, no a un instante fijo;
+      // y después se confirma que nadie lo vuelve a armar.
+      await expect.poll(() => page.evaluate(() => _sesRaf)).toBe(0);                          // un solo rAF, pausado con la pestaña oculta
+      await page.waitForTimeout(400);
+      expect(await page.evaluate(() => _sesRaf)).toBe(0);
       // vuelve a primer plano: el tiempo mostrado y el fin son los reales, sin esperar al próximo tick
       await page.evaluate(() => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
