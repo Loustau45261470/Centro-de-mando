@@ -1131,6 +1131,12 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 }
 .modal-handle { width: 40px; height: 4px; border-radius: 99px; background: rgba(255,255,255,.15); margin: 0 auto 16px; }
 .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
+/* Cabecera de ventana (objetivos / meta mensual): título en mayúsculas chicas + ✕ redonda a la derecha (mismo patrón que .sdiag-head/.sdiag-x). El barrido al abrir ya lo da .modal. */
+.modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.modal-header .modal-title { margin: 0; font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--tt); }
+.modal-close { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: rgba(255,255,255,0.05); color: var(--ts); font-size: var(--fs-14); line-height: 1; cursor: pointer; }
+.modal-close:hover { background: rgba(255,255,255,.12); color: var(--tp); }
+.modal-close:focus-visible { outline: 2px solid var(--accent, #38BDF8); outline-offset: 2px; }
 .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
 .modal-actions .btn { flex: 1; justify-content: center; }
 /* Editar compra: "Borrar compra" va en su propia fila, debajo de Cancelar / Guardar cambios (a 375px no entran tres). */
