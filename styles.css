@@ -7371,6 +7371,10 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .fo-btn { min-height: 44px; }
 .fo-rep { flex-wrap: nowrap; }
 .pr-in.fo-hora { width: 120px; }
+.pr-hora-fila { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pr-hora-x { background: none; border: 0; color: var(--ts); font-size: 13px; line-height: 1; padding: 6px; cursor: pointer; border-radius: 50%; }
+.pr-hora-x:hover { color: var(--tp, var(--ts)); }
+.pr-hora-mas { margin-top: 2px; }
 
 /* Cierre del día y Revisión semanal: ítems «Para hacer» dentro del panel de la campanita (ya no hay carteles flotantes). */
 .pr-av-rit .pr-av-t { color: var(--tp); font-size: var(--fs-14); }

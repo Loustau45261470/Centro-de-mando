@@ -112,7 +112,7 @@ test.describe('prEvaluarRegla: cada plantilla, activa e inactiva', () => {
     expect(P.prNormalizarRegla({ plantilla: 'sueno_menos', horas: '5,5' })).toEqual({ plantilla: 'sueno_menos', horas: 5.5 });
     expect(ev(null, {}).activa).toBe(false);
     expect(P.prNormalizarDisparo({ tipo: 'horario', hora: '25:00' }).error).toBeTruthy();
-    expect(P.prNormalizarDisparo({ tipo: 'horario', hora: '07:30' }).disparo).toEqual({ tipo: 'horario', hora: '07:30' });
+    expect(P.prNormalizarDisparo({ tipo: 'horario', hora: '07:30' }).disparo).toEqual({ tipo: 'horario', hora: '07:30', horas: ['07:30'] });
     expect(P.prNormalizarDisparo(undefined).disparo).toEqual({ tipo: 'ninguno' });
   });
 
@@ -243,12 +243,12 @@ test.describe('Recordatorios de principios en el Centro', () => {
 
     await nuevo('A dormir temprano', 'horario');
     await guardar();                                                   // sin hora: no guarda
-    await expect(ov.locator('#prf-hora')).toBeVisible();
+    await expect(ov.locator('.prf-hora').first()).toBeVisible();
     expect((await ultimo()).enunciado).toBe('Sin aviso');
-    await ov.locator('#prf-hora').fill('22:30');
+    await ov.locator('.prf-hora').first().fill('22:30');
     await cmPage.screenshot({ path: testInfo.outputPath('form-horario.png') });
     await guardar();
-    expect((await ultimo()).disparo).toEqual({ tipo: 'horario', hora: '22:30' });
+    expect((await ultimo()).disparo).toEqual({ tipo: 'horario', hora: '22:30', horas: ['22:30'] });
 
     await nuevo('Hacer todos los días aunque sea un poco', 'diario'); await guardar();
     expect((await ultimo()).disparo).toEqual({ tipo: 'diario' });

@@ -198,7 +198,12 @@ function prNormalizarRegla(r) {
 // d = disparo sin limpiar (del formulario). Devuelve { disparo } o { error }.
 function prNormalizarDisparo(d) {
   const tipo = d && d.tipo;
-  if (tipo === 'horario') return /^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora || '') ? { disparo: { tipo, hora: d.hora } } : { error: 'Elegí la hora del recordatorio' };
+  if (tipo === 'horario') {
+    const crudas = [].concat(Array.isArray(d.horas) ? d.horas : [d.hora]).filter(h => h != null && h !== '');
+    if (crudas.some(h => !/^([01]\d|2[0-3]):[0-5]\d$/.test(h))) return { error: 'Revisá las horas del recordatorio' };
+    const horas = crudas.filter((h, k, a) => a.indexOf(h) === k).sort().slice(0, 8);
+    return horas.length ? { disparo: { tipo, hora: horas[0], horas } } : { error: 'Elegí la hora del recordatorio' };
+  }
   if (tipo === 'diario') return { disparo: { tipo } };
   if (tipo === 'datos') { const r = prNormalizarRegla(d.regla); return r ? { disparo: { tipo, regla: r } } : { error: 'Completá la regla del recordatorio con un número válido' }; }
   return { disparo: { tipo: 'ninguno' } };
@@ -505,9 +510,18 @@ function _prFormPrincipio(d) {
 }
 
 // ── Recordatorio en el formulario ──────────────────────────────────────────
+function _prHorasDe(d) {   // horas de un disparo por horario: d.horas, o [d.hora] en los datos viejos
+  return [].concat(Array.isArray(d.horas) && d.horas.length ? d.horas : [d.hora]).filter(h => /^\d{2}:\d{2}$/.test(h || ''));
+}
+function _prFilaHora(v) {
+  return '<div class="pr-hora-fila"><input class="pr-in fo-hora prf-hora" type="time" value="' + _prEsc(v) + '"><button type="button" class="pr-hora-x" aria-label="Quitar esta hora" onclick="Principios.quitarHora(this)">✕</button></div>';
+}
 function _prDisparoTxt(p) {
   const d = p.disparo; if (!d) return '';
-  if (d.tipo === 'horario' && /^\d{2}:\d{2}$/.test(d.hora || '')) return 'todos los días a las ' + d.hora;
+  if (d.tipo === 'horario') {
+    const hs = _prHorasDe(d); if (!hs.length) return '';
+    return 'todos los días a las ' + (hs.length > 1 ? hs.slice(0, -1).join(', ') + ' y ' + hs[hs.length - 1] : hs[0]);
+  }
   if (d.tipo === 'diario') return 'una vez por día, al abrir el Centro';
   if (d.tipo === 'datos') return prTextoRegla(d.regla, d.regla && _prHabLabel(d.regla.habito));
   return '';
@@ -515,7 +529,11 @@ function _prDisparoTxt(p) {
 function _prFormDisparo(p) {
   const d = p.disparo || { tipo: 'ninguno' }, tipo = d.tipo || 'ninguno', r = d.regla || {};
   let h = '<label class="pr-l">Recordatorio</label>' + _prSelect('prf-disp', PR_DISPAROS, tipo, 'onchange="Principios.cambioDisparo()"');
-  if (tipo === 'horario') h += '<label class="pr-l">Hora del aviso al celular (todos los días)</label><input id="prf-hora" class="pr-in fo-hora" type="time" value="' + _prEsc(d.hora || '') + '">';
+  if (tipo === 'horario') {
+    const hs = _prHorasDe(d);
+    h += '<label class="pr-l">Horas del aviso al celular (todos los días)</label><div id="prf-horas-lista">' + (hs.length ? hs : ['']).map(_prFilaHora).join('') + '</div>'
+      + '<button type="button" class="pr-btn pr-hora-mas" onclick="Principios.agregarHora()">+ Agregar otra hora</button>';
+  }
   else if (tipo === 'diario') h += '<div class="pr-nota">Una vez por día, como aviso al abrir el Centro, con el motivo.</div>';
   else if (tipo === 'datos') {
     const def = (v, x) => (v == null || v === '' ? x : v), pl = r.plantilla || PR_PLANTILLAS[0][0], num = (id, lbl, v, min, max, step) => '<label class="pr-l">' + lbl + '</label><input id="' + id + '" class="pr-in fo-hs" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" value="' + _prEsc(v == null ? '' : v) + '">';
@@ -534,7 +552,7 @@ function _prFormDisparo(p) {
 }
 function _prLeerDisparo() {   // lo tipeado en el formulario, sin limpiar (prNormalizarDisparo valida)
   const tipo = _prVal('prf-disp') || 'ninguno';
-  if (tipo === 'horario') return { tipo, hora: _prVal('prf-hora') };
+  if (tipo === 'horario') return { tipo, horas: Array.from(document.querySelectorAll('#prf-horas-lista .prf-hora')).map(i => i.value) };
   if (tipo === 'datos') return { tipo, regla: { plantilla: _prVal('prf-pl') || PR_PLANTILLAS[0][0], habito: _prVal('prf-hab'), dias: _prVal('prf-dias'), horas: _prVal('prf-horas'), monto: _prVal('prf-monto'), desde: _prVal('prf-desde'), hasta: _prVal('prf-hasta'), hora: _prVal('prf-hora-ac'), nivel: _prVal('prf-nivel') } };
   return { tipo };
 }
@@ -682,6 +700,11 @@ const Principios = {
   sub(s) { _prVuelca(); _prV.sub = s; _prV.imp = null; _prV.delCat = null; _prV.renCat = null; _prV.sel = null; prRender(); },
   filtro(k, v) { _prV[k] = v; _prV.sel = null; prRender(); },
   cambioDisparo() { _prVuelca(); prRender(); },
+  agregarHora() {   // fila nueva sin re-renderizar (no pisa lo tipeado); tope 8
+    const l = document.getElementById('prf-horas-lista'); if (!l || l.children.length >= 8) return;
+    l.insertAdjacentHTML('beforeend', _prFilaHora('')); const i = l.querySelectorAll('.prf-hora'); i[i.length - 1].focus();
+  },
+  quitarHora(b) { const l = document.getElementById('prf-horas-lista'); if (l && l.children.length > 1) b.closest(".pr-hora-fila").remove(); },
   verTodos() { _prV.sel = null; prRender(); },
   buscar(v, pos) { _prV.q = v; _prV.sel = null; prRender(); const e = document.getElementById('pr-q'); if (e) { const p = pos == null ? v.length : pos; e.focus(); e.setSelectionRange(p, p); } },
   abrirImportar() { _prV.imp = { libroId: null }; prRender(); },

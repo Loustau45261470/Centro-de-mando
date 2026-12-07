@@ -497,20 +497,23 @@ const CMDeadlines = (() => {
       });
     }
 
-    // 12) Principios con recordatorio por horario (principio.disparo = {tipo:'horario', hora}): un aviso por día a esa hora, con la url del principio.
+    // 12) Principios con recordatorio por horario (principio.disparo = {tipo:'horario', hora, horas?}): un aviso por día y por hora (el id de la primera no cambia), con la url del principio.
     //     Sin `tab` → solo genera el aviso. Un principio silenciado/pospuesto (silenciadoHasta posterior a ese día) no avisa: el cron lee este mismo estado.
     const prins = (S.principios && Array.isArray(S.principios.principios)) ? S.principios.principios : [];
     for (let i = -1; i <= 0; i++) {   // ayer también: un aviso de las 23:xx puede salir pasada la medianoche
       const date = addDays(today, i);
       prins.forEach(p => {
         const d = p && p.disparo;
-        if (!d || d.tipo !== 'horario' || !p.id || !p.enunciado || !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora || '')) return;
+        if (!d || d.tipo !== 'horario' || !p.id || !p.enunciado) return;
+        const reH = /^([01]\d|2[0-3]):[0-5]\d$/;   // varias horas: d.horas; los principios viejos solo tienen d.hora
+        const horas = [].concat(Array.isArray(d.horas) && d.horas.length ? d.horas : [d.hora]).filter(h => reH.test(h || '')).filter((h, k, a) => a.indexOf(h) === k).sort().slice(0, 8);
+        if (!horas.length) return;
         if (isDate(p.silenciadoHasta) && p.silenciadoHasta > date) return;
         const corta = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/[\s.,;:]+$/, '') + '…' : t; };
-        add({ id: 'prin_' + date + '_' + p.id, kind: 'principio', kindLabel: 'Principio', icon: '🧭', date, time: d.hora, allDay: false,
+        horas.forEach((hh, k) => add({ id: 'prin_' + date + '_' + p.id + (k ? '_' + hh.replace(':', '') : ''), kind: 'principio', kindLabel: 'Principio', icon: '🧭', date, time: hh, allDay: false,
               title: p.tipo === 'anti' ? '⛔ A evitar' : '🧭 Tu principio',
               cuerpo: corta(p.enunciado, 120) + (p.porque ? '\nPor qué: ' + corta(p.porque, 140) : ''),
-              url: '#principio-' + encodeURIComponent(p.id), priority: 'low' });
+              url: '#principio-' + encodeURIComponent(p.id), priority: 'low' }));
       });
     }
 
