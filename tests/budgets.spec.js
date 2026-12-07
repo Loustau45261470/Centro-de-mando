@@ -366,7 +366,12 @@ test('9. en 390px no hay scroll horizontal con estacionales y borrador', async (
     return {
       doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       body: document.body.scrollWidth - document.body.clientWidth,
-      bb: bb.scrollWidth - bb.clientWidth,
+      // Cuánto se sale del cuerpo el contenido REAL (cajas de los elementos). No se usa bb.scrollWidth: en pantallas con mouse
+      // (escritorio) los .btn-ghost dibujan un marco decorativo con ::before/::after a -4px (D4, invisible hasta el hover) que
+      // suma 3-4 px al scrollWidth de bb aunque nada desborde ni se pueda desplazar (bb, .cm-ov-body y la página dan 0).
+      bb: Math.max(0, ...[...bb.querySelectorAll('*')].map((n) => { const r = n.getBoundingClientRect(); return r.width ? r.right : 0; }) ) - bb.getBoundingClientRect().right,
+      // el contenedor que realmente se desplaza dentro del panel
+      scroller: (() => { const s = bb.closest('.cm-ov-body'); return s ? s.scrollWidth - s.clientWidth : 0; })(),
       ov: ov ? ov.scrollWidth - ov.clientWidth : 0,
     };
   }); };
