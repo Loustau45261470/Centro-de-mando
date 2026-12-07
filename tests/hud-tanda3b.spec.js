@@ -43,7 +43,7 @@ test.describe('cinta de arriba a 390 px', () => {
 
 test.describe('E3 campanita', () => {
   const a = (page, h, m = 0, dia = 15) => page.clock.setFixedTime(new Date(2026, 10, dia, h, m));
-  const preparar = async (p) => { await p.evaluate(() => { S.foco = undefined; S.revisionSemanal = {}; localStorage.clear(); }); await a(p, 21); await p.evaluate(() => Principios.chequearAvisos()); };
+  const preparar = async (p) => { await p.evaluate(() => { S.foco = undefined; S.revisionSemanal = {}; localStorage.clear(); _prQuitarAvisos(); }); /* la app arrancó con la hora real: campanita de cero */ await a(p, 21); await p.evaluate(() => Principios.chequearAvisos()); };
   const bell = (p) => p.locator('#pr-avisos .pr-bell');
   const items = (p) => p.locator('#pr-av-panel .pr-av-item');
 

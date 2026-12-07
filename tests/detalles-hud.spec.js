@@ -8,7 +8,8 @@ const sinHorizontal = (p) => p.evaluate(() => document.documentElement.scrollWid
 
 test.describe('E3 campanita: detalles del prototipo', () => {
   const preparar = async (p) => {
-    await p.evaluate(() => { S.foco = undefined; S.revisionSemanal = {}; localStorage.clear(); });
+    // La app arrancó con la hora real y puede traer avisos ya pintados (con o sin animación): campanita de cero.
+    await p.evaluate(() => { S.foco = undefined; S.revisionSemanal = {}; localStorage.clear(); _prQuitarAvisos(); });
     await p.clock.setFixedTime(new Date(2026, 10, 15, 21, 0));
     await p.evaluate(() => Principios.chequearAvisos());
   };
@@ -35,6 +36,16 @@ test.describe('E3 campanita: detalles del prototipo', () => {
     await expect(bell(p)).not.toHaveClass(/pr-bell-late/);
     expect(await sinHorizontal(p)).toBe(true);
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('mientras haya avisos el contador late sin parar, aunque se vuelva a dibujar', async ({ cmPage: p }) => {
+    await preparar(p);
+    await expect(p.locator('#pr-avisos .pr-bell-n')).toHaveText('2');
+    await p.evaluate(() => _prAvPintar());
+    await expect(bell(p)).not.toHaveClass(/pr-bell-late/);   // la campana ya no se sacude...
+    const anim = (sel, pseudo) => p.evaluate(([s, ps]) => { const cs = getComputedStyle(document.querySelector(s), ps); return cs.animationName + '|' + cs.animationIterationCount; }, [sel, pseudo || null]);
+    expect(await anim('#pr-avisos .pr-bell-n')).toBe('pr-bell-beat|infinite');   // ...pero el contador sigue latiendo
+    expect(await anim('#pr-avisos .pr-bell-n', '::after')).toBe('pr-bell-onda|infinite');
   });
 
   test('reduced-motion: ni onda, ni número que entra, ni barrido', async ({ cmPage: p }) => {
