@@ -23,6 +23,10 @@ async function preparar(page, { cuentas, normal = resp('2026-11-25T12:00:00Z'), 
   });
   await page.evaluate((c) => {
     _auth.currentUser.getIdToken = async () => 'token-de-prueba';
+    // app.js dispara el sync diario solo, a los 4 s de arrancar: en un instante que depende de cuánto tarde la máquina.
+    // Si cae después de apagar webdriver, pisa los saldos o suma una llamada de más. Se neutraliza el disparo automático
+    // y los specs lo invocan a mano con diario() (la función real queda en window.__diarioReal).
+    if (!window.__diarioReal) { window.__diarioReal = Tenencias.syncPatrimonioDiario; Tenencias.syncPatrimonioDiario = async () => {}; }
     Object.defineProperty(navigator, 'webdriver', { get: () => false });   // habilita el disparo diario (en tests está apagado)
     localStorage.removeItem('cdm_carteraSyncDia');
     S.accounts = JSON.parse(JSON.stringify(c));
@@ -39,7 +43,7 @@ async function preparar(page, { cuentas, normal = resp('2026-11-25T12:00:00Z'), 
 }
 const saldo = (page, id) => page.evaluate((i) => (S.accounts.find((a) => a.id === i) || {}).balance, id);
 const saves = (page) => page.evaluate(() => window.__saves);
-const diario = (page) => page.evaluate(() => Tenencias.syncPatrimonioDiario());
+const diario = (page) => page.evaluate(() => window.__diarioReal());
 const abrirCartera = async (page) => {
   await page.evaluate(() => CarteraOverlay.open());
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo]').first()).toBeVisible();
