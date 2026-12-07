@@ -45,7 +45,11 @@ test.describe('descifrado visible', () => {
   });
 
   test.describe('número bajo el pliegue', () => {
-    test.use({ viewport: { width: 1280, height: 800 } });
+    // Alto 600 (antes 800): el layout de Finanzas se asienta recién ~1 s después de entrar. A 800 de alto #nwTotal arranca en top≈705 (adentro
+    // del 94 % = 752 px que usa enPantalla de descifrar.js) y se corre a top≈838 (afuera) cuando termina de asentarse, así que el descifrado
+    // arrancaba "en pantalla" y seguía fuera de ella (medido: 5 cuadros cifrados con vis=false a t=1,0-2,0 s). A 600 queda debajo del
+    // pliegue tanto en la posición inicial como en la final, que es lo que este caso necesita.
+    test.use({ viewport: { width: 1280, height: 600 } });
     test('(b) no se gasta fuera de pantalla: se descifra una vez al asomar', async ({ cmPage }) => {
       await sembrar(cmPage);
       const alto = await cmPage.evaluate(() => innerHeight);
@@ -58,7 +62,7 @@ test.describe('descifrado visible', () => {
       expect(fin.txt, 'la última escritura es el valor real').toBe(r.final);
       expect(fin.t - todas[0].t, 'ms desde el primer cuadro cifrado al asomar hasta el valor real (FULL_MS 1100; el viejo ~500)').toBeGreaterThanOrEqual(800);
       expect(r.final).toBe(await cmPage.evaluate(() => fmtMoney(calcNetWorth(), 'USD')));
-      expect(alto).toBe(800);
+      expect(alto).toBe(600);
     });
   });
 
