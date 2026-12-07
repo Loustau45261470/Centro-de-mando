@@ -266,7 +266,7 @@ function qobjLinkHTML(periodId, link, text, conRitmo) {
   if (rt) {
     const gap = rt.atras ? `<span class="qobj-gap" style="--g0:${rt.vPct}%;--g1:${rt.f * 100}%"></span>` : '';
     return `<div class="qobj-link-progress qobj-con-ritmo${p.exceeded?' led-low':''}">
-    <span class="qobj-link-label">${p.label}</span>
+    <span class="qobj-link-label">${escHtml(p.label)}</span>
     <div class="qobj-link-bar-wrap"><div class="qobj-link-bar${p.exceeded?' exceeded':''}" style="width:${p.pct}%"></div>${gap}<span class="qobj-ritmo" style="left:${rt.f * 100}%" title="${rt.title}"></span></div>
     <span class="qobj-ritmo-txt ${rt.atras ? 'atras' : 'ok'}">${rt.txt}</span>
   </div>`;
@@ -277,12 +277,12 @@ function qobjLinkHTML(periodId, link, text, conRitmo) {
     // HUD #5: color de la barra LED según val/meta (rojo muy debajo, naranja, ámbar cerca, color de sección en meta/superada)
     const r = p.meta ? p.val / p.meta : 1, tier = r >= 1 ? 'ok' : r >= .8 ? 'near' : r >= .5 ? 'mid' : 'low';
     return `<div class="qobj-link-progress led-${tier}" title="Es el % de los días que ya pasaron">
-    <span class="qobj-link-label">${p.label}</span>
+    <span class="qobj-link-label">${escHtml(p.label)}</span>
     <div class="qobj-link-bar-wrap">${marca}<div class="qobj-link-bar" style="width:${p.pct}%"></div></div>${est}
   </div>`;
   }
   return `<div class="qobj-link-progress${p.exceeded?' led-low':''}">
-    <span class="qobj-link-label">${p.label}</span>
+    <span class="qobj-link-label">${escHtml(p.label)}</span>
     <div class="qobj-link-bar-wrap"><div class="qobj-link-bar${p.exceeded?' exceeded':''}" style="width:${p.pct}%"></div></div>
   </div>`;
 }
@@ -342,7 +342,7 @@ function qobjFinanceSubFieldsHTML(idPrefix, metric, link) {
   const per = _qobjPer(idPrefix);
   if (metric === 'cuenta') {
     return `<select class="inp" id="${idPrefix}-fin-acc" style="width:100%;margin-bottom:8px">
-      ${accounts.map(a => `<option value="${a.id}" ${a.id===curAccount?'selected':''}>${a.icon||'🏦'} ${a.name}</option>`).join('')}
+      ${accounts.map(a => `<option value="${a.id}" ${a.id===curAccount?'selected':''}>${a.icon||'🏦'} ${escHtml(a.name)}</option>`).join('')}
     </select>
     <input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Monto meta" value="${curTarget}" style="width:100%">`;
   }
@@ -816,7 +816,7 @@ function toggleQObjCat(bodyId, rowEl) {
 function qobjItemHTML(periodId, o) {
   return `<div class="qobj-item${o.done?' done':''}">
     <div class="qobj-item-body">
-      <span class="qobj-item-text">${o.text}</span>
+      <span class="qobj-item-text">${escHtml(o.text)}</span>
       ${qobjLinkHTML(periodId, o.link, o.text, true)}
     </div>
     <div class="qobj-item-actions">

@@ -195,7 +195,7 @@ function renderAccounts() {
     <div class="account-row">
       <div class="account-icon">${a.icon||'🏦'}</div>
       <div class="account-info">
-        <div class="account-name">${a.name}</div>
+        <div class="account-name">${escHtml(a.name)}</div>
         <div class="account-type">${escHtml(acctTypeLabel(a.type))}</div>
         ${coverAccs.has(a.id) ? `<button class="btn btn-sm btn-cover acc-cobro" onclick="openCoverCollect('${escHtml(a.id)}')">Registrar cobro</button>` : ''}
       </div>
@@ -233,7 +233,7 @@ function addAccount() {
 
 // ── Mover plata: pasa un monto de una cuenta a otra. No es ingreso ni gasto (no toca S.transactions). ──
 function openMoveMoney() {
-  const opt = a => `<option value="${a.id}">${a.icon||'🏦'} ${a.name} · ${fmtMoney(a.balance,a.currency)}</option>`;
+  const opt = a => `<option value="${a.id}">${a.icon||'🏦'} ${escHtml(a.name)} · ${fmtMoney(a.balance,a.currency)}</option>`;
   const blank = '<option value="">— Elegí una cuenta —</option>';
   // Origen: una deuda cobrada (saldo 0) no tiene qué dar. Destino: se muestran todas, porque prestar de nuevo es mover plata a esa cuenta.
   document.getElementById('moveFrom').innerHTML = blank + visibleAccounts().map(opt).join('');

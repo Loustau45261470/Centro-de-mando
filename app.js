@@ -2033,7 +2033,7 @@ function populateAccountSelects() {
     const sel = document.getElementById(id);
     if (!sel) return;
     const base = id === 'ordAccount' ? '<option value="">— No descontar —</option>' : '<option value="">— Ninguna —</option>';
-    sel.innerHTML = base + S.accounts.filter(a=>a.type==='invest'||(a.type!=='prestamo'&&acctIsCash(a))).map(a=>`<option value="${a.id}">${a.icon||'🏦'} ${a.name}</option>`).join('') + '<option value="prestamos_amorcito">💙 Prestamos amorcito</option>';
+    sel.innerHTML = base + S.accounts.filter(a=>a.type==='invest'||(a.type!=='prestamo'&&acctIsCash(a))).map(a=>`<option value="${a.id}">${a.icon||'🏦'} ${escHtml(a.name)}</option>`).join('') + '<option value="prestamos_amorcito">💙 Prestamos amorcito</option>';
   });
 }
 
