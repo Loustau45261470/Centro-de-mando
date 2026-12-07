@@ -4,7 +4,7 @@
 // Solo LEE (S.routineLog, S.actividadesHechas, S.planEntreno, S.routines, S.sleepLog, S.habitTrackers): nada se escribe en S.
 // Métricas honestas: un dato que no está cargado se dice en pantalla, nunca se completa con un cero ni con una estimación.
 // Scripts clásicos: se carga después de sueno-stats.js. Prefijo CSS .t7b- (bloque al final de styles.css).
-// J2 lo pinta renderEntrenamientoResumen (rutinas.js) en #t7b-semana-card; J7 lo pinta _renderWellnessStrips (app.js).
+// J2 lo pinta renderRutinas (rutinas.js) arriba de la pestaña Progreso del overlay de Entrenamiento, en #t7b-semana-card (desde 2026-12-07; antes era una card suelta de Salud); J7 lo pinta _renderWellnessStrips (app.js).
 // ════════════════════════════════════════════════════════════════════════
 const T7B = (() => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

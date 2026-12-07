@@ -221,7 +221,7 @@ test('8) no queda rastro de «cumplido», racha ni reglas de dieta: ni en la pan
   await abrir(cmPage);
   await crearAlimento(cmPage, 'Pan de ejemplo', 'g', ['desayuno']);
   await cmPage.evaluate(() => { S.dieta = { reglas: [{ id: 'r1', text: 'Regla vieja' }], umbral: 1, log: { [getActiveDate()]: ['r1'] } }; renderDieta(); renderDietaResumen(); });
-  const txt = await cmPage.evaluate(() => (document.getElementById('dietaBody').innerText + ' ' + document.getElementById('dietaResumenBody').innerText + ' ' + document.getElementById('dieta-resumen-card').innerText));
+  const txt = await cmPage.evaluate(() => (document.getElementById('dietaBody').innerText + ' ' + document.getElementById('t7j10-card').innerText));
   expect(txt).not.toMatch(/cumpl|racha|regla|objetivo del día|umbral|%/i);
   const r = await cmPage.evaluate(() => ({
     fns: ['dietaDayMet', '_dietaStreak', '_dietaSyncHabit', '_dietaLast7', 'ensureDietaState', 'toggleDietaRegla', 'setDietaUmbral', 'saveDietaRegla', '_dietaLinkProgress'].filter((f) => typeof window[f] === 'function'),

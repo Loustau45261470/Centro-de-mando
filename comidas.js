@@ -311,16 +311,7 @@ function renderDieta() {
     <details class="com-bib"${_comBibAbierta ? ' open' : ''} ontoggle="_comBibAbierta=this.open"><summary>Biblioteca de alimentos (${todos.length})</summary>${bib}</details>`;
 }
 
-// Resumen de la sección Salud: solo cuántas comidas del día tienen algo cargado.
+// Card «Dieta» de la sección Salud: la semana de platos (J10) con el botón que abre el registro de comida. Desde 2026-12-07 es la única card de dieta.
 function renderDietaResumen() {
-  if (window.T7J10) T7J10.render();   // card «Semana de platos» (J10), junto a este resumen
-  const body = document.getElementById('dietaResumenBody');
-  if (!body) return;
-  const ds = getActiveDate();
-  const abrir = '<button class="ent-full" onclick="if(window.openDietaOverlay)openDietaOverlay()">Abrir registro de comida →</button>';
-  if (!comEnsure().alimentos.some(a => a && !a.archivado)) {
-    body.innerHTML = `<p class="empty-state">Todavía no cargaste alimentos. Armá tu biblioteca desde el registro.</p>${abrir}`;
-    return;
-  }
-  body.innerHTML = `<div class="diet-state">${_comTextoDia(ds)}</div><div class="com-dia-sana" id="comResumenSanaCard">${_comTextoSana(ds)}</div>${abrir}`;
+  if (window.T7J10) T7J10.render();
 }

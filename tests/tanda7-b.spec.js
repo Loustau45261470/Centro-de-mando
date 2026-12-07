@@ -22,6 +22,7 @@ async function foto(page, loc, nombre) {
 }
 const sinScrollH = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const irSalud = page => page.click('.nav-btn[data-tab="salud"]');
+const irGym = async page => { await irSalud(page); await expect(page.locator('#t7b-semana-card')).toHaveCount(0); await page.evaluate(() => { openGymOverlay(); setEntTab('progreso'); }); await expect(page.locator('#ov-gym.show #t7b-semana-card')).toBeVisible(); };   // desde 2026-12-07 la semana vive arriba de Progreso, en el overlay de Entrenamiento
 
 // ── Datos ──
 // Press banca (10 sesiones, rutina Push) y un ejercicio con nombre malicioso (3 sesiones). Fechas, pesos y «cómo salió» a mano:
@@ -219,7 +220,7 @@ test.describe('Tanda 7 B', () => {
   test.describe('J2 Semana de entrenamiento', () => {
     test('esta semana: hechos, minutos contra los mismos días de la anterior, propósitos y cápsulas con los datos sembrados', async ({ cmPage: page, consoleErrors }) => {
       await sembrar(page);
-      await irSalud(page);
+      await irGym(page);
       const c = page.locator('#t7b-semana-card');
       await expect(c).toBeVisible();
       // hechos: Push (lun) + Jiujitsu (mar) del plan, 1 fuera del plan (resistencia) · plan = 2 hechos + Pierna, Boxeo, Push pendientes = 5
@@ -261,7 +262,7 @@ test.describe('Tanda 7 B', () => {
 
     test('semana pasada: otras cuentas, boxeo sin hacer y sin base de comparación', async ({ cmPage: page, consoleErrors }) => {
       await sembrar(page);
-      await irSalud(page);
+      await irGym(page);
       const c = page.locator('#t7b-semana-card');
       await c.locator('.t7b-tabs button[data-w="1"]').click();
       await expect(c.locator('.t7b-tabs button[data-w="1"]')).toHaveAttribute('aria-pressed', 'true');
@@ -292,7 +293,7 @@ test.describe('Tanda 7 B', () => {
 
     test('si a un entreno le faltan los minutos, no se compara ni se inventa; sin plan ni entrenos se dice', async ({ cmPage: page, consoleErrors }) => {
       await sembrar(page);
-      await irSalud(page);
+      await irGym(page);
       const c = page.locator('#t7b-semana-card');
       await page.evaluate(() => { S.actividadesHechas['ah2026-11-24resistenciamanana'].duracionMin = null; T7B.renderSemana(); });
       await expect(c.locator('[data-min]')).toHaveText('142min');   // 62 + 80, sin contar el que no tiene minutos
@@ -307,7 +308,7 @@ test.describe('Tanda 7 B', () => {
     test('390 sin scroll horizontal y con «reducir movimiento» no se anima; mirar y tocar no modifica S', async ({ cmPage: page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await sembrar(page);
-      await irSalud(page);
+      await irGym(page);
       const c = page.locator('#t7b-semana-card');
       await expect(c).toBeVisible();
       await expect(c).not.toHaveClass(/t7b-play/);
@@ -325,7 +326,7 @@ test.describe('Tanda 7 B', () => {
     test('con movimiento, las cápsulas se llenan y la animación termina sola', async ({ cmPage: page }) => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await sembrar(page);
-      await irSalud(page);
+      await irGym(page);
       await expect.poll(() => page.locator('#t7b-semana-card').evaluate(el => el.classList.contains('t7b-play')), { timeout: 8000 }).toBe(false);
       await expect(page.locator('#t7b-semana-card .t7b-cap .f').first()).toBeVisible();
     });

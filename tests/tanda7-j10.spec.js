@@ -64,7 +64,11 @@ test.describe('Tanda 7 · J10 Semana de platos', () => {
   test('está en Salud junto a la dieta y pinta siete platos de cuatro porciones con la semana de lunes a domingo', async ({ cmPage: page, consoleErrors }) => {
     await sembrar(page);
     await expect(page.locator('#tab-salud #t7j10-card')).toBeVisible();
-    await expect(card(page).locator('.card-title')).toContainText('Semana de platos');
+    await expect(card(page).locator('.card-title')).toContainText('Dieta');
+    await expect(page.locator('#tab-salud .card-title', { hasText: 'Semana de platos' })).toHaveCount(0);   // 2026-12-07: la card se llama Dieta y es la única de dieta en Salud
+    await card(page).locator('.t7j-abrir').click();
+    await expect(page.locator('#ov-dieta.show #dieta-card')).toBeVisible();   // «Abrir registro de comida →» abre el registro de siempre
+    await page.evaluate(() => CMOverlay.close('ov-dieta'));
     await expect(card(page).locator('.t7j-rango')).toHaveText('23 – 29 nov');
     await expect(page.locator('#t7j10-wk .t7j-d')).toHaveCount(7);
     await expect(page.locator('#t7j10-wk .t7j-arc')).toHaveCount(28);   // 7 días × 4 comidas (las que tiene la app; el prototipo traía una quinta, «colación», que acá no existe)

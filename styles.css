@@ -5609,7 +5609,8 @@ input:focus, select:focus, textarea:focus {
 
 /* ════════════════════ ENTRENAMIENTO · resumen (sección) ════════════════════ */
 #entrenamiento-resumen-card { --ent-accent: var(--c-salud, #F43F5E); }
-#dieta-resumen-card { --ent-accent: #10E07C; }
+#t7j10-card { --ent-accent: #10E07C; }
+.t7j-abrir { margin-top: 12px; }
 .ent-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 14px; }
 .ent-kpi { text-align: center; padding: 11px 6px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in oklab, var(--ent-accent) 10%, transparent), rgba(10,16,30,.4)); border: 1px solid color-mix(in oklab, var(--ent-accent) 22%, var(--border)); }
 .ent-kpi-num { font-size: 24px; font-weight: 800; letter-spacing: -.02em; color: var(--tp); line-height: 1; font-variant-numeric: tabular-nums; }
@@ -5656,12 +5657,6 @@ input:focus, select:focus, textarea:focus {
 .pe-sum-hoyd { border-color: var(--ent-accent); box-shadow: 0 0 12px -4px var(--ent-accent); background: color-mix(in oklab, var(--ent-accent) 12%, transparent); }
 .pe-sum-hoyd i { color: var(--ent-accent); }
 .pe-sum-okd { background: color-mix(in oklab, var(--ent-accent) 20%, transparent); border-color: color-mix(in oklab, var(--ent-accent) 55%, transparent); }
-.diet-state {
-  font-size: var(--fs-13); font-weight: 700; color: var(--ts);
-  text-align: center; padding: 9px; margin-bottom: 12px;
-  border-radius: 10px; background: rgba(120,150,220,.06); border: 1px solid var(--border);
-}
-.diet-state.met { color: #10E07C; background: rgba(16,224,124,.10); border-color: rgba(16,224,124,.32); }
 
 /* ════════════════════ DIETA · registro de comida (overlay) ════════════════════ */
 #dieta-card { --ent-accent: #10E07C; }

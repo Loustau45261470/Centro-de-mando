@@ -109,13 +109,14 @@ const T7J10 = (() => {
     const dias = semanaDe(semOff), esta = semOff === 0;
     if (selDia == null && esta && !card._tocado) selDia = dow(hoy());
     const sinAlim = !alimentos().some(a => !a.archivado);
-    card.innerHTML = `<div class="card-title">🍽️ Semana de platos <span class="t7b-tabs" role="group" aria-label="Semana"><button type="button" class="${esta ? 'on' : ''}" aria-pressed="${esta}" data-w="0" onclick="T7J10.semana(0)">Esta</button><button type="button" class="${esta ? '' : 'on'}" aria-pressed="${!esta}" data-w="1" onclick="T7J10.semana(1)">Pasada</button></span> <small class="t7j-rango">${rangoDe(dias)}</small></div>
+    card.innerHTML = `<div class="card-title">🥗 Dieta <span class="t7b-tabs" role="group" aria-label="Semana"><button type="button" class="${esta ? 'on' : ''}" aria-pressed="${esta}" data-w="0" onclick="T7J10.semana(0)">Esta</button><button type="button" class="${esta ? '' : 'on'}" aria-pressed="${!esta}" data-w="1" onclick="T7J10.semana(1)">Pasada</button></span> <small class="t7j-rango">${rangoDe(dias)}</small></div>
       <div class="t7j-k" id="t7j10-k">${kpis(dias, esta)}</div>
       ${sinAlim ? '<p class="t7b-vacio">Todavía no cargaste alimentos: armá tu biblioteca desde el registro de comida.</p>' : ''}
       <div class="t7j-wk" id="t7j10-wk">${dias.map(boton).join('')}</div>
       <div class="t7j-leg"><span><i class="s"></i>Sana</span><span><i class="n"></i>No tan sana</span><span><i class="u"></i>Sin clasificar</span><span><i class="x"></i>Sin registrar</span></div>
       <p class="t7j-nota">Una comida cuenta como no tan sana si tiene aunque sea un alimento no sano marcado.</p>
-      <div class="t7j-det" id="t7j10-det" aria-live="polite">${detalle(selDia == null ? null : dias[selDia], selDia, rangoDe(dias), esta)}</div>`;
+      <div class="t7j-det" id="t7j10-det" aria-live="polite">${detalle(selDia == null ? null : dias[selDia], selDia, rangoDe(dias), esta)}</div>
+      <button type="button" class="ent-full t7j-abrir" onclick="if(window.openDietaOverlay)openDietaOverlay()">Abrir registro de comida →</button>`;
     if (play) {
       if (card.offsetParent !== null) { jugar(card); play = false; }
       else if (window.IntersectionObserver && !card._io) {   // la pestaña Salud todavía no se vio: anima cuando aparece

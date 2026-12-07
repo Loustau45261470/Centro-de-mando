@@ -573,7 +573,8 @@ function renderRutinas() {
       <div id="rtn-section-rutinas" style="display:${_rutinaOpen ? 'block' : 'none'}">${cards}</div>`;
   const _tab = _entTab;
   let _bodyHtml;
-  if (_tab === 'progreso') _bodyHtml = window.EntrenoProg ? EntrenoProg.progresoHtml(entStatsCalc()) : '';
+  // Progreso arranca con la Semana de entrenamiento (J2, T7B.renderSemana); desde 2026-12-07 ya no está suelta en la sección Salud.
+  if (_tab === 'progreso') _bodyHtml = '<div class="card t7b t7b-j2c" id="t7b-semana-card"></div>' + (window.EntrenoProg ? EntrenoProg.progresoHtml(entStatsCalc()) : '');
   else if (_tab === 'ejercicios') _bodyHtml = window.EntrenoProg ? EntrenoProg.ejerciciosHtml() : '';
   else if (_tab === 'historial') _bodyHtml = window.EntrenoHist ? EntrenoHist.html() : '';
   else _bodyHtml = window.PlanUI ? PlanUI.html(_accRutinas, cards) : _accRutinas;
@@ -587,6 +588,7 @@ function renderRutinas() {
   initScanner();
   if (_tab === 'plan' && window.PlanUI) PlanUI.post();
   else if (window.EntrenoProg) EntrenoProg.post(_tab);
+  if (_tab === 'progreso' && window.T7B) T7B.renderSemana();
 }
 
 // ── Biblioteca: filtros + listado ──
