@@ -112,7 +112,8 @@ test.describe('Cumpleaños en la app', () => {
     await expect(t.locator('.dh-cu')).toHaveCount(2);
     await expect(t.locator('.dh-cu').nth(0)).toContainText('Hoy cumple Juan');
     await expect(t.locator('.dh-cu').nth(0)).toContainText('36 años');
-    await expect(t.locator('.dh-cu').nth(0)).toContainText('Le gusta: Le gusta el ajedrez');
+    await expect(t.locator('.dh-cu').nth(0)).toContainText('Le gusta el ajedrez');
+    await expect(t.locator('.dh-cu').nth(0)).not.toContainText('Le gusta: Le gusta');   // sin repetir si la ficha ya lo dice
     await expect(t.locator('.dh-cu').nth(1)).toHaveText('🎂 Hoy cumple Lola <b>');   // sin edad, sin línea de gustos, escapado
     expect(await t.evaluate((e) => getComputedStyle(e).borderTopColor)).toBe('rgb(15, 185, 214)');   // --c-vida
     await page.screenshot({ path: process.env.SHOTS ? process.env.SHOTS + '/inicio-' + testInfo.project.name + '.png' : testInfo.outputPath('i.png') });

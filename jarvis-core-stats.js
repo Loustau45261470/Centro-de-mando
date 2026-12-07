@@ -27,7 +27,7 @@
     let cumples = []; try { cumples = (window.CMDeadlines && St) ? window.CMDeadlines.cumplesDeHoy(St, hoy) : []; } catch(e){ cumples = []; }
     if (cumples.length){
       h += '<section class="dh-card dh-cumple" aria-label="Cumpleaños de hoy">' + cumples.map(c => '<div class="dh-cu"><b>🎂 Hoy cumple ' + _esc(c.nombre) + '</b>'
-        + (c.edad ? '<small>' + c.edad + (c.edad === 1 ? ' año' : ' años') + '</small>' : '') + (c.gusto ? '<span>Le gusta: ' + _esc(c.gusto) + '</span>' : '') + '</div>').join('') + '</section>';
+        + (c.edad ? '<small>' + c.edad + (c.edad === 1 ? ' año' : ' años') + '</small>' : '') + (c.gusto ? '<span>' + (/^le gusta/i.test(c.gusto) ? '' : 'Le gusta: ') + _esc(c.gusto) + '</span>' : '') + '</div>').join('') + '</section>';
     }
     if (debo.length){
       const n = debo.filter(g => g.done).length;
