@@ -1039,8 +1039,23 @@ function _ccConcilDatos(card, today) {
   const reset = CMTarjetas.resetDayOf(card);
   if (reset && r.dueDate < reset) return null;   // anterior al arranque: ya está en la foto
   if ((S.cardCharges || []).some(c => c && c.cardId === card.id && c.ajuste === 'resumen' && c.resumen === r.key)) return null;
-  const row = CMTarjetas.dueTotals(card, S.cardCharges || [], r.dueDate, r.dueDate, Array.isArray(S.cardDues) ? S.cardDues : [])[0];
-  return row && row.amount > 0 ? { ...r, total: row.amount } : null;
+  const dues = Array.isArray(S.cardDues) ? S.cardDues : [];
+  const row = CMTarjetas.dueTotals(card, S.cardCharges || [], r.dueDate, r.dueDate, dues)[0];
+  if (!(row && row.amount > 0)) return null;
+  // El banco muestra el resumen ya descontados los pagos hechos hasta el cierre (adelantos): se compara contra eso, no contra
+  // el bruto de compras. Si no, un adelanto se resta dos veces (el ajuste y el pago). Los pagos posteriores al cierre no están.
+  const alCierre = (S.cardPayments || []).filter(p => p && !(p.date > r.closeDate));
+  const neto = (CMTarjetas.pendingDues(card, S.cardCharges || [], r.dueDate, r.dueDate, dues, alCierre)[0] || { amount: 0 }).amount;
+  return { ...r, bruto: row.amount, total: neto };
+}
+// Monto escrito a la argentina: «101.310» = ciento un mil trescientos diez (punto de miles), «101.310,50» o «1500,5» (coma
+// decimal). Un solo punto seguido de 1 o 2 cifras («101.5») sí es decimal. Devuelve NaN si no se entiende.
+function _ccMontoAR(raw) {
+  let s = String(raw || '').replace(/[\s$]/g, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
 }
 const _ccConcilEdit = new Set();   // tarjetas con el campo "el del banco" abierto (se redibuja todo el panel en cada cambio)
 function _ccConcilHtml(card, today) {
@@ -1048,12 +1063,14 @@ function _ccConcilHtml(card, today) {
   if (!d) return '';
   const id = escHtml(card.id), mes = _ccMesDe(d.key);
   const acciones = _ccConcilEdit.has(card.id)
-    ? `<input class="inp" type="number" step="0.01" min="0" inputmode="decimal" id="ccConcilIn-${id}" placeholder="Total del banco" aria-label="Total del resumen de ${mes} según el banco" onkeydown="if(event.key==='Enter')ccConciliar('${id}',true)">
+    ? `<input class="inp" type="text" inputmode="decimal" autocomplete="off" id="ccConcilIn-${id}" placeholder="Ej.: 101.310,50" aria-label="Total del resumen de ${mes} según el banco" onkeydown="if(event.key==='Enter')ccConciliar('${id}',true)">
       <button type="button" class="btn btn-primary btn-sm" onclick="ccConciliar('${id}',true)">Guardar</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilEditar('${id}',false)">Cancelar</button>`
     : `<button type="button" class="btn btn-ghost btn-sm" onclick="ccConciliar('${id}')">Coincide</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilEditar('${id}',true)">Escribir el del banco</button>`;
-  return `<div class="cc-due cc-concil" data-card-id="${id}" data-resumen="${d.key}">Resumen de ${mes}: el Centro calcula <b>${_ccPesos(d.total)}</b>. ¿Coincide con el del banco?
+  const adel = _ccRound(d.bruto - d.total);
+  const detalle = adel > 0 ? ` (compras ${_ccPesos(d.bruto)} − lo que adelantaste ${_ccPesos(adel)})` : '';
+  return `<div class="cc-due cc-concil" data-card-id="${id}" data-resumen="${d.key}">Resumen de ${mes}: el Centro calcula <b>${_ccPesos(d.total)}</b> para pagar${detalle}. ¿Coincide con el del banco?
     <div class="cc-pays-bar">${acciones}</div></div>`;
 }
 function ccConcilEditar(cardId, on) {
@@ -1080,9 +1097,12 @@ function ccConciliar(cardId, conBanco) {
   const mes = _ccMesDe(d.key);
   let dif = 0;
   if (conBanco) {
-    const el = document.getElementById('ccConcilIn-' + cardId), raw = el ? el.value.trim() : '', b = Number(raw);
-    if (raw === '' || !isFinite(b) || b < 0 || !_ccTwoDecimals(b)) { showToast('Escribí el total del resumen del banco, en pesos (hasta 2 decimales)', 4000); return; }
+    const el = document.getElementById('ccConcilIn-' + cardId), raw = el ? el.value.trim() : '', b = _ccMontoAR(raw);
+    if (raw === '' || !isFinite(b) || b < 0 || !_ccTwoDecimals(b)) { showToast('Escribí lo que el banco dice que tenés que pagar, en pesos (ej.: 101.310,50)', 4000); return; }
     dif = _ccRound(b - d.total);
+    // Red contra un número mal escrito o mal leído (cualquier banco): una diferencia grande se muestra tal como se leyó y se pregunta.
+    if (Math.abs(dif) > 1000 && Math.abs(dif) > d.total * 0.2
+      && !confirm(`Leí ${_ccPesos(b)} como lo que dice el banco para ${mes}. El Centro calcula ${_ccPesos(d.total)}: la diferencia es ${_ccSigno(dif)}, bastante grande. ¿Lo anoto igual?`)) return;
   }
   // Resumen ya vencido y sin pago registrado: lo que se suma se pagaría solo en este momento. Se pregunta antes.
   const acc = card.payAccountId && (S.accounts || []).find(a => a.id === card.payAccountId);

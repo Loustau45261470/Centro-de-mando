@@ -116,7 +116,7 @@ for (const ancho of [1280, 390]) {
       await expect(linea(page)).toHaveCount(0);   // noviembre todavía no cerró
       await hoyEs(page, '2026-11-27');
       await expect(linea(page)).toBeVisible();
-      await expect(linea(page)).toContainText('Resumen de noviembre: el Centro calcula $100.000. ¿Coincide con el del banco?');
+      await expect(linea(page)).toContainText('Resumen de noviembre: el Centro calcula $100.000 para pagar. ¿Coincide con el del banco?');
       await expect(linea(page).getByRole('button', { name: 'Coincide' })).toBeVisible();
       await expect(linea(page).getByRole('button', { name: 'Escribir el del banco' })).toBeVisible();
       await sinDesborde(page);
@@ -181,6 +181,35 @@ for (const ancho of [1280, 390]) {
       await expect(page.locator('#cardChargeList .cc-ajuste')).toContainText('−$5.000');
       await deshacerAjuste(page);
       expect(await foto(page)).toBe(antes);
+      expect(consoleErrors).toEqual([]);
+    });
+
+    // Caso real 07/12: se adelantó parte del resumen antes del cierre y se escribió lo que el banco dice que falta, con punto de miles.
+    // Antes: «101.310» se leía 101,31 y se comparaba contra el bruto de compras → el adelanto se restaba dos veces (Usado negativo).
+    test('(h) con un adelanto antes del cierre compara contra lo que falta pagar y entiende el punto de miles', async ({ cmPage: page, consoleErrors }) => {
+      await preparar(page, '2026-12-01', NOV);
+      await page.evaluate(() => {
+        const p = (id, date, amount) => ({ id, key: 'manual:' + id, cardId: 'vis', date, amount, accountId: 'uala', kind: 'manual' });
+        S.cardPayments = [p('adel', '2026-11-25', 30000), p('post', '2026-11-29', 10000)];   // uno antes del cierre (27/11) y otro después
+        renderFinanzasTab();
+      });
+      await abrirTarjetas(page, 'tarjetas');
+      await expect(linea(page)).toContainText('el Centro calcula $70.000 para pagar (compras $100.000 − lo que adelantaste $30.000)');
+      // un número muy distinto (mal escrito) se muestra tal como se leyó y se pregunta; al cancelar no se anota nada
+      await linea(page).getByRole('button', { name: 'Escribir el del banco' }).click();
+      await page.fill('#ccConcilIn-vis', '101,31');
+      const aviso = new Promise((r) => page.once('dialog', async (x) => { r(x.message()); await x.dismiss(); }));
+      await linea(page).getByRole('button', { name: 'Guardar' }).click();
+      expect(await aviso).toContain('Leí $101,31');
+      expect(await page.evaluate(() => S.cardCharges.filter((c) => c.ajuste).length)).toBe(0);
+      await page.fill('#ccConcilIn-vis', '68.500');
+      await linea(page).getByRole('button', { name: 'Guardar' }).click();
+      await expect(linea(page)).toHaveCount(0);
+      expect(await page.evaluate(() => S.cardCharges.filter((c) => c.ajuste === 'resumen').map((c) => c.amount))).toEqual([-1500]);
+      expect(await usado(page)).toBe(58500);   // 100.000 − 30.000 − 10.000 − 1.500: nunca negativo
+      expect(await pendDe(page, '2026-12-10')).toBe(58500);
+      expect(await page.evaluate(() => ['101.310', '101.310,50', '1500,5', '101.5', '1.234.567', '$ 2.000', '12.34.5', 'abc'].map(_ccMontoAR)))
+        .toEqual([101310, 101310.5, 1500.5, 101.5, 1234567, 2000, NaN, NaN]);
       expect(consoleErrors).toEqual([]);
     });
 

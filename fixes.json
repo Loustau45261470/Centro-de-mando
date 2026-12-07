@@ -869,6 +869,13 @@
       "desc": "La materia de la Cursada se escribia a mano en cada clase/TP/foro. Ahora se elige de la lista de la carrera y se guarda subjectId; los datos viejos con texto libre se conservan (enlace automatico por nombre exacto o aviso Elegir materia).",
       "file": "cursada.js",
       "marker": "const sidDe = it =>"
+    },
+    {
+      "id": "conciliar-resumen-neto-y-punto-de-miles",
+      "fecha": "2026-12-07",
+      "desc": "Conciliar un resumen comparaba el numero del banco contra el bruto de compras (sin restar los adelantos hechos hasta el cierre): el adelanto se restaba dos veces y el Usado quedaba negativo. Ademas el campo era type=number y 101.310 se leia 101,31. Ahora compara contra pendingDues con los pagos hasta el cierre y lee el monto a la argentina (_ccMontoAR).",
+      "file": "finanzas.js",
+      "marker": "const alCierre = (S.cardPayments || []).filter(p => p && !(p.date > r.closeDate));"
     }
   ]
 }
