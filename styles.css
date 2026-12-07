@@ -323,6 +323,29 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
     0 8px 20px rgba(0,0,0,0.3),
     0 0 28px rgba(56,189,248,0.06);
 }
+/* Borde «B suave» (tanda 8 · K13): el borde de 1 px se pinta con un brillo que gira, SOLO en la tarjeta con mouse encima, foco de teclado o tocada (:active).
+   Usa background-clip: border-area (solo pinta el aro del borde: no tapa contenido ni cambia el tamaño; --card queda intacto) y @property para el ángulo.
+   Sin soporte de border-area o con reduced-motion queda el borde «A» fijo de siempre. El color es el de la sección (--card-accent). */
+@property --card-ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes card-borde-giro { to { --card-ang: 360deg; } }
+@supports (background-clip: border-area) {
+  @media (prefers-reduced-motion: no-preference) {
+    .card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
+      border-color: transparent !important;
+      background-image: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%), linear-gradient(transparent, transparent) !important;
+      background-origin: border-box !important;
+      background-clip: border-area, border-box !important;
+      animation: card-borde-giro 5s linear infinite;
+    }
+    /* las tarjetas de las secciones con grilla interna (ver «Textura tech») conservan su grilla debajo del aro */
+    :is(#tab-vida, #tab-salud, #tab-conocimiento, #tab-ia) .card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
+      background-image: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%), linear-gradient(rgba(120,180,235,0.028) 1px, transparent 1px), linear-gradient(90deg, rgba(120,180,235,0.028) 1px, transparent 1px) !important;
+      background-size: auto, 26px 26px, 26px 26px !important;
+      background-origin: border-box, padding-box, padding-box !important;
+      background-clip: border-area, border-box, border-box !important;
+    }
+  }
+}
 /* Brackets de esquina tipo HUD (color por sección vía --card-accent) */
 .card::after {
   content: ''; position: absolute; inset: 4px; pointer-events: none; border-radius: inherit;
