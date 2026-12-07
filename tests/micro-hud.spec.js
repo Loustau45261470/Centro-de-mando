@@ -154,6 +154,9 @@ test.describe('D4 · botones', () => {
       document.body.appendChild(b);
     });
     expect(await cmPage.locator('#prim-prueba').evaluate((b) => getComputedStyle(b).animationName)).toBe('btnPulse');
+    // D4: sólido — fondo celeste lleno y letra oscura (se lee bien sobre el celeste)
+    const est = await cmPage.locator('#prim-prueba').evaluate((b) => { const c = getComputedStyle(b); return [c.backgroundColor, c.color]; });
+    expect(est).toEqual(['rgb(56, 189, 248)', 'rgb(4, 9, 15)']);
     await cmPage.locator('#prim-prueba').click();
     await expect(cmPage.locator('.cm-rpl')).toHaveCount(1);
     await expect(cmPage.locator('.cm-rpl')).toHaveCount(0, { timeout: 2000 });

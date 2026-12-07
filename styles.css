@@ -480,13 +480,14 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
   font-family: var(--sans); font-size: var(--fs-14); font-weight: 600;
   cursor: pointer; transition: all .15s; white-space: nowrap;
 }
+/* D4 (decisión de Tobías 07/12): botón principal sólido como en el boceto — celeste lleno, letra oscura, brillo alrededor. */
 .btn-primary {
-  background: linear-gradient(180deg, rgba(56,189,248,0.28), rgba(56,189,248,0.12));
-  color: var(--hud-bright); border: 1px solid var(--hud-dim);
-  box-shadow: 0 0 16px var(--hud-glow), inset 0 0 12px rgba(56,189,248,0.08);
-  text-shadow: 0 0 8px rgba(56,189,248,0.5); letter-spacing: .02em;
+  background: var(--hud); color: #04090F; border: 1px solid var(--hud);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--hud) 55%, transparent);
+  text-shadow: none; letter-spacing: .02em; font-weight: 700;
 }
-.btn-primary:hover { background: linear-gradient(180deg, rgba(56,189,248,0.42), rgba(56,189,248,0.18)); box-shadow: 0 0 24px var(--hud-glow), inset 0 0 14px rgba(56,189,248,0.12); }
+.btn-primary:hover { background: color-mix(in srgb, var(--hud) 82%, #fff); border-color: color-mix(in srgb, var(--hud) 82%, #fff); box-shadow: 0 0 26px color-mix(in srgb, var(--hud) 70%, transparent); }
+.btn-primary:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
 .btn-ghost {
   background: var(--card); border: 1px solid var(--border);
   color: var(--ts);
@@ -7901,8 +7902,8 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .btn-primary:hover, .btn-primary:disabled { animation: none; }
 .btn-primary:active { transform: scale(.97); }
 @keyframes btnPulse {
-  0%   { box-shadow: 0 0 16px var(--hud-glow), inset 0 0 12px rgba(56,189,248,.08), 0 0 0 0 color-mix(in srgb, var(--hud) 45%, transparent); }
-  70%, 100% { box-shadow: 0 0 16px var(--hud-glow), inset 0 0 12px rgba(56,189,248,.08), 0 0 0 12px transparent; }
+  0%   { box-shadow: 0 0 14px color-mix(in srgb, var(--hud) 50%, transparent), 0 0 0 0 color-mix(in srgb, var(--hud) 60%, transparent); }
+  70%, 100% { box-shadow: 0 0 14px color-mix(in srgb, var(--hud) 50%, transparent), 0 0 0 12px transparent; }
 }
 /* Fidelidad D4: el botón secundario dibuja su marco con luz (dos esquinas que crecen) al pasar el mouse o enfocarlo con el teclado; en pantallas táctiles no hay mouse y no se dibuja. El color es el de la sección (--accent). */
 @media (hover: hover) and (pointer: fine) {
