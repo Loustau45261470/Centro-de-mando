@@ -380,3 +380,37 @@ test.describe('Registros', () => {
     expect(consoleErrors).toEqual([]);
   });
 });
+
+// Completar más tarde los horarios que quedaron sin respuesta (pedido 2026-12-07): desde la ventana de Registros
+// («Completar horarios vacíos») y desde cada «Sin respuesta» del historial; la respuesta queda en ESE horario.
+test.describe('Registros · completar horarios vacíos', () => {
+  test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'chromium-desktop', 'una sola vez alcanza: el viewport se fija adentro'); });
+  for (const ancho of [390, 1280]) test(`completar un horario sin respuesta a ${ancho}`, async ({ cmPage: page, consoleErrors }, testInfo) => {
+    await page.setViewportSize({ width: ancho, height: 844 });
+    await a(page, 11, 2);
+    await irAVida(page);
+    await page.evaluate(() => { S.registros.forEach((r) => { r.inicio = '2026-11-24T00:00'; }); });   // solo cuenta desde hoy: 11, 15 y 19
+    await a(page, 16, 40);                                                                            // 11:00 y 15:00 ya quedaron sin respuesta
+    await page.evaluate(() => Registros.render());
+    await expect(page.locator('#rg-completar')).toHaveText('Completar horarios vacíos (2)');
+    expect(await sinScrollH(page)).toBe(true);
+    await page.click('#rg-completar');
+    await expect(page.locator('#ov-registros-hist.show')).toBeVisible();
+    const vacios = page.locator('#rg-h-res .rg-sin .rg-completar-h');
+    await expect(vacios).toHaveCount(2);
+    await page.screenshot({ path: testInfo.outputPath('vacios-' + ancho + '.png') });
+    await vacios.first().click();                                                                     // el más nuevo: 15:00
+    await expect(page.locator('#ov-registro-resp.show')).toBeVisible();
+    await expect(page.locator('#rg-form-host')).toContainText('Completás lo de las 15:00 del mar 24/11');
+    await expect(page.locator('#rg-form-host')).toContainText('Energía en ese momento');
+    await page.fill('#rg-act', 'Reunión con un cliente');
+    await page.click('#rg-guardar');
+    const r = await page.evaluate(() => S.registroRespuestas.map((x) => ({ slot: x.slot, act: x.actividad })));
+    expect(r).toEqual([{ slot: '2026-11-24T15:00', act: 'Reunión con un cliente' }]);
+    await expect(vacios).toHaveCount(1);                                                               // queda solo el de las 11
+    await expect(page.locator('#rg-h-res .rg-ent:not(.rg-sin)')).toContainText('Reunión con un cliente');
+    await expect(page.locator('#rg-h-res .rg-ent:not(.rg-sin) b').first()).toHaveText('15:00');      // se ve en su horario, no a las 16:40
+    await expect(page.locator('#rg-completar')).toHaveText('Completar horarios vacíos (1)');
+    expect(consoleErrors).toEqual([]);
+  });
+});
