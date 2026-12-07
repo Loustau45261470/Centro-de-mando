@@ -6,7 +6,8 @@
     "push": "node push-reminders.js",
     "test": "playwright test",
     "test:humo": "playwright test tests/smoke.spec.js tests/navigation.spec.js tests/persistence.spec.js tests/regressions.spec.js tests/responsive.spec.js tests/sync-arranque-sin-cambios.spec.js",
-    "test:headed": "playwright test --headed"
+    "test:headed": "playwright test --headed",
+    "test:area": "playwright test --project=chromium-desktop"
   },
   "dependencies": {
     "firebase-admin": "^12.0.0",

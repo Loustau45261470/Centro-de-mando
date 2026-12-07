@@ -442,7 +442,8 @@ test.describe('Patrimonio v2', () => {
       expect(g.centro.r).toBeLessThanOrEqual(g.canvas.r + 1);
       // sin scroll horizontal
       expect(g.scrollW).toBeLessThanOrEqual(g.innerW + 1);
-      expect(g.cardOverflow).toBeLessThanOrEqual(1);
+      // mientras corre la entrada .cx-in, las esquinas ::after (card-brk-pop, scale 1.07) suman ~13 px al scrollWidth: se espera el final
+      await expect.poll(() => page.evaluate(() => { const c = document.getElementById('nwTotal').closest('.card'); return c.scrollWidth - c.clientWidth; })).toBeLessThanOrEqual(1);
       expect(consoleErrors).toEqual([]);
     });
   }

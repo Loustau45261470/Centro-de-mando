@@ -73,7 +73,7 @@ Nunca leer el archivo completo. Siempre:
 ## Velocidad: verificación proporcional (acordado 2026-12-02)
 Regla general en el CLAUDE.md global («Verificación proporcional»). En este proyecto:
 - **Pruebas básicas:** `npm run test:humo` (smoke, navigation, persistence, regressions, responsive, sync-arranque-sin-cambios). Siempre, en todo cambio.
-- **Regresión del área:** solo los specs del área tocada (ej. `finanzas*`, `habit*`, `motion*`). La suite completa (`npm test`), una vez antes de cada publicación grande.
+- **Regresión del área:** solo los specs del área tocada (ej. `finanzas*`, `habit*`, `motion*`), solo en escritorio: `npm run test:area -- finanzas habit` (filtra por nombre de archivo; los specs que miden 390 px fijan su propio viewport). La suite completa (`npm test`), una vez antes de cada publicación grande.
 - **Sin verificador aparte:** CSS, diseño, textos, reacomodos visuales → los hago inline con su test + pruebas básicas + captura a 390 y 1280.
 - **Con verificador (20 min máx.):** plata (finanzas.js, tarjetas-motor.js, cuotas.js, reparto-gastos.js), datos/sync (app.js núcleo, `_fbSave`, `loadState`), cálculos, deadlines.js, recordatorios/push.
 - **Workers:** tope de 45 min; un ticket chico por mejora.
