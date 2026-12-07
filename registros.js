@@ -373,13 +373,57 @@ function _rgMinHtml() {
     + f.cats.map(c => { const k = rgCatClave(c), v = f.min[k]; return '<label class="rg-min"><span class="rg-min-n">' + _rgEsc(rgCategoriaNombre(c)) + '</span>'
       + '<input class="pr-in rg-min-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="min" data-min="' + _rgEsc(k) + '" aria-label="Minutos en ' + _rgEsc(rgCategoriaNombre(c)) + '" value="' + (v === undefined ? '' : v) + '" oninput="Registros.min(this.dataset.min,this.value)"><span class="rg-min-u" aria-hidden="true">min</span></label>'; }).join('') + '</div>';
 }
+// ── Fichas «Según tu día» (K6): lo que el Centro ya sabe de la hora que se pregunta. Solo lee datos de otras secciones; nada se guarda sin «Guardar». ──
+// Ventana = el intervalo del registro que termina en el slot (sin slot, ahora). Sesiones de estudio: S.pomodoroHistory { ts = fin en ms, minutes }.
+// Entrenos: S.routineLog[rutinaId] { id = uid() con el instante en que se guardó (fin), duration en segundos, date }. Plan: plannerDayAgenda(fecha) { time 'HH:MM', duration }.
+const RG_FICHAS_MAX = 3;
+function _rgSolape(ini, fin, vi, vf) { return Math.round((Math.min(fin, vf) - Math.max(ini, vi)) / 60000); }
+function rgFichasVentana(reg, slot) {
+  if (typeof S === 'undefined') return [];
+  const fin = slot ? new Date(slot).getTime() : Date.now(); if (!Number.isFinite(fin)) return [];
+  const vf = fin, vi = fin - rgIntervaloMin(reg) * 60000, pom = [], gym = [], plan = [];
+  const porMat = {};
+  (S.pomodoroHistory || []).forEach(e => {
+    if (!e || !Number.isFinite(e.ts) || !(e.minutes > 0)) return;
+    const m = _rgSolape(e.ts - e.minutes * 60000, e.ts, vi, vf); if (m < 1) return;
+    const k = e.materia || '', o = porMat[k] || (porMat[k] = { id: 'pom:' + k, tipo: 'pom', texto: k ? 'Estudiaste ' + k : 'Estudiaste', act: k ? 'Estudié ' + k : 'Estudié', cat: 'estudio', min: 0, sub: '' });
+    o.min += m; if (!pom.includes(o)) pom.push(o);
+  });
+  pom.forEach(o => { o.sub = o.min + ' min'; });
+  const rutinas = S.routines || [];
+  Object.keys(S.routineLog || {}).forEach(rid => (Array.isArray(S.routineLog[rid]) ? S.routineLog[rid] : []).forEach(e => {
+    if (!e || !(e.duration > 0) || typeof e.id !== 'string') return;
+    const end = parseInt(e.id.slice(0, 8), 36); if (!(end > 1.5e12 && end < 4e12)) return;   // id sin hora: no se puede ubicar en la ventana
+    const m = _rgSolape(end - e.duration * 1000, end, vi, vf); if (m < 1) return;
+    const r = rutinas.find(x => x && x.id === rid), n = (r && r.name) || '';
+    gym.push({ id: 'gym:' + e.id, tipo: 'gym', texto: n ? 'Gimnasio · ' + n : 'Gimnasio', act: n ? 'Gimnasio · ' + n : 'Gimnasio', cat: 'gym', min: m, sub: m + ' min' });
+  }));
+  if (typeof plannerDayAgenda === 'function') {
+    const dias = Array.from(new Set([rgFechaDe(new Date(vi)), rgFechaDe(new Date(vf))])), vistos = new Set();
+    dias.forEach(d => { let l = []; try { l = plannerDayAgenda(d) || []; } catch (x) { l = []; }
+      l.forEach(t => {
+        if (!t || !t.text || !/^\d{1,2}:\d{2}$/.test(t.time || '') || t._final || t._goal) return;
+        const ini = new Date(d + 'T' + String(t.time).padStart(5, '0')).getTime(), du = t.duration > 0 ? t.duration : 30, m = _rgSolape(ini, ini + du * 60000, vi, vf);
+        if (m < 1 || vistos.has(t.id + d)) return; vistos.add(t.id + d);
+        plan.push({ id: 'plan:' + t.id + '@' + d, tipo: 'plan', texto: 'Plan: ' + t.text, act: t.text, cat: t.area === 'conocimiento' ? 'estudio' : '', min: t.area === 'conocimiento' ? m : 0, sub: 'planeado, sin confirmar' });
+      });
+    });
+  }
+  return [pom[0], gym[0], plan[0]].concat(pom.slice(1), gym.slice(1), plan.slice(1)).filter(Boolean).slice(0, RG_FICHAS_MAX).map(x => Object.assign(x, { ventana: [vi, vf] }));
+}
+function _rgFichasHtml() {
+  const f = _rgF; if (!f || f.editId || !f.fichas || !f.fichas.length) return '';
+  const hm = ms => { const d = new Date(ms); return _rgP2(d.getHours()) + ':' + _rgP2(d.getMinutes()); }, v = f.fichas[0].ventana;
+  return '<div class="rg-fichas" id="rg-fichas"><div class="pr-l rg-fichas-t">Según tu día · ' + hm(v[0]) + ' a ' + hm(v[1]) + '</div><div class="rg-fichas-l">'
+    + f.fichas.map(c => '<button type="button" class="rg-ficha rg-ficha-' + c.tipo + (f.fOn[c.id] ? ' on' : '') + '" data-ficha="' + _rgEsc(c.id) + '" aria-pressed="' + (f.fOn[c.id] ? 'true' : 'false') + '" onclick="Registros.ficha(this.dataset.ficha)"><b>' + _rgEsc(c.texto) + '</b><small>' + _rgEsc(c.sub) + '</small></button>').join('') + '</div></div>';
+}
 function _rgFormHtml() {
   const f = _rgF, reg = _rgReg(f.regId); if (!reg) return '<div class="pr-vacio">Este registro ya no existe.</div>';
   // Tarde = completar un horario que quedó sin respuesta (se guarda en ese horario, no en la hora de ahora).
   const tarde = !!f.slot && rgMin(rgAhoraStr()) - rgMin(f.slot) > RG_PENDIENTE_MIN;
   let h = '<div class="pr-nota">' + (f.editId ? 'Estás corrigiendo una respuesta.' : (tarde ? 'Completás lo de las ' + _rgEsc(f.slot.slice(11, 16)) + ' del ' + _rgEsc(_rgFechaLarga(f.slot.slice(0, 10))) + '.' : (f.slot ? 'Aviso de las ' + _rgEsc(f.slot.slice(11, 16)) + '.' : 'Respuesta a mano, ahora.'))) + ' Contestá lo que quieras: se guarda lo que completes.</div>';
   if (reg.principal) {
-    h += '<label class="pr-l" for="rg-act">¿Qué estuviste haciendo?</label><input id="rg-act" class="pr-in" maxlength="200" placeholder="Una línea" value="' + _rgEsc(f.actividad) + '" oninput="Registros.f(\'actividad\',this.value)">'
+    h += _rgFichasHtml() + '<label class="pr-l" for="rg-act">¿Qué estuviste haciendo?</label><input id="rg-act" class="pr-in" maxlength="200" placeholder="Una línea" value="' + _rgEsc(f.actividad) + '" oninput="Registros.f(\'actividad\',this.value)">'
       + '<div class="fo-cats rg-cats">' + RG_CATEGORIAS.map(c => '<button type="button" class="fo-cat' + (_rgTiene(c[0]) ? ' on' : '') + '" data-cat="' + c[0] + '" onclick="Registros.cat(\'' + c[0] + '\')">' + _rgEsc(c[1]) + '</button>').join('')
       + _rgPropiasForm().map(c => '<button type="button" class="fo-cat rg-cat-propia' + (_rgTiene(c.clave) ? ' on' : '') + '" data-propia="' + _rgEsc(c.clave) + '" data-n="' + _rgEsc(c.nombre) + '" onclick="Registros.catPropia(this.dataset.n)">' + _rgEsc(c.nombre) + '</button>').join('') + '</div>'
       + '<div class="rg-cat-add"><input id="rg-cat-otra" class="pr-in rg-cat-otra" maxlength="' + RG_CAT_MAX + '" placeholder="Otra categoría… (escribila y tocá +)" aria-label="Otra categoría" value="' + _rgEsc(f.otra) + '" oninput="Registros.otra(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();Registros.agregarOtra();}">'
@@ -416,6 +460,7 @@ function _rgAbrirOv(id, eyebrow, titulo, hostId) {
 }
 function _rgAbrirForm(reg, slot, resp) {
   _rgF = _rgBorrador(reg, slot, resp);
+  _rgF.fichas = (!resp && reg.principal) ? rgFichasVentana(reg, slot) : []; _rgF.fOn = {};
   const ov = _rgAbrirOv('ov-registro-resp', 'VIDA · REGISTROS', _rgEsc(reg.nombre), 'rg-form-host'); if (!ov) return;
   _rgFormRender(); CMOverlay.open(ov);
 }
@@ -570,6 +615,38 @@ const Registros = {
     _rgFormRender();
   },
   cat(c) { if (_rgF) Registros._toggleCat(c); },
+  // Ficha «Según tu día»: tocar suma su aporte (actividad, categoría por id, minutos); tocar de nuevo lo deshace. Solo edita el borrador.
+  ficha(id) {
+    const f = _rgF, c = f && (f.fichas || []).find(x => x.id === id); if (!c) return;
+    const k = c.cat ? rgCatClave(c.cat) : '';
+    let nuevo = '';
+    if (f.fOn[id]) {
+      const ap = f.fOn[id]; delete f.fOn[id];
+      const seg = ap.seg, a = f.actividad;
+      f.actividad = (a.includes(' · ' + seg) ? a.replace(' · ' + seg, '') : a.includes(seg + ' · ') ? a.replace(seg + ' · ', '') : a.replace(seg, '')).trim();
+      if (ap.min) { const v = (f.min[k] || 0) - ap.min; if (v > 0) f.min[k] = v; else delete f.min[k]; }
+      if (ap.cat) {
+        const otra = Object.keys(f.fOn).find(o => (f.fichas.find(x => x.id === o) || {}).cat === c.cat);
+        if (otra) f.fOn[otra].cat = true; else { const i = f.cats.findIndex(x => rgCatClave(x) === k); if (i >= 0) f.cats.splice(i, 1); }
+      }
+    } else {
+      const ap = { seg: c.act, cat: false, min: 0 }, a = f.actividad.trim();
+      if (k && !_rgTiene(c.cat)) {
+        if (f.cats.length >= RG_CATS_MAX) _rgToast('Máximo ' + RG_CATS_MAX + ' categorías'); else { f.cats.push(c.cat); ap.cat = true; }
+      }
+      if (k && _rgTiene(c.cat) && c.min > 0) { ap.min = Math.min(c.min, Math.max(0, RG_MIN_MAX - (f.min[k] || 0))); if (ap.min) f.min[k] = (f.min[k] || 0) + ap.min; }
+      f.actividad = (a ? a + ' · ' : '') + c.act; nuevo = f.actividad.slice(a ? a.length : 0);
+      f.fOn[id] = ap;
+    }
+    _rgFormRender();
+    const inp = document.getElementById('rg-act');
+    if (nuevo && inp && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      const base = f.actividad.slice(0, f.actividad.length - nuevo.length), full = f.actividad; let i = 0;
+      inp.value = base; inp.classList.add('rg-tipea');
+      const t = setInterval(() => { i++; if (!_rgF || _rgF !== f || f.actividad !== full || inp.value !== base + nuevo.slice(0, i - 1)) { clearInterval(t); inp.classList.remove('rg-tipea'); if (_rgF === f && inp.isConnected && f.actividad === full) inp.value = full; return; }
+        inp.value = base + nuevo.slice(0, i); if (i >= nuevo.length) { clearInterval(t); inp.classList.remove('rg-tipea'); } }, 22);
+    }
+  },
   catPropia(n) { if (_rgF) Registros._toggleCat(rgCategoriaCanon(n)); },
   otra(v) { if (_rgF) _rgF.otra = v; },
   // Minutos de una categoría (sin redibujar: no pierde el foco). Vacío o no numérico = sin dato.
