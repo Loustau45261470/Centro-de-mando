@@ -413,4 +413,21 @@ test.describe('Registros · completar horarios vacíos', () => {
     await expect(page.locator('#rg-completar')).toHaveText('Completar horarios vacíos (1)');
     expect(consoleErrors).toEqual([]);
   });
+
+  // Solo las últimas 24 h (pedido 2026-12-07): más atrás nadie recuerda qué hacía ni cómo estaba.
+  test('solo se completan los horarios de las últimas 24 horas', async ({ cmPage: page, consoleErrors }) => {
+    await a(page, 11, 2);
+    await irAVida(page);
+    await page.evaluate(() => { S.registros.forEach((r) => { r.inicio = '2026-11-23T00:00'; }); });   // ayer 11, 15, 19 y hoy 11, 15
+    await a(page, 16, 40);                                                                            // dentro de 24 h: ayer 19, hoy 11 y 15
+    await page.evaluate(() => Registros.render());
+    await expect(page.locator('#rg-completar')).toHaveText('Completar horarios vacíos (3)');
+    await page.click('#rg-completar');
+    await expect(page.locator('#ov-registros-hist.show')).toBeVisible();
+    await expect(page.locator('#rg-h-res .rg-sin')).toHaveCount(5);                                   // los viejos se ven, pero sin botón
+    await expect(page.locator('#rg-h-res .rg-sin .rg-completar-h')).toHaveCount(3);
+    await page.evaluate(() => Registros.abrirOcurrencia(S.registros[0].id, '2026-11-23T11:00'));      // forzado: no abre
+    await expect(page.locator('#ov-registro-resp.show')).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
 });

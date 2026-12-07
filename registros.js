@@ -19,6 +19,8 @@
 // ════════════════════════════════════════════════════════════════════════
 
 const RG_PRINCIPAL_ID = 'reg_principal';
+const RG_COMPLETAR_MAX_MIN = 24 * 60;   // un horario vacío se puede completar solo dentro de las 24 h: más atrás nadie recuerda qué hacía ni cómo estaba (pedido 2026-12-07)
+function rgCompletable(e) { return !!e && e.tipo === 'sin_respuesta' && rgMin(rgAhoraStr()) - rgMin(e.slot) <= RG_COMPLETAR_MAX_MIN; }
 const RG_PENDIENTE_MIN = 60;   // misma ventana que los avisos: pasada esa hora sin respuesta, la ocurrencia queda «sin respuesta»
 const RG_CATEGORIAS = (typeof FO_CATEGORIAS !== 'undefined') ? FO_CATEGORIAS
   : [['estudio', 'Estudio'], ['gym', 'Gym'], ['trabajo', 'Trabajo'], ['pantalla', 'Pantalla/distracción'], ['social', 'Social'], ['descanso', 'Descanso'], ['otro', 'Otro']];
@@ -316,7 +318,7 @@ function rgRenderCard() {
 }
 // Horarios de los últimos 7 días que quedaron sin respuesta: botón que abre el historial de esos días para completarlos.
 function _rgVaciosBtn() {
-  const hoy = rgFechaDe(new Date()), n = rgEntradas(S, rgSumarDias(hoy, -6), hoy, rgAhoraStr()).filter(e => e.tipo === 'sin_respuesta').length;
+  const hoy = rgFechaDe(new Date()), n = rgEntradas(S, rgSumarDias(hoy, -1), hoy, rgAhoraStr()).filter(rgCompletable).length;
   return n ? '<button type="button" class="pr-btn pr-btn-p" id="rg-completar" onclick="Registros.completarVacios()">Completar horarios vacíos (' + n + ')</button>' : '';
 }
 
@@ -481,7 +483,7 @@ function _rgIcono(v) { return v === 1 ? '<span class="rg-ic rg-ic-ok" aria-label
 function _rgFechaLarga(ds) { const [y, m, d] = ds.split('-').map(Number); return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(y, m - 1, d).getDay()] + ' ' + d + '/' + m; }
 function _rgEntradaHtml(e) {
   const hh = '<div class="rg-ent-h"><b>' + _rgEsc(e.hora) + '</b> <span class="rg-chip">' + _rgEsc(e.registro) + '</span>';
-  if (e.tipo === 'sin_respuesta') return '<div class="rg-ent rg-sin">' + hh + '<span class="rg-sin-t">Sin respuesta</span><button type="button" class="pr-btn pr-btn-p rg-resp-h rg-completar-h" onclick="Registros.abrirOcurrencia(\'' + _rgEsc(e.registroId) + '\',\'' + _rgEsc(e.slot) + '\')">Completar</button></div></div>';
+  if (e.tipo === 'sin_respuesta') return '<div class="rg-ent rg-sin">' + hh + '<span class="rg-sin-t">Sin respuesta</span>' + (rgCompletable(e) ? '<button type="button" class="pr-btn pr-btn-p rg-resp-h rg-completar-h" onclick="Registros.abrirOcurrencia(\'' + _rgEsc(e.registroId) + '\',\'' + _rgEsc(e.slot) + '\')">Completar</button>' : '') + '</div></div>';
   if (e.tipo === 'pendiente') return '<div class="rg-ent rg-sin">' + hh + '<span class="rg-sin-t">Esperando tu respuesta</span><button type="button" class="pr-btn pr-btn-p rg-resp-h" onclick="Registros.abrirOcurrencia(\'' + _rgEsc(e.registroId) + '\',\'' + _rgEsc(e.slot) + '\')">Responder</button></div></div>';
   let b = '';
   if (e.actividad || rgCats(e).length) b += '<div class="rg-l"><span class="rg-lbl">Hacía</span> ' + _rgEsc(e.actividad) + rgCats(e).map(c => { const m = (e.minutos || {})[rgCatClave(c)]; return ' <span class="rg-chip rg-cat">' + _rgEsc(rgCategoriaNombre(c) || c) + (m === undefined ? '' : ' · ' + m + ' min') + '</span>'; }).join('') + ' ' + _rgIcono(e.valAct) + '</div>';
@@ -553,6 +555,7 @@ const Registros = {
   abrirOcurrencia(id, slot) {
     const r = _rgReg(id); if (!r) { _rgToast('Ese registro ya no existe'); return; }
     const hecha = slot ? _rgResps().find(x => x && x.registroId === id && x.slot === slot) : null;
+    if (!hecha && slot && rgMin(rgAhoraStr()) - rgMin(slot) > RG_COMPLETAR_MAX_MIN) { _rgToast('Solo se pueden completar las últimas 24 horas'); return; }
     if (hecha) _rgToast('Ya lo respondiste: podés corregirlo');
     _rgAbrirForm(r, slot, hecha || null);
   },
@@ -678,7 +681,7 @@ const Registros = {
     const ov = _rgAbrirOv('ov-registros-hist', 'VIDA · REGISTROS', 'Historial y resumen', 'rg-h-host'); if (!ov) return;
     _rgHRender(); CMOverlay.open(ov);
   },
-  completarVacios() { const hoy = rgFechaDe(new Date()); Object.assign(_rgH, { preset: 'rango', desde: rgSumarDias(hoy, -6), hasta: hoy, val: '', sobre: '', categoria: '', texto: '', registroId: '' }); Registros.abrirHistorial(); },
+  completarVacios() { const hoy = rgFechaDe(new Date()); Object.assign(_rgH, { preset: 'rango', desde: rgSumarDias(hoy, -1), hasta: hoy, val: '', sobre: '', categoria: '', texto: '', registroId: '' }); Registros.abrirHistorial(); },
   h(campo, v) {
     _rgH[campo] = v;
     if (campo === 'desde' || campo === 'hasta') { if (_rgH.preset !== 'rango') { const [d, h] = _rgHRango(); _rgH.desde = d; _rgH.hasta = h; _rgH[campo] = v; } _rgH.preset = 'rango'; _rgHRender(); return; }
