@@ -3490,7 +3490,7 @@ function plannerShiftCustom(el) {
 // _plSel = null (modo apagado) o Set de ids de las elegidas. Solo hoy, solo pendientes, sin metas.
 let _plSel = null;
 function _plSelIds() { return _plSel ? [..._plSel] : null; }
-function _plSelOn(date, t) { return !!_plSel && date === getActiveDate() && !t.done && !t._goal && !t._final; }
+function _plSelOn(date, t) { return !!_plSel && date === getActiveDate() && !t.done && !t._goal && !t._final && !t._clase; }
 function _plSelBoxHTML(t) {
   const id = escHtml(t.id);
   return `<label class="pcal-check plsel" onclick="event.stopPropagation()"><input type="checkbox" class="plsel-box" data-id="${id}" aria-label="Elegir para correr: ${escHtml(t.text)}"${_plSel.has(t.id) ? ' checked' : ''} onchange="plannerSelToggle('${id}')"></label>`;

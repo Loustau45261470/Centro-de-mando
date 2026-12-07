@@ -44,6 +44,10 @@ test.describe('K5 clases y entreno en la Planificación', () => {
     }
     expect(await p.evaluate(() => plannerDayAgenda('2026-11-24').find((t) => t._clase).duration)).toBe(90);
     expect(await p.evaluate(() => (S.dayPlan['2026-11-24'].tasks || []).length)).toBe(1);   // nada se copió a S.dayPlan
+    // Modo «Correr»: la clase no se puede elegir (solo lectura); la tarea real sí.
+    await p.evaluate(() => plannerSelStart());
+    await expect(p.locator('#dayPlannerList .pcal-row.pcal-clase .plsel-box')).toHaveCount(0);
+    await expect(p.locator('#dayPlannerList .plsel-box')).toHaveCount(1);
     expect(consoleErrors).toEqual([]);
   });
 
