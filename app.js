@@ -3095,8 +3095,45 @@ function plannerDayFinales(date) {
     area: null, text: 'Final · ' + f.materia, done: false,
   }));
 }
-// Todo lo que ocupa el día: actividades del planner + metas con horario + finales con hora.
-function plannerDayAgenda(date) { return plannerDayTasks(date).concat(plannerDayGoals(date), plannerDayFinales(date)); }
+// Clases de la cursada (S.cursada, tipo 'clase', con hora) vistas como bloques del planner. Solo lectura: se editan en Cursada.
+// Una clase cae el día de su fecha; si es semanal, también cada semana siguiente (el mismo día de la semana, desde su fecha).
+// Cursada no guarda duración: 90 min fijos. Nada se copia a S.dayPlan; el toque abre Cursada.
+const CURSADA_DUR_MIN = 90;
+function plannerDayClases(date) {
+  if (!Array.isArray(S.cursada)) return [];
+  const dow = new Date(date + 'T12:00:00').getDay();
+  return S.cursada.filter(c => c && c.tipo === 'clase' && !c.done && c.fecha && /^\d{1,2}:\d{2}$/.test(c.hora || '') &&
+      (c.fecha === date || (c.repeat === 'weekly' && date > c.fecha && new Date(c.fecha + 'T12:00:00').getDay() === dow)))
+    .map(c => {
+      const m = c.subjectId && window.Finales && Finales.materiaDe ? Finales.materiaDe(c.subjectId) : null;
+      return { id: 'c:' + c.id, _clase: c.id, time: String(c.hora).padStart(5, '0'), duration: CURSADA_DUR_MIN, priority: 2, area: null,
+        text: 'Clase · ' + (m ? m.name : c.materia || 'Cursada') + (c.titulo ? ' · ' + c.titulo : ''), done: false };
+    });
+}
+// Entreno del día según el plan semanal (S.planEntreno): una entrada por rutina que toca. El plan no tiene hora, así que NO entra
+// en plannerDayAgenda (que ordena y posiciona por hora): la lista y la grilla lo muestran aparte, arriba, como «En el día».
+function plannerDayEntreno(date) {
+  if (!window.PlanEntreno || !S.planEntreno) return [];
+  let its = []; try { its = PlanEntreno.itemsDelDia(S.planEntreno, date) || []; } catch (e) { its = []; }
+  return its.filter(i => i && i.tipo === 'rutina').map(i => {
+    const r = (S.routines || []).find(x => x.id === i.id);
+    return r ? { id: 'e:' + (i.uid || i.id), _entreno: i.id, text: r.name } : null;
+  }).filter(Boolean);
+}
+// Franja «En el día» (sin hora): entreno del plan. Solo lectura; el toque abre el entrenamiento.
+function plannerEndiaHTML(date) {
+  const ent = plannerDayEntreno(date);
+  if (!ent.length) return '';
+  return `<div class="pcal-endia">${ent.map(t => `<div class="pcal-row pcal-entreno" data-id="${escHtml(t.id)}" role="button" tabindex="0" style="--area-c:var(--c-salud)"
+      onclick="_entAbrir('plan')" onkeydown="if(event.key==='Enter'){_entAbrir('plan')}" title="${escHtml(t.text)} · Entreno del plan">
+      <span class="pcal-row-time">En el día</span>
+      <div class="pcal-text">${escHtml(t.text)}</div>
+      <span class="pcal-row-tag">Entreno</span>
+    </div>`).join('')}</div>`;
+}
+const _PCAL_LOCK = '<svg class="pcal-lock" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Viene de Cursada"><title>Viene de Cursada</title><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>';
+// Todo lo que ocupa el día: actividades del planner + metas con horario + finales con hora + clases de la cursada.
+function plannerDayAgenda(date) { return plannerDayTasks(date).concat(plannerDayGoals(date), plannerDayFinales(date), plannerDayClases(date)); }
 
 // Reparte en columnas los bloques que se pisan (estilo Google Calendar): agrupa por
 // clúster de solapamiento y le da a cada bloque su columna y el total de columnas.
@@ -3522,34 +3559,34 @@ function plannerBlockHTML(date, t, hourPx, compact, lay) {
   const pos = cols > 1
     ? `left:calc(2px + ${col} * (100% - 4px) / ${cols});width:calc((100% - 4px) / ${cols} - 2px);right:auto;`
     : '';
-  const isGoal = !!t._goal, isFin = !!t._final, ro = isGoal || isFin;
+  const isGoal = !!t._goal, isFin = !!t._final, isCla = !!t._clase, ro = isGoal || isFin || isCla;
   const hIcon  = t.habit ? escHtml((_habitFind(t.habit) || {}).emoji || '📌') + ' ' : '';
   const area   = PLANNER_AREAS[t.area] ? t.area : 'vida';
   const areaCfg = PLANNER_AREAS[area];
   const prioCfg = PLANNER_PRIO[t.priority] || PLANNER_PRIO[2];
   const rid = escHtml(t.id);
   const range = `${t.time}–${_minToTimeDisp(endMin)}`;
-  const colorVar = isFin ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar;
-  const label = isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
+  const colorVar = isFin || isCla ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar;
+  const label = isCla ? 'Cursada' : isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
   // Vista previa minimalista: sólo título (hora/área/repetición/prioridad se ven al abrir la tarjeta).
   // El tooltip conserva el detalle para hover. El color del bloque ya comunica el área.
   const sel = !compact && _plSelOn(date, t);
-  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${ro ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''} prio-${t.priority}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
+  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''} prio-${t.priority}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
     style="top:${top}px;height:${height}px;${pos}--area-c:var(${colorVar})"
-    ${sel ? `onclick="plannerSelToggle('${rid}')"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${range} · ${label}${isFin ? '' : ' · ' + prioCfg.label}${t.habit ? ' · Hábito' : ''}">
+    ${sel ? `onclick="plannerSelToggle('${rid}')"` : isCla ? `onclick="Cursada.open()"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${range} · ${label}${isFin || isCla ? '' : ' · ' + prioCfg.label}${t.habit ? ' · Hábito' : ''}">
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
     <div class="pcal-head">
-      <div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
+      ${isCla ? _PCAL_LOCK : ''}<div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
       ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
-      ${sel ? _plSelBoxHTML(t) : isFin ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
+      ${sel ? _plSelBoxHTML(t) : isFin || isCla ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
     </div>
-    ${compact ? '' : `<div class="pcal-foot"><span class="pcal-prio-tag">${isFin ? 'Final · ' + range : isGoal ? 'Tarea · ' + prioCfg.label : prioCfg.label}</span></div>`}
+    ${compact ? '' : `<div class="pcal-foot"><span class="pcal-prio-tag">${isCla ? 'Cursada · ' + range : isFin ? 'Final · ' + range : isGoal ? 'Tarea · ' + prioCfg.label : prioCfg.label}</span></div>`}
   </div>`;
 }
 
 // ── Barra de progreso del día + resumen de pendientes por prioridad ──
 function plannerDaybarHTML(date) {
-  const tasks = plannerDayAgenda(date).filter(t => !t._final);   // un final no es una tarea para tachar: no suma al progreso
+  const tasks = plannerDayAgenda(date).filter(t => !t._final && !t._clase);   // un final o una clase no son tareas para tachar: no suman al progreso
   const total = tasks.length;
   const done  = tasks.filter(t => t.done).length;
   const pct   = total ? Math.round(done / total * 100) : 0;
@@ -3647,34 +3684,35 @@ document.addEventListener('visibilitychange', plannerAhoraTick);
 // ── Lista simple del día (card standalone, pestaña Vida): solo actividades con horario, sin huecos vacíos ──
 function plannerListRowHTML(date, t) {
   const endMin  = _timeToMin(t.time) + (t.duration || 30);
-  const isGoal  = !!t._goal, isFin = !!t._final, ro = isGoal || isFin;
+  const isGoal  = !!t._goal, isFin = !!t._final, isCla = !!t._clase, ro = isGoal || isFin || isCla;
   const hIcon   = t.habit ? escHtml((_habitFind(t.habit) || {}).emoji || '📌') + ' ' : '';
   const area    = PLANNER_AREAS[t.area] ? t.area : 'vida';
   const areaCfg = PLANNER_AREAS[area];
   const prioCfg = PLANNER_PRIO[t.priority] || PLANNER_PRIO[2];
   const rid     = escHtml(t.id);
   const range   = isGoal ? t.time : `${t.time}–${_minToTimeDisp(endMin)}`;
-  const label   = isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
+  const label   = isCla ? 'Cursada' : isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
   const sel = _plSelOn(date, t);
-  return `<div class="pcal-row${ro ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}" data-ini="${_timeToMin(t.time)}"${isGoal ? '' : ` data-fin="${endMin}"`}
-    style="--area-c:var(${isFin ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar})"
-    ${sel ? `onclick="plannerSelToggle('${rid}')"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${label}${isFin ? '' : ' · ' + prioCfg.label}">
+  return `<div class="pcal-row${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}" data-ini="${_timeToMin(t.time)}"${isGoal ? '' : ` data-fin="${endMin}"`}
+    style="--area-c:var(${isFin || isCla ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar})"
+    ${sel ? `onclick="plannerSelToggle('${rid}')"` : isCla ? `onclick="Cursada.open()"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${label}${isFin || isCla ? '' : ' · ' + prioCfg.label}">
     ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
     <i class="pcal-eje" aria-hidden="true"></i>
     <span class="pcal-row-time">${range}</span>
-    <div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
-    ${isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? '<span class="pcal-row-tag">Tarea</span>' : ''}
-    ${sel ? _plSelBoxHTML(t) : isFin ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
+    ${isCla ? _PCAL_LOCK : ''}<div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
+    ${isCla ? '<span class="pcal-row-tag">Cursada</span>' : isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? '<span class="pcal-row-tag">Tarea</span>' : ''}
+    ${sel ? _plSelBoxHTML(t) : isFin || isCla ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
   </div>`;
 }
 function buildDayList(containerEl, date) {
   if (!containerEl) return;
   const tasks = plannerDayAgenda(date).sort((a, b) => _timeToMin(a.time) - _timeToMin(b.time));
+  const endia = plannerEndiaHTML(date);
   const body = tasks.length
     ? `<div class="pcal-list">${tasks.map(t => plannerListRowHTML(date, t)).join('')}</div>`
-    : '<p class="empty-state">Sin actividades planificadas para hoy.</p>';
-  containerEl.innerHTML = plannerDaybarHTML(date) + body;
+    : endia ? '' : '<p class="empty-state">Sin actividades planificadas para hoy.</p>';
+  containerEl.innerHTML = plannerDaybarHTML(date) + endia + body;
   if (date === getActiveDate()) plannerAhoraPintar(containerEl);
 }
 
@@ -3683,7 +3721,7 @@ const PCAL_WEEK_HOUR_PX = 48; // columnas de la vista Semana
 
 function buildDayCalendar(containerEl, date) {
   if (!containerEl) return;
-  containerEl.innerHTML = plannerDaybarHTML(date) + `
+  containerEl.innerHTML = plannerDaybarHTML(date) + plannerEndiaHTML(date) + `
     <div class="pcal-day-wrap">
       <div class="pcal-hours-col" style="height:${(PCAL_SPAN_MIN / 60) * PCAL_HOUR_PX}px">${plannerHourTicksHTML(PCAL_HOUR_PX)}</div>
       <div class="pcal-day-body">${plannerDayTrackHTML(date, PCAL_HOUR_PX, false)}</div>

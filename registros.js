@@ -402,7 +402,7 @@ function rgFichasVentana(reg, slot) {
     const dias = Array.from(new Set([rgFechaDe(new Date(vi)), rgFechaDe(new Date(vf))])), vistos = new Set();
     dias.forEach(d => { let l = []; try { l = plannerDayAgenda(d) || []; } catch (x) { l = []; }
       l.forEach(t => {
-        if (!t || !t.text || !/^\d{1,2}:\d{2}$/.test(t.time || '') || t._final || t._goal) return;
+        if (!t || !t.text || !/^\d{1,2}:\d{2}$/.test(t.time || '') || t._final || t._goal || t._clase) return;   // una clase de Cursada no es un plan propio (el entreno no está en la agenda: ya sale del gimnasio real)
         const ini = new Date(d + 'T' + String(t.time).padStart(5, '0')).getTime(), du = t.duration > 0 ? t.duration : 30, m = _rgSolape(ini, ini + du * 60000, vi, vf);
         if (m < 1 || vistos.has(t.id + d)) return; vistos.add(t.id + d);
         plan.push({ id: 'plan:' + t.id + '@' + d, tipo: 'plan', texto: 'Plan: ' + t.text, act: t.text, cat: t.area === 'conocimiento' ? 'estudio' : '', min: t.area === 'conocimiento' ? m : 0, sub: 'planeado, sin confirmar' });

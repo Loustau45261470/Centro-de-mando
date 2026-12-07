@@ -1322,6 +1322,20 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 .pcal-row.pcal-goal { cursor: default; }
 /* Final con hora (Plan de materias) dentro del planner: bloque de solo lectura; el toque abre el Plan de materias. */
 .pcal-block.pcal-final, .pcal-row.pcal-final { cursor: pointer; }
+/* Clase de la cursada dentro del planner (K5): solo lectura, borde azul de Conocimiento y candadito «viene de Cursada»; el toque abre Cursada. */
+.pcal-block.pcal-clase, .pcal-row.pcal-clase { cursor: pointer; box-shadow: inset 0 0 0 1px var(--c-conocimiento); }
+.pcal-lock { flex-shrink: 0; color: var(--c-conocimiento); opacity: .9; }
+.pcal-block .pcal-lock { color: #fff; }
+/* Entreno del plan (sin hora): franja «En el día» arriba de la lista y de la grilla; rojo de Salud, solo lectura. */
+.pcal-endia { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.pcal-endia .pcal-row {
+  cursor: pointer; background: color-mix(in srgb, var(--c-salud) 10%, transparent);
+  border-color: color-mix(in srgb, var(--c-salud) 55%, transparent);
+}
+.pcal-endia .pcal-row:hover { filter: none; border-color: var(--c-salud); }
+.pcal-endia .pcal-text { color: var(--tp); text-shadow: none; }
+.pcal-endia .pcal-row-time { background: none; padding: 0; color: var(--ts); }
+.pcal-endia .pcal-row-tag { color: var(--ts); background: color-mix(in srgb, var(--c-salud) 16%, transparent); }
 .pcal-row-tag {
   flex-shrink: 0; font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 800;
   text-transform: uppercase; letter-spacing: .05em; color: #fff;
