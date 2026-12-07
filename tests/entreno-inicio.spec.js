@@ -264,8 +264,11 @@ for (const vp of [{ w: 390, h: 844 }, { w: 1280, h: 900 }]) {
       await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
       expect(await page.evaluate(() => S.routines.length)).toBe(2);
       // mantener apretado borra y deja el día sin asignar
-      await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+      // Se mantiene apretado hasta que se cumple el efecto (timer de 500 ms de PlanUI.holdIni) y recién ahí se suelta: con una espera fija
+      // y la página cargada, el pointerup llega antes que el timer retrasado y holdFin lo cancela.
+      await page.mouse.down();
       await expect.poll(() => page.evaluate(() => S.routines.map(r => r.name))).toEqual(['Tirón']);
+      await page.mouse.up();
       expect(await page.evaluate((id) => PlanEntreno.usaRutina(S.planEntreno, id), rid0)).toBe(false);
       await expect(hoyCard(page)).toContainText('Descanso');
     });

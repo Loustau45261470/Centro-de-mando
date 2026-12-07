@@ -253,8 +253,12 @@ for (const vp of [{ w: 390, h: 844 }, { w: 1280, h: 900 }]) {
       await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
       expect(await page.evaluate(() => !!S.activeRtnSession)).toBe(true);
       await shot(page, `sesion-menu-sesion-${vp.w}`);
-      await page.mouse.down(); await page.waitForTimeout(750); await page.mouse.up();
+      // Se mantiene apretado hasta que se cumple el efecto (el timer de 500 ms de PlanUI.holdIni) y recién ahí se suelta. Con una espera fija
+      // (750 ms) y la página cargada, la tarea larga retrasa el timer, el pointerup llega primero (los eventos de entrada pasan antes que los
+      // timers) y holdFin lo cancela: medido pointerdown +4 ms, pointerup +819 ms, sin cancelar.
+      await page.mouse.down();
       await expect.poll(() => page.evaluate(() => S.activeRtnSession)).toBeNull();
+      await page.mouse.up();
       expect(await page.evaluate(() => Object.keys(S.routineLog).length)).toBe(0);
       expect(await page.evaluate(() => Object.keys(_rtnTimers).length)).toBe(0);
       await expect(page.locator('#rutinas-wrap .pe-root')).toBeVisible();                       // vuelve al Inicio
