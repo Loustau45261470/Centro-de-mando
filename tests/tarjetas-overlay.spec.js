@@ -426,7 +426,9 @@ for (const ancho of [1280, 390]) {
         const titulo = document.querySelector('#activity-card .card-title');
         const botones = [...titulo.querySelectorAll('button')].map((b) => {
           const r = b.getBoundingClientRect();
-          return { t: b.textContent.trim(), l: r.left, r: r.right, w: r.width, h: r.height, cortado: b.scrollWidth > b.clientWidth + 1 };
+          // cortado = el TEXTO no entra en la caja del botón; no b.scrollWidth, que suma el marco decorativo ::after (right:-4px) de .btn-ghost con mouse
+          const rg = document.createRange(); rg.selectNodeContents(b); const tx = rg.getBoundingClientRect();
+          return { t: b.textContent.trim(), l: r.left, r: r.right, w: r.width, h: r.height, cortado: tx.left < r.left - 0.5 || tx.right > r.right + 0.5 };
         });
         return { cardL: card.left, cardR: card.right, botones, tsw: titulo.scrollWidth, tcw: titulo.clientWidth };
       });

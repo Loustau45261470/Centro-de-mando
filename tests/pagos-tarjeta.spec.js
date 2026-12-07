@@ -177,7 +177,7 @@ test('390: la lista Pagos y la ventana de borrar no tienen scroll horizontal', a
   const d = await abrirPagos(page, 'Visa');
   await expect(d.locator('.cc-pay')).toHaveCount(1);
   const pane = await page.evaluate(() => { const b = document.querySelector('#ov-tarjetas .cm-ov-body'); return b.scrollWidth - b.clientWidth; });
-  expect(pane).toBeLessThanOrEqual(0);
+  expect(pane).toBeLessThanOrEqual(1);   // 1 px: el marco decorativo ::after (right:-4px) de .btn-ghost en pantallas con mouse; ningún elemento real se sale (mismo criterio que budgets.spec)
   const btn = await d.locator('.cc-pay button').boundingBox();
   const li = await d.locator('.cc-pay').boundingBox();
   expect(btn.x + btn.width).toBeGreaterThan(li.x + li.width - 4);   // el botón va a la derecha
