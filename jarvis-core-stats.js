@@ -23,6 +23,12 @@
     const primero = l => (Array.isArray(l) ? l : []).map(x => String(x || '').trim()).find(Boolean) || '';
     const rep = primero(reg.repetir), nor = primero(reg.noRepetir);
     let h = '';
+    // Cumpleaños de hoy (S.fichero, vía deadlines.js): una tarjeta chica con borde del color de Vida y una línea de la ficha como tema de charla.
+    let cumples = []; try { cumples = (window.CMDeadlines && St) ? window.CMDeadlines.cumplesDeHoy(St, hoy) : []; } catch(e){ cumples = []; }
+    if (cumples.length){
+      h += '<section class="dh-card dh-cumple" aria-label="Cumpleaños de hoy">' + cumples.map(c => '<div class="dh-cu"><b>🎂 Hoy cumple ' + _esc(c.nombre) + '</b>'
+        + (c.edad ? '<small>' + c.edad + (c.edad === 1 ? ' año' : ' años') + '</small>' : '') + (c.gusto ? '<span>Le gusta: ' + _esc(c.gusto) + '</span>' : '') + '</div>').join('') + '</section>';
+    }
     if (debo.length){
       const n = debo.filter(g => g.done).length;
       h += '<section class="dh-card l" aria-label="Hoy DEBO"><div class="dh-ch"><span>Hoy DEBO</span><small>' + n + ' de ' + debo.length + '</small></div>'

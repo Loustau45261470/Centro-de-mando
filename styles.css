@@ -9083,3 +9083,11 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .field.k1-fill .inp { background-image: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--c-finanzas) 40%, transparent) 50%, transparent 65%); background-size: 280% 100%; background-repeat: no-repeat; animation: k1-sweep .7s ease-out var(--d, 0s) backwards; }
 @keyframes k1-sweep { from { background-position: 130% 0; border-color: var(--c-finanzas); } to { background-position: -30% 0; } }
 @media (prefers-reduced-motion: reduce) { .field.k1-fill .inp { animation: none; } }
+
+/* Cumpleaños de hoy en Inicio (renderDeboHoy): tarjeta chica con borde del color de Vida */
+.dh-card.dh-cumple { --k: var(--c-vida); border-color: var(--c-vida); padding: 12px 14px; }
+.dh-cu { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
+.dh-cu + .dh-cu { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); }
+.dh-cu b { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.dh-cu small { font-size: 12.5px; font-weight: 600; color: var(--dh-ts); }
+.dh-cu span { grid-column: 1 / -1; font-size: 13.5px; color: var(--dh-ts); overflow-wrap: anywhere; }

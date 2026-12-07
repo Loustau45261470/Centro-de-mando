@@ -91,6 +91,10 @@ const CMDeadlines = (() => {
       // «Hoy DEBO» (cierre del día, foco.js): un aviso por día a las 07:15 con las metas del día marcadas debo:true y sin hacer.
       // Clave estable por fecha (debo_YYYY-MM-DD). lead:true → si el cron se atrasa, sigue sirviendo dentro de la ventana de 60 min.
       out.push({ key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: true });
+    } else if (it.kind === 'cumple') {
+      // Cumpleaños del Fichero: un aviso a las 09:00 por ítem (d3 = 3 días antes, d0 = el mismo día), clave = id estable por persona/año/tipo.
+      // lead:true → si el cron se atrasa sigue sirviendo dentro de la ventana de 60 min. La url abre la ficha.
+      out.push({ key: it.id, at: it.at, title: it.alertTitle || it.title, body: it.cuerpo, lead: true, url: it.url });
     } else if (it.kind === 'registro') {
       // Ocurrencia de un registro (registros.js): un solo aviso "es ahora", con la clave id@YYYY-MM-DDTHH:MM de ESA ocurrencia
       // y la url que abre su formulario. winMs propio (60 min), igual que el chequeo de Foco.
@@ -544,8 +548,58 @@ const CMDeadlines = (() => {
             cuerpo: 'Hoy DEBO: ' + String(p.text).trim() + (h ? ' (' + h + ')' : '') + (deboHoy.length > 1 ? ' y ' + (deboHoy.length - 1) + ' más.' : '.') });
     }
 
+    // 15) Cumpleaños del Fichero (S.fichero[].nacimiento): el ítem d0 se ve en la card de Vida con su cuenta regresiva (hasta 30 días antes)
+    //     y avisa a las 09:00 del día; el d3 avisa a las 09:00, 3 días antes (solo aviso, sin `tab`).
+    //     Ids estables por año, persona y tipo. El 29/2 cae el 28/2 en los años no bisiestos.
+    cumplesProximos(S, today, 30).forEach(c => {
+      const y = c.date.slice(0, 4), url = CUMPLE_URL + encodeURIComponent(c.id);
+      add({ id: 'cumple_' + y + '_' + c.id + '_d0', kind: 'cumple', kindLabel: 'Cumpleaños', icon: '🎂', tab: 'vida', date: c.date, time: ALLDAY_HOUR, allDay: false,
+            title: 'Cumple ' + c.nombre, sub: c.edad ? edadTxt(c.edad) : '', priority: 'medium', url,
+            alertTitle: 'Hoy cumple ' + c.nombre + (c.edad ? ' · ' + edadTxt(c.edad) : ''), cuerpo: 'Acordate de saludar.',
+            openAction: "cumpleAbrir('" + encodeURIComponent(c.id).replace(/'/g, '%27') + "')" });
+      if (c.date >= addDays(today, 2)) {
+        add({ id: 'cumple_' + y + '_' + c.id + '_d3', kind: 'cumple', kindLabel: 'Cumpleaños', icon: '🎂', date: addDays(c.date, -3), time: ALLDAY_HOUR, allDay: false,
+              title: 'Cumple ' + c.nombre + ' en 3 días', cuerpo: 'Te quedan 3 días para el regalo.', priority: 'medium', url });
+      }
+    });
+
     return items.sort((a, b) => a.at - b.at);
   }
+
+  // ── Cumpleaños (S.fichero): solo lectura ────────────────────────────────
+  const CUMPLE_URL = '#cumple-';
+  const esBisiesto = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const edadTxt = n => n + (n === 1 ? ' año' : ' años');
+  // 'YYYY-MM-DD' (año < 1900 = desconocido), '--MM-DD' o 'MM-DD' → { y|null, mo, d }
+  function nacParse(s) {
+    s = String(s || '').trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/), y = null, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; if (y < 1900) y = null; }
+    else {
+      m = s.match(/^-{1,2}(\d{2})-(\d{2})$/) || s.match(/^(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      mo = +m[1]; d = +m[2];
+    }
+    return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? { y, mo, d } : null;
+  }
+  // Cumpleaños de las fichas que caen entre `today` y `today + dias` (inclusive): [{ id, nombre, date, edad, gusto }]
+  function cumplesProximos(S, today, dias) {
+    const out = [], fin = addDays(today, dias), y0 = +today.slice(0, 4);
+    (Array.isArray(S && S.fichero) ? S.fichero : []).forEach(p => {
+      if (!p || !p.id) return;
+      const n = nacParse(p.nacimiento), nombre = String(p.nombre || '').trim() || String(p.apellido || '').trim();
+      if (!n || !nombre) return;
+      [y0, y0 + 1].forEach(Y => {
+        const dd = n.mo === 2 && n.d === 29 && !esBisiesto(Y) ? 28 : n.d;
+        const date = Y + '-' + pad(n.mo) + '-' + pad(dd);
+        if (!isDate(date) || date < today || date > fin) return;
+        const gusto = String(p.intereses || '').split('\n').map(x => x.replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+        out.push({ id: String(p.id), nombre, date, edad: n.y && Y - n.y > 0 ? Y - n.y : 0, gusto: gusto.length > 90 ? gusto.slice(0, 89).replace(/[\s.,;:]+$/, '') + '…' : gusto });
+      });
+    });
+    return out;
+  }
+  function cumplesDeHoy(S, today) { return cumplesProximos(S, today, 0); }
 
   const FOCO_URL = '#foco-chequeo';   // relativo al scope del SW; sw.js lo resuelve contra su scope
   const FOCO_WIN_MS = 60 * 60000;
@@ -598,7 +652,7 @@ const CMDeadlines = (() => {
     return out;
   }
 
-  return { collect, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
+  return { collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
 })();
 
 if (typeof window !== 'undefined') window.CMDeadlines = CMDeadlines;

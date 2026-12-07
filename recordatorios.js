@@ -38,6 +38,7 @@ const REM_KIND_ACCENT = {
   proyeccion:  'var(--c-finanzas)',
   pedido:      'var(--c-finanzas)',
   tarjeta:     'var(--c-finanzas)',
+  cumple:      'var(--c-vida)',
 };
 // Chip de tipo (Final / TP / Proyecto / Meta / …). Los TPs pisan el acento de
 // cursada con el ámbar de alerta: entregan, no son solo agenda.
@@ -796,3 +797,31 @@ function _notifBtnHTML() {
   if (isIOS && !isStandalone) return `<button class="btn btn-ghost btn-sm" style="font-size:var(--fs-12-5)" onclick="showToast('En iPhone: toca Compartir → Agregar a pantalla de inicio, luego abre la app instalada y activa notificaciones')">Instalar en iPhone 📱</button>`;
   return `<button class="btn btn-ghost btn-sm" style="font-size:var(--fs-12-5)" onclick="initNotifications()">Activar 🔔</button>`;
 }
+
+// ── Cumpleaños del Fichero (deadlines.js, kind 'cumple'): abre la ficha de esa persona ──
+// Desde la card (openAction), desde el aviso con la app abierta (mensaje 'abrir-destino' del SW) o al abrir la app por '#cumple-<id>'.
+function cumpleAbrir(idEnc) {
+  let id = ''; try { id = decodeURIComponent(idEnc); } catch (e) { return; }
+  if (typeof ficheroOpen !== 'function') return;
+  ficheroOpen();
+  if (typeof S !== 'undefined' && Array.isArray(S.fichero) && S.fichero.some(p => p && p.id === id) && typeof ficheroEdit === 'function') ficheroEdit(id);
+}
+(function () {
+  const PRE = '#cumple-';
+  const idDe = u => { try { const h = new URL(String(u || ''), location.href).hash; return h.indexOf(PRE) === 0 ? h.slice(PRE.length) : null; } catch (e) { return null; } };
+  let pend = idDe(location.href);
+  if (pend) history.replaceState(null, '', location.pathname + location.search);
+  const enganchar = () => {
+    const orig = window.aplicarAccionPendiente;
+    window.aplicarAccionPendiente = function () {
+      if (typeof orig === 'function') orig.apply(this, arguments);
+      if (pend) { const id = pend; pend = null; cumpleAbrir(id); }
+    };
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enganchar); else enganchar();
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => {
+    const m = e.data; if (!m || m.tipo !== 'abrir-destino') return;
+    const id = idDe(m.url); if (!id) return;
+    if (typeof _appBooted !== 'undefined' && _appBooted) cumpleAbrir(id); else pend = id;
+  });
+})();
