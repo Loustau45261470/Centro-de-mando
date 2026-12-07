@@ -71,12 +71,42 @@ async function sembrar(page, o = {}) {
     S.accountHistory.sort((a, b) => a.date.localeCompare(b.date));
     renderFinanzasTab();
   }, { finValor: 1095000, ...o });
+  // 07/12: la cascada vive en la ventana «Variación del mes»; se abre como lo hace el usuario si hay renglón, si no por la función.
+  const abrir = page.locator('#nwcAbrir');
+  if (await abrir.isVisible()) await abrir.click(); else await page.evaluate(() => openCascadaOverlay());
+  await expect(page.locator('#ov-cascada')).toHaveClass(/show/);
 }
 const esc = page => page.evaluate(() => CMCascada.mesPorDefecto({ hoy: getActiveDate(), cuentas: S.accounts, invIds: S.accounts.filter(a => a.type === 'invest').map(a => a.id), nwHistory: S.nwHistory, accountHistory: S.accountHistory, transactions: S.transactions, cardCharges: S.cardCharges, cards: S.cards, moves: S.moves }));
 const pares = r => r.escalones.map(e => [e.id, e.v]);
 const caja = page => page.locator('#nwCascada');
 
 test.describe('J9 · Cascada del patrimonio', () => {
+  test('en la tarjeta Patrimonio queda un solo renglón discreto; la cascada se abre en su ventana y al cerrar vuelve a esconderse', async ({ cmPage: page, consoleErrors }) => {
+    await page.click('.nav-btn[data-tab="finanzas"]');
+    await sembrar(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#ov-cascada')).not.toHaveClass(/show/);
+    const tarjeta = page.locator('#tab-finanzas');
+    await expect(page.locator('.fin-overlay-src #nwCascada')).toHaveCount(1);   // ya no está debajo del gráfico: espera escondida
+    await expect(tarjeta.locator('.chart-wrap + #nwcAbrir')).toHaveCount(1);       // en su lugar, el renglón
+    const fila = tarjeta.locator('#nwcAbrir');
+    await expect(fila).toBeVisible();
+    await expect(fila).toContainText('Noviembre');
+    await expect(fila).toContainText('+ $95.000');
+    await expect(fila).toContainText('¿De dónde salió?');
+    expect((await fila.boundingBox()).height).toBeLessThan(48);             // un renglón, no un bloque
+    if (SHOTS) { await fila.evaluate(e => e.scrollIntoView({ block: 'end' })); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, `j9-fila-${page.viewportSize().width}.png`) }); }
+    await fila.click();
+    await expect(page.locator('#ov-cascada')).toHaveClass(/show/);
+    await expect(page.locator('#ov-cascada .cm-ov-title')).toHaveText('Variación del mes');
+    await expect(page.locator('#ov-cascada #nwcPlot svg rect.nwc-bar')).toHaveCount(6);
+    await expect(page.locator('#ov-cascada .nwc-mas')).not.toHaveAttribute('open', '');   // las notas arrancan plegadas
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#ov-cascada')).not.toHaveClass(/show/);
+    await expect(page.locator('.fin-overlay-src #nwCascada')).toHaveCount(1);   // volvió a su lugar escondido
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('caso base: la cascada cierra exacta (principio + escalones = fin, sin resto), con cada escalón en su monto', async ({ cmPage: page, consoleErrors }) => {
     await sembrar(page);
     const r = await esc(page);
@@ -90,7 +120,7 @@ test.describe('J9 · Cascada del patrimonio', () => {
     // en pantalla
     await expect(caja(page).locator('.nwc-t')).toContainText('Noviembre 2026');
     await expect(caja(page).locator('#nwcPlot svg rect.nwc-bar')).toHaveCount(6);
-    const etiquetas = await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join('|'));
+    const etiquetas = await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join(' '));
     for (const n of ['Principio', 'Ingresos', 'Gastos', 'Cuotas', 'Rendimiento']) expect(etiquetas).toContain(n);
     await expect(caja(page).locator('.nwc-bar.nwb-u')).toHaveCount(0);   // sin resto: no hay «Sin explicar»
     await expect(caja(page).locator('#nwcPlot svg')).toHaveAttribute('aria-label', /Principio de mes \$1\.000\.000.*Ingresos \+ \$200\.000.*Gastos − \$80\.000.*Cuotas − \$50\.000.*Rendimiento \+ \$25\.000.*Fin de mes \$1\.095\.000/);
@@ -120,9 +150,9 @@ test.describe('J9 · Cascada del patrimonio', () => {
     expect(pares(r)).toEqual([['ini', 1000000], ['ing', 200000], ['gas', -80000], ['cuo', -50000], ['rend', 25000], ['resto', 5000], ['fin', 1100000]]);
     await expect(caja(page).locator('#nwcPlot svg rect.nwc-bar')).toHaveCount(7);
     await expect(caja(page).locator('#nwcPlot svg rect.nwb-u')).toHaveCount(1);
-    expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join('|'))).toContain('Sin explicar');
-    await expect(caja(page).locator('.nwc-ins')).toContainText('Sin explicar: + $5.000');
-    await expect(caja(page).locator('.nwc-ins')).toContainText('Son ajustes de saldo');
+    expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join(' '))).toContain('Sin explicar');
+    await expect(caja(page).locator('.nwc-r', { hasText: 'Sin explicar' })).toContainText('+ $5.000');
+    await expect(caja(page).locator('.nwc-ins')).toContainText('son ajustes de saldo');
     await expect(caja(page).locator('#nwcPlot svg')).toHaveAttribute('aria-label', /Sin explicar \+ \$5\.000/);
     await foto(page, caja(page), 'j9-cascada-resto');
     expect(consoleErrors).toEqual([]);
@@ -156,8 +186,8 @@ test.describe('J9 · Cascada del patrimonio', () => {
     expect(r.rend).toBeNull();
     await expect(caja(page)).toContainText('Rendimiento no se muestra');
     await expect(caja(page)).toContainText('«Inversión» no tiene saldo registrado');
-    await expect(caja(page).locator('.nwc-ins')).toContainText('Incluye lo que hicieron tus inversiones, que este mes no se pudo medir');
-    expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join('|'))).not.toContain('Rendimiento');
+    await expect(caja(page).locator('.nwc-ins')).toContainText('incluye lo que hicieron tus inversiones, que este mes no se pudo medir');
+    expect(await page.evaluate(() => [...document.querySelectorAll('#nwcPlot svg .nwc-nom')].map(n => n.textContent).join(' '))).not.toContain('Rendimiento');
     expect(consoleErrors).toEqual([]);
   });
 

@@ -186,13 +186,13 @@
     const desc = res.escalones.map(e => e.label + ' ' + (e.k === 't' ? money(e.v) : signed(e.v))).join(', ');
     let s;
     if (!horiz) {
-      const left = 8, cw = (W - left) / N, bw = Math.min(64, cw * 0.56), top = 26, ch = 230, y = v => top + ch - (v - LO) / (HI - LO) * ch, H = top + ch + 64;
+      const left = 8, cw = (W - left) / N, bw = Math.min(52, cw * 0.48), top = 26, ch = 220, y = v => top + ch - (v - LO) / (HI - LO) * ch, H = top + ch + 64;
       s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(desc)}">`;
       for (let g = Math.ceil(LO / ej.paso) * ej.paso; g <= HI; g += ej.paso) s += `<line class="nwc-grid" x1="${left}" x2="${W}" y1="${y(g)}" y2="${y(g)}"/>`;
       bars.forEach((b, i) => {
         const cx = left + (i + 0.5) * cw, x = cx - bw / 2, yt = y(b.b), yb = y(b.a);
         if (i < N - 1) { const ny = y(b.end); s += `<line class="nwc-link" x1="${x + bw}" x2="${left + (i + 1.5) * cw - bw / 2}" y1="${ny}" y2="${ny}"/>`; }
-        s += `<rect class="nwc-bar nwb-${b.k}" style="animation-delay:${i * 110}ms" x="${x}" y="${yt}" width="${bw}" height="${Math.max(2, yb - yt)}" rx="3"/>`;
+        s += `<rect class="nwc-bar nwb-${b.k}" style="animation-delay:${i * 110}ms" x="${x}" y="${yt}" width="${bw}" height="${Math.max(2, yb - yt)}" rx="4"><title>${esc(b.label + ': ' + lbl(b))}</title></rect>`;
         if (b.k === 't') { const zy = top + ch - 6; s += `<path class="nwc-zig" d="M${x - 2} ${zy}l${bw / 4} -5l${bw / 4} 5l${bw / 4} -5l${bw / 4 + 4} 5"/>`; }
         s += `<text class="nwc-val nwc-v${b.k}" x="${cx}" y="${yt - 8}" text-anchor="middle">${esc(lbl(b))}</text>`;
         const w = b.label.split(' '), l1 = w.length > 2 ? w.slice(0, 2).join(' ') : w[0], l2 = w.length > 2 ? w.slice(2).join(' ') : w.slice(1).join(' ');
@@ -200,13 +200,13 @@
       });
       return { svg: s + `</svg>`, horiz };
     }
-    const lab = 104, der = 92, rh = 30, gap = 8, top = 4, x = v => lab + (v - LO) / (HI - LO) * (W - lab - der), H = top + N * (rh + gap);
+    const lab = 108, der = 96, rh = 20, gap = 14, top = 4, x = v => lab + (v - LO) / (HI - LO) * (W - lab - der), H = top + N * (rh + gap);
     s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(desc)}">`;
     bars.forEach((b, i) => {
       const yy = top + i * (rh + gap), x0 = x(b.a), x1 = x(b.b);
       if (i < N - 1) { const nx = x(b.end); s += `<line class="nwc-link" x1="${nx}" x2="${nx}" y1="${yy + rh}" y2="${yy + rh + gap}"/>`; }
       s += `<text class="nwc-nom" x="0" y="${yy + rh / 2 + 4}">${esc(b.label)}</text>`;
-      s += `<rect class="nwc-bar nwb-${b.k}" style="animation-delay:${i * 100}ms" x="${x0}" y="${yy}" width="${Math.max(2, x1 - x0)}" height="${rh}" rx="3"/>`;
+      s += `<rect class="nwc-bar nwb-${b.k}" style="animation-delay:${i * 100}ms" x="${x0}" y="${yy}" width="${Math.max(2, x1 - x0)}" height="${rh}" rx="4"><title>${esc(b.label + ': ' + lbl(b))}</title></rect>`;
       s += `<text class="nwc-val nwc-v${b.k}" x="${x1 + 6}" y="${yy + rh / 2 + 4}">${esc(lbl(b))}</text>`;
     });
     return { svg: s + `</svg>`, horiz };
@@ -233,10 +233,11 @@
     if (!el) return;
     const res = mesPorDefecto(datosDeS());
     _res = res;
+    const abrir = document.getElementById('nwcAbrir');
     if (!res.ok) {
       _animKey = null;
-      el.innerHTML = `<div class="nwc-t">Variación del mes</div><p class="nwc-sub">Del patrimonio de principio de mes al de fin de mes: lo que ahorraste vos y lo que hicieron tus inversiones.</p>
-        <p class="nwc-vacio" id="nwcVacio">No se puede armar todavía. ${esc(res.motivo)}</p>`;
+      if (abrir) abrir.hidden = true;
+      el.innerHTML = `<p class="nwc-vacio" id="nwcVacio">No se puede armar todavía. ${esc(res.motivo)}</p>`;
       return;
     }
     const key = JSON.stringify([res.mk, res.escalones.map(e => e.v)]);
@@ -245,10 +246,15 @@
     const kpi = `<div class="nwc-k"><div><span class="nwc-l">Fin de mes</span><b class="w">${esc(money(res.final))}</b></div>
       <div><span class="nwc-l">Variación</span><b class="${up ? '' : 'neg'}">${esc(signed(res.variacion))}</b></div>
       ${res.pct != null ? `<div><span class="nwc-l">En porcentaje</span><b class="${up ? '' : 'neg'}">${up ? '+' : '−'}${esc(pct1(Math.abs(res.pct)))} %</b></div>` : ''}</div>`;
-    const partes = [`Por lo que ahorraste vos (ingresos menos gastos y cuotas): <b>${esc(signed(res.ahorro))}</b>.`];
-    if (res.rend !== null) partes.push(`Por lo que hicieron tus inversiones: <b>${esc(signed(res.rend))}</b>.`);
+    const fila = (c, t, v) => `<div class="nwc-r"><i class="nwc-d nwc-d${c}" aria-hidden="true"></i><span>${t}</span><b class="mono">${esc(signed(v))}</b></div>`;
+    const filas = [fila('a', 'Lo que ahorraste vos', res.ahorro)];
+    if (res.rend !== null) filas.push(fila('i', 'Lo que hicieron tus inversiones', res.rend));
     const rendSinMedir = res.rend === null && res.faltan.some(f => f.id === 'rend' && /^la cuenta/.test(f.motivo));
-    if (Math.abs(res.resto) >= 0.5) partes.push(`Sin explicar: <b>${esc(signed(res.resto))}</b>. ${rendSinMedir ? 'Incluye lo que hicieron tus inversiones, que este mes no se pudo medir, y' : 'Son'} ajustes de saldo y movimientos que la app no registró; no se reparten entre los demás escalones.`);
+    let notaResto = '';
+    if (Math.abs(res.resto) >= 0.5) {
+      filas.push(fila('u', 'Sin explicar', res.resto));
+      notaResto = `<p class="nwc-rn">Sin explicar: ${rendSinMedir ? 'incluye lo que hicieron tus inversiones, que este mes no se pudo medir, y' : 'son'} ajustes de saldo y movimientos que la app no registró.</p>`;
+    }
     let split = '';
     if (res.variacion > 0 && res.ahorro >= 0 && (res.rend || 0) >= 0 && res.resto >= 0 && (res.ahorro + (res.rend || 0) + res.resto) > 0) {
       const t = res.ahorro + (res.rend || 0) + res.resto;
@@ -262,19 +268,32 @@
     const notas = [`<b>Cuotas</b>: las compras con tarjeta hechas en el período, por su total. El patrimonio baja el día que comprás, no cuota por cuota.`]
       .concat(res.faltan.map(f => `<b>${esc(f.label)}</b> no se muestra: ${esc(f.motivo)}`));
     if (res.hayUsd) notas.push('Esta cascada es solo en pesos: las cuentas en dólares no están en estas cifras, así que no coinciden con el total de arriba.');
-    el.innerHTML = `<div class="nwc-t">Variación del mes <small>${esc(res.mesLabel)}</small></div>
-      <p class="nwc-sub">Del patrimonio de principio de mes al de fin de mes: lo que ahorraste vos y lo que hicieron tus inversiones. Entre el registro del ${esc(ddmm(res.ini.date))} y el del ${esc(ddmm(res.fin.date))}.</p>
+    el.innerHTML = `<div class="nwc-t">${esc(res.mesLabel)} <small>del ${esc(ddmm(res.ini.date))} al ${esc(ddmm(res.fin.date))}</small></div>
       ${kpi}
       <div id="nwcPlot" class="nwc-plot" aria-label="Cascada de la variación del patrimonio"></div>
       <p class="nwc-eje" id="nwcEje"></p>
-      <div class="nwc-ins">${partes.join(' ')}${split}</div>
-      <ul class="nwc-notas">${notas.map(n => `<li>${n}</li>`).join('')}</ul>`;
+      <div class="nwc-ins">${filas.join('')}${split}${notaResto}</div>
+      <details class="nwc-mas"><summary>Cómo se calcula</summary><ul class="nwc-notas">${notas.map(n => `<li>${n}</li>`).join('')}</ul></details>`;
+    if (abrir) {
+      abrir.hidden = false;
+      abrir.innerHTML = `<span class="nwc-abrir-l">${esc(res.mesLabel.split(' ')[0])}</span><b class="mono${up ? '' : ' neg'}">${esc(signed(res.variacion))}</b><span class="nwc-abrir-cta">¿De dónde salió? ›</span>`;
+      abrir.setAttribute('aria-label', 'Variación del patrimonio en ' + res.mesLabel + ': ' + signed(res.variacion) + '. Ver de dónde salió');
+    }
     dibujar();
     if (!_ro && typeof ResizeObserver === 'function') {
       _ro = new ResizeObserver(() => { cancelAnimationFrame(_rafId); _rafId = requestAnimationFrame(dibujar); });
       _ro.observe(el);
     }
   }
+
+  // La cascada vive en una ventana (patrón CMOverlay.relocate): se abre desde el renglón #nwcAbrir de la tarjeta Patrimonio.
+  let _abrirOv = null;
+  root.openCascadaOverlay = function () {
+    if (!root.CMOverlay) return;
+    if (!_abrirOv) _abrirOv = CMOverlay.relocate({ id: 'ov-cascada', accent: '#22C55E', eyebrow: 'FINANZAS · PATRIMONIO', title: 'Variación del mes', sourceId: 'nwCascada' });
+    _abrirOv();
+    requestAnimationFrame(dibujar);
+  };
 
   root.CMCascada = { calcular, mesPorDefecto, render };
 })(typeof window !== 'undefined' ? window : globalThis);
