@@ -9029,3 +9029,26 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .nwc-notas li { margin: 3px 0; overflow-wrap: anywhere; }
 .nwc-notas b { color: var(--tp); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .nwc-anim .nwc-bar, .nwc-anim.nwc-h .nwc-bar { animation: none; } }
+
+/* K1 · «Los de siempre»: fichas y sugerencias que autocompletan el formulario de Registrar movimiento (finanzas.js k1Render) */
+.txn-k1 { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.txn-k1[hidden], .txn-k1-sug[hidden] { display: none; }
+.txn-k1-t { flex: 0 0 100%; font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ts); }
+.txn-k1-chip { min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; text-align: left; cursor: pointer; border-radius: 8px; color: var(--tp); background: color-mix(in srgb, var(--c-finanzas) 7%, transparent); border: 1px solid color-mix(in srgb, var(--c-finanzas) 55%, transparent); font: inherit; }
+.txn-k1-chip:hover { background: color-mix(in srgb, var(--c-finanzas) 16%, transparent); }
+.txn-k1-chip:focus-visible, .txn-k1-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.txn-k1-n { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.txn-k1-n i { font-style: normal; flex: 0 0 auto; }
+.txn-k1-n b { font-weight: 600; font-size: var(--fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.txn-k1-chip small { font: 500 11px var(--mono); color: var(--ts); }
+.txn-k1-sug { margin-top: 4px; border-radius: 8px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--c-finanzas) 55%, transparent); background: color-mix(in srgb, var(--c-finanzas) 7%, var(--bg, #0b1220)); }
+.txn-k1-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 44px; cursor: pointer; }
+.txn-k1-row.on, .txn-k1-row:hover { background: color-mix(in srgb, var(--c-finanzas) 18%, transparent); }
+.txn-k1-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.txn-k1-tx b { font-weight: 600; font-size: var(--fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txn-k1-tx small { font-size: 11.5px; color: var(--ts); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txn-k1-m { flex: 0 0 auto; font: 500 12px var(--mono); color: var(--ts); }
+/* barrido de luz campo por campo al autocompletar */
+.field.k1-fill .inp { background-image: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--c-finanzas) 40%, transparent) 50%, transparent 65%); background-size: 280% 100%; background-repeat: no-repeat; animation: k1-sweep .7s ease-out var(--d, 0s) backwards; }
+@keyframes k1-sweep { from { background-position: 130% 0; border-color: var(--c-finanzas); } to { background-position: -30% 0; } }
+@media (prefers-reduced-motion: reduce) { .field.k1-fill .inp { animation: none; } }

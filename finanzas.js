@@ -1585,11 +1585,131 @@ function initTxnForm() {
   if (typeof repUiReset === 'function') repUiReset('txnRep');   // "Repartir en meses" arranca destildado
   setTxnDiscount(0);   // el formulario siempre arranca en "Sin descuento"
   onTxnPaymentChange();
+  k1Render();
 }
 
 function onTxnTypeChange() {
   fillTxnPaymentSelect(document.getElementById('txnAccount').value);
   onTxnPaymentChange();
+  k1Render();
+}
+
+// ── K1 · «Los de siempre»: fichas y sugerencias que AUTOCOMPLETAN el formulario (nunca guardan solas) ──
+// Salen del historial (gastos/ingresos en pesos y compras con tarjeta). Al elegir una se copian descripción, categoría (id), medio de
+// pago (id de cuenta o card:<id>) y monto del último movimiento del grupo; todo lo demás queda en su valor por defecto. Solo en alta.
+const _K1_DIAS = 60, _K1_FICHAS = 6, _K1_SUG = 4;
+let _k1Fichas = [], _k1SugList = [], _k1SugIdx = -1, _k1Timer = null;
+const _k1Norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Grupos del tipo pedido (descripción normalizada + categoría): { name, cat, pay, amount, n, last }, sin límite de fecha si dias es 0.
+function _k1Grupos(type, dias) {
+  let desde = '';
+  if (dias) { const d = new Date(getActiveDate() + 'T12:00:00'); d.setDate(d.getDate() - dias); desde = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  const rows = [];
+  (S.transactions || []).forEach(t => {
+    if (!t || t.type !== type || t.cardChargeId || t.refundOf || t.repartoId || t.pending || (t.currency && t.currency !== 'ARS')) return;
+    rows.push({ name: t.name, cat: t.category || '', pay: t.accountId || '', amount: t.discountPct > 0 && t.amountOriginal > 0 ? t.amountOriginal : t.amount, date: t.date });
+  });
+  if (type === 'expense') (S.cardCharges || []).forEach(c => {
+    if (!c || c.ajuste || c.cover || c.mode === 'advance' || !c.cardId) return;
+    rows.push({ name: c.name, cat: c.category || '', pay: _TXN_CARD_PREFIX + c.cardId, amount: c.discountPct > 0 && c.amountOriginal > 0 ? c.amountOriginal : c.amount, date: c.date });
+  });
+  const map = new Map();
+  rows.forEach(r => {
+    const nm = String(r.name || '').trim();
+    if (!nm || !(r.amount > 0) || !r.date || (desde && r.date < desde)) return;
+    const k = _k1Norm(nm) + '|' + r.cat, g = map.get(k);
+    if (!g) map.set(k, { name: nm, cat: r.cat, pay: r.pay, amount: r.amount, n: 1, last: r.date });
+    else { g.n++; if (r.date > g.last) { g.last = r.date; g.name = nm; g.pay = r.pay; g.amount = r.amount; } }
+  });
+  return [...map.values()].sort((a, b) => b.n - a.n || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
+}
+function _k1CatIcon(id) { const c = id && _liveCatMap()[id]; return c ? c.icon : '💸'; }
+function _k1CatLabel(id) { const c = id && _liveCatMap()[id]; return c ? c.label : ''; }
+function _k1PayLabel(pay) {
+  if (!pay) return '';
+  if (pay.startsWith(_TXN_CARD_PREFIX)) { const c = (S.cards || []).find(x => x.id === pay.slice(_TXN_CARD_PREFIX.length)); return c ? c.name : ''; }
+  const a = (S.accounts || []).find(x => x.id === pay);
+  return a ? a.name : '';
+}
+function k1Render() {
+  const box = document.getElementById('txnK1'); if (!box) return;
+  _k1Fichas = _txnEditChargeId ? [] : _k1Grupos(document.getElementById('txnType').value, _K1_DIAS).filter(g => g.n >= 2).slice(0, _K1_FICHAS);
+  box.hidden = !_k1Fichas.length;
+  box.innerHTML = _k1Fichas.length ? '<div class="txn-k1-t">Los de siempre</div>' + _k1Fichas.map((g, i) =>
+    `<button type="button" class="txn-k1-chip" onclick="k1Apply(_k1Fichas[${i}])" title="${escHtml(g.name)}"><span class="txn-k1-n"><i aria-hidden="true">${escHtml(_k1CatIcon(g.cat))}</i><b>${escHtml(g.name)}</b></span><small>${escHtml(fmtMoney(g.amount, 'ARS'))}</small></button>`).join('') : '';
+  k1SugHide();
+}
+function k1SugHide() {
+  _k1SugList = []; _k1SugIdx = -1;
+  const el = document.getElementById('txnK1Sug'); if (el) { el.hidden = true; el.innerHTML = ''; }
+  const inp = document.getElementById('txnName'); if (inp) { inp.removeAttribute('aria-activedescendant'); inp.setAttribute('aria-expanded', 'false'); }
+}
+function k1Suggest() {
+  clearTimeout(_k1Timer);   // un desenfoque anterior (ej. tras autocompletar) no debe esconder la lista nueva
+  const el = document.getElementById('txnK1Sug'); if (!el) return;
+  const q = _k1Norm(document.getElementById('txnName').value);
+  if (_txnEditChargeId || q.length < 2) return k1SugHide();
+  const all = _k1Grupos(document.getElementById('txnType').value, 0).filter(g => _k1Norm(g.name).includes(q));
+  const pos = g => _k1Norm(g.name).startsWith(q) ? 0 : 1;
+  _k1SugList = all.sort((a, b) => pos(a) - pos(b)).slice(0, _K1_SUG);   // sort estable: dentro de cada grupo queda por frecuencia
+  _k1SugIdx = _k1SugList.length ? 0 : -1;
+  _k1SugPaint();
+}
+function _k1SugPaint() {
+  const el = document.getElementById('txnK1Sug');
+  el.hidden = !_k1SugList.length;
+  el.innerHTML = _k1SugList.map((g, i) => {
+    const meta = [_k1CatLabel(g.cat), _k1PayLabel(g.pay)].filter(Boolean).join(' · ');
+    return `<div class="txn-k1-row${i === _k1SugIdx ? ' on' : ''}" role="option" id="txnK1Opt${i}" aria-selected="${i === _k1SugIdx}" onclick="k1Apply(_k1SugList[${i}])"><span class="txn-k1-ic" aria-hidden="true">${escHtml(_k1CatIcon(g.cat))}</span><span class="txn-k1-tx"><b>${escHtml(g.name)}</b>${meta ? `<small>${escHtml(meta)}</small>` : ''}</span><span class="txn-k1-m">${escHtml(fmtMoney(g.amount, 'ARS'))}</span></div>`;
+  }).join('');
+  const inp = document.getElementById('txnName');
+  inp.setAttribute('aria-expanded', _k1SugList.length ? 'true' : 'false');
+  if (_k1SugIdx >= 0) inp.setAttribute('aria-activedescendant', 'txnK1Opt' + _k1SugIdx); else inp.removeAttribute('aria-activedescendant');
+}
+function k1Key(e) {
+  if (!_k1SugList.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    _k1SugIdx = (_k1SugIdx + (e.key === 'ArrowDown' ? 1 : -1) + _k1SugList.length) % _k1SugList.length;
+    _k1SugPaint();
+  } else if (e.key === 'Enter') { e.preventDefault(); k1Apply(_k1SugList[_k1SugIdx]); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); k1SugHide(); }
+}
+function k1SugBlur() { clearTimeout(_k1Timer); _k1Timer = setTimeout(k1SugHide, 200); }
+// Autocompleta (no guarda): descripción, categoría, medio de pago y monto. Fecha = hoy; cuotas, descuento y el resto, por defecto.
+// Categoría y medio de pago se buscan por id entre las opciones: si ya no existen, ese campo queda como estaba.
+function k1Apply(g) {
+  if (!g || _txnEditChargeId) return;
+  clearTimeout(_k1Timer);
+  const el = (id) => document.getElementById(id);
+  el('txnCurrency').value = 'ARS';
+  el('ccChDate').value = getActiveDate();
+  el('ccChMode').value = 'now1'; el('ccChInst').value = '3'; el('ccChMonths').value = '3';
+  el('ccChFrom').value = 'cur'; el('ccChFromMes').value = ''; onCcFromChange(true);
+  el('ccChZ').checked = false;
+  _coverReset();
+  if (typeof repUiReset === 'function') repUiReset('txnRep');
+  setTxnDiscount(0);
+  el('txnName').value = g.name;
+  const cat = el('txnCategory'), pay = el('txnAccount');
+  if (g.cat && [...cat.options].some(o => o.value === g.cat)) cat.value = g.cat;
+  if (g.pay && [...pay.options].some(o => o.value === g.pay)) pay.value = g.pay;
+  el('txnAmount').value = String(g.amount);
+  onTxnPaymentChange();
+  onTxnAmountInput();
+  k1SugHide();
+  _k1Sweep();
+  el('txnAmount').focus(); el('txnAmount').select();
+}
+// Barrido de luz breve, campo por campo (solo CSS; con prefers-reduced-motion no anima).
+let _k1SweepTimer = null;
+function _k1Sweep() {
+  const rows = ['txnName', 'txnCategoryRow', 'txnAccount', 'txnAmount'].map(id => { const e = document.getElementById(id); return e && (e.classList.contains('field') ? e : e.closest('.field')); }).filter(Boolean);
+  rows.forEach(r => r.classList.remove('k1-fill'));
+  void document.getElementById('modal-add-txn').offsetWidth;
+  rows.forEach((r, i) => { r.style.setProperty('--d', (i * 0.12) + 's'); r.classList.add('k1-fill'); });
+  clearTimeout(_k1SweepTimer);
+  _k1SweepTimer = setTimeout(() => rows.forEach(r => r.classList.remove('k1-fill')), 1400);
 }
 
 function onTxnPaymentChange() {
@@ -2319,6 +2439,7 @@ function _setTxnEditMode(id) {
   const cur = [...g('ccChFrom').options].find(o => o.value === 'cur');
   if (cur) cur.textContent = id ? 'El mes de la compra' : 'Este mes';
   if (!id) _ccLockOff();
+  k1Render();   // en edición no hay fichas ni sugerencias
 }
 function _watchTxnModalClose() {
   if (_txnEditObserver) return;
