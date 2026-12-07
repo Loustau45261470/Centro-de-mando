@@ -451,8 +451,9 @@ test.describe('Patrimonio v2', () => {
     await preparar(page, { ancho: 390 });
     const sinScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     expect(await sinScroll()).toBe(true);
-    const c = await page.evaluate(() => { const el = document.getElementById('nwTotal').closest('.card'); return el.scrollWidth <= el.clientWidth + 1; });
-    expect(c).toBe(true);
+    // la tarjeta entra con la cascada (.cx-in, hasta ~1 s con el escalonado) y mientras anima su scrollWidth incluye el
+    // desplazamiento del efecto (medido: 363 vs 356): se espera al valor final, no a un instante.
+    await expect.poll(() => page.evaluate(() => { const el = document.getElementById('nwTotal').closest('.card'); return el.scrollWidth <= el.clientWidth + 1; })).toBe(true);
     await page.selectOption('#nwSeriesSel', 't:bank');
     expect((await serie(page)).label).toBe('Cuentas');
     // el total queda arriba, la dona debajo y nada se corta
