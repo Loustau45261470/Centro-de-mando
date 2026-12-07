@@ -588,7 +588,9 @@ for (const [monto, texto] of [[123456789, '9 dígitos'], [100000, 'monto normal'
       return {
         doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         body: document.body.scrollWidth - document.body.clientWidth,
-        bb: bb.scrollWidth - bb.clientWidth,
+        // cajas reales, no bb.scrollWidth: el marco decorativo ::before/::after (-4px) de .btn-ghost en pantallas con mouse suma 3-4 px (ver test 9)
+        bb: Math.max(0, ...[...bb.querySelectorAll('*')].map((n) => { const q = n.getBoundingClientRect(); return q.width ? q.right : 0; })) - bb.getBoundingClientRect().right,
+        scroller: (() => { const s = bb.closest('.cm-ov-body'); return s ? s.scrollWidth - s.clientWidth : 0; })(),
         ov: ov ? ov.scrollWidth - ov.clientWidth : 0,
         numInterno: num.scrollWidth - num.clientWidth,
         totalsInterno: box.scrollWidth - box.clientWidth,
@@ -599,7 +601,7 @@ for (const [monto, texto] of [[123456789, '9 dígitos'], [100000, 'monto normal'
     });
     expect(m.texto).toBe(esperado);          // el total completo, sin '…'
     expect(m.texto).not.toContain('…');
-    for (const k of ['doc', 'body', 'bb', 'ov', 'numInterno', 'totalsInterno']) expect(m[k], k).toBeLessThanOrEqual(1);
+    for (const k of ['doc', 'body', 'bb', 'scroller', 'ov', 'numInterno', 'totalsInterno']) expect(m[k], k).toBeLessThanOrEqual(1);
     for (const v of m.subs) expect(v).toBeLessThanOrEqual(1);
     expect(m.dentro).toBe(true);
   });
