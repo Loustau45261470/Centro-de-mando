@@ -327,7 +327,7 @@ function _qobjHabitSelectHTML(idPrefix, section, link) {
   const curId = (link && link.type === 'habit') ? link.habitId : '';
   return `<select class="inp" id="${idPrefix}-habit" data-section="${sec}" style="width:100%">
     <option value="">Elegí un hábito</option>
-    ${habits.map(h => `<option value="${h.id}" ${h.id===curId?'selected':''}>${h.emoji||'📌'} ${h.name}</option>`).join('')}
+    ${habits.map(h => `<option value="${h.id}" ${h.id===curId?'selected':''}>${h.emoji||'📌'} ${escHtml(h.name)}</option>`).join('')}
   </select>
   <div class="qobj-link-row" style="margin-top:8px"><span>Meta</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días (opcional)</span></div>`;
 }
@@ -751,7 +751,7 @@ function renderQObjForTab(tabName) {
 
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
-          <div class="mg-body"><span class="mg-text">${g.text}</span>${qobjLinkHTML(monthKey, g.link, g.text)}</div>
+          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text)}</div>
           <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
           <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}',${i})">✕</button>
           <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}',${i})" aria-label="Marcar meta mensual">
