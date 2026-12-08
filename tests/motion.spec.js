@@ -97,14 +97,14 @@ test.describe('motion · con movimiento', () => {
     expect(por['0'].arranca, 'de 0 a 0 no anima').toBe(false);
 
     // KPIs de una sección: lo que queda en pantalla es el texto del render, y un re-render sin cambios no anima
-    await irA(cmPage, 'vida');
+    await irA(cmPage, 'salud');
     await cmPage.waitForTimeout(2200);
-    const antes = await cmPage.locator('#kpi-vida .k-val').allTextContents();
+    const antes = await cmPage.locator('#kpi-salud .k-val').allTextContents();
     expect(antes.length).toBeGreaterThan(0);
-    await cmPage.evaluate(() => JARVIS_INTEL.renderCard('vida'));
-    const despues = await cmPage.locator('#kpi-vida .k-val').allTextContents();
+    await cmPage.evaluate(() => JARVIS_INTEL.renderCard('salud'));
+    const despues = await cmPage.locator('#kpi-salud .k-val').allTextContents();
     expect(despues).toEqual(antes);
-    expect(await cmPage.evaluate(`${FINITAS('#kpi-vida', '.k-val, .k-spark, .k-bar i')}.length`), 'sin animación si el valor no cambió').toBe(0);
+    expect(await cmPage.evaluate(`${FINITAS('#kpi-salud', '.k-val, .k-spark, .k-bar i')}.length`), 'sin animación si el valor no cambió').toBe(0);
     expect(consoleErrors).toEqual([]);
   });
 

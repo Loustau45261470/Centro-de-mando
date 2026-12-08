@@ -47,8 +47,8 @@ test.describe('brújula del año', () => {
       const c = document.getElementById('brujula-anual');
       return { antes: c.previousElementSibling.className, despues: c.nextElementSibling.id };
     });
-    expect(orden.antes).toContain('affirmation-strip');
-    expect(orden.despues).toBe('kpi-vida');
+    expect(orden.antes).toContain('tab-header');   // sin frase de identidad (sacadas a pedido del usuario)
+    expect(orden.despues).toBe('tend-vida');          // sin tira de KPIs en Vida (sacada a pedido del usuario)
     await expect(card(cmPage).locator('.brj-ttl')).toHaveText(/◎ Brújula 2026\s*4 metas/);
     await expect(card(cmPage).locator('.brj-yrhead b')).toHaveText('94%');       // 342 / 365 = 93,7 %
     await expect(card(cmPage).locator('.brj-yrhead span')).toHaveText('del año · día 342 de 365');

@@ -69,10 +69,10 @@ test.describe('descifrar · con movimiento', () => {
     await cmPage.evaluate(() => JARVIS_INTEL.renderCard('finanzas'));
     await cmPage.waitForTimeout(500);
     expect(await cmPage.locator('#kpi-finanzas .k-val').allTextContents()).toEqual(kf);
-    await cmPage.click('.nav-btn[data-tab="vida"]');
+    await cmPage.click('.nav-btn[data-tab="salud"]');
     await cmPage.waitForTimeout(2300);
-    const kv = await cmPage.locator('#kpi-vida .k-val').allTextContents();
-    const esperadoVida = await cmPage.evaluate(() => Array.from(document.querySelectorAll('#kpi-vida .k-val'), (e) => e.textContent));
+    const kv = await cmPage.locator('#kpi-salud .k-val').allTextContents();
+    const esperadoVida = await cmPage.evaluate(() => Array.from(document.querySelectorAll('#kpi-salud .k-val'), (e) => e.textContent));
     expect(kv).toEqual(esperadoVida);
     for (const t of kv) expect(t).toMatch(/^[\d🔥%/.,+\-h—\s]+$/u);   // ningún carácter aleatorio ajeno
     // resumen de movimientos (Ingresos / Gastos / Balance del mes)
