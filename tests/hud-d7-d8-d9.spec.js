@@ -162,8 +162,8 @@ test.describe('D9 · medidor de presupuesto', () => {
     await cmPage.waitForTimeout(1500);
     await cmPage.evaluate(() => { window._budgetMonthTotal = () => 100000; window._spentMonth = () => 60000; });
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
-    // la sección se pinta al entrar: el medidor y las barras animan
-    expect(await dibujando()).toBeGreaterThan(0);
+    // la sección se pinta al entrar (en el cuadro siguiente al clic, no en el mismo instante): el medidor y las barras animan
+    await expect.poll(dibujando, { intervals: [30] }).toBeGreaterThan(0);
     // re-render a mitad de la entrada (<700 ms): retoma donde iba (animation-delay negativo), no reinicia desde cero
     await cmPage.waitForTimeout(250);
     const r = await cmPage.evaluate(() => {
