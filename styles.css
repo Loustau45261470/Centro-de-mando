@@ -9197,6 +9197,38 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .brj .hito { display:inline-flex; align-items:center; gap:5px; }
 .brj .hito::before { content:""; width:7px; height:7px; transform:rotate(45deg); border:1.5px solid var(--warn); flex:none; }
 @media (prefers-reduced-motion:no-preference) { .brj-bar > q { animation:brj-lat 2.4s ease-in-out infinite; } @keyframes brj-lat { 50% { box-shadow:0 0 12px 2px #fff; } } }
+/* ── Mapa del año (planificacion-overlay.js · _plovMapaHTML, pestaña «Año»): card y medidas de la maqueta #m3 (.ap.h + .map). Reusa .brj (card HUD y grises). ── */
+#ov-planner .plov-tabs { grid-template-columns: repeat(3, 1fr); }
+#ov-planner .plov-tab { min-width: 0; padding: 10px 6px; }
+#ov-planner .plov-tab-ink { width: calc((100% - 16px) / 3); }
+#ov-planner .plov-tabs[data-on="semana"] .plov-tab-ink { left: calc(8px + (100% - 16px) / 3); }
+#ov-planner .plov-tabs[data-on="anio"] .plov-tab-ink { left: calc(12px + 2 * (100% - 16px) / 3); }
+#ov-planner .plov-pane { min-width: 0; }
+.mpa { --c2:#38BDF8; }
+.mpa-scroll { overflow-x:auto; }
+.mpa-map { display:grid; grid-template-columns:150px repeat(4,minmax(118px,1fr)); min-width:640px; border:1px solid rgba(100,155,220,.18); border-radius:8px; overflow:hidden; overflow:clip; }
+.mpa-map > div { padding:8px 9px; border-top:1px solid rgba(255,255,255,.06); border-left:1px solid rgba(255,255,255,.06); font-size:12px; }
+.mpa-map .mpa-hd { font:600 10px var(--ma-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--brj-tt); border-top:0; background:rgba(255,255,255,.02); }
+.mpa-map .mpa-hd.mpa-now { color:var(--c2); background:color-mix(in srgb,var(--c2) 12%,transparent); }
+.mpa-map .mpa-rw { border-left:0; font-weight:600; display:flex; gap:8px; align-items:flex-start; overflow-wrap:anywhere; }
+.mpa-map .mpa-rw s { width:3px; align-self:stretch; border-radius:2px; background:var(--a); flex:none; text-decoration:none; }
+.mpa-map .mpa-rw small { display:block; font:500 10.5px var(--ma-mono); color:var(--brj-ts); font-weight:500; }
+.mpa-map .mpa-now { background:color-mix(in srgb,var(--c2) 6%,transparent); }
+/* La columna «Meta» se queda fija mientras la tabla se desliza de costado (a 390). Fondo sólido para que no se transparente lo que pasa por debajo. */
+.mpa-map > .mpa-rw, .mpa-map > .mpa-hd:first-child { position:sticky; left:0; z-index:1; background-color:var(--bg2); }
+.mpa-map > .mpa-hd:first-child { background-image:linear-gradient(rgba(255,255,255,.02),rgba(255,255,255,.02)); }
+.mpa-cell { display:flex; flex-direction:column; gap:4px; }
+.mpa-cell span { display:flex; gap:5px; align-items:center; font-size:11.5px; color:var(--brj-ts); overflow-wrap:anywhere; }
+.mpa-cell span::before { box-sizing:content-box; content:""; width:8px; height:8px; border-radius:50%; flex:none; background:rgba(255,255,255,.15); }
+.mpa-cell .y::before { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+.mpa-cell .w::before { background:conic-gradient(var(--brj-hud) 0 60%,rgba(255,255,255,.15) 0); }
+.mpa-cell .n::before { background:none; border:1.5px solid #FF5A74; }
+.mpa-cell .y { color:var(--tp); }
+.mpa-cell .h { color:#FFD69A; }
+.mpa-cell .h::before { border-radius:1px; transform:rotate(45deg); background:none; border:1.5px solid var(--warn); width:7px; height:7px; }
+.mpa-cell .vac { color:var(--brj-tt); }
+.mpa-cell .vac::before { display:none; }
+.mpa-leg { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font:500 11px var(--ma-mono); color:var(--brj-ts); }
 /* versión B: anillos */
 .brj-rings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .brj-ring { display:flex; gap:10px; align-items:center; }

@@ -657,7 +657,7 @@ function renderQObjForTab(tabName) {
   const wrap = document.getElementById('qobj-wrap-' + tabName);
   if (!wrap) return;
   qobjAutoCerrar();
-  if (tabName === 'vida') { renderBrujulaAnual(); renderCierreAnual(); }
+  if (tabName === 'vida') { renderBrujulaAnual(); renderCierreAnual(); if (typeof plovAnioRefrescar === 'function') plovAnioRefrescar(); }
 
   const qo = S.quarterlyObjectives;
   const period = qo.periods.find(p => p.id === qo.activePeriod) || qo.periods[0];
@@ -1199,6 +1199,55 @@ function renderBrujulaAnual() {
 function brujulaIrA(area) {
   if (area === 'vida') { const w = document.getElementById('qobj-wrap-vida'); if (w) w.scrollIntoView({ block: 'start' }); return; }
   const btn = document.querySelector(`.nav-btn[data-tab="${area}"]`); if (btn) switchTab(area, btn);
+}
+// ════════════════════════════════════════════════════════
+// MAPA DEL AÑO (M3 de la maqueta de metas anuales): pestaña «Año» de Planificación (planificacion-overlay.js lo dibuja)
+// ════════════════════════════════════════════════════════
+// Solo lectura. Una fila por meta del año y una columna por trimestre. En cada casilla: los trimestrales que aportan a la meta (annualId) con su
+// estado — y = logrado, w = en curso (trimestre actual), n = no logrado (trimestre ya cerrado), '' = planeado (trimestre futuro) — y los hitos con fecha (h).
+// Si el trimestre no tiene trimestrales pero la meta se mide contando, se muestra lo sumado en ese trimestre (la misma medición que el desglose «T1 2 · T2 2»).
+// Sin nada de nada en un trimestre ya empezado: «Sin plan». Un trimestre futuro sin nada queda vacío.
+// → { year, qActual (0 si no es el año en curso), estado ('en curso'|'cerrado'|'próximo'), metas:[{ id, text, area, color, valor, cols:[{ q, items:[{ k, t }] }] }] }
+function _annMapaNum(p) {   // «33 / 50», «$0,9 M / 1,4», «38 / 50 h»: lo que lleva un trimestral que se mide contando
+  const r = p && p.ritmo;
+  if (!r || !(r.t > 0)) return '';
+  if (r.money) return r.t >= 1e6 ? `$${_annNum(r.v / 1e6)} M / ${_annNum(r.t / 1e6)}` : `${_annMoneyCorto(r.v)} / ${_annMoneyCorto(r.t)}`;
+  return `${_annNum(r.v)} / ${_annNum(r.t)}${r.u === 'h' ? ' h' : ''}`;
+}
+function _annMapaSumado(link, text, periodId) {   // lo sumado por la meta en un trimestre, con su unidad («2 aprobadas», «52 sesiones», «$1,3 M»); '' si es 0 o no se cuenta
+  const p = qobjLinkProgress(periodId, link, text), c = p && (p.cnt || p.ritmo);
+  if (!c || !(c.v > 0)) return '';
+  if (p.ritmo && p.ritmo.money) return c.v >= 1e5 ? `$${_annNum(c.v / 1e6)} M` : _annMoneyCorto(c.v);
+  if (link.type === 'law' && link.modo === 'aprobadas') return `${_annNum(c.v)} ${c.v === 1 ? 'aprobada' : 'aprobadas'}`;
+  return `${_annNum(c.v)} ${c.u === 'h' ? 'h' : c.v === 1 ? c.u : c.up}`;
+}
+function annualMapData(year) {
+  year = String(year || getActiveDate().slice(0, 4));
+  const hoy = getActiveDate(), yh = hoy.slice(0, 4);
+  const qActual = year === yh ? Math.floor((+hoy.slice(5, 7) - 1) / 3) + 1 : 0;
+  const tiempo = q => year < yh ? 'pasado' : year > yh ? 'futuro' : q < qActual ? 'pasado' : q === qActual ? 'actual' : 'futuro';
+  const pers = (S.quarterlyObjectives && S.quarterlyObjectives.periods) || [];
+  const metas = getAnnualGoals(year).filter(g => g && g.text).map(g => {
+    const a = annualGoalProgress(year, g);
+    const valor = a.p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total}` : (g.done ? 'Lograda' : 'A mano');
+    const hitos = (Array.isArray(g.milestones) ? g.milestones : []).filter(m => m && /^\d{4}-\d{2}-\d{2}$/.test(m.date || '')).sort((x, y) => x.date.localeCompare(y.date));
+    const cols = [1, 2, 3, 4].map(q => {
+      const pid = `t${q}-${year}`, tq = tiempo(q), rg = _periodDateRange(pid);
+      const per = pers.find(x => x && x.id === pid);
+      const items = [];
+      ((per && per.objectives) || []).filter(o => o && o.annualId === g.id).forEach(o => {
+        const p = o.link ? qobjLinkProgress(pid, o.link, o.text) : null, r = p && p.ritmo;
+        const logrado = !!o.done || !!(r && r.t > 0 && r.v >= r.t) || !!(p && o.link.type === 'law' && !r && p.pct >= 100);
+        items.push({ k: logrado ? 'y' : tq === 'pasado' ? 'n' : tq === 'actual' ? 'w' : '', t: _annMapaNum(p) || o.text || 'Objetivo' });
+      });
+      if (!items.length && tq !== 'futuro' && g.link) { const s = _annMapaSumado(g.link, g.text, pid); if (s) items.push({ k: 'y', t: s }); }
+      const hq = hitos.filter(m => m.date >= rg[0] && m.date <= rg[1]).map(m => ({ k: 'h', t: `${m.text || 'Hito'} · ${_annFmtFecha(m.date)}` }));
+      if (!items.length && !hq.length && tq !== 'futuro') items.push({ k: '', t: 'Sin plan' });
+      return { q, items: items.concat(hq) };
+    });
+    return { id: g.id, text: g.text, area: QANN_COLOR[g.area] ? g.area : 'vida', color: QANN_COLOR[g.area] || QANN_COLOR.vida, valor, cols };
+  });
+  return { year, qActual, estado: year < yh ? 'cerrado' : year > yh ? 'próximo' : 'en curso', metas };
 }
 // ════════════════════════════════════════════════════════
 // CIERRE DEL AÑO Y ARRANQUE DEL SIGUIENTE (M4 de la maqueta de metas anuales)

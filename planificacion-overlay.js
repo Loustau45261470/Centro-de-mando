@@ -1,16 +1,19 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
-// PLANIFICACIÓN — overlay inmersivo con pestañas Día / Semana (estilo Google).
+// PLANIFICACIÓN — overlay inmersivo con pestañas Día / Semana / Año (estilo Google).
 // Reutiliza buildDayCalendar()/buildWeekCalendar() (app.js) para el calendario
 // por horas y por semana, pintado por área. La pestaña Día aloja también las
 // metas de hoy y de mañana (#metas-hoy-card, #tomorrow-card) — ya no hay una
-// pestaña "Mañana" separada; el resto de los días vive en la pestaña Semana.
+// pestaña "Mañana" separada; el resto de los días vive en la pestaña Semana. La pestaña Año es el mapa de las metas del año por
+// trimestre (solo lectura: datos de annualMapData en objetivos.js).
 // ════════════════════════════════════════════════════════════════════════
 
 let _plovTab = 'dia';
 // Semana mostrada en la pestaña "Semana": ancla en memoria (no persiste — al
 // reabrir el overlay siempre vuelve a la semana actual). null = semana de hoy.
 let _plovWeekAnchor = null;
+// Año mostrado en la pestaña "Año" (en memoria, igual que la semana): null = año de hoy.
+let _plovYear = null;
 
 function plannerOverlayOpen() {
   if (typeof CMOverlay === 'undefined') return;
@@ -21,6 +24,7 @@ function plannerOverlayOpen() {
       <div class="plov-tabs">
         <button class="plov-tab" data-d="dia" onclick="plannerOverlayTab('dia')">Día</button>
         <button class="plov-tab" data-d="semana" onclick="plannerOverlayTab('semana')">Semana</button>
+        <button class="plov-tab" data-d="anio" onclick="plannerOverlayTab('anio')">Año</button>
         <span class="plov-tab-ink"></span>
       </div>
       <div class="plov-pane" id="plov-pane-dia">
@@ -45,17 +49,51 @@ function plannerOverlayOpen() {
           <input type="month" class="plov-wk-month" id="plov-wk-month" onchange="plovWeekJumpToMonth(this.value)" aria-label="Saltar a mes y año" min="1970-01" max="2100-12">
         </div>
         <div class="plov-list" id="plov-list-semana"></div>
+      </div>
+      <div class="plov-pane" id="plov-pane-anio" hidden>
+        <div class="plov-week-nav">
+          <button class="plov-wk-btn" onclick="plovYearShift(-1)" aria-label="Año anterior">‹</button>
+          <span class="plov-wk-label" id="plov-yr-label" aria-live="polite" role="status"></span>
+          <button class="plov-wk-btn" onclick="plovYearShift(1)" aria-label="Año siguiente">›</button>
+          <button class="plov-wk-today" onclick="plovYearToday()">Hoy</button>
+        </div>
+        <div id="plov-list-anio"></div>
       </div>`;
     overlay._plovBuilt = true;
   }
   _plovTab = 'dia';
   _plovWeekAnchor = null;
+  _plovYear = null;
   _plovApplyTab();
   plannerOverlayRender();
   CMOverlay.open(overlay);
   // Recién abierto tiene alto: ahí se ubica la hora actual cerca de arriba.
   requestAnimationFrame(() => { if (typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), false); });
 }
+
+function _plovYearShown() { return _plovYear || getActiveDate().slice(0, 4); }
+function plovYearShift(n) { const y = +_plovYearShown() + n; if (y < 1970 || y > 2100) return; _plovYear = String(y); plannerOverlayRender(); }
+function plovYearToday() { _plovYear = null; plannerOverlayRender(); }
+// Mapa del año (M3): una fila por meta del año, una columna por trimestre. Todo lo que viene de datos pasa por escHtml.
+function _plovMapaHTML(d) {
+  const ttl = `<div class="brj-ttl">▦ Mapa ${d.year} <em>${d.estado === 'en curso' ? 'T' + d.qActual + ' en curso' : d.estado}</em></div>`;
+  if (!d.metas.length) return `${ttl}<div class="brj-vacio"><span>Todavía no cargaste metas para ${d.year}.</span><button class="btn btn-ghost btn-sm" onclick="openAddAnnualGoal('vida','${d.year}')">＋ Meta del año</button></div>`;
+  const TRIM = ['T1 · ene–mar', 'T2 · abr–jun', 'T3 · jul–sep', 'T4 · oct–dic'];
+  const hd = TRIM.map((t, i) => `<div class="mpa-hd${d.qActual === i + 1 ? ' mpa-now' : ''}">${t}</div>`).join('');
+  const filas = d.metas.map(m => `<div class="mpa-rw" style="--a:${m.color}"><s></s><div>${escHtml(m.text)}<small>${escHtml(m.valor)}</small></div></div>`
+    + m.cols.map(c => `<div class="mpa-cell${d.qActual === c.q ? ' mpa-now' : ''}">${c.items.length ? c.items.map(it => `<span${it.k ? ` class="${it.k}"` : ''}>${escHtml(it.t)}</span>`).join('') : '<span class="vac">—</span>'}</div>`).join('')).join('');
+  return `${ttl}<div class="mpa-scroll"><div class="mpa-map"><div class="mpa-hd">Meta</div>${hd}${filas}</div></div>
+    <div class="mpa-leg"><span>● logrado</span><span>◐ en curso</span><span>○ no logrado</span><span>◇ hito con fecha</span></div>`;
+}
+function _plovAnioRender() {
+  const host = document.getElementById('plov-list-anio'); if (!host) return;
+  const year = _plovYearShown();
+  const lbl = document.getElementById('plov-yr-label'); if (lbl) lbl.textContent = year;
+  try { host.innerHTML = `<div class="brj mpa">${_plovMapaHTML(annualMapData(year))}</div>`; }
+  catch (e) { console.error('mapa del año', e); host.innerHTML = ''; }
+}
+// Lo llama objetivos.js al redibujar Vida (por ejemplo después de guardar una meta del año): si el mapa está a la vista, se actualiza.
+function plovAnioRefrescar() { if (_plovTab === 'anio' && document.getElementById('ov-planner')?.classList.contains('show')) _plovAnioRender(); }
 
 function _plovWeekAnchorDate() { return _plovWeekAnchor || getActiveDate(); }
 function plovWeekShift(days) {
@@ -104,6 +142,7 @@ function plannerOverlayRender() {
     const monthInput = document.getElementById('plov-wk-month');
     if (monthInput) monthInput.value = anchor.slice(0, 7);
   }
+  if (_plovTab === 'anio') _plovAnioRender();
   // Reubicar las cards existentes dentro de la pestaña Día (si no están ya).
   _plovHostInto('metas-hoy-card', 'plov-metas-host');
   _plovHostInto('tomorrow-card', 'plov-tom-host');
@@ -123,6 +162,8 @@ function _plovApplyTab() {
   const dia = document.getElementById('plov-pane-dia'), sem = document.getElementById('plov-pane-semana');
   if (dia) dia.hidden = _plovTab !== 'dia';
   if (sem) sem.hidden = _plovTab !== 'semana';
+  const anio = document.getElementById('plov-pane-anio');
+  if (anio) anio.hidden = _plovTab !== 'anio';
   const tabs = ov.querySelector('.plov-tabs');
   if (tabs) tabs.dataset.on = _plovTab;
 }
@@ -138,3 +179,6 @@ window.plannerOverlayOpen = plannerOverlayOpen;
 window.plovWeekShift = plovWeekShift;
 window.plovWeekToday = plovWeekToday;
 window.plovWeekJumpToMonth = plovWeekJumpToMonth;
+window.plovYearShift = plovYearShift;
+window.plovYearToday = plovYearToday;
+window.plovAnioRefrescar = plovAnioRefrescar;
