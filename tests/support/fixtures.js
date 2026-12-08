@@ -89,6 +89,21 @@ const test = base.test.extend({
     });
 
     await page.addInitScript({ content: buildInitScript(ESTADO_BASE) });
+    // Chromium headless pinta por software: los ~30 `backdrop-filter: blur()` de la app bajan la pantalla de
+    // ~60 a ~15-19 cuadros/s (medido en Finanzas: 19 fps con blur, 58 sin él; sin blur, canvas/animaciones/sombras no pesan).
+    // Cada acción de Playwright (actionability = 2 rAF, el clic = 1 cuadro) y cada cuenta regresiva hecha por cuadros esperan
+    // cuadros, así que las pruebas largas rozaban el timeout de 30 s y con 3 workers lo pasaban. El blur es solo pintura
+    // (ninguna prueba mide `backdrop-filter`), así que en la prueba se apaga; en la app real no se toca.
+    await page.addInitScript(() => {
+      const poner = () => {
+        if (document.getElementById('cm-test-sin-blur')) return;
+        const st = document.createElement('style');
+        st.id = 'cm-test-sin-blur';
+        st.textContent = '*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+        (document.head || document.documentElement).appendChild(st);
+      };
+      if (document.head) poner(); else document.addEventListener('DOMContentLoaded', poner, { once: true });
+    });
     // Chromium headless tiene las notificaciones denegadas: sin esto la tarjeta diaria de "avisos bloqueados" tapa clics de los demás tests.
     await page.addInitScript(() => { try { localStorage.setItem('cdm_avisoNotifDia', new Date().toLocaleDateString('sv-SE')); } catch (e) {} });
     await page.goto('/');
