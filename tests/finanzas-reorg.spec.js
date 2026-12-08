@@ -83,7 +83,7 @@ test.describe('1280px', () => {
     await cargarEjemplo(cmPage);
     await cmPage.evaluate(() => openBudgetOverlay());
     await expect(cmPage.locator('#ov-budget')).toHaveClass(/show/);
-    await expect(tabs(cmPage)).toHaveText(['Presupuestos', 'Fondos', 'Historial']);
+    await expect(tabs(cmPage)).toHaveText(['Presupuestos', 'Fondos', 'Historial', 'Fijos del mes']);
     await expect(tabActiva(cmPage)).toHaveText('Presupuestos');
     await expect(cmPage.locator('#bd-pane-presupuestos #budget-card')).toBeVisible();
     await expect(cmPage.locator('#bd-pane-fondos')).toBeHidden();

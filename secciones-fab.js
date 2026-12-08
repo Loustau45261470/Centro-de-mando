@@ -37,7 +37,7 @@ const _SF_ICONS = {
 // las tarjetas que antes vivían en la pantalla: #budget-card, #fondos-card y la lista de movimientos
 // (#activityColHdr/#activityList/#activityEmpty). Los render* siguen pintando por id. Los filtros del historial
 // se limpian al cerrar el overlay.
-const _SF_BD_TABS = ['presupuestos', 'fondos', 'historial'];
+const _SF_BD_TABS = ['presupuestos', 'fondos', 'historial', 'fijos'];
 function _sfPopulateHistCatFilter() {
   const sel = document.getElementById('txnHistCatFilter');
   if (!sel || typeof TXN_CATEGORIES === 'undefined') return;
@@ -61,6 +61,7 @@ function _sfBdTab(t) {
   ov.querySelector('.plov-tabs').dataset.on = t;
   _SF_BD_TABS.forEach(k => { const p = ov.querySelector('#bd-pane-' + k); if (p) p.hidden = k !== t; });
   if (t === 'historial' && typeof renderActivity === 'function') renderActivity();
+  if (t === 'fijos' && typeof renderFijosMes === 'function') renderFijosMes();   // K2 (finanzas.js)
 }
 function _sfBdOnClose() {
   if (typeof txnHistCatFilter === 'undefined') return;
@@ -80,6 +81,7 @@ function _sfEnsureBudget() {
         <button class="plov-tab on" id="bd-tab-presupuestos" data-t="presupuestos" role="tab" aria-selected="true" aria-controls="bd-pane-presupuestos">Presupuestos</button>
         <button class="plov-tab" id="bd-tab-fondos" data-t="fondos" role="tab" aria-selected="false" aria-controls="bd-pane-fondos">Fondos</button>
         <button class="plov-tab" id="bd-tab-historial" data-t="historial" role="tab" aria-selected="false" aria-controls="bd-pane-historial">Historial</button>
+        <button class="plov-tab" id="bd-tab-fijos" data-t="fijos" role="tab" aria-selected="false" aria-controls="bd-pane-fijos">Fijos del mes</button>
         <span class="plov-tab-ink"></span>
       </div>
       <div class="plov-pane cm-ov-host" id="bd-pane-presupuestos" role="tabpanel" aria-labelledby="bd-tab-presupuestos"></div>
@@ -116,7 +118,8 @@ function _sfEnsureBudget() {
           <span class="txn-hist-bad-total" id="txnHistBadTotal" style="display:none"></span>
         </div>
         <div class="cm-ov-host" id="ov-historial-host"></div>
-      </div>`;
+      </div>
+      <div class="plov-pane" id="bd-pane-fijos" role="tabpanel" aria-labelledby="bd-tab-fijos" hidden></div>`;
     body.querySelectorAll('.plov-tab').forEach(b => b.addEventListener('click', () => _sfBdTab(b.dataset.t)));
     overlay._sfBuilt = true;
     _sfPopulateHistCatFilter();

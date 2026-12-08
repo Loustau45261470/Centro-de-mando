@@ -164,6 +164,7 @@ function renderFinanzasTab(opts) {
   _finParte('fundsList', renderPurchaseFunds, dif);
   renderActivity();   // no se difiere: además de la lista (overlay) pinta lo visible de la tarjeta Actividad (resumen, gráfico, botón)
   renderFinObjectives();
+  renderFijosMes();   // K2: pestaña «Fijos del mes» del overlay Presupuesto (no hace nada si está cerrada)
   _finParte('budgetBody', renderBudget, dif);
   _finParte('budgetSummaryBody', renderBudgetSummary, dif);
   if (nwPieInst) updateNWCharts();
@@ -4767,6 +4768,80 @@ function fillBudgetCatSelect(elId, selected) {
   }).join('');
 }
 
+// ── K2 · «Fijos del mes»: pestaña del overlay Presupuesto (secciones-fab.js) ──
+// Los ítems fijos (S.budgets[mes].fixed) no se enlazan solos con nada: al marcar uno se abre «Registrar movimiento»
+// precompletado y, SOLO si se guarda, el movimiento queda con fijoId + fijoMes. «Pagado» se calcula de esos movimientos
+// (nunca se guarda aparte): borrar el movimiento deja el ítem pendiente. El modelo no tiene día de vencimiento → no hay ámbar.
+// Alcance: movimientos de cuenta (S.transactions). Un pago con tarjeta (S.cardCharges) o un gasto repartido no deja enlace.
+let _k2Mes = null;    // mes que muestra la pestaña (YYYY-MM); null = el actual
+let _k2Pend = null;   // { id, mes } del ítem que se está registrando; addTransaction lo copia al movimiento nuevo y lo limpia
+let _k2Obs = null;
+function _k2Meses() {
+  return [...new Set([...Object.keys(S.budgets || {}), _curMonthKey()])].sort();
+}
+function _k2Pagos(it, mk) {
+  return (S.transactions || []).filter(t => t && t.fijoId === it.id && t.fijoMes === mk && t.type === 'expense');
+}
+function _k2Money(n, cur) { return !cur || cur === 'ARS' ? _ccPesos(n) : fmtMoney(n, cur); }
+function renderFijosMes() {
+  const pane = document.getElementById('bd-pane-fijos');
+  if (!pane || pane.hidden) return;
+  const meses = _k2Meses();
+  if (!_k2Mes || !meses.includes(_k2Mes)) _k2Mes = _curMonthKey();
+  const mk = _k2Mes, i = meses.indexOf(mk);
+  const [y, mo] = mk.split('-');
+  const items = ((S.budgets || {})[mk] || {}).fixed || [];
+  const nav = `<div class="k2-nav">
+    <button class="k2-nb" aria-label="Mes anterior" onclick="k2Nav(-1)" ${i <= 0 ? 'disabled' : ''}>‹</button>
+    <span class="k2-mes">${escHtml(CAL_MONTHS[+mo - 1])} ${escHtml(y)}</span>
+    <button class="k2-nb" aria-label="Mes siguiente" onclick="k2Nav(1)" ${i >= meses.length - 1 ? 'disabled' : ''}>›</button></div>`;
+  if (!items.length) { pane.innerHTML = nav + '<div class="k2-empty">Este mes no tiene ítems fijos en el presupuesto. Se cargan en la pestaña Presupuestos.</div>'; return; }
+  let pagados = 0, falta = 0;
+  const rows = items.map(it => {
+    const pagos = _k2Pagos(it, mk), plan = _budgetItemTotal(it), ci = getCatInfo(it.category, 'expense');
+    if (pagos.length) pagados++; else falta += plan;
+    let det = `${escHtml(ci.icon)} ${escHtml(ci.label) || '—'}`;
+    if (pagos.length) {
+      const real = pagos.reduce((s, t) => s + (+t.amount || 0), 0), d = (pagos[0].date || '').split('-');
+      det = `Pagado${d.length === 3 ? ` el ${d[2]}/${d[1]}` : ''} · ${escHtml(_k2Money(real, pagos[0].currency))}`;
+    }
+    return { pagado: !!pagos.length, html: `<div class="k2-row ${pagos.length ? 'ok' : 'pend'}">
+      <span class="k2-dot${pagos.length ? ' ok' : ''}" aria-hidden="true"></span>
+      <div class="k2-tx"><b>${escHtml(it.name)}</b><small>${det}</small></div>
+      <span class="k2-m">${escHtml(_ccPesos(plan))}</span>
+      <button class="k2-cb" role="checkbox" aria-checked="${pagos.length ? 'true' : 'false'}" aria-label="${pagos.length ? 'Ver el pago de ' : 'Registrar el pago de '}${escHtml(it.name)}" onclick="k2Click('${escHtml(it.id)}')">${pagos.length ? '✓' : ''}</button></div>` };
+  });
+  const luces = rows.map(r => `<span class="k2-dot${r.pagado ? ' ok' : ''}" aria-hidden="true"></span>`).join('');
+  const resto = falta > 0 ? `faltan <b>${escHtml(_ccPesos(falta))}</b>` : 'no falta ninguno';
+  pane.innerHTML = nav + `<div class="k2-card">
+    <div class="k2-ttl"><span>Fijos · ${escHtml(CAL_MONTHS[+mo - 1])}</span><em>${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}</em></div>
+    <div class="k2-luces">${luces}</div>
+    <div class="k2-sum">Pagaste <b>${pagados}</b> de ${items.length} · ${resto}</div>
+    ${rows.map(r => r.html).join('')}</div>`;
+}
+function k2Nav(d) {
+  const meses = _k2Meses(), j = meses.indexOf(_k2Mes) + d;
+  if (j >= 0 && j < meses.length) { _k2Mes = meses[j]; renderFijosMes(); }
+}
+// Si el modal de movimientos se cierra sin guardar, el enlace pendiente se descarta.
+function _k2Watch() {
+  if (_k2Obs) return;
+  const modal = document.getElementById('modal-add-txn');
+  _k2Obs = new MutationObserver(() => { if (!modal.classList.contains('open')) _k2Pend = null; });
+  _k2Obs.observe(modal, { attributes: true, attributeFilter: ['class'] });
+}
+function k2Click(id) {
+  const mk = _k2Mes, it = (((S.budgets || {})[mk] || {}).fixed || []).find(x => x.id === id);
+  if (!it) return;
+  const pagos = _k2Pagos(it, mk);
+  if (pagos.length) { openEditTxn(pagos[0].id); return; }   // ya pagado: se abre el movimiento (desde ahí se edita o se borra)
+  openModal('modal-add-txn');   // initTxnForm deja el alta limpia
+  _k2Watch();
+  k1Apply({ name: it.name, cat: it.category, amount: Math.round(_budgetItemTotal(it) * 100) / 100 });   // solo autocompleta; no guarda
+  _k2Pend = { id: it.id, mes: mk };
+}
+
+
 function openBudgetFixed(id) {
   const b = S.budgets[budgetActiveMonth];
   const it = id && b ? b.fixed.find(x => x.id === id) : null;
@@ -5686,6 +5761,7 @@ function addTransaction(forcedDate) {
   if (pending) txn.pending = true;
   if (pct && !refund) { txn.discountPct = pct; txn.amountOriginal = total; }
   if (refund) txn.refund = _refundFromForm(pct, total);
+  if (_k2Pend) { if (type === 'expense' && !forcedDate) { txn.fijoId = _k2Pend.id; txn.fijoMes = _k2Pend.mes; } _k2Pend = null; }   // K2: enlace con el ítem fijo (solo gastos de cuenta); k2Marcar lo deja pendiente
   S.transactions.unshift(txn);
   if (type === 'expense' && !forcedDate) _rememberTxnAccount();
   if (refund) { _addRefund(txn, name, date); snapshotNW(); }   // el reintegro nunca va con un gasto pendiente: la opción no se ofrece en otro mes
