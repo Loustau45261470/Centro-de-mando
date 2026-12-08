@@ -1661,7 +1661,7 @@ function renderActiveSession() {
     const setsHtml = sets.map((s, si) => `
       <div class="ses-row${s.done ? ' ses-row-done' : ''}">
         <span class="ses-n">${si + 1}</span>
-        <label class="ses-in"><input type="number" inputmode="decimal" placeholder="0" value="${s.weight || ''}" aria-label="Kilos, serie ${si + 1}"
+        <label class="ses-in"><input type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${_kgTxt(s.weight)}" aria-label="Kilos, serie ${si + 1}"
           data-rtn-exid="${ex.id}" data-si="${si}" data-f="w"><i>kg</i></label>
         <label class="ses-in"><input type="number" inputmode="numeric" placeholder="0" value="${s.reps || ''}" aria-label="Repeticiones, serie ${si + 1}"
           data-rtn-exid="${ex.id}" data-si="${si}" data-f="r"><i>reps</i></label>
@@ -1726,6 +1726,11 @@ function renderActiveSession() {
   _sesLoopEnsure();
 }
 
+// Kilos con decimales: en el iPhone en español el teclado decimal solo trae la coma y <input type="number"> no la acepta,
+// así que el campo es de texto con teclado decimal; la coma se lee como punto y se muestra con coma.
+function _kgNum(v) { const n = parseFloat(String(v == null ? '' : v).trim().replace(',', '.')); return isFinite(n) ? n : 0; }
+function _kgTxt(w) { return w ? String(w).replace('.', ',') : ''; }
+
 function _readSaveRtnSets(exId) {
   if (!S.activeRtnSession) return;
   const container = document.getElementById('rtn-sets-' + exId);
@@ -1734,7 +1739,7 @@ function _readSaveRtnSets(exId) {
   container.querySelectorAll('.ses-row').forEach(row => {
     const w = row.querySelector('[data-f=w]');
     const r = row.querySelector('[data-f=r]');
-    if (w && r) sets.push({ weight: +w.value || 0, reps: +r.value || 0, done: row.classList.contains('ses-row-done') });
+    if (w && r) sets.push({ weight: _kgNum(w.value), reps: +r.value || 0, done: row.classList.contains('ses-row-done') });
   });
   S.activeRtnSession.exSets[exId] = sets;
   saveState();
@@ -2213,7 +2218,7 @@ function renderExercises() {
     const setsHtml = (exSets.length ? exSets : [{ weight:'', reps:'' }]).map((set,si)=>
       `<div class="set-row">
         <span class="set-num">S${si+1}</span>
-        <input class="set-inp" type="number" placeholder="kg" value="${set.weight||''}" data-ex="${ex.id}" data-si="${si}" data-field="weight">
+        <input class="set-inp" type="text" inputmode="decimal" autocomplete="off" placeholder="kg" value="${_kgTxt(set.weight)}" data-ex="${ex.id}" data-si="${si}" data-field="weight">
         <span class="set-label">kg</span>
         <input class="set-inp" type="number" placeholder="reps" value="${set.reps||''}" data-ex="${ex.id}" data-si="${si}" data-field="reps" style="margin-left:4px">
         <span class="set-label">reps</span>
@@ -2287,7 +2292,7 @@ function readExSets(exId) {
   rows.forEach(row => {
     const wInp = row.querySelector('[data-field=weight]');
     const rInp = row.querySelector('[data-field=reps]');
-    if (wInp && rInp) sets.push({ weight: +wInp.value||0, reps: +rInp.value||0 });
+    if (wInp && rInp) sets.push({ weight: _kgNum(wInp.value), reps: +rInp.value||0 });
   });
   return sets;
 }
