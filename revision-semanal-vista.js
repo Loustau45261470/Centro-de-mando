@@ -601,6 +601,7 @@
       _ovBody.querySelectorAll('[data-pq]').forEach(el => { el.textContent = X.pregunta; }); diferido(); return;
     }
     if (a === 'lmi') { X.lmi = b.dataset.v; _ovBody.querySelectorAll('.rsm-lmi').forEach(el => { el.value = X.lmi; }); sumUpdate(); diferido(); return; }
+    if (a === 'cierre-anual') { if (_ov && window.CMOverlay) CMOverlay.close(_ov); if (typeof cierreAnualIr === 'function') cierreAnualIr(); return; }
     if (a === 'cerrar') cerrar();
   }
   // «Meta del lunes»: una meta común (no promesa) en el primer día de la semana que entra (o en hoy si ese lunes ya pasó); no duplica.
@@ -676,6 +677,7 @@
     const ahora = new Date(), hh = String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
     const head = '<div class="cm-ov-head rsm-head"><div class="cm-ov-eyebrow">VIDA · REVISIÓN SEMANAL</div><div class="cm-ov-title">Semana ' + s.num + ' · ' + DIAS[1] + ' ' + dm(s.desde) + ' al domingo ' + dm(s.hasta) + '</div>'
       + '<div class="rsm-sub">Se compara con la semana ' + s.numAnterior + ' y con el promedio de las semanas ' + s.numPrevias[0] + ' a ' + s.numPrevias[1] + '</div>'
+      + (typeof cierreAnualVentana === 'function' && cierreAnualVentana(s.hoy) ? '<div class="rsm-sub"><button type="button" class="rsm-gb v" data-a="cierre-anual">✦ Cerrar el año ' + cierreAnualVentana(s.hoy) + ' y armar el ' + (+cierreAnualVentana(s.hoy) + 1) + '</button></div>' : '')
       + '<div class="rsm-pills">' + (s.enCurso ? '<span class="rsm-pill live">Domingo en curso</span>' : '') + '<span class="rsm-pill">Abierta el ' + DIAS[parse(s.hoy).getDay()] + ' ' + dm(s.hoy) + ' · ' + hh + '</span></div></div>';
     const dMobile = '<div class="rsm-phone"><div class="rsm-tabs" role="tablist" aria-label="Partes de la revisión">'
       + [['a', 'Números'], ['b', 'Aprendido'], ['c', 'Próxima']].map(([k, l], i) => '<button type="button" role="tab" class="' + (i ? '' : 'on') + '" aria-selected="' + (i ? 'false' : 'true') + '" data-rsm-tab="' + k + '">' + l + '</button>').join('') + '</div>'

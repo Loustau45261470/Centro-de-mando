@@ -9204,3 +9204,37 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .brj-ring b { font-size:13px; font-weight:700; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; line-height:1.3; }
 .brj-m { font:400 11px var(--ma-mono); color:var(--brj-ts); }
 .brj-d { font:400 11px var(--ma-mono); } .brj-d.at { color:#FF8DA0; } .brj-d.ok { color:var(--ok); } .brj-d.pc { color:var(--brj-hud); }
+
+/* ── Cierre del año (objetivos.js · cierreAnualHTML): misma card que la Brújula (.brj) con el acento ámbar. Medidas y colores de la maqueta
+      .foreman/maqueta-metas-anuales.html #m4 (.steps / .stp / .ln / .sug / .btn). Extras de la app: ✕ para descartar, casillas chicas a la derecha, número editable. ── */
+.brj.cie { --c2:#F5A623; }
+.cie-r { display:flex; align-items:center; gap:6px; }
+.cie-x { background:none; border:0; color:var(--brj-tt); font:500 12px/1 var(--ma-mono); cursor:pointer; padding:6px 4px; margin:-6px -4px -6px 0; border-radius:4px; }
+.cie-x:hover, .cie-x:focus-visible { color:var(--tp); outline:0; }
+.cie-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+@media (max-width:700px) { .cie-steps { grid-template-columns:minmax(0,1fr); } }
+.cie-stp { border:1px solid rgba(100,155,220,.18); border-radius:10px; padding:11px; background:rgba(255,255,255,.015); }
+.cie-stp h4 { margin:0 0 8px; font:600 10.5px var(--ma-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--c2); }
+.cie-ln { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12.5px; padding:5px 0; border-top:1px solid rgba(255,255,255,.05); }
+.cie-ln:first-of-type { border-top:0; }
+.cie-ln > span { flex:1 1 auto; overflow-wrap:anywhere; }
+.cie-ln em { font:600 11px var(--ma-mono); font-style:normal; white-space:nowrap; }
+.cie-ln em.ok { color:var(--ok); } .cie-ln em.no { color:#FF8DA0; }
+.cie-ln.off > span, .cie-ln.off > em { opacity:.45; }
+.cie-in { width:3ch; font:600 11px var(--ma-mono); color:var(--tp); background:transparent; border:0; border-bottom:1px dashed color-mix(in srgb,var(--c2) 60%,transparent); border-radius:0; padding:0 2px; text-align:right; -moz-appearance:textfield; appearance:textfield; }
+.cie-in::-webkit-outer-spin-button, .cie-in::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.cie-in:focus { outline:0; border-bottom-style:solid; }
+.cie-cb { flex:none; width:14px; height:14px; margin:0 0 0 2px; accent-color:var(--c2); cursor:pointer; }
+.cie-sug { display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px dashed color-mix(in srgb,var(--c2) 50%,transparent); border-radius:8px; padding:8px 9px; margin-top:7px; font-size:12.5px; }
+.cie-sug:first-of-type { margin-top:0; }
+.cie-sug.off > div { opacity:.45; }
+.cie-sug small { display:block; font:400 10.5px var(--ma-mono); color:var(--brj-ts); margin-top:2px; }
+.cie-sug-t { overflow-wrap:anywhere; }
+.cie-btnrow { display:flex; justify-content:flex-end; margin-top:10px; }
+.cie-btn { font:700 11.5px var(--ma-mono); letter-spacing:.06em; background:var(--c2); color:#04090F; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; }
+.cie-btn:disabled { opacity:.4; cursor:not-allowed; }
+@media (max-width:700px) { .cie-btn { min-height:40px; } .cie-x { padding:10px 8px; margin:-10px -8px -10px 0; } }
+.cie-mut { margin:0; font:500 11px var(--ma-mono); color:var(--brj-ts); }
+.cie-nota { margin:8px 0 0; font:400 11px var(--ma-mono); color:var(--brj-ts); }
+.cie-aviso { margin:8px 0 0; font:500 11px var(--ma-mono); color:#FF8DA0; }
+.cie-hecho .cie-mut { margin-bottom:8px; }
