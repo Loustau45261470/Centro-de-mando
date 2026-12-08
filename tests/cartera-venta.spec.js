@@ -461,6 +461,8 @@ test.describe('Móvil 390px', () => {
   test('modal, detalle con ventas e historial no generan scroll horizontal', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await abrir(page);
+    // Las esquinas decorativas del boton ghost (D4: ::before/::after solo con mouse, 4px fuera del boton, invisibles en reposo) inflan scrollWidth sin ser contenido: se apagan para medir solo el contenido real.
+    await page.addStyleTag({ content: '.btn-ghost::before,.btn-ghost::after{display:none!important}' });
     const sinScroll = async () => {
       const r = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth - window.innerWidth,

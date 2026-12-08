@@ -237,6 +237,8 @@ test.describe('Botón Actualizar a 375px', () => {
 
   test('el botón entra en el ancho, sin scroll horizontal, antes y durante la espera', async ({ cmPage: page }) => {
     const ctl = await abrir(page);
+    // Las esquinas decorativas del boton ghost (D4: ::before/::after solo con mouse, 4px fuera del boton, invisibles en reposo) inflan scrollWidth sin ser contenido: se apagan para medir solo el contenido real.
+    await page.addStyleTag({ content: '.btn-ghost::before,.btn-ghost::after{display:none!important}' });
     const medir = async () => page.evaluate(() => {
       const b = document.querySelector('#cov-pane-tenencias .ten-act-btn').getBoundingClientRect();
       const pane = document.querySelector('#cov-pane-tenencias');
