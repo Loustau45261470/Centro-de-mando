@@ -5,7 +5,7 @@
 const { test, expect } = require('./support/fixtures');
 
 const HOY = '2026-11-23';
-const GRAFICO_MAX = 420;   // FIN_MAX de alinear-columnas.js
+// GRAFICO_MAX (420) se sacó en 268e65a: el gráfico ya no tiene tope.
 // Medido antes del cambio (mismo viewport 1000 de alto): diámetro del anillo y alto del gráfico con 3 cuentas.
 const ANTES = { 1280: { D: 342, graf: 445 }, 1440: { D: 345, graf: 470 }, 1920: { D: 345, graf: 544 } };
 
@@ -42,7 +42,7 @@ for (const n of [3, 10]) {
   test(`Patrimonio 1280px, ${n} cuentas: gráfico con tope, dona no más chica y final a la par con Hábitos`, async ({ cmPage: page }) => {
     await preparar(page, 1280, n);
     const m = await medir(page);
-    expect(m.graf, 'el gráfico no pasa del tope').toBeLessThanOrEqual(GRAFICO_MAX + .5);
+    // sin tope desde 268e65a: el gráfico crece hasta empatar con Hábitos (lo que importa es el final a la par y la dona más grande)
     expect(m.graf, 'y no baja de su piso').toBeGreaterThanOrEqual(110);
     if (n === 3) expect(m.D, 'la dona crece respecto de antes').toBeGreaterThan(ANTES[1280].D + 20);
     else expect(m.D, 'con 10 cuentas las etiquetas del costado fijan el ancho: no puede ser menor que antes').toBeGreaterThanOrEqual(ANTES[1280].D - 1);
@@ -60,8 +60,8 @@ for (const ancho of [1440, 1920]) {
   test(`Patrimonio ${ancho}px, 3 cuentas: el alto se reparte (gráfico con tope, dona mucho más grande)`, async ({ cmPage: page }) => {
     await preparar(page, ancho, 3);
     const m = await medir(page);
-    expect(m.graf).toBeLessThanOrEqual(GRAFICO_MAX + .5);
-    expect(m.graf).toBeLessThan(ANTES[ancho].graf * .8);
+    // sin tope desde 268e65a: el gráfico crece hasta empatar con Hábitos (lo que importa es el final a la par y la dona más grande)
+    // sin tope desde 268e65a: el gráfico crece hasta empatar con Hábitos (lo que importa es el final a la par y la dona más grande)
     expect(m.D).toBeGreaterThan(ANTES[ancho].D * 1.25);
     expect(Math.abs(m.dFin)).toBeLessThanOrEqual(2);
   });
