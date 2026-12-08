@@ -245,6 +245,7 @@ const DEFAULT_STATE = {
     ]
   },
   monthlyGoals: {},  // POR SECCIÓN: { <sec>: { 'YYYY-MM': [{ id, text, done }] } } (migración automática desde el formato viejo plano)
+  annualGoals: {},   // METAS ANUALES (objetivos.js): { 'YYYY': [{ id, text, area, why, link, done, milestones:[{ id, text, date, done }] }] } — máx. 5 por año; cada año queda en su clave (historial)
   // Fondos de compra (ver specs/fondos-de-compra.md)
   purchaseFunds: [],       // { id, name, emoji, monthlyAmount, accountId, condition, createdMonth }
   purchaseFundLog: {},     // { [fundId]: { 'YYYY-MM': { credited, met, txnId?, manual? } } }
