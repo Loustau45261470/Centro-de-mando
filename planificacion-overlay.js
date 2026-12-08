@@ -53,6 +53,8 @@ function plannerOverlayOpen() {
   _plovApplyTab();
   plannerOverlayRender();
   CMOverlay.open(overlay);
+  // Recién abierto tiene alto: ahí se ubica la hora actual cerca de arriba.
+  requestAnimationFrame(() => { if (typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), false); });
 }
 
 function _plovWeekAnchorDate() { return _plovWeekAnchor || getActiveDate(); }

@@ -3137,9 +3137,11 @@ function plannerDayAgenda(date) { return plannerDayTasks(date).concat(plannerDay
 
 // Reparte en columnas los bloques que se pisan (estilo Google Calendar): agrupa por
 // clúster de solapamiento y le da a cada bloque su columna y el total de columnas.
-function _pcalLayout(tasks) {
+// minVis: minutos que ocupa a la vista el alto mínimo de un bloque; dos actividades seguidas y cortas
+// (05:00 y 05:15 de 15 min) no se pisan en el horario pero sí en pantalla: también van lado a lado.
+function _pcalLayout(tasks, minVis) {
   const items = tasks
-    .map(t => ({ t, s: _timeToMin(t.time), e: _timeToMin(t.time) + (t.duration || 30) }))
+    .map(t => ({ t, s: _timeToMin(t.time), e: _timeToMin(t.time) + Math.max(t.duration || 30, minVis || 0) }))
     .sort((a, b) => a.s - b.s || a.e - b.e);
   let cluster = [], clusterEnd = -Infinity;
   const flush = () => {
@@ -3571,7 +3573,8 @@ function plannerBlockHTML(date, t, hourPx, compact, lay) {
   // Vista previa minimalista: sólo título (hora/área/repetición/prioridad se ven al abrir la tarjeta).
   // El tooltip conserva el detalle para hover. El color del bloque ya comunica el área.
   const sel = !compact && _plSelOn(date, t);
-  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''} prio-${t.priority}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
+  const corto = height < 58;   // no entra título + hora en dos renglones: van en uno
+  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${corto ? ' pcal-short' : ''}${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''} prio-${t.priority}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
     style="top:${top}px;height:${height}px;${pos}--area-c:var(${colorVar})"
     ${sel ? `onclick="plannerSelToggle('${rid}')"` : isCla ? `onclick="Cursada.open()"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${range} · ${label}${isFin || isCla ? '' : ' · ' + prioCfg.label}${t.habit ? ' · Hábito' : ''}">
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
@@ -3580,7 +3583,7 @@ function plannerBlockHTML(date, t, hourPx, compact, lay) {
       ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
       ${sel ? _plSelBoxHTML(t) : isFin || isCla ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
     </div>
-    ${compact ? '' : `<div class="pcal-foot"><span class="pcal-prio-tag">${isCla ? 'Cursada · ' + range : isFin ? 'Final · ' + range : isGoal ? 'Tarea · ' + prioCfg.label : prioCfg.label}</span></div>`}
+    ${compact ? (height >= 44 ? `<div class="pcal-foot"><span class="pcal-time">${t.time}</span></div>` : '') : `<div class="pcal-foot"><span class="pcal-time">${isGoal ? t.time : range}</span>${isCla ? '<span class="pcal-prio-tag">Cursada</span>' : isFin ? '<span class="pcal-prio-tag">Final</span>' : isGoal ? '<span class="pcal-prio-tag">Tarea</span>' : t.priority === 3 ? '<span class="pcal-prio-tag">Alta</span>' : ''}</div>`}
   </div>`;
 }
 
@@ -3621,11 +3624,15 @@ function plannerTrackClick(e) {
 // Grilla de un solo día (05:00–00:00): líneas de hora + bloques posicionados por horario/duración.
 function plannerDayTrackHTML(date, hourPx, compact) {
   const hourLines = [];
-  for (let m = PCAL_START_MIN; m < PCAL_END_MIN; m += 60) hourLines.push(`<div class="pcal-hourline" style="top:${((m - PCAL_START_MIN) / 60) * hourPx}px"></div>`);
+  for (let m = PCAL_START_MIN; m < PCAL_END_MIN; m += 60) {
+    hourLines.push(`<div class="pcal-hourline" style="top:${((m - PCAL_START_MIN) / 60) * hourPx}px"></div>`);
+    if (hourPx >= 120) hourLines.push(`<div class="pcal-hourline pcal-halfline" style="top:${((m + 30 - PCAL_START_MIN) / 60) * hourPx}px"></div>`);
+  }
   // Sólo lo que cae dentro de la ventana visible (una meta a las 03:00 no tiene dónde pintarse;
   // sigue apareciendo en la lista del día y en su propia card).
   const agenda = plannerDayAgenda(date).filter(t => { const m = _timeToMin(t.time); return m >= PCAL_START_MIN && m < PCAL_END_MIN; });
-  const blocks = _pcalLayout(agenda).map(it => plannerBlockHTML(date, it.t, hourPx, compact, it)).join('');
+  const minVis = (compact ? 22 : 34) / hourPx * 60;
+  const blocks = _pcalLayout(agenda, minVis).map(it => plannerBlockHTML(date, it.t, hourPx, compact, it)).join('');
   return `<div class="pcal-track" data-date="${escHtml(date)}" data-hourpx="${hourPx}"
     style="height:${(PCAL_SPAN_MIN / 60) * hourPx}px" onclick="plannerTrackClick(event)">${hourLines.join('')}${blocks}</div>`;
 }
@@ -3677,6 +3684,7 @@ function plannerAhoraTick() {
   if (document.hidden) return;
   plannerAhoraPintar(document.getElementById('dayPlannerList'));
   plannerAhoraPintar(document.getElementById('plov-list-dia'));
+  _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), true);
 }
 setInterval(plannerAhoraTick, 30000);
 document.addEventListener('visibilitychange', plannerAhoraTick);
@@ -3716,20 +3724,34 @@ function buildDayList(containerEl, date) {
   if (date === getActiveDate()) plannerAhoraPintar(containerEl);
 }
 
-const PCAL_HOUR_PX = 64;      // pestaña Día (overlay) — grande y legible, estilo Google Calendar
-const PCAL_WEEK_HOUR_PX = 48; // columnas de la vista Semana
+const PCAL_HOUR_PX = 160;     // pestaña Día (overlay): pocas horas a la vista y bien separadas (15 min = 40 px); sigue la hora actual
+const PCAL_WEEK_HOUR_PX = 96; // columnas de la vista Semana (15 min = 24 px); arranca siempre desde arriba
 
 function buildDayCalendar(containerEl, date) {
   if (!containerEl) return;
+  // Re-render (tildar, editar…) con la vista movida a mano: se queda donde estaba, no salta a la hora actual.
+  const prev = containerEl.querySelector('.pcal-day-scroll'), quieto = prev && prev._pcalSigue === false ? prev.scrollTop : null;
   containerEl.innerHTML = plannerDaybarHTML(date) + plannerEndiaHTML(date) + `
-    <div class="pcal-day-wrap">
+    <div class="pcal-day-scroll"><div class="pcal-day-wrap">
       <div class="pcal-hours-col" style="height:${(PCAL_SPAN_MIN / 60) * PCAL_HOUR_PX}px">${plannerHourTicksHTML(PCAL_HOUR_PX)}</div>
       <div class="pcal-day-body">${plannerDayTrackHTML(date, PCAL_HOUR_PX, false)}</div>
-    </div>`;
-  if (date === getActiveDate()) plannerAhoraPintar(containerEl);
-  const now = new Date();
-  const curTop = Math.max(0, ((now.getHours() * 60 + now.getMinutes()) - PCAL_START_MIN) / 60 * PCAL_HOUR_PX);
-  containerEl.scrollTop = Math.max(0, curTop - containerEl.clientHeight / 2);
+    </div></div>`;
+  const sc = containerEl.querySelector('.pcal-day-scroll');
+  if (date === getActiveDate()) {
+    plannerAhoraPintar(containerEl);
+    // Se guía por el horario: arranca con la hora actual cerca de arriba y la acompaña mientras pasa el tiempo,
+    // salvo que la persona se haya movido a mano (rueda, dedo o teclado) — ahí la deja donde la puso.
+    sc._pcalSigue = quieto == null;
+    if (quieto != null) sc.scrollTop = quieto;
+    const soltar = () => { sc._pcalSigue = false; };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(ev => sc.addEventListener(ev, soltar, { passive: true }));
+    _pcalSeguirAhora(sc, false);
+  } else sc.scrollTop = Math.max(0, (8 * 60 - PCAL_START_MIN) / 60 * PCAL_HOUR_PX - 24);   // otro día: desde las 8
+}
+function _pcalSeguirAhora(sc, suave) {
+  if (!sc || !sc._pcalSigue || !sc.clientHeight) return;
+  const d = new Date(), y = ((d.getHours() * 60 + d.getMinutes()) - PCAL_START_MIN) / 60 * PCAL_HOUR_PX;
+  sc.scrollTo({ top: Math.max(0, y - sc.clientHeight * 0.25), behavior: suave ? 'smooth' : 'auto' });
 }
 
 // ── Vista Semana: 7 columnas (lunes a domingo) sobre el mismo S.dayPlan por fecha, grid CSS único ──
@@ -3758,9 +3780,8 @@ function buildWeekCalendar(containerEl, anchorDate) {
         ${cols}
       </div>
     </div>`;
-  const now = new Date();
   const scroller = containerEl.querySelector('.pcal-week-scroll');
-  if (scroller) scroller.scrollTop = Math.max(0, ((now.getHours() * 60 + now.getMinutes()) - PCAL_START_MIN) / 60 * PCAL_WEEK_HOUR_PX - scroller.clientHeight / 2);
+  if (scroller) scroller.scrollTop = 0;   // la semana arranca siempre desde arriba (05:00), no desde la hora actual
 }
 
 function renderDayPlanner() {

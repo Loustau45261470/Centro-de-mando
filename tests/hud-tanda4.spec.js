@@ -71,22 +71,23 @@ test.describe('HUD tanda 4', () => {
       expect(await hechos(page)).toEqual([false, false, false]);
       await expect(page.locator('#dayPlannerList .pcal-actual')).toHaveCount(0);
 
-      // Overlay de Planificación (vista Día): línea a la hora exacta (10:30 → 5,5 h × 64 px = 352 px) y bloque con relleno proporcional.
+      // Overlay de Planificación (vista Día): línea a la hora exacta (10:30 → 5,5 h × px por hora del track) y bloque con relleno proporcional.
       await FIJAR(page, 10, 30);
       await page.evaluate(() => plannerOverlayOpen());
       const linea = page.locator('#plov-list-dia .pcal-ahora');
       await expect(linea).toHaveCount(1);
-      expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(352, 0);
+      const hpx = parseFloat(await page.locator('#plov-list-dia .pcal-track').getAttribute('data-hourpx'));
+      expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(5.5 * hpx, 0);
       expect(await linea.evaluate((e) => e.dataset.hora)).toBe('10:30');
       const bloque = page.locator('#plov-list-dia .pcal-block[data-id="a2"]');
       await expect(bloque).toHaveClass(/pcal-actual/);
       expect(parseFloat(await bloque.locator('.pcal-prog').evaluate((e) => e.style.getPropertyValue('--pr')))).toBeCloseTo(0.5, 2);
       await expect(page.locator('#plov-list-dia .pcal-block[data-id="a1"]')).not.toHaveClass(/pcal-actual/);
       await expect(page.locator('#plov-list-dia .pcal-block[data-id="a3"]')).not.toHaveClass(/pcal-actual/);
-      // La línea se mueve con la hora: 12:00 → 7 h × 64 = 448 px.
+      // La línea se mueve con la hora: 12:00 → 7 h.
       await FIJAR(page, 12, 0);
       await page.evaluate(() => plannerAhoraTick());
-      expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(448, 0);
+      expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(7 * hpx, 0);
       expect(await hechos(page)).toEqual([false, false, false]);
       await FIJAR(page, 10, 30);
       await page.evaluate(() => plannerAhoraTick());

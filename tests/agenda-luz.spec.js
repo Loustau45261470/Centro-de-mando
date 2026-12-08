@@ -130,9 +130,10 @@ test.describe('Agenda con luz', () => {
     await page.evaluate(() => plannerOverlayOpen());
     const linea = page.locator('#plov-list-dia .pcal-ahora');
     await expect(linea).toHaveCount(1);
-    // 64 px por hora desde las 05:00: 10:30 → 352 px; 10:15 → 336 px; 12:00 → 448 px.
-    expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(352, 0);
-    for (const [h, m, y] of [[10, 15, 336], [12, 0, 448]]) {
+    // Proporcional a los px por hora del track desde las 05:00: 10:30 → 5,5 h; 10:15 → 5,25 h; 12:00 → 7 h.
+    const hpx = parseFloat(await page.locator('#plov-list-dia .pcal-track').getAttribute('data-hourpx'));
+    expect(parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(5.5 * hpx, 0);
+    for (const [h, m, y] of [[10, 15, 5.25 * hpx], [12, 0, 7 * hpx]]) {
       await FIJAR(page, h, m); await TICK(page);
       await expect.poll(async () => parseFloat(await linea.evaluate((e) => e.style.top))).toBeCloseTo(y, 0);
     }

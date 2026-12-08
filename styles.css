@@ -1279,40 +1279,51 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 }
 .pcal-track:hover { background: rgba(255,255,255,0.015); }
 .pcal-hourline {
-  position: absolute; left: 0; right: 0; height: 1px; background: rgba(255,255,255,0.06);
+  position: absolute; left: 0; right: 0; height: 1px; background: rgba(255,255,255,0.07);
 }
+.pcal-halfline { height: 0; background: none; border-top: 1px dashed rgba(255,255,255,0.045); }
+/* Bloque (2026-12-08, upgrade): vidrio teñido del color del área + franja de luz a la izquierda + hora a la vista.
+   Reemplaza el relleno sólido saturado. El color sigue diciendo el área; el texto va en las tintas de la app. */
 .pcal-block {
-  position: absolute; left: 2px; right: 2px; z-index: 2; overflow: hidden;
-  display: flex; flex-direction: column; gap: 2px; padding: 6px 9px 5px; border-radius: 7px;
-  /* Relleno sólido y uniforme que llena el encuadre — sin sombra/halo ni borde de otro color */
-  background: color-mix(in srgb, var(--area-c, var(--hud)) 80%, #0a0f1a);
-  border: 1px solid color-mix(in srgb, var(--area-c, var(--hud)) 62%, #000);
-  color: #fff; cursor: pointer; transition: filter .15s var(--ease-out-quart);
+  position: absolute; left: 3px; right: 3px; z-index: 2; overflow: hidden;
+  display: flex; flex-direction: column; gap: 3px; padding: 7px 10px 6px 12px; border-radius: 10px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--area-c, var(--hud)) 30%, transparent), color-mix(in srgb, var(--area-c, var(--hud)) 12%, transparent) 70%),
+    rgba(8,13,22,.82);
+  border: 1px solid color-mix(in srgb, var(--area-c, var(--hud)) 34%, transparent);
+  box-shadow: inset 3px 0 0 var(--area-c, var(--hud)), 0 6px 18px -10px rgba(0,0,0,.7);
+  color: var(--tp); cursor: pointer;
+  transition: border-color .18s var(--ease-out-quart), box-shadow .18s var(--ease-out-quart), background-color .18s var(--ease-out-quart);
 }
-.pcal-block:hover { filter: brightness(1.08); }
+.pcal-block:hover {
+  border-color: color-mix(in srgb, var(--area-c, var(--hud)) 70%, transparent);
+  box-shadow: inset 3px 0 0 var(--area-c, var(--hud)), 0 0 0 1px color-mix(in srgb, var(--area-c, var(--hud)) 25%, transparent), 0 10px 24px -12px var(--area-c, var(--hud));
+}
+.pcal-block:focus-within { border-color: color-mix(in srgb, var(--area-c, var(--hud)) 70%, transparent); }
 .pcal-block.done { opacity: .5; }
 .pcal-block.done .pcal-text { text-decoration: line-through; }
 .pcal-head { display: flex; align-items: center; gap: 6px; }
 .pcal-check { display: flex; align-items: center; cursor: pointer; flex-shrink: 0; }
-.pcal-check input { width: 16px; height: 16px; margin: 0; accent-color: #fff; cursor: pointer; }
+.pcal-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--area-c, var(--hud)); cursor: pointer; }
 .pcal-del {
-  flex-shrink: 0; background: none; border: none; color: rgba(255,255,255,.75);
+  flex-shrink: 0; background: none; border: none; color: var(--ts);
   font-size: var(--fs-12-5); cursor: pointer; opacity: 0; transition: opacity .15s var(--ease-out-quart), color .15s var(--ease-out-quart);
 }
 .pcal-block:hover .pcal-del, .pcal-block:focus-within .pcal-del { opacity: .8; }
 .pcal-del:hover { color: #fff; opacity: 1; }
 .pcal-text {
   flex: 1; min-width: 0; overflow: hidden;
-  font-family: var(--sans); font-size: var(--fs-13-5); font-weight: 700; line-height: 1.3; color: #fff;
-  text-shadow: 0 1px 3px rgba(0,0,0,.4);
+  font-family: var(--sans); font-size: var(--fs-13-5); font-weight: 650; line-height: 1.3; color: var(--tp);
+  letter-spacing: -.005em; white-space: nowrap; text-overflow: ellipsis;
 }
 .pcal-empty { opacity: .6; font-weight: 500; font-style: italic; }
 /* Metas del día con horario dentro del planner: mismo bloque, borde punteado para
    distinguirlas de las actividades (no se editan ni se borran desde acá). */
-.pcal-block.pcal-goal, .pcal-row.pcal-goal {
+.pcal-row.pcal-goal {
   background: color-mix(in srgb, var(--area-c, var(--hud)) 42%, #0a0f1a);
   border-style: dashed;
 }
+.pcal-block.pcal-goal { background: rgba(8,13,22,.7); border-style: dashed; box-shadow: none; }
 .pcal-block.pcal-goal { cursor: default; }
 .pcal-row.pcal-goal { cursor: default; }
 /* Final con hora (Plan de materias) dentro del planner: bloque de solo lectura; el toque abre el Plan de materias. */
@@ -1320,7 +1331,7 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 /* Clase de la cursada dentro del planner (K5): solo lectura, borde azul de Conocimiento y candadito «viene de Cursada»; el toque abre Cursada. */
 .pcal-block.pcal-clase, .pcal-row.pcal-clase { cursor: pointer; box-shadow: inset 0 0 0 1px var(--c-conocimiento); }
 .pcal-lock { flex-shrink: 0; color: var(--c-conocimiento); opacity: .9; }
-.pcal-block .pcal-lock { color: #fff; }
+.pcal-block .pcal-lock { color: var(--c-conocimiento); }
 /* Entreno del plan (sin hora): franja «En el día» arriba de la lista y de la grilla; rojo de Salud, solo lectura. */
 .pcal-endia { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
 .pcal-endia .pcal-row {
@@ -1336,9 +1347,17 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
   text-transform: uppercase; letter-spacing: .05em; color: #fff;
   background: rgba(0,0,0,.28); padding: 1px 6px; border-radius: 99px;
 }
-.pcal-foot { display: flex; align-items: center; justify-content: flex-end; font-size: var(--fs-12-5); margin-top: auto; }
-.pcal-prio-tag { flex-shrink: 0; font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #fff; background: rgba(0,0,0,.28); padding: 1px 6px; border-radius: 99px; }
-.pcal-prio-tag::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pc); box-shadow: 0 0 5px var(--pc); margin-right: 4px; vertical-align: middle; }
+.pcal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-12-5); }
+.pcal-time { font-family: var(--mono); font-size: var(--fs-12-5); font-variant-numeric: tabular-nums; letter-spacing: .02em; color: color-mix(in srgb, var(--area-c, var(--hud)) 55%, var(--ts)); white-space: nowrap; }
+.pcal-prio-tag { flex-shrink: 0; font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ts); white-space: nowrap; }
+.pcal-prio-tag::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pc, var(--area-c)); box-shadow: 0 0 6px var(--pc, var(--area-c)); margin-right: 5px; vertical-align: 1px; }
+/* Bloque corto (15–20 min): título y hora en un solo renglón, sin cortar nada. */
+.pcal-block.pcal-short { flex-direction: row; align-items: center; gap: 10px; padding-top: 0; padding-bottom: 0; }
+.pcal-block.pcal-short .pcal-head { display: contents; }
+.pcal-block.pcal-short .pcal-text { flex: 1; min-width: 0; }
+.pcal-block.pcal-short .pcal-foot { order: 1; flex-shrink: 0; }
+.pcal-block.pcal-short .pcal-del { order: 2; }
+.pcal-block.pcal-short .pcal-check { order: 3; }   /* la casilla, siempre al final a la derecha */
 
 /* ── Lista simple del día (card standalone, pestaña Vida): solo actividades, sin horas vacías ── */
 .pcal-list { display: flex; flex-direction: column; gap: 6px; }
@@ -1439,11 +1458,17 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 }
 
 /* ── Día (pestaña Día del overlay): grilla horaria completa ── */
+/* Ventana propia con scroll: pocas horas a la vista, que acompaña la hora actual. */
+.pcal-day-scroll {
+  max-height: min(68vh, 760px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 10px 4px 10px 0; border-radius: 14px; border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(255,255,255,.015), transparent 30%);
+}
 .pcal-day-wrap { display: flex; }
 .pcal-day-body { flex: 1; min-width: 0; }
 
 /* ── Semana: un único CSS grid (encabezados + gutter de horas + 7 columnas) ── */
-.pcal-week-scroll { overflow-x: auto; overflow-y: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; }
+.pcal-week-scroll { overflow-x: auto; overflow-y: auto; max-height: 74vh; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: thin; }
 .pcal-week-grid {
   display: grid;
   grid-template-columns: 48px repeat(7, minmax(104px, 1fr));
@@ -1464,8 +1489,10 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
   text-shadow: none;
 }
 .pcal-hours-col-week { width: auto; padding-top: 0; }
+.pcal-hours-col-week .pcal-hour-tick:first-child { transform: translateY(3px); }   /* las 05:00 no quedan bajo el encabezado fijo */
+.pcal-compact .pcal-time { font-size: var(--fs-12-5); opacity: .9; }
 .pcal-week-col { min-width: 0; }
-.pcal-compact { padding: 3px 6px; gap: 1px; }
+.pcal-compact { padding: 3px 6px 3px 8px; gap: 1px; border-radius: 7px; left: 2px; right: 2px; }
 .pcal-compact .pcal-head { gap: 4px; }
 .pcal-compact .pcal-check input { width: 12px; height: 12px; }
 .pcal-compact .pcal-text { font-size: var(--fs-12-5); }
