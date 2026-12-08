@@ -24,8 +24,8 @@ test('K13 · con hover gira el brillo en esa tarjeta y no en otra', async ({ cmP
   await a.scrollIntoViewIfNeeded();
   const antes = await a.evaluate(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
   await expect.poll(() => hayGiro(a)).toBe(false);                 // quieta sin hover
-  await a.hover();
-  await expect.poll(() => hayGiro(a)).toBe(true);                  // gira con hover
+  // La pestaña recién abierta todavía puede desplazarse (entrada) y sacar la tarjeta de abajo del mouse: se vuelve a apoyar el mouse en cada intento.
+  await expect.poll(async () => { await a.hover(); return hayGiro(a); }).toBe(true);   // gira con hover
   expect(await hayGiro(b)).toBe(false);                            // la otra no
   expect((await girando(page)).length).toBe(1);                    // un solo elemento animado
   const ang = async () => a.evaluate(e => getComputedStyle(e).getPropertyValue('--card-ang'));
