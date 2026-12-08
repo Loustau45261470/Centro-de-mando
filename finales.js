@@ -660,7 +660,14 @@ const Finales = (() => {
     }
   }
   function uAMano() { if (!_u) return; _u.borrador = []; _u.vista = 'revision'; _u.msg = ''; uRender(); }
-  function uEditar(i, v) { if (_u && _u.borrador[i]) { _u.borrador[i].titulo = v; const b = document.getElementById('u8-confirmar'); if (b) b.disabled = !_u.borrador.some(x => !x.borrada && x.titulo.trim()); } }
+  const uCuenta = n => n + ' ' + (n === 1 ? 'unidad' : 'unidades');
+  function uEditar(i, v) {
+    if (!_u || !_u.borrador[i]) return;
+    _u.borrador[i].titulo = v;
+    const n = _u.borrador.filter(x => !x.borrada && x.titulo.trim()).length, b = document.getElementById('u8-confirmar'), t = document.getElementById('u8-rev-n');
+    if (b) { b.disabled = !n; b.textContent = 'Repartir ' + uCuenta(n); }
+    if (t) t.textContent = uCuenta(n) + (n === 1 ? ' encontrada' : ' encontradas');
+  }
   function uBorrarFila(i) { if (_u && _u.borrador[i]) { _u.borrador[i].borrada = !_u.borrador[i].borrada; uRender(); } }
   function uUnir(i) {
     if (!_u) return;
@@ -721,11 +728,11 @@ const Finales = (() => {
         ${x.borrada ? `<em>borrada</em>` : `<button type="button" class="fu-ib" title="Unir con la de abajo" aria-label="Unir con la de abajo" onclick="Finales.uUnir(${i})">⤓</button>`}<button type="button" class="fu-ib" title="${x.borrada ? 'Recuperar' : 'Borrar'}" aria-label="${x.borrada ? 'Recuperar' : 'Borrar'}" onclick="Finales.uBorrarFila(${i})">${x.borrada ? '↺' : '✕'}</button></div>`;
     }).join('');
     const n = b.filter(x => !x.borrada && x.titulo.trim()).length;
-    return `<div class="modal-title">${n} ${n === 1 ? 'unidad encontrada' : 'unidades encontradas'} <span class="fu-rev">revisá</span></div>
+    return `<div class="modal-title"><span id="u8-rev-n">${uCuenta(n)} ${n === 1 ? 'encontrada' : 'encontradas'}</span> <span class="fu-rev">revisá</span></div>
       <div class="fu-rvs">${filas || '<div class="fu-vacio">No hay unidades todavía. Agregalas con el botón de abajo.</div>'}</div>
       <p class="fu-sub">Tocá un nombre para corregirlo · ⤓ une con la de abajo · ✕ borra</p>
       <button type="button" class="btn btn-ghost btn-sm" id="u8-agregar" onclick="Finales.uAgregar()">+ Agregar unidad</button>
-      <div class="modal-actions" style="flex-wrap:wrap"><button class="btn btn-ghost" onclick="Finales.uVolver()">Atrás</button><button class="btn btn-primary" id="u8-confirmar" ${n ? '' : 'disabled'} onclick="Finales.uConfirmar()">Repartir ${n} ${n === 1 ? 'unidad' : 'unidades'}</button></div>`;
+      <div class="modal-actions" style="flex-wrap:wrap"><button class="btn btn-ghost" onclick="Finales.uVolver()">Atrás</button><button class="btn btn-primary" id="u8-confirmar" ${n ? '' : 'disabled'} onclick="Finales.uConfirmar()">Repartir ${uCuenta(n)}</button></div>`;
   }
   function uMarcarHtml(f) {
     const us = unidadesHoy(f); if (!us.length) return '';
