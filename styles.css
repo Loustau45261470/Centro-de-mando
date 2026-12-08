@@ -9116,3 +9116,12 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .k2-cb::before { content: ''; position: absolute; inset: -11px; }
 .k2-cb[aria-checked="true"] { background: var(--c-finanzas); border-color: var(--c-finanzas); }
 .k2-empty { font-size: var(--fs-13); color: var(--tt); padding: 10px 2px; line-height: 1.5; }
+
+/* Frases: selector «Aparece en» (chips de secciones) y chips mini en la fila de cada frase */
+.fr-secs-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fr-sec { font: inherit; font-size: var(--fs-12-5); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--ts, var(--tt)); cursor: pointer; }
+.fr-sec:hover { color: var(--tp); }
+.fr-sec.on { color: #fff; border-color: transparent; background: var(--accent, #3b82f6); }
+.fr-secs-hint { margin-top: 6px; font-size: var(--fs-12-5); color: var(--tt); }
+.fr-mini { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.fr-mini-c { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--tt); }

@@ -230,11 +230,13 @@ function _lbSueltas() {
       <textarea class="nt-input nt-ta" id="lb-fp-texto" rows="4" maxlength="800">${_lbEsc(f.texto)}</textarea>
       <label class="nt-flbl" for="lb-fp-autor">Autor (opcional)</label>
       <input class="nt-input" id="lb-fp-autor" type="text" maxlength="80" value="${_lbEsc(f.autor || '')}" placeholder="Vacío = propia" data-enter="fp-guardar">
+      <span class="nt-flbl">Aparece en</span>
+      <div id="lb-fp-secs">${_lbSecs(f.secciones)}</div>
       <div class="nt-form-acts"><button class="nt-btn nt-add" data-act="fp-guardar">Guardar</button><button class="nt-btn" data-act="fp-cancelar">Cancelar</button></div>
     </div>` : `<div class="lb-frase-row${f.fav ? ' is-fav' : ''}" data-id="${_lbEsc(f.id)}">
       <blockquote class="lb-q">${_lbEsc(f.texto)}</blockquote>
       <div class="lb-q-foot">
-        <span class="lb-q-pag">${_lbEsc(f.autor || 'Propia')}</span>
+        <span class="lb-q-pag">${_lbEsc(f.autor || 'Propia')}</span>${_lbMini(f.secciones)}
         <span class="nt-note-acts">
           <button class="nt-ico lb-fav${f.fav ? ' on' : ''}" data-act="fp-fav" data-id="${_lbEsc(f.id)}" title="${f.fav ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-label="${f.fav ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${!!f.fav}">${_LB_IC.star}</button>
           <button class="nt-ico" data-act="fp-editar" data-id="${_lbEsc(f.id)}" title="Editar" aria-label="Editar frase suelta">${_LB_IC.edit}</button>
@@ -322,6 +324,10 @@ function _lbNotaForm(l, cat) {
 }
 
 // ── Frases ─────────────────────────────────────────────────────────────────
+// «Aparece en»: chips de secciones (frases.js); vacío = todas.
+function _lbSecs(sel) { return window.CMFrases ? CMFrases.chipsSecciones(sel) : ''; }
+function _lbMini(sel) { return window.CMFrases ? CMFrases.miniSecciones(sel) : ''; }
+function _lbLeerSecs(id) { return window.CMFrases ? CMFrases.leerSecciones(document.getElementById(id)) : []; }
 function _lbFraseTxt(l, f) { return '«' + f.texto + '»' + ' — ' + [l.autor, l.titulo].filter(Boolean).join(', ') + (f.pag ? ' (p. ' + f.pag + ')' : ''); }
 function _lbFrasesPane(l) {
   if (_lbV.frase) return _lbFraseForm(l);
@@ -329,7 +335,7 @@ function _lbFrasesPane(l) {
   const rows = frases.map(f => `<div class="lb-frase-row${f.fav ? ' is-fav' : ''}" data-id="${_lbEsc(f.id)}">
       <blockquote class="lb-q">${_lbEsc(f.texto)}</blockquote>
       <div class="lb-q-foot">
-        <span class="lb-q-pag">${f.pag ? 'Página ' + _lbEsc(f.pag) : ''}</span>
+        <span class="lb-q-pag">${f.pag ? 'Página ' + _lbEsc(f.pag) : ''}</span>${_lbMini(f.secciones)}
         <span class="nt-note-acts">
           <button class="nt-ico lb-fav${f.fav ? ' on' : ''}" data-act="frase-fav" data-id="${_lbEsc(f.id)}" title="${f.fav ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-label="${f.fav ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${!!f.fav}">${_LB_IC.star}</button>
           <button class="nt-ico" data-act="frase-copiar" data-id="${_lbEsc(f.id)}" title="Copiar" aria-label="Copiar frase">${_LB_IC.copy}</button>
@@ -350,6 +356,8 @@ function _lbFraseForm(l) {
       <textarea class="nt-input nt-ta" id="lb-f-texto" rows="4" maxlength="800" placeholder="Copiá la frase tal cual está en el libro">${_lbEsc(v.texto || '')}</textarea>
       <label class="nt-flbl" for="lb-f-pag">Página (opcional)</label>
       <input class="nt-input lb-pag" id="lb-f-pag" type="text" maxlength="12" value="${_lbEsc(v.pag || '')}" placeholder="Ej: 42" data-enter="frase-guardar">
+      <span class="nt-flbl">Aparece en</span>
+      <div id="lb-f-secs">${_lbSecs(v.secciones)}</div>
       <div class="nt-form-acts"><button class="nt-btn nt-add" data-act="frase-guardar">Guardar</button><button class="nt-btn" data-act="frase-cancelar">Cancelar</button></div>
     </div>`;
 }
@@ -527,8 +535,9 @@ function _lbAct(a, el) {
       if (!texto) { _lbToast('Escribí la frase'); _lbFocus('lb-f-texto'); return; }
       if (!l.frases) l.frases = [];
       const ed = _lbV.frase.id !== 'new' ? l.frases.find(x => x.id === _lbV.frase.id) : null;
-      if (ed) { ed.texto = texto; if (pag) ed.pag = pag; else delete ed.pag; }
-      else { const f = { id: _lbUid(), texto }; if (pag) f.pag = pag; l.frases.push(f); }
+      const secs = _lbLeerSecs('lb-f-secs');
+      if (ed) { ed.texto = texto; if (pag) ed.pag = pag; else delete ed.pag; if (secs.length) ed.secciones = secs; else delete ed.secciones; }
+      else { const f = { id: _lbUid(), texto }; if (pag) f.pag = pag; if (secs.length) f.secciones = secs; l.frases.push(f); }
       _lbSave(); _lbV.frase = null; _lbRender(); break;
     }
     case 'frase-fav': {
@@ -554,6 +563,7 @@ function _lbAct(a, el) {
       const ta = document.getElementById('lb-fp-texto'), texto = ta ? ta.value.trim() : '', autor = _lbVal('lb-fp-autor');
       if (!texto) { _lbToast('Escribí la frase'); _lbFocus('lb-fp-texto'); return; }
       f.texto = texto; if (autor) f.autor = autor; else delete f.autor;
+      const secs = _lbLeerSecs('lb-fp-secs'); if (secs.length) f.secciones = secs; else delete f.secciones;
       _lbSave(); _lbV.fp = null; _lbRender(); break;
     }
     case 'fp-fav': {

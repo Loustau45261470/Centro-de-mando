@@ -38,18 +38,19 @@ test('el planner ya no repite la frase en su propia tarjeta', async ({ cmPage: p
   await expect(page.locator('#plannerQuoteText')).toHaveCount(0);
 });
 
-test('tocar (o Enter) pasa a la siguiente frase y todas las franjas quedan iguales', async ({ cmPage: page }) => {
+test('tocar (o Enter) pasa a la siguiente frase solo en esa sección', async ({ cmPage: page }) => {
   await sembrar(page, 3, 2);
   await page.click('.nav-btn[data-tab="vida"]');
   const f = franja(page, 'vida');
   const t0 = await f.locator('.cm-frase-t').textContent();
+  const salud0 = await page.evaluate(() => document.querySelector('#tab-salud > .cm-frase .cm-frase-t').textContent);
   await f.click();
   const t1 = await f.locator('.cm-frase-t').textContent();
   expect(t1).not.toBe(t0);
   await f.focus(); await page.keyboard.press('Enter');
   expect(await f.locator('.cm-frase-t').textContent()).not.toBe(t1);
   const otro = await page.evaluate(() => document.querySelector('#tab-salud > .cm-frase .cm-frase-t').textContent);
-  expect(otro).toBe(await f.locator('.cm-frase-t').textContent());
+  expect(otro).toBe(salud0);   // la de las demás secciones no se movió
 });
 
 test('rota cada 5 min, 3 de cada 4 son favoritas (★) y con libro/autor atenuado', async ({ cmPage: page }) => {

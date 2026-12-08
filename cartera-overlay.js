@@ -25,11 +25,11 @@ const CarteraOverlay = (() => {
   function _fraseIniciar(box) {
     _fraseDetener();
     if (!window.CMFrases) return;
-    const pintar = f => { f = f || CMFrases.actual(); box.innerHTML = _fraseHtml(f); box.title = f ? f.t + (f.a ? ' — ' + f.a : '') : ''; };
+    const pintar = f => { f = f || CMFrases.actual('finanzas'); box.innerHTML = _fraseHtml(f); box.title = f ? f.t + (f.a ? ' — ' + f.a : '') : ''; };
     pintar();
-    _fraseOff = CMFrases.onCambio(pintar);
-    box.addEventListener('click', () => CMFrases.siguiente());
-    box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CMFrases.siguiente(); } });
+    _fraseOff = CMFrases.onCambio(pintar, 'finanzas');
+    box.addEventListener('click', () => CMFrases.siguiente('finanzas'));
+    box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); CMFrases.siguiente('finanzas'); } });
   }
 
   function open() {

@@ -50,5 +50,17 @@ assert.deepStrictEqual(pp, [{ id: 'pa', t: 'Mía', a: 'Propia', fav: true }, { i
 assert.strictEqual(pool().length, RESPALDO.length + 2);
 delete global.S.frasesPropias;
 assert.strictEqual(pool().length, RESPALDO.length);
+// secciones: `secciones` pasa como `s` (solo ids válidos); sin campo o vacío = todas; delSeccion filtra y cae al respaldo si queda vacío
+global.S = { libros: { items: [{ id: 'L', titulo: 'T', autor: 'A', frases: [{ id: '1', texto: 'Solo fin', secciones: ['finanzas', 'zzz'] }, { id: '2', texto: 'Todas', secciones: [] }, { id: '3', texto: 'Sin campo' }] }] }, frasesPropias: [{ id: 'x', texto: 'Solo salud', secciones: ['salud'] }] };
+const { delSeccion } = require('../frases.js');
+const pl = pool();
+assert.deepStrictEqual(pl.find(x => x.t === 'Solo fin').s, ['finanzas']);
+assert.strictEqual(pl.find(x => x.t === 'Todas').s, undefined);
+assert.strictEqual(pl.find(x => x.t === 'Sin campo').s, undefined);
+const tx = sec => delSeccion(pl, sec).map(x => x.t);
+assert.ok(tx('finanzas').includes('Solo fin') && !tx('vida').includes('Solo fin'));
+assert.ok(tx('salud').includes('Solo salud') && !tx('finanzas').includes('Solo salud'));
+assert.ok(tx('vida').includes('Todas') && tx('vida').includes('Sin campo'));
+assert.deepStrictEqual(delSeccion([{ id: 'q', t: 'q', s: ['salud'] }], 'vida'), RESPALDO);   // sección sin frases → respaldo
 delete global.S;
 console.log('frases-elegir: OK');
