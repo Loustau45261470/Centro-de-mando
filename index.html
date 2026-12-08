@@ -2091,6 +2091,19 @@
     <input type="hidden" id="habitId">
     <div class="field"><label>Nombre</label><input class="inp" id="habitName" placeholder="Ej: Lectura, Meditación, Idioma…"></div>
     <div class="field"><label>Emoji / ícono</label><input class="inp" id="habitEmoji" placeholder="📖" maxlength="4"></div>
+    <div class="field habit-mom">
+      <label id="habitMomLbl">Momento del día</label>
+      <input type="hidden" id="habitMomento" value="">
+      <div class="hm-chips" id="habitMomChips" role="radiogroup" aria-labelledby="habitMomLbl">
+        <button type="button" class="hm-chip" role="radio" data-v="manana" onclick="habitMomSet('manana')">Mañana</button>
+        <button type="button" class="hm-chip" role="radio" data-v="mediodia" onclick="habitMomSet('mediodia')">Mediodía</button>
+        <button type="button" class="hm-chip" role="radio" data-v="tarde" onclick="habitMomSet('tarde')">Tarde</button>
+        <button type="button" class="hm-chip" role="radio" data-v="noche" onclick="habitMomSet('noche')">Noche</button>
+        <button type="button" class="hm-chip" role="radio" data-v="hora" onclick="habitMomSet('hora')">Hora exacta</button>
+        <button type="button" class="hm-chip dash sel" role="radio" aria-checked="true" data-v="" onclick="habitMomSet('')">Cualquiera</button>
+      </div>
+      <div class="hm-hora" id="habitMomHoraWrap" hidden><label for="habitMomHora">a las</label><input class="inp" type="time" id="habitMomHora" value="07:00"></div>
+    </div>
     <div class="field habit-auto">
       <div class="habit-auto-row"><label for="habitAutoOn">Marcar solo con el sueño</label><input type="checkbox" id="habitAutoOn" onchange="if(this.checked){document.getElementById('habitAutoComidasOn').checked=false;habitComidasToggle()}habitAutoToggle()"></div>
       <div class="habit-auto-body" id="habitAutoBody" style="display:none">
