@@ -104,7 +104,7 @@
   function iniciar() {
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(agendar);
-      ['vida-habits-wrap', 'qobj-wrap-vida', 'finanzas-habits-wrap', 'qobj-wrap-finanzas', 'accountList', 'nwLegend', 'tab-vida', 'tab-finanzas'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
+      ['vida-habits-wrap', 'qobj-wrap-vida', 'finanzas-habits-wrap', 'qobj-wrap-finanzas', 'accountList', 'nwLegend', 'nwTotal', 'tab-vida', 'tab-finanzas'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
     }
     window.addEventListener('resize', agendar);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) agendar(); });
