@@ -155,6 +155,7 @@ function renderFinanzasTab(opts) {
   pfCatchUp();   // antes de renderActivity: las acreditaciones de meses cerrados son transacciones
   fillTxnCategorySelect('txnCategory', document.getElementById('txnCategory')?.value);
   renderTabHeader('finanzasHeaderMeta');
+  renderCierreMes();   // L4: «✦ Cierre de <mes>», solo del 1 al 7
   renderAccounts();
   _finParte('creditBody', renderCredit, dif);
   // renderDebtFlow();  // Deuda sacada de la pantalla (index.html ya no tiene #debt-flow-card); la función y los datos siguen. Vuelve en una futura sección de estadísticas.
@@ -5763,3 +5764,276 @@ function applyPendingScheduledExpenses() {
 // La barra de luces del monto se repinta (sin animar) al cambiar la categoría o los datos del gasto repartido.
 document.addEventListener('change', (e) => { const id = e.target && e.target.id; if (id === 'txnCategory' || (id && id.startsWith('txnRep'))) _txnPrintBar(); });
 document.addEventListener('input', (e) => { const id = e.target && e.target.id; if (id && id.startsWith('txnRep')) _txnPrintBar(); });
+
+// ═══ Cierre del mes (L4) ═══
+// Card «✦ Cierre de <mes>» arriba de Finanzas, del día 1 al 7 de cada mes (en el DOM no existe fuera de esa ventana ni sin movimientos del mes anterior).
+// Tres pasos a la vez: 1 el mes en números (% de ahorro vs el promedio de los 3 meses anteriores + serie de 6 meses), 2 qué fue recortable
+// (👍/👎 que ya se marcan en Movimientos: t.verdict) y 3 topes del mes nuevo. Nada se escribe hasta «Cerrar <mes>».
+// Una sola fuente: ahorro, ingresos, gasto y recortable salen de CMReportes.repKpiEconomia (tasaAhorro, utilidad = _repUtilidad); el desglose por
+// categoría usa el MISMO criterio de gasto que _repUtilidad (ARS, sin reintegros ni 'invest', bruto); «dentro del tope» usa _budgetCatMonth (Presupuesto).
+// Regla de tope (decidida por Tobías): tope sugerido = TOPE ACTUAL de la categoría en el mes nuevo (líneas fijas + reservadas, sin estacionales)
+// − lo 👎 del mes, redondeado a $ 5.000 al más cercano. Marcó < 50% del gasto de la categoría (misma regla que «Poco clasificado») → sin sugerencia;
+// sin 👎 (o si al redondear no baja) → mantener; categoría sin tope → no se sugiere; resultado <= 0 → $ 0.
+// Estado: S.monthClosings = { 'YYYY-MM' (mes cerrado): { id, mes, nuevoMes, cerradoAt, topes, cambios, flagsAntes, totalAntes, totalDespues, deshechoAt? } } (aditivo; deshacer
+// marca deshechoAt, no borra la clave). El borrador (qué sugerencias están tildadas) vive en memoria.
+const CMC_VENTANA_HASTA = 7, CMC_REDONDEO = 5000;
+let _cmcDraft = null;   // { mk, sel: { [cat]: bool }, init }
+let _cmcM = null;       // modelo del último render (los clics lo reutilizan, no recalculan)
+const _cmcPeso = n => (n < 0 ? '−' : '') + '$ ' + fmtNum(Math.abs(Math.round(n)));
+const _cmcMes = mk => CAL_MONTHS[+mk.slice(5, 7) - 1].toLowerCase();
+const _cmcMesCorto = mk => CAL_MONTHS[+mk.slice(5, 7) - 1].slice(0, 3).toLowerCase();
+const _cmcRedondea = n => Math.round(n / CMC_REDONDEO) * CMC_REDONDEO;
+function _cmcNextKey(mk) { const [y, m] = mk.split('-').map(Number); const d = new Date(y, m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+function cierreMesVentana(hoy) {   // → { nuevoMes, mes } (mes = el que se cierra) o null fuera del 1 al 7
+  hoy = hoy || getActiveDate();
+  if (+hoy.slice(8, 10) > CMC_VENTANA_HASTA) return null;
+  const nuevoMes = hoy.slice(0, 7);
+  return { nuevoMes, mes: _calPrevMonthKey(nuevoMes) };
+}
+function _cmcCierre(mk) {   // cierre vigente (hecho y no deshecho) del mes mk, o null
+  const c = S.monthClosings && S.monthClosings[mk];
+  return c && typeof c === 'object' && !c.deshechoAt ? c : null;
+}
+// Mismo criterio de gasto que _repUtilidad (reportes.js): ARS, sin reintegros ni 'invest', bruto. → { [cat]: { tot, good, bad } }
+function _cmcPorCat(mk) {
+  const out = {};
+  (S.transactions || []).forEach(t => {
+    if (!t || t.type !== 'expense' || (t.currency && t.currency !== 'ARS') || t.refundOf || t.category === 'invest' || !t.date || t.date.slice(0, 7) !== mk) return;
+    const c = t.category || 'other', o = out[c] || (out[c] = { tot: 0, good: 0, bad: 0 }), m = +t.amount || 0;
+    o.tot += m; if (t.verdict === 'good') o.good += m; else if (t.verdict === 'bad') o.bad += m;
+  });
+  return out;
+}
+// Topes del mes nuevo por categoría: líneas fijas y reservadas (no las estacionales, que son de un solo mes). Si el mes todavía no existe, lo que heredaría.
+function _cmcTopesMes(nuevoMes) {
+  let b = S.budgets && S.budgets[nuevoMes];
+  const existe = !!b;
+  if (!b) { const pk = _prevBudgetKey(nuevoMes); b = pk ? _copyBudgetLimits(S.budgets[pk]) : _emptyBudget(); }
+  const topes = {};
+  (b.fixed || []).forEach(it => { if (it.category) topes[it.category] = (topes[it.category] || 0) + _budgetItemTotal(it); });
+  (b.reserved || []).forEach(it => { if (it.category) topes[it.category] = (topes[it.category] || 0) + (+it.amount || 0); });
+  const total = existe ? _budgetMonthTotal(nuevoMes) : _limitsSummary(b).total + _pfBudgetTotal(nuevoMes);
+  return { topes, total };
+}
+function _cmcModelo(v) {
+  if (!window.CMReportes || typeof _rvDatos !== 'function') return null;
+  const R = CMReportes, mk = v.mes, hoy = getActiveDate();
+  const meses = []; for (let i = 0, k = mk; i < 6; i++, k = _calPrevMonthKey(k)) meses.unshift(k);
+  const rangoDe = m => R.repRango('mensual', m);
+  const datos = _rvDatos(rangoDe(mk), null, hoy);
+  const eco = meses.map(m => R.repKpiEconomia(datos, rangoDe(m), null));
+  const tasa = eco[5].tasaAhorro, util = eco[5].utilidad;
+  const porCat = _cmcPorCat(mk);
+  if (!Object.keys(porCat).length && !(tasa.ingresos > 0)) return null;   // sin movimientos del mes: no hay qué cerrar
+  // 1 · el mes en números
+  const serie = meses.map((m, i) => ({ mk: m, v: eco[i].tasaAhorro.valor }));
+  const previos = serie.slice(2, 5);
+  const prom = previos.every(x => x.v != null) ? previos.reduce((s, x) => s + x.v, 0) / 3 : null;
+  const { realByCat, budByCat } = _budgetCatMonth(mk);
+  const conTope = Object.keys(budByCat).filter(c => budByCat[c] > 0);
+  const m1 = { pct: tasa.valor, ingresos: tasa.ingresos, gastos: tasa.gastos, motivo: tasa.motivo, serie, prom, promDesde: previos[0].mk, promHasta: previos[2].mk,
+    dentro: conTope.filter(c => (realByCat[c] || 0) <= budByCat[c]).length, conTope: conTope.length };
+  // 2 · qué fue recortable
+  const prev = [2, 3, 4].map(i => _cmcPorCat(meses[i]));
+  const prevOk = prev.every(p => Object.values(p).reduce((s, o) => s + o.tot, 0) > 0);
+  const cats = Object.keys(porCat).map(c => {
+    const o = porCat[c], promC = prevOk ? prev.reduce((s, p) => s + ((p[c] && p[c].tot) || 0), 0) / 3 : null;
+    return { cat: c, tot: o.tot, good: o.good, bad: o.bad, sin: o.tot - o.good - o.bad, prom: promC };
+  }).sort((a, b) => b.tot - a.tot);
+  const sinMarcar = cats.reduce((s, c) => s + c.sin, 0);
+  const m2 = { util, cats, sinMarcar, meses3: [3, 4, 5].map(i => ({ mk: meses[i], v: eco[i].utilidad.valor })) };
+  // 3 · topes del mes nuevo
+  const { topes, total } = _cmcTopesMes(v.nuevoMes);
+  const sugs = cats.filter(c => topes[c.cat] > 0).map(c => {
+    const tope = topes[c.cat], clas = c.good + c.bad, pctClas = c.tot > 0 ? Math.round(clas / c.tot * 100) : 0;
+    const base = { cat: c.cat, tope, good: c.good, bad: c.bad, tot: c.tot, sin: c.sin, pctClas };
+    if (pctClas < 50) return Object.assign(base, { tipo: 'sin' });
+    if (!(c.bad > 0)) return Object.assign(base, { tipo: 'mantener' });
+    const nuevo = Math.max(0, _cmcRedondea(tope - c.bad));
+    return nuevo < tope ? Object.assign(base, { tipo: 'sug', nuevo }) : Object.assign(base, { tipo: 'mantener' });
+  });
+  const orden = { sug: 0, mantener: 1, sin: 2 };
+  sugs.sort((a, b) => (orden[a.tipo] - orden[b.tipo]) || (b.tope - (b.nuevo != null ? b.nuevo : b.tope)) - (a.tope - (a.nuevo != null ? a.nuevo : a.tope)));
+  return { v, mk, m1, m2, sugs, totalBase: total };
+}
+function _cmcSel(M) {   // borrador: por defecto, todas las sugerencias tildadas (nada se aplica hasta «Cerrar»)
+  if (!_cmcDraft || _cmcDraft.mk !== M.mk) _cmcDraft = { mk: M.mk, sel: {}, init: false };
+  if (!_cmcDraft.init) { M.sugs.forEach(s => { if (s.tipo === 'sug') _cmcDraft.sel[s.cat] = true; }); _cmcDraft.init = true; }
+  return _cmcDraft.sel;
+}
+const _cmcTildadas = M => { const sel = _cmcSel(M); return M.sugs.filter(s => s.tipo === 'sug' && sel[s.cat]); };
+const _cmcTotalVivo = M => M.totalBase - _cmcTildadas(M).reduce((a, s) => a + (s.tope - s.nuevo), 0);
+
+function _cmcPaso1(M) {
+  const m = M.m1, mes = _cmcMes(M.mk), titulo = CAL_MONTHS[+M.mk.slice(5, 7) - 1];
+  if (m.pct == null) return `<div class="cie-stp cmc-s1"><h4>1 · ${escHtml(titulo)} en números</h4><p class="cie-mut">No hay ingresos registrados en ${escHtml(mes)}: sin ingresos no se puede calcular cuánto ahorraste.</p></div>`;
+  const esc = (m.pct > 50 || (m.prom != null && m.prom > 50)) ? 100 : 50, pos = x => Math.max(0, Math.min(100, x / esc * 100));
+  let cmp;
+  if (m.prom == null) cmp = '<span class="cmc-sub">Todavía no hay 3 meses anteriores con ingresos para compararlo con tu promedio.</span>';
+  else {
+    const d = Math.round(m.pct) - Math.round(m.prom), rango = _cmcMesCorto(m.promDesde) + ' a ' + _cmcMesCorto(m.promHasta);
+    cmp = (d === 0 ? '<span class="cmc-eq">= igual</span>' : `<span class="${d > 0 ? 'ok-t' : 'at-t'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} ${Math.abs(d) === 1 ? 'punto' : 'puntos'}</span>`)
+      + ` ${d === 0 ? 'que' : d > 0 ? 'sobre' : 'debajo de'} tu promedio de ${escHtml(rango)} (${Math.round(m.prom)}%)`;
+  }
+  const ahorro = m.ingresos - m.gastos;
+  const barra = `<div class="cmc-bar" role="img" aria-label="${Math.round(m.pct)}% ahorrado${m.prom != null ? ', promedio ' + Math.round(m.prom) + '%' : ''}"><u style="width:${pos(m.pct)}%"></u>${m.prom != null ? `<q style="left:${pos(m.prom)}%"></q><span style="left:${pos(m.prom)}%">tu promedio</span>` : ''}</div>
+    <div class="cmc-trx"><span>0%</span><span>${esc / 2}%</span><span>${esc}%</span></div>`;
+  const vals = m.serie.map(x => x.v).filter(x => x != null), sc = Math.max(30, ...vals);
+  const cols = m.serie.map((x, i) => `<div class="${i === 5 ? 'nw' : i >= 2 && i <= 4 ? 'pm' : ''}" style="--v:${x.v != null ? Math.max(0, x.v) : 0}"><i></i><b>${x.v != null ? Math.round(x.v) : '—'}</b><small>${escHtml(_cmcMesCorto(x.mk))}</small></div>`).join('');
+  const linea = m.prom != null ? `<s style="bottom:calc(${Math.max(0, m.prom)} / ${sc} * 64px + 16px)"></s>` : '';
+  const presu = m.conTope ? `${m.dentro} de ${m.conTope}` : '—';
+  return `<div class="cie-stp cmc-s1"><h4>1 · ${escHtml(titulo)} en números</h4>
+    <div class="cmc-band">
+      <div class="cmc-hero">
+        <div class="cmc-big"><b>${Math.round(m.pct)}%</b><span>de lo que entró<br>lo ahorraste</span></div>
+        <div class="cmc-cmp">${cmp}</div>
+        <div>${barra}</div>
+      </div>
+      <div class="cmc-nums">
+        <div class="cmc-ln"><span>Entró</span><em>${_cmcPeso(m.ingresos)}</em></div>
+        <div class="cmc-ln"><span>Gastaste</span><em>${_cmcPeso(m.gastos)}</em></div>
+        <div class="cmc-ln"><span>Ahorraste</span><em class="${ahorro >= 0 ? 'ok-t' : 'at-t'}">${_cmcPeso(ahorro)}</em></div>
+        <div class="cmc-ln"><span>Presupuesto<small>${m.conTope ? 'categorías dentro del tope' : 'sin presupuesto cargado en ' + escHtml(mes)}</small></span><em>${presu}</em></div>
+      </div>
+      <div class="cmc-hist">
+        <div class="cmc-cols" style="--sc:${sc}">${cols}${linea}</div>
+        <p class="cmc-cap">% ahorrado por mes${m.prom != null ? ' · la línea es el promedio de ' + escHtml(_cmcMesCorto(m.promDesde) + ' a ' + _cmcMesCorto(m.promHasta)) : ''}</p>
+      </div>
+    </div></div>`;
+}
+function _cmcPaso2(M) {
+  const m = M.m2, u = m.util, mes = _cmcMes(M.mk);
+  let cab;
+  if (u.valor == null) cab = `<p class="cie-mut">Todavía no marcaste ningún gasto de ${escHtml(mes)} con 👍 o 👎: no hay nada que decir de lo recortable.</p>`;
+  else {
+    const marc = u.pctClasificado;
+    cab = `<div class="cmc-rk"><div><b class="at-t">${_cmcPeso(u.inutiles)}</b><span>👎 recortable · ${Math.round(u.valor)}% de lo que marcaste</span></div><span class="cmc-pct">marcaste el <b>${marc}%</b> del gasto</span></div>
+      <div class="cmc-stack big" role="img" aria-label="Gasto de ${escHtml(mes)}: vale la pena, recortable y sin marcar"><i class="g" style="flex:${u.utiles}"></i><i class="r" style="flex:${u.inutiles}"></i><i class="n" style="flex:${Math.max(0, m.sinMarcar)}"></i></div>
+      <div class="cmc-leg"><span><i style="background:var(--ok)"></i>vale la pena ${_cmcPeso(u.utiles)}</span><span><i style="background:#FF8DA0"></i>recortable ${_cmcPeso(u.inutiles)}</span><span><i class="n"></i>sin marcar ${_cmcPeso(m.sinMarcar)}</span></div>`;
+  }
+  const MAX = 6, filas = m.cats.slice(0, MAX).map(c => {
+    const ci = getCatInfo(c.cat, 'expense');
+    const dl = c.prom > 0 ? Math.round((c.tot - c.prom) / c.prom * 100) : null;
+    const delta = dl == null ? '' : ` <em class="${dl > 0 ? 'at-t' : dl < 0 ? 'hb-t' : ''}">${dl > 0 ? '+' : dl < 0 ? '−' : ''}${Math.abs(dl)}%</em>`;
+    const sub = _cmcPeso(c.tot) + (c.prom != null ? ' · prom. ' + _cmcPeso(c.prom) : '');
+    const izq = c.bad > 0 ? `<span class="at-t">${_cmcPeso(c.bad)}</span>` : '—';
+    const der = c.sin > 0 ? (c.good + c.bad === 0 ? `<span class="am-t">${_cmcPeso(c.sin)}</span>` : _cmcPeso(c.sin)) : 'todo marcado';
+    const txt = izq + ' · ' + der;
+    return `<div class="cmc-sb"><div class="cmc-cat"><b>${escHtml(ci.icon || '')} ${escHtml(ci.label || c.cat)}${delta}</b><small>${sub}</small></div><div><div class="cmc-stack"><i class="g" style="flex:${c.good}"></i><i class="r" style="flex:${c.bad}"></i><i class="n" style="flex:${Math.max(0, c.sin)}"></i></div><small class="cmc-v">${txt}</small></div></div>`;
+  }).join('');
+  const resto = m.cats.length - MAX;
+  const pie = m.meses3.map((x, i) => `<span${i === 2 ? ' class="nw"' : ''}><b>${x.v != null ? Math.round(x.v) + '%' : '—'}</b>${escHtml(_cmcMesCorto(x.mk))}</span>`).join('');
+  return `<div class="cie-stp cmc-col"><h4>2 · Qué fue recortable</h4>${cab}
+    ${m.cats.length ? `<div class="cmc-subh">Por categoría <span>👎 · sin marcar</span></div>${filas}${resto > 0 ? `<p class="cie-nota">y ${resto} ${resto === 1 ? 'categoría más' : 'categorías más'}</p>` : ''}` : ''}
+    <div class="cmc-foot"><span>Recortable sobre lo marcado, por mes</span><span class="cmc-m">${pie}</span></div></div>`;
+}
+function _cmcPaso3(M) {
+  const nuevo = CAL_MONTHS[+M.v.nuevoMes.slice(5, 7) - 1].toLowerCase(), sel = _cmcSel(M), mes = _cmcMes(M.mk);
+  const filas = M.sugs.map(s => {
+    const ci = getCatInfo(s.cat, 'expense'), nm = escHtml(ci.label || s.cat);
+    if (s.tipo === 'sug') {
+      const txt = s.nuevo === 0 ? `<b>${_cmcPeso(0)}</b><small>${_cmcPeso(s.bad)} de ${_cmcPeso(s.tot)} fueron recortables: lo recortable cubre todo el tope</small>` : `<b>${_cmcPeso(s.nuevo)}</b><small>${_cmcPeso(s.bad)} de ${_cmcPeso(s.tot)} fueron recortables</small>`;
+      return `<div class="cmc-sug${sel[s.cat] ? '' : ' off'}" data-sug="${escHtml(s.cat)}"><div>${nm}: ${_cmcPeso(s.tope)} → ${txt}</div><input type="checkbox" class="cie-cb" ${sel[s.cat] ? 'checked' : ''} data-cat="${escHtml(s.cat)}" onchange="cierreMesTog(this)" aria-label="Aplicar el tope de ${nm}: ${_cmcPeso(s.nuevo)}"></div>`;
+    }
+    if (s.tipo === 'mantener') return `<div class="cmc-keep"><div>${nm}: <b>mantener ${_cmcPeso(s.tope)}</b><small>${Math.round(s.good / s.tot * 100)}% vale la pena · ${s.bad > 0 ? 'solo ' + _cmcPeso(s.bad) + ' recortables' : 'nada recortable'}</small></div><span class="ok-t cmc-mono">= sin cambio</span></div>`;
+    return `<div class="cmc-few"><div>${nm}: <b>sin sugerencia</b><small>Marcaste el ${s.pctClas}% · faltan ${_cmcPeso(s.sin)} por marcar</small></div></div>`;
+  }).join('');
+  const link = M.m2.sinMarcar > 0 ? `<button type="button" class="cmc-link" onclick="cierreMesMarcar()">Marcar los que faltan · ${_cmcPeso(M.m2.sinMarcar)} sin marcar en ${escHtml(mes)} →</button>` : '';
+  const tot = _cmcTotalVivo(M);
+  return `<div class="cie-stp cmc-col"><h4>3 · Topes de ${escHtml(nuevo)}</h4>
+    <p class="cmc-q">Tope sugerido = el tope actual menos lo recortable, redondeado a $ 5.000. Si marcaste menos de la mitad, no se sugiere nada.</p>
+    ${filas || '<p class="cie-mut">Ninguna categoría con gasto en ' + escHtml(mes) + ' tiene tope en ' + escHtml(nuevo) + '.</p>'}
+    ${link}
+    <div class="cmc-tot"><span>Presupuesto de ${escHtml(nuevo)}</span><b><span class="cmc-ter">${_cmcPeso(M.totalBase)} →</span> <span data-cmc-total>${_cmcPeso(tot)}</span></b></div>
+    <div class="cmc-go"><button type="button" class="cie-btn" onclick="cierreMesCerrar()">Cerrar ${escHtml(mes)}</button></div></div>`;
+}
+function _cmcHechoHTML(M0, c) {
+  const mes = _cmcMes(c.mes), nuevo = _cmcMes(c.nuevoMes);
+  const lista = (c.topes || []).map(t => { const ci = getCatInfo(t.cat, 'expense'); return `<div class="cie-ln"><span>${escHtml(ci.label || t.cat)}: ${_cmcPeso(t.antes)} → <b>${_cmcPeso(t.despues)}</b></span></div>`; }).join('');
+  return `<div class="brj-ttl">✦ Cierre de ${escHtml(mes)} <em>listo</em></div>
+    <div class="cie-hecho"><p class="cie-mut">${(c.topes || []).length ? 'Listo: cambiaste ' + c.topes.length + ' ' + (c.topes.length === 1 ? 'tope' : 'topes') + ' de ' + escHtml(nuevo) + '. Presupuesto de ' + escHtml(nuevo) + ': ' + _cmcPeso(c.totalAntes) + ' → ' + _cmcPeso(c.totalDespues) + '.' : 'Listo: cerraste ' + escHtml(mes) + ' sin cambiar ningún tope.'}</p>${lista}
+    <div class="cie-btnrow"><button type="button" class="cie-btn cmc-undo" onclick="cierreMesDeshacer()">Deshacer</button></div></div>`;
+}
+function renderCierreMes() {
+  const el = document.getElementById('cierre-mes'); if (!el) return;
+  const v = cierreMesVentana();
+  if (!v) { el.innerHTML = ''; _cmcM = null; return; }
+  try {
+    const c = _cmcCierre(v.mes);
+    if (c) { el.innerHTML = _cmcHechoHTML(null, c); _cmcM = null; return; }
+    const M = _cmcModelo(v);
+    if (!M) { el.innerHTML = ''; _cmcM = null; return; }
+    _cmcM = M;
+    el.innerHTML = `<div class="brj-ttl">✦ Cierre de ${escHtml(_cmcMes(M.mk))} <span class="cie-r"><em>3 pasos</em></span></div>
+      ${_cmcPaso1(M)}<div class="cmc-23">${_cmcPaso2(M)}${_cmcPaso3(M)}</div>`;
+  } catch (e) { console.error('cierre del mes', e); el.innerHTML = ''; }
+}
+function cierreMesTog(inp) {   // en el lugar (sin repintar la card: el foco del teclado se queda en la casilla)
+  const M = _cmcM; if (!M) return;
+  _cmcSel(M)[inp.dataset.cat] = inp.checked;
+  const fila = inp.closest('.cmc-sug'); if (fila) fila.classList.toggle('off', !inp.checked);
+  const t = document.querySelector('#cierre-mes [data-cmc-total]'); if (t) t.textContent = _cmcPeso(_cmcTotalVivo(M));
+}
+function cierreMesMarcar() {   // Movimientos del mes cerrado, filtrados en «sin clasificar»
+  const M = _cmcM; if (!M) return;
+  txnActiveMonth = M.mk; txnHistVerdictFilter = 'none'; txnHistCatFilter = '';
+  if (typeof openBudgetOverlay === 'function') openBudgetOverlay('historial');
+  if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter();
+  renderActivity();
+}
+function cierreMesCerrar() {
+  const M = _cmcM; if (!M) return;
+  const ticks = _cmcTildadas(M), nuevoMes = M.v.nuevoMes, mk = M.mk;
+  if (!S.monthClosings || typeof S.monthClosings !== 'object' || Array.isArray(S.monthClosings)) S.monthClosings = {};
+  if (!S.budgets) S.budgets = {};
+  const totalAntes = M.totalBase, cambios = [], topes = [];
+  let flagsAntes = null;
+  if (ticks.length) {
+    ensureBudgetMonth(nuevoMes);
+    const b = S.budgets[nuevoMes];
+    flagsAntes = { auto: b.auto, touched: b.touched };
+    ticks.forEach(s => {
+      // Baja las líneas de la categoría, de la más grande a la más chica, hasta que el tope llegue al sugerido (fijas: se ajusta v1; reservadas: el monto).
+      const lineas = [].concat((b.fixed || []).filter(it => it.category === s.cat).map(it => ({ t: 'fixed', it, tot: _budgetItemTotal(it) })),
+        (b.reserved || []).filter(it => it.category === s.cat).map(it => ({ t: 'reserved', it, tot: +it.amount || 0 })))
+        .filter(l => l.tot > 0).sort((a, c) => c.tot - a.tot);
+      let falta = lineas.reduce((a, l) => a + l.tot, 0) - s.nuevo;
+      const antesCat = lineas.reduce((a, l) => a + l.tot, 0);
+      lineas.forEach(l => {
+        if (falta <= 0) return;
+        const baja = Math.min(l.tot, falta), nuevoTot = l.tot - baja; falta -= baja;
+        if (l.t === 'fixed') {
+          const k = (+l.it.v2 || 0) * (+l.it.v3 || 0); if (!(k > 0)) return;
+          const nv = Math.round(nuevoTot / k * 100) / 100;
+          cambios.push({ t: 'fixed', id: l.it.id, antes: l.it.v1, despues: nv }); l.it.v1 = nv;
+        } else { cambios.push({ t: 'reserved', id: l.it.id, antes: l.it.amount, despues: nuevoTot }); l.it.amount = nuevoTot; }
+      });
+      topes.push({ cat: s.cat, antes: antesCat, despues: s.nuevo, recortable: s.bad });
+    });
+    _touchBudget(b);
+  }
+  const totalDespues = ticks.length ? _budgetMonthTotal(nuevoMes) : totalAntes;
+  S.monthClosings[mk] = { id: uid(), mes: mk, nuevoMes, cerradoAt: new Date().toISOString(), topes, cambios, flagsAntes, totalAntes, totalDespues };
+  saveState();
+  if (typeof renderBudget === 'function') renderBudget();
+  renderBudgetSummary(); renderCierreMes();
+  showToast('Cierre de ' + _cmcMes(mk) + ' hecho · podés deshacerlo');
+}
+function cierreMesDeshacer() {
+  const v = cierreMesVentana(); if (!v) return;
+  const c = _cmcCierre(v.mes); if (!c) return;
+  const b = S.budgets && S.budgets[c.nuevoMes];
+  let intactas = 0;
+  if (b) {
+    (c.cambios || []).forEach(x => {
+      const it = (b[x.t] || []).find(i => i.id === x.id), campo = x.t === 'fixed' ? 'v1' : 'amount';
+      if (it && it[campo] === x.despues) it[campo] = x.antes; else intactas++;   // si esa línea se editó después, no se pisa
+    });
+    if (c.flagsAntes) { delete b.auto; delete b.touched; if (c.flagsAntes.auto !== undefined) b.auto = c.flagsAntes.auto; if (c.flagsAntes.touched !== undefined) b.touched = c.flagsAntes.touched; }
+  }
+  c.deshechoAt = new Date().toISOString();
+  saveState();
+  if (typeof renderBudget === 'function') renderBudget();
+  renderBudgetSummary(); renderCierreMes();
+  showToast(intactas ? 'Cierre deshecho, salvo ' + intactas + (intactas === 1 ? ' línea que editaste' : ' líneas que editaste') + ' después' : 'Cierre deshecho: los topes volvieron como estaban');
+}
