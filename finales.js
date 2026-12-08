@@ -525,7 +525,7 @@ const Finales = (() => {
   }
 
   function renderPrincipal() {
-    renderPrep(); renderProximo(); renderExamen();
+    renderPrep(); renderExamen();
     const el = document.getElementById('finales-wrap-conocimiento'); if (!el) return;
     // Primero los 3 no rendidos NO vencidos más cercanos (el resto está en "Ir a Finales / Plan de materias");
     // debajo, TODOS los vencidos sin rendir, a la vista. Las horas estudiadas viven en la Sesión de estudio.
@@ -551,55 +551,22 @@ const Finales = (() => {
     el.innerHTML = `<div class="card"><div class="card-title">🎓 Finales <span style="font-size:var(--fs-12-5);font-weight:400;color:var(--tt)">días restantes</span><button class="btn btn-ghost btn-sm" id="fin-ir-plan" onclick="Finales.open('plan')">Ir a Finales / Plan de materias</button></div>${rows}</div>`;
   }
 
-  // ══════════ Próximo final (J3) y día de examen (J6) — tanda 7 ══════════
-  // J3: card de Conocimiento con el reloj del próximo final activo (solo fecha, materia y cuenta atrás; el plan de estudio vive en Finales).
+  // ══════════ Día de examen (J6) — tanda 7 (la card «Próximo final» J3 se sacó a pedido del usuario) ══════════
   // J6: el día del final (getActiveDate) la card toma la cabecera de Conocimiento: hora de salida, qué llevar y «¿Cómo te fue?».
   // Lee: S.sgc.finales (+ f.lawPlanId → hora en S.lawPlan vía CMDeadlines.finalHora).
   // Escribe: f.llevar (casillas de «qué llevar», por final).
   // La nota y el cierre van por el camino de siempre (registrarNota / desaprobar → cerrar); no hay campo nuevo para eso.
   const T7_SALIDA_MIN = 60;               // «Salí a las»: margen fijo de 1 h antes del examen (no hay dato de traslado)
   const T7_LLEVAR = [['dni', 'DNI'], ['libreta', 'Libreta universitaria'], ['lapicera', 'Lapicera de repuesto'], ['material', 'Código o material permitido'], ['agua', 'Agua y algo para comer']];
-  const T7_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-  const T7_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   let _t7Rendi = null;   // id del final que se marcó «Ya rendí» a mano (sin hora cargada no hay otra forma de saberlo)
   const p2 = n => String(n).padStart(2, '0');
   const minDe = h => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
   const hhmm = m => p2(Math.floor(m / 60)) + ':' + p2(m % 60);
   const ahoraMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
   const horaDe = f => (window.CMDeadlines && CMDeadlines.finalHora ? CMDeadlines.finalHora(S, f) : null);
-  const fechaLarga = iso => { const d = new Date(iso + 'T12:00:00'); const s = T7_DIAS[d.getDay()]; return s[0].toUpperCase() + s.slice(1) + ' ' + d.getDate() + ' de ' + T7_MESES[d.getMonth()]; };
   const msFinal = (f, hr) => new Date(f.fecha + 'T' + hr.hora + ':00').getTime();
 
   const partesMs = ms => { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return { d, h, m, s: s - m * 60 }; };
-
-  function relojHtml(f, hr) {
-    const dias = diasRest(f.fecha);
-    if (!hr) return `<div class="t7-cd"><div><span class="big t7-big">${dias === 0 ? 'HOY' : dias}</span>${dias === 0 ? '' : `<span class="lbl t7-u">${dias === 1 ? 'día' : 'días'}</span>`}</div></div>`;
-    const ms = msFinal(f, hr) - Date.now();
-    if (ms <= 0) return `<div class="t7-cd"><div class="t7-ya">Ya es la hora del final</div></div>`;
-    const t = partesMs(ms);
-    return `<div class="t7-cd" data-t7-ms="${msFinal(f, hr)}">
-      <div><span class="big t7-big t7-d">${t.d}</span><span class="lbl t7-u">${t.d === 1 ? 'día' : 'días'}</span></div>
-      <div class="t7-hms"><b class="t7-h">${p2(t.h)}</b><i>h</i><b class="t7-m">${p2(t.m)}</b><i>min</i><b class="s t7-s">${p2(t.s)}</b><i>s</i></div>
-    </div>`;
-  }
-
-  function renderProximo() {
-    const el = document.getElementById('t7-proximo-final'); if (!el) return;
-    const f = activos().find(x => diasRest(x.fecha) >= 0);
-    if (!f) { el.innerHTML = ''; return; }   // sin finales próximos la card no ocupa lugar
-    const hr = horaDe(f), com = comisionDe(f);
-    el.innerHTML = `<div class="card t7-pf">
-      <div class="card-title">⏱ Próximo final <span class="t7-tipo">${esc(f.tipo)}${com ? ' · ' + esc(comisionTxt(com)) : ''}</span></div>
-      <div class="t7-row">
-        <div>
-          <div class="t7-ev">${esc(fechaLarga(f.fecha))} · ${hr ? hr.hora : 'sin hora cargada'}</div>
-          <div class="t7-mat">${esc(f.materia)}</div>
-        </div>
-        ${relojHtml(f, hr)}
-      </div>
-    </div>`;
-  }
 
   // ── J6: día de examen ──
   function renderExamen() {
@@ -658,7 +625,7 @@ const Finales = (() => {
     const ahora = Date.now();
     document.querySelectorAll('[data-t7-ms]').forEach(c => {
       const ms = +c.dataset.t7Ms - ahora;
-      if (ms <= 0) { renderProximo(); renderExamen(); return; }
+      if (ms <= 0) { renderExamen(); return; }
       const t = partesMs(ms), q = s => c.querySelector(s);
       if (q('.t7-d')) { q('.t7-d').textContent = t.d; q('.t7-h').textContent = p2(t.h); } else q('.t7-h').textContent = Math.floor(t.h + t.d * 24);
       q('.t7-m').textContent = p2(t.m);

@@ -8805,21 +8805,7 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 @media (max-width: 760px) { .rsm-ap { grid-template-columns: 78px minmax(0, 1fr) 30px; } .rsm-ap .rsm-wk { display: none; } .rsm-ms { grid-template-columns: 34px minmax(0, 1fr); } .rsm-ms em { grid-column: 2; text-align: left; } .rsm-mh { grid-template-columns: 34px minmax(0, 1fr); } .rsm-mh .rsm-btns { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { .rsm-gb, .rsm-go { transition: none; } }
 
-/* ═══ Tanda 7 · J3 Próximo final · J6 Día de examen · J5 final en el Pomodoro ═══ */
-.t7-pf { --sc: var(--c-conocimiento); }
-.t7-pf .t7-tipo { font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .08em; color: var(--ts); text-transform: none; }
-.t7-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 28px; }
-.t7-row > * { min-width: 0; }
-.t7-row .t7-cd { margin-top: 0; }
-.t7-ev { font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ts); }
-.t7-mat { font-size: 22px; font-weight: 700; letter-spacing: -.015em; margin: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; }
-.t7-cd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; }
-.t7-big { display: inline-block; font-size: 72px; font-weight: 700; letter-spacing: -.035em; line-height: .85; color: #fff; text-shadow: 0 0 16px color-mix(in srgb, var(--sc) 60%, transparent); }
-.t7-u { display: block; margin-top: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
-.t7-hms { display: flex; align-items: baseline; gap: 4px; padding-bottom: 2px; color: #fff; font-weight: 700; font-size: 26px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.t7-hms i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--tt); letter-spacing: .06em; margin-right: 6px; }
-.t7-hms .s { color: var(--sc); }
-.t7-ya { font-size: 18px; font-weight: 700; color: var(--warn); }
+/* ═══ Tanda 7 · J6 Día de examen · J5 final en el Pomodoro ═══ */
 @keyframes t7-ms { 50% { opacity: .4; } }
 
 /* J6 · día de examen: toma la cabecera de Conocimiento */

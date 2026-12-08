@@ -1,4 +1,4 @@
-// Tanda 7 · Grupo A — J3 «Próximo final» (solo fecha, materia y reloj en vivo; sin panel de horas ni días: el usuario lo pidió fuera),
+// Tanda 7 · Grupo A — J3 «Próximo final» (sacado entero a pedido del usuario; solo se chequea que no vuelva),
 // J6 «Día de examen» (variante U1: hora de salida, qué llevar, ¿Cómo te fue?) y J5 recortado (final en N días en el Pomodoro).
 // Reloj fijo: martes 24/11/2026. Con T7A_SHOTS=<carpeta> guarda capturas de cada pieza (390 o 1280 según el proyecto).
 'use strict';
@@ -62,75 +62,14 @@ test.describe('Tanda 7 A', () => {
   });
 
   // ───────── J3 ─────────
-  test.describe('J3 Próximo final', () => {
-    test('muestra fecha, materia y reloj, sin panel de horas de estudio ni días, en una card compacta', async ({ cmPage: page, consoleErrors }) => {
+  test.describe('J3 Próximo final (sacado a pedido del usuario)', () => {
+    test('con un final próximo, Conocimiento ya no muestra la card «Próximo final»', async ({ cmPage: page, consoleErrors }) => {
       await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
       await irConocimiento(page);
-      const c = page.locator('#t7-proximo-final');
-      await expect(c).toBeVisible();
-      await expect(c.locator('.t7-ev')).toHaveText('Lunes 30 de noviembre · 09:00');
-      await expect(c.locator('.t7-mat')).toHaveText('Beta');
-      // 24/11 11:20:05 → 30/11 09:00 = 5 d 21 h 39 min 55 s
-      await expect(c.locator('.t7-d')).toHaveText('5');
-      await expect(c.locator('.t7-h')).toHaveText('21');
-      await expect(c.locator('.t7-m')).toHaveText('39');
-      await expect(c.locator('.t7-s')).toHaveText('55');
-      // sin horas de estudio, sin días ni aviso (el plan de estudio vive en Finales)
-      for (const sel of ['.t7-mt', '.t7-hr', '.t7-leg', '.t7-trk', '.t7-day', '.t7-sug', '.t7-vacio']) await expect(c.locator(sel)).toHaveCount(0);
-      await expect(c).not.toContainText('sugeridas');
-      // sin hueco: la card no es más alta que su contenido (título + fila de fecha/materia/reloj)
-      const alto = await c.locator('.t7-pf').evaluate((e) => { const r = e.getBoundingClientRect(), f = e.querySelector('.t7-row').getBoundingClientRect(); return r.bottom - f.bottom; });
-      expect(alto).toBeLessThan(40);
-      await foto(page, c, 'j3');
+      await expect(page.locator('#t7-proximo-final')).toHaveCount(0);
+      await expect(page.locator('.t7-pf')).toHaveCount(0);
+      await expect(page.locator('#tab-conocimiento')).not.toContainText('Próximo final');
       expect(consoleErrors).toEqual([]);
-    });
-
-    test('el reloj corre en vivo y cuenta en el reloj fijado', async ({ cmPage: page }) => {
-      await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
-      await irConocimiento(page);
-      const s = page.locator('#t7-proximo-final .t7-s');
-      await expect(s).toHaveText('55');
-      await FIJAR(page, 11, 20, 12);
-      await expect.poll(() => s.textContent()).toBe('48');   // el tick propio de la app (1 s) lee el reloj nuevo
-    });
-
-    test('sin hora cargada no inventa horas: muestra «sin hora cargada» y solo los días', async ({ cmPage: page }) => {
-      await armar(page, { final: { fecha: '2026-11-30' } });
-      await irConocimiento(page);
-      const c = page.locator('#t7-proximo-final');
-      await expect(c.locator('.t7-ev')).toHaveText('Lunes 30 de noviembre · sin hora cargada');
-      await expect(c.locator('.t7-big')).toHaveText('6');
-      await expect(c.locator('.t7-hms')).toHaveCount(0);
-    });
-
-    test('sin plan de estudio la card muestra solo el reloj; sin finales la card no ocupa lugar', async ({ cmPage: page }) => {
-      await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' }, plan: false });
-      await irConocimiento(page);
-      const c = page.locator('#t7-proximo-final');
-      await expect(c.locator('.t7-d')).toHaveText('5');
-      await expect(c.locator('.t7-vacio')).toHaveCount(0);
-      await page.evaluate(() => { S.lawPlan = []; S.sgc.finales = []; Finales.renderPrincipal(); });   // sin la fila del plan, que si no recrea el final
-      await expect(c).toBeEmpty();
-      await expect.poll(async () => (await c.boundingBox())?.height || 0).toBe(0);
-    });
-
-    test('escapa el nombre de la materia', async ({ cmPage: page }) => {
-      let dialogo = false; page.on('dialog', (d) => { dialogo = true; d.dismiss(); });
-      await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' }, nombre: XSS });
-      await irConocimiento(page);
-      const c = page.locator('#t7-proximo-final');
-      await expect(c.locator('.t7-mat')).toHaveText(XSS);
-      await expect(c.locator('img')).toHaveCount(0);
-      expect(dialogo).toBe(false);
-    });
-
-    test('390 sin scroll horizontal y con reducir movimiento no hay animación', async ({ cmPage: page }) => {
-      await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await irConocimiento(page);
-      await expect(page.locator('#t7-proximo-final .t7-d')).toBeVisible();
-      expect(await sinScrollH(page)).toBe(true);
-      await foto(page, page.locator('#t7-proximo-final'), 'j3-390');
     });
   });
 
