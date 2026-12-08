@@ -139,6 +139,14 @@ function _lawLinkProgress(link, periodId) {
     return { label: `⚖ ${n}/${target} materias aprobadas`, pct: _qobjCountPct(n, target), cnt: { v: n, t: target, u: 'materia', up: 'materias' }, ritmo: target > 0 ? { v: n, t: target, u: 'materia', up: 'materias' } : null };
   }
   const years = S.lawProgress?.years || [];
+  // Meta anual con materias ELEGIDAS de la carrera (link.modo 'elegidas', ids): aprobadas entre las elegidas / elegidas.
+  // Período anual: las aprobadas hasta el fin del año (sin fecha = ya estaba aprobada). Trimestre (Mapa del año): las aprobadas con fecha dentro del trimestre.
+  if (link.modo === 'elegidas') {
+    const rg = _qobjRange(periodId), anual = /^y-/.test(String(periodId));
+    const vivas = (link.subjects || []).map(s => { const y = years.find(y => y.id === s.yearId); return y && (y.subjects || []).find(x => x.id === s.subId); }).filter(Boolean);
+    const n = vivas.filter(sb => sb.done && (anual ? (!sb.doneAt || sb.doneAt <= rg.hasta) : (sb.doneAt && sb.doneAt >= rg.desde && sb.doneAt <= rg.fin))).length, t = vivas.length;
+    return { label: `⚖ ${n}/${t} materias aprobadas`, pct: _qobjCountPct(n, t), cnt: { v: n, t, u: 'materia', up: 'materias' }, ritmo: t > 0 ? { v: n, t, u: 'materia', up: 'materias' } : null, elegidas: true };
+  }
   const subs = link.subjects || [];
   const done = subs.filter(s => {
     const y = years.find(y => y.id === s.yearId);
@@ -336,7 +344,7 @@ function _qobjHabitSelectHTML(idPrefix, section, link) {
     <option value="">Elegí un hábito</option>
     ${habits.map(h => `<option value="${h.id}" ${h.id===curId?'selected':''}>${h.emoji||'📌'} ${escHtml(h.name)}</option>`).join('')}
   </select>
-  <div class="qobj-link-row" style="margin-top:8px"><span>Meta</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días (opcional)</span></div>`;
+  <div class="qobj-link-row" style="margin-top:8px"><span>${idPrefix.indexOf('agoal') === 0 ? 'Mínimo' : 'Meta'}</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días ${idPrefix.indexOf('agoal') === 0 ? '(vacío: 100)' : '(opcional)'}</span></div>`;
 }
 
 // Sub-campos según la métrica financiera elegida (cuenta/categoría/monto meta o tope)
@@ -432,6 +440,8 @@ function qobjKindSubHTML(p, tab, kind, link) {
   if (kind === 'habit') return _qobjHabitSelectHTML(p, tab, l);
   if (kind === 'finance') return qobjFinanceMetricHTML(p, l);
   if (kind === 'sleep') return qobjSleepSubHTML(p, l);
+  if (kind === 'law' && p.indexOf('agoal') === 0 && !(l && l.modo === 'aprobadas')) return _agoalLawListHTML(p, l);
+  if (kind === 'gym' && p.indexOf('agoal') === 0) return _agoalGymHTML(p, l);
   if (kind === 'law' && p.indexOf('agoal') === 0) return `<input class="inp" type="number" min="1" id="${p}-law-count" placeholder="Materias a aprobar en el año" value="${l && l.modo === 'aprobadas' && l.target != null ? l.target : ''}" style="width:100%">`;
   if (kind === 'law') {
     const years = S.lawProgress?.years || [];
@@ -448,6 +458,29 @@ function qobjKindSubHTML(p, tab, kind, link) {
   const cnt = { gym: 'Sesiones de entrenamiento meta', estudio: 'Horas de estudio meta' }[kind];
   if (cnt) return `<input class="inp" type="number" min="1" id="${p}-cnt-target" placeholder="${cnt}" value="${l && l.target != null ? l.target : ''}" style="width:100%">`;
   return '';
+}
+
+// Meta anual · gym: tres formas de medirlo (el modo 'total' es el de siempre: sesiones del año).
+const _AGOAL_GYM_PH = { dias: 'Mínimo: % de los días habilitados', semana: 'Mínimo: veces por semana', total: 'Sesiones de entrenamiento meta (del año)' };
+function _agoalGymHTML(p, l) {
+  const modo = l && l.metric === 'dias' ? 'dias' : l && l.metric === 'semana' ? 'semana' : 'total';
+  const opt = (v, t) => `<option value="${v}" ${modo === v ? 'selected' : ''}>${t}</option>`;
+  return `<select class="inp" id="${p}-gym-modo" style="width:100%;margin-bottom:8px" onchange="document.getElementById('${p}-cnt-target').placeholder=_AGOAL_GYM_PH[this.value]">
+    ${opt('dias', 'Días que entrenás (% de los días habilitados)')}${opt('semana', 'Sesiones por semana')}${opt('total', 'Sesiones en el año')}
+  </select>
+  <input class="inp" type="number" min="1" id="${p}-cnt-target" placeholder="${_AGOAL_GYM_PH[modo]}" value="${l && l.target != null ? l.target : ''}" style="width:100%">`;
+}
+// Meta anual · materias: se ELIGEN de la lista de la carrera (ids), casilla chica a la derecha.
+function _agoalLawListHTML(p, l) {
+  const years = S.lawProgress?.years || [], sel = (yId, sId) => !!(l && (l.subjects || []).some(s => s.yearId === yId && s.subId === sId));
+  const rows = years.map(y => `<div class="yl">${escHtml(y.label)}</div>${(y.subjects || []).map(sb => `<label class="r"><span>${escHtml(sb.name)}${sb.done ? ' ✓' : ''}</span><input type="checkbox" class="ma-cbs" id="${p}-subj-${y.id}-${sb.id}" data-year="${y.id}" data-sub="${sb.id}" data-done="${sb.done ? 1 : 0}" ${sel(y.id, sb.id) ? 'checked' : ''} onchange="_agoalLawCnt('${p}')" aria-label="Elegir ${escHtml(sb.name)}"></label>`).join('')}`).join('');
+  let n = 0, ap = 0; years.forEach(y => (y.subjects || []).forEach(sb => { if (sel(y.id, sb.id)) { n++; if (sb.done) ap++; } }));
+  return `<div class="ma-lst">${rows || '<div class="empty-state" style="padding:8px 10px">Sin materias cargadas</div>'}</div><div class="ma-cnt" id="${p}-law-cnt">${_agoalLawCntTxt(n, ap)}</div>`;
+}
+const _agoalLawCntTxt = (n, ap) => `<span><b>${n}</b> elegidas · <b>${ap}</b> ya aprobadas</span><span>Mínimo: aprobar ${n === 1 ? 'la elegida' : 'las ' + n}</span>`;
+function _agoalLawCnt(p) {
+  const cb = [...document.querySelectorAll(`[id^="${p}-subj-"]:checked`)];
+  const el = document.getElementById(p + '-law-cnt'); if (el) el.innerHTML = _agoalLawCntTxt(cb.length, cb.filter(e => e.dataset.done === '1').length);
 }
 
 function _qobjLinkKindChange(idPrefix) {
@@ -477,9 +510,13 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
     const t = Math.min(100, Math.round(+el('habit-target')?.value || 0));
     return (sel && sel.value) ? { type: 'habit', section: sel.dataset.section || tabName, habitId: sel.value, ...(t >= 1 ? { target: t } : {}) } : null;
   }
-  if (kind === 'law' && idPrefix.indexOf('agoal') === 0) {
+  if (kind === 'law' && idPrefix.indexOf('agoal') === 0 && el('law-count')) {
     const n = Math.round(+el('law-count')?.value || 0);
     return n > 0 ? { type: 'law', modo: 'aprobadas', target: n } : null;
+  }
+  if (kind === 'law' && idPrefix.indexOf('agoal') === 0) {   // materias ELEGIDAS de la carrera (ids)
+    const subjects = [...document.querySelectorAll(`[id^="${idPrefix}-subj-"]:checked`)].map(e => ({ yearId: e.dataset.year, subId: e.dataset.sub }));
+    return subjects.length ? { type: 'law', modo: 'elegidas', subjects } : null;
   }
   if (kind === 'law') {
     const subjects = [...document.querySelectorAll(`[id^="${idPrefix}-subj-"]:checked`)]
@@ -495,8 +532,11 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
     return null;
   }
   if (kind === 'gym' || kind === 'estudio') {
-    const target = +el('cnt-target')?.value || 0;
+    let target = +el('cnt-target')?.value || 0;
     if (target <= 0) return null;
+    const modo = kind === 'gym' ? el('gym-modo')?.value : '';   // solo en la meta anual: 'dias' (% de los días habilitados) | 'semana' (veces por semana) | 'total'
+    if (modo === 'dias') return { type: 'gym', metric: 'dias', target: Math.min(100, Math.round(target)) };
+    if (modo === 'semana') return { type: 'gym', metric: 'semana', target };
     return { type: kind, metric: { gym: 'sesiones', estudio: 'horas' }[kind], target };
   }
   if (kind === 'finance') {
@@ -981,7 +1021,8 @@ function borrarPeriodo(id) {
 // ════════════════════════════════════════════════════════
 // METAS ANUALES (cascada año → trimestre)
 // ════════════════════════════════════════════════════════
-// S.annualGoals = { 'YYYY': [ { id, text, area, why, link, done, milestones:[{id, text, date:'YYYY-MM-DD', done}] } ] }
+// S.annualGoals = { 'YYYY': [ { id, text, area, why, link, links?, done, milestones:[{id, text, date:'YYYY-MM-DD', done}] } ] }
+//   · links = varias mediciones (cada una con id y su mínimo); link = links[0] sin id (compatibilidad). Ver «METAS ANUALES CON VARIAS MEDICIONES» más abajo.
 //   · area = sección de QOBJ_TAB_CATS (vida/finanzas/conocimiento/salud/ia). link = mismo esquema que o.link de los trimestrales (o null = a mano).
 //   · Cada año queda en su clave: al cerrar el año no se borra nada (historial). Máximo QANN_MAX metas por año, entre todas las áreas.
 //   · Un trimestral aporta a una meta con o.annualId = id de la meta (se elige de una lista, nunca texto libre).
@@ -1011,6 +1052,7 @@ function _annFmtFecha(iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.
 
 // Progreso de una meta anual. → { pct, p (qobjLinkProgress o null), rt (marca de ritmo anual o null), hitos:{done,total}, done, dias:{pasados,total}|null }
 function annualGoalProgress(year, g) {
+  if (_annEsMulti(g)) return _annProgresoMulti(year, g);
   const pid = 'y-' + year;
   const p = g.link ? qobjLinkProgress(pid, g.link, g.text) : null;
   const ms = Array.isArray(g.milestones) ? g.milestones : [];
@@ -1018,6 +1060,223 @@ function annualGoalProgress(year, g) {
   const pct = p ? p.pct : hitos.total ? Math.round(hitos.done / hitos.total * 100) : (g.done ? 100 : 0);
   const done = p ? (p.exceeded === undefined && p.kind !== 'pct' && pct >= 100) : hitos.total ? hitos.done === hitos.total : !!g.done;
   return { pct, p, rt: p ? _qobjRitmoDe(pid, p) : null, hitos, done, dias: _qobjDiasPeriodo(pid) };
+}
+
+// ════════════════════════════════════════════════════════
+// METAS ANUALES CON VARIAS MEDICIONES
+// ════════════════════════════════════════════════════════
+// g.links = [ { id, ...link } ]: cada medición es un enlace del mismo esquema de siempre (+ id estable; el sync une por id). g.link se mantiene = links[0] (sin id)
+// para que un dispositivo con la versión vieja siga mostrando algo. Lectura compatible: sin links pero con link → [link] (_annLinks). Una meta con g.link y SIN g.links
+// (anterior a esto) se calcula y se dibuja como siempre hasta que se edita; al guardar pasa a g.links.
+// Clases de medición (cada una con su MÍNIMO):
+//   · tasa    — «% de los días»: hábito, sueño y gym {metric:'dias'}. link.target = mínimo en % (hábito sin mínimo: el del texto, o 100).
+//               tasa = días cumplidos / días HABILITADOS que ya pasaron (descanso no cuenta; hoy solo cuenta si ya tiene registro; nunca contra los 365).
+//               Hábito: la regla de _habitLinkProgress. Sueño: igual, un día sin registro cuenta como no cumplido. Gym: habilitado = día con algo en el plan de entreno
+//               (sin plan cargado, todos) o con sesión; cumplido = hay sesión. Progreso = min(100, tasa / mínimo).
+//   · semana  — «N veces por semana» (gym {metric:'semana'}). ritmo = sesiones / semanas transcurridas del año. Progreso = min(100, ritmo / mínimo).
+//               Criterio de semanas parciales: semanas = días transcurridos (1/1 a hoy, hoy incluido; año cerrado: todos) ÷ 7, con piso de 1 semana (al principio del
+//               año una sola sesión no dispara el ritmo). Es continuo: la semana en curso cuenta en proporción a los días que ya pasaron.
+//   · acum    — acumuladas (sesiones, horas, plata, materias aprobadas o ELEGIDAS): logrado / objetivo, tope 100, con la marca de ritmo anual.
+//   · tope    — gasto/presupuesto: 100 si no se pasó del tope, 0 si se pasó.
+// % de la meta = promedio de los progresos. «Cumplida» solo si TODAS llegan a 100 (y, mientras el año corre, solo si no hay tasas: una tasa por encima del mínimo en
+// julio no es una meta cumplida; queda «En curso · todas en el mínimo»). «Bajo el mínimo»: tasa/semana por debajo; acumulada atrasada respecto de su marca; tope pasado.
+const _annMs = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+function _annEsMulti(g) { return !!g && Array.isArray(g.links) && g.links.some(l => l && l.type); }
+function _annLinks(g) {
+  if (!g) return [];
+  if (_annEsMulti(g)) return g.links.filter(l => l && l.type);
+  return g.link && g.link.type ? [g.link] : [];
+}
+function _annAnio(year) { const yh = +getActiveDate().slice(0, 4); return { cerrado: +year < yh, futuro: +year > yh }; }
+function _annDiasDe(rg) {   // fechas 'YYYY-MM-DD' de desde..fin (UTC: inmune a zona horaria y DST)
+  const out = [];
+  if (rg.fin < rg.desde) return out;
+  for (let t = _annMs(rg.desde), f = _annMs(rg.fin); t <= f; t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+function _annClase(link) {
+  if (link.type === 'habit' || link.type === 'sleep') return 'tasa';
+  if (link.type === 'gym' && link.metric === 'dias') return 'tasa';
+  if (link.type === 'gym' && link.metric === 'semana') return 'semana';
+  return 'acum';
+}
+function _annMinTasa(link, text) {
+  const t = Math.round(+link.target || 0);
+  return t >= 1 ? Math.min(100, t) : (link.type === 'habit' ? _qobjMetaDeTexto(text) : 0) || 100;
+}
+function _annGymHabilita(fecha) {   // ¿el día cuenta para «% de los días de gym»? Con plan cargado, solo los días con algo planeado (descanso no cuenta)
+  const P = window.PlanEntreno, plan = S.planEntreno;
+  if (!P || !plan || typeof P.itemsDelDia !== 'function') return true;
+  const fijo = plan.fijo || {}, sem = plan.semanas || {};
+  const hayPlan = Object.keys(fijo).some(k => fijo[k] && Object.keys(fijo[k]).length) || Object.keys(sem).length > 0;
+  return hayPlan ? P.itemsDelDia(plan, fecha).length > 0 : true;
+}
+function _annSesiones(rg) { const out = []; Object.values(S.routineLog || {}).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(e => { if (e && e.date >= rg.desde && e.date <= rg.fin) out.push(e.date); })); return out; }
+// → { c: días cumplidos, h: días habilitados que ya pasaron } o null si lo medido no existe
+function _annTasaDe(link, pid, text) {
+  const hoy = getActiveDate();
+  if (link.type === 'habit') { const p = _habitLinkProgress({ ...link, periodId: pid }, text); return p ? { c: p.done, h: p.total } : null; }
+  if (link.type === 'gym') {
+    const rg = _qobjRange(pid), ses = new Set(_annSesiones(rg));
+    let c = 0, h = 0;
+    _annDiasDe(rg).forEach(f => { const hizo = ses.has(f); if (f === hoy && !hizo) return; if (hizo || _annGymHabilita(f)) { h++; if (hizo) c++; } });
+    return { c, h };
+  }
+  const C = window.CMSueno;
+  if (!C || link.type !== 'sleep') return null;
+  const rg = _qobjRange(pid), rango = { desde: rg.desde, hasta: rg.fin }, log = S.sleepLog || {}, ns = C.noches(log, rango);
+  let reg, pctReg;
+  if (link.metric === 'wake_in') { reg = ns.filter(n => n.wake != null).length; pctReg = C.pctDiasLevantarEnFranja(log, rango, link.desde, link.hasta); }
+  else if (link.metric === 'bed_before') { reg = ns.filter(n => n.bed != null).length; pctReg = C.pctNochesAcostarseAntes(log, rango, link.hora); }
+  else if (link.metric === 'hours_min') { reg = ns.filter(n => n.horas != null).length; pctReg = C.pctNochesHorasMin(log, rango, link.horas); }
+  else return null;
+  let h = _annDiasDe(rg).length;
+  if (rg.fin === hoy && !ns.some(n => n.fecha === hoy)) h--;   // hoy solo cuenta si ya tiene registro
+  return { c: pctReg == null ? 0 : Math.round(pctReg * reg / 100), h: Math.max(0, h) };
+}
+function _annMedNombre(link, min, p) {
+  const veces = n => `${_annNum(n)} ${n === 1 ? 'vez' : 'veces'} por semana`;
+  if (link.type === 'habit') {
+    const hb = (S.habitTrackers?.[link.section] || []).find(h => h.id === link.habitId);
+    return `${hb ? (hb.emoji || '📌') + ' ' + hb.name : 'Hábito'} · ${min}% de los días`;
+  }
+  if (link.type === 'sleep') {
+    const que = link.metric === 'wake_in' ? `Levantarte ${link.desde}–${link.hasta}` : link.metric === 'bed_before' ? `Acostarte antes de las ${link.hora}` : `Dormir ${link.horas} h o más`;
+    return `${que} · ${min}% de los días`;
+  }
+  if (link.type === 'gym' && link.metric === 'dias') return `Gym · ${min}% de los días habilitados`;
+  if (link.type === 'gym' && link.metric === 'semana') return `Sesiones de gym · ${veces(min)}`;
+  if (link.type === 'law' && link.modo === 'elegidas') return `⚖ Materias elegidas de la carrera`;
+  return p ? p.label : '';
+}
+const _annNombreCorto = m => String(m.nombre || '').split(' · ')[0];
+
+// Una medición de una meta del año en el año `year`. Todo número sale de acá: la card, la Brújula, el Mapa y el Cierre leen este objeto.
+// → { link, id, clase, nombre, min, prog (0-100, sin redondear), ok, bajo, sinDatos, rotulo, linea, seguidos, izq, izqCls, der, barra:{w, marca, atraso, rt}, conteo, p, rt, c, h, tasa, ritmo }
+function _annMedicion(year, link, text) {
+  const pid = 'y-' + year, an = _annAnio(year), clase = _annClase(link), hoy = getActiveDate();
+  const m = { link, id: link.id || '', clase, p: null, rt: null, conteo: '', der: '', linea: '', seguidos: '', izq: '', izqCls: '', barra: { w: 0, marca: null, atraso: null, rt: null } };
+  const sinDatos = () => Object.assign(m, { nombre: _annMedNombre(link, _annMinTasa(link, text)), min: 0, prog: 0, ok: false, bajo: false, sinDatos: true, rotulo: '0%', linea: 'No encuentro lo que mide (¿lo borraste?)' });
+  if (clase === 'tasa') {
+    const min = _annMinTasa(link, text), tc = _annTasaDe(link, pid, text);
+    if (!tc) return sinDatos();
+    const { c, h } = tc, tasa = h ? c / h * 100 : 0, ok = h > 0 && c * 100 >= min * h - 1e-9;
+    Object.assign(m, { nombre: _annMedNombre(link, min), min, c, h, tasa, prog: h ? Math.min(100, tasa / min * 100) : 0, ok, bajo: h > 0 && !ok });
+    m.rotulo = Math.round(m.prog) + '%';
+    m.barra = { w: Math.min(100, tasa), marca: min, atraso: null, rt: null };
+    m.izq = !h ? 'Todavía sin días para medir' : ok ? (an.cerrado ? 'Llegó al mínimo' : 'Por encima del mínimo') : (an.cerrado ? 'No llegó al mínimo' : 'Por debajo del mínimo');
+    m.izqCls = !h ? '' : ok ? 'ok' : 'at';
+    m.der = 'barra 0–100%';
+    m.linea = h ? `${Math.round(tasa)}% de los días (${_annNum(c)} de ${h}) · mínimo ${min}%` : '';
+    // «N días seguidos»: solo cuando es cálculo exacto, (c+n)/(h+n) >= mínimo, y alcanza lo que queda del año.
+    if (m.bajo && !an.cerrado && min < 100) {
+      const q = min / 100, n = Math.ceil((q * h - c) / (1 - q) - 1e-9), queda = Math.round((_annMs(year + '-12-31') - _annMs(hoy)) / 864e5);
+      if (n > 0 && n <= queda + 1) m.seguidos = `Por debajo del mínimo: necesitás ${n} ${n === 1 ? 'día seguido cumplido' : 'días seguidos cumplidos'} para volver al ${min}%`;
+    }
+    return m;
+  }
+  if (clase === 'semana') {
+    const min = +link.target || 0, rg = _qobjRange(pid), dias = _annDiasDe(rg).length, sem = Math.max(1, dias / 7), n = _annSesiones(rg).length, ritmo = dias ? n / sem : 0;
+    const ok = dias > 0 && min > 0 && ritmo >= min - 1e-9;
+    Object.assign(m, { nombre: _annMedNombre(link, min), min, ritmo, prog: dias && min > 0 ? Math.min(100, ritmo / min * 100) : 0, ok, bajo: dias > 0 && !ok });
+    m.rotulo = Math.round(m.prog) + '%';
+    m.barra = { w: min > 0 ? Math.min(100, ritmo / (min * 1.5) * 100) : 0, marca: 100 / 1.5, atraso: null, rt: null };
+    m.izq = !dias ? 'Todavía sin días para medir' : ok ? (an.cerrado ? 'Llegó al mínimo' : 'Por encima del mínimo') : (an.cerrado ? 'No llegó al mínimo' : 'Por debajo del mínimo');
+    m.izqCls = !dias ? '' : ok ? 'ok' : 'at';
+    m.der = `barra 0–${_annNum(min * 1.5)} por sem.`;
+    m.linea = dias ? `${_annNum(ritmo)} por semana (${n} en ${_annNum(sem)} sem.) · mínimo ${_annNum(min)}` : '';
+    return m;
+  }
+  const p = qobjLinkProgress(pid, link, text);
+  if (!p) return sinDatos();
+  const tope = p.exceeded !== undefined, rt = p.ritmo ? _qobjRitmoDe(pid, p) : null, c = p.cnt || p.ritmo, cuenta = !!(c && c.t > 0);
+  const ok = tope ? !p.exceeded : cuenta ? c.v >= c.t : p.pct >= 100;
+  const prog = tope ? (p.exceeded ? 0 : 100) : cuenta ? Math.min(100, c.v / c.t * 100) : Math.min(100, p.pct);
+  const conteo = cuenta && !c.money ? `${_annNum(c.v)} / ${_annNum(c.t)}${c.u === 'h' ? ' h' : ''}` : '';
+  Object.assign(m, { nombre: _annMedNombre(link, 0, p), min: cuenta ? c.t : 0, prog, ok, bajo: tope ? !!p.exceeded : an.cerrado ? !ok : !!(rt && rt.atras), p, rt, c: cuenta ? c : null, conteo, clase: tope ? 'tope' : 'acum' });
+  m.rotulo = conteo || Math.round(prog) + '%';
+  m.barra = { w: tope ? Math.min(100, p.pct) : cuenta ? Math.min(100, c.v / c.t * 100) : Math.min(100, p.pct), marca: rt ? rt.f * 100 : null, atraso: rt && rt.atras ? { left: rt.vPct, w: Math.max(0, rt.f * 100 - rt.vPct) } : null, rt };
+  if (tope) { m.izq = p.exceeded ? 'Te pasaste del tope' : 'Dentro del tope'; m.izqCls = p.exceeded ? 'at' : 'ok'; }
+  else if (an.cerrado) { m.izq = ok ? 'Lograda' : p.elegidas ? `Quedó sin aprobar ${c.t - c.v} ${c.t - c.v === 1 ? 'materia' : 'materias'}` : 'No llegó'; m.izqCls = ok ? 'ok' : 'at'; }
+  else if (rt) { m.izq = rt.atras ? 'Vas atrasado' : 'Vas al día'; m.izqCls = rt.atras ? 'at' : 'ok'; }
+  else if (ok) { m.izq = 'Lograda'; m.izqCls = 'ok'; }
+  m.der = cuenta && !c.money && !p.elegidas ? _annDesgloseLink(year, link, text) : p.elegidas ? _annProxFinal(link) : '';
+  return m;
+}
+function _annProxFinal(link) {   // «Final de Civil III · 17/12» entre las materias elegidas que faltan
+  if (!window.Finales || !Finales.proximoDe) return '';
+  const years = (S.lawProgress && S.lawProgress.years) || [];
+  const pend = (link.subjects || []).filter(s => { const y = years.find(y => y.id === s.yearId), sb = y && (y.subjects || []).find(x => x.id === s.subId); return sb && !sb.done; }).map(s => s.subId);
+  const prox = pend.length ? Finales.proximoDe(pend) : null;
+  return prox ? `Final de ${prox.materia} · ${_annFmtFecha(prox.fecha)}` : '';
+}
+
+// Progreso de una meta con varias mediciones: misma forma que annualGoalProgress de siempre (pct, p, rt, hitos, done, dias) + multi, meds, ok, bajo, estado, tag, conteo, cerrado.
+function _annProgresoMulti(year, g) {
+  const pid = 'y-' + year, an = _annAnio(year), ms = Array.isArray(g.milestones) ? g.milestones : [];
+  const meds = _annLinks(g).map(l => _annMedicion(year, l, g.text));
+  const pct = Math.round(meds.reduce((s, m) => s + m.prog, 0) / meds.length);
+  const ok = meds.every(m => m.ok), bajo = meds.filter(m => m.bajo).length, con = meds.some(m => m.clase === 'tasa' || m.clase === 'semana');
+  const estado = an.cerrado ? (ok ? 'cumplida' : 'no') : (ok && !con ? 'cumplida' : 'curso');
+  const uno = meds.length === 1 ? meds[0] : null, conteo = uno && uno.conteo ? uno.conteo : '';
+  const tag = estado === 'cumplida' ? 'Cumplida'
+    : estado === 'no' ? `No conseguida · ${conteo ? conteo.replace(/ /g, '') : pct + '%'}`
+    : bajo ? `En curso · ${bajo} bajo el mínimo` : ok ? 'En curso · todas en el mínimo' : meds.some(m => m.rt) ? 'Vas al día' : 'En curso';
+  return { multi: true, meds, pct, ok, bajo, estado, tag, conteo, cerrado: an.cerrado, p: uno && uno.p || null, rt: uno && uno.rt || null,
+    hitos: { done: ms.filter(m => m.done).length, total: ms.length }, done: estado === 'cumplida', dias: _qobjDiasPeriodo(pid) };
+}
+
+// Materias elegidas de una medición: grilla con el estado de cada una (aprobada · final con fecha · pendiente · sin aprobar).
+function _annMatListaHTML(year, link) {
+  const years = (S.lawProgress && S.lawProgress.years) || [], fin = year + '-12-31', cerrado = _annAnio(year).cerrado;
+  const filas = (link.subjects || []).map(s => {
+    const y = years.find(y => y.id === s.yearId), sb = y && (y.subjects || []).find(x => x.id === s.subId);
+    if (!sb) return '';
+    if (sb.done && (!sb.doneAt || sb.doneAt <= fin)) return `<div class="d"><span>${escHtml(sb.name)}</span><em>✓ aprobada</em></div>`;
+    const prox = window.Finales && Finales.proximoDe ? Finales.proximoDe([sb.id]) : null;
+    return cerrado ? `<div class="x"><span>${escHtml(sb.name)}</span><em>sin aprobar</em></div>`
+      : `<div class="p"><span>${escHtml(sb.name)}</span><em>${prox ? 'final ' + _annFmtFecha(prox.fecha) : 'pendiente'}</em></div>`;
+  }).join('');
+  return filas ? `<div class="ma-mat">${filas}</div>` : '';
+}
+
+function _annMedFilaHTML(year, m, g, solo) {
+  const area = QANN_COLOR[g.area] || QANN_COLOR.vida, tasa = m.clase === 'tasa' || m.clase === 'semana';
+  const col = tasa ? (m.ok ? 'var(--ok)' : 'var(--danger)') : m.clase === 'tope' && !m.ok ? 'var(--danger)' : area;
+  const b = m.barra, rt = b.rt;
+  const bar = `<div class="ma-bar" style="--a:${col}"${rt ? ` title="${escHtml(rt.title)}"` : ''}><u style="width:${_bp(b.w)}%"></u>${b.atraso ? `<em style="left:${_bp(b.atraso.left)}%;width:${_bp(b.atraso.w)}%"></em>` : ''}${b.marca != null ? `<q${tasa ? ' class="mk"' : ''} style="left:${_bp(b.marca)}%"></q>` : ''}</div>`;
+  const rotCls = m.sinDatos ? '' : m.ok ? 'ok' : m.bajo ? 'no' : '';
+  // Una sola medición que cuenta (materias, sesiones, horas): el % grande de arriba ya dice el número; la fila va sin título ni raya, como la maqueta.
+  return `<div class="ma-med${m.bajo ? ' late' : ''}${solo ? ' solo' : ''}" data-med="${escHtml(m.id)}" style="--sa:${area}">${solo ? '' : '<s></s>'}<div>
+    ${solo ? '' : `<div class="ma-rt"><b>${escHtml(m.nombre)}</b><span class="${rotCls}">${escHtml(m.rotulo)}</span></div>`}
+    ${m.sinDatos ? '' : bar}
+    ${m.izq || m.der ? `<div class="ma-st"><span class="${m.izqCls}">${escHtml(m.izq)}</span><span>${escHtml(m.der)}</span></div>` : ''}
+    ${m.linea ? `<div class="ma-why">${escHtml(m.linea)}</div>` : ''}${m.seguidos ? `<div class="ma-why at">${escHtml(m.seguidos)}</div>` : ''}
+    ${m.link.type === 'law' && m.link.modo === 'elegidas' ? _annMatListaHTML(year, m.link) : ''}</div></div>`;
+}
+
+// Meta con varias mediciones (g.links): título, % grande con su estado, una fila por medición, leyenda y nota. Los hitos son los de siempre.
+function _annBlockMultiHTML(year, g, a) {
+  const n = a.meds.length, con = a.meds.some(m => m.clase === 'tasa' || m.clase === 'semana'), d = a.dias;
+  const sub = [`${n} ${n === 1 ? 'medición' : 'mediciones'}`, a.cerrado ? 'año cerrado' : d ? `día ${d.pasados} de ${d.total}` : 'todavía no empezó'];
+  if (con) sub.push(a.cerrado ? 'sobre todos los días habilitados del año' : 'se mide sobre los días que van pasando');
+  const cls = a.estado === 'no' ? 'at' : a.estado === 'cumplida' ? 'ok' : '';
+  const big = a.conteo || a.pct + '%', bigCol = a.estado === 'no' ? '#FF8DA0' : a.estado === 'cumplida' ? 'var(--ok)' : 'var(--hud-b)';
+  const fallan = a.meds.filter(m => !m.ok);
+  let nota = '';
+  if (n >= 2 && a.estado === 'no') nota = `<b>No llegaron ${fallan.length} de ${n}:</b> ${escHtml(fallan.map(_annNombreCorto).join(' · '))}. La meta solo se da por lograda si todas llegan a su mínimo.`;
+  else if (n >= 2) nota = `El % es el promedio de las ${n} (cada una contra su mínimo, tope 100%). Se cumple <b>solo si las ${n} llegan a su mínimo</b>.`;
+  else if (a.meds[0].p && a.meds[0].p.elegidas && a.estado !== 'no') nota = `Se cumple <b>solo si aprobás las ${a.meds[0].c ? a.meds[0].c.t : ''}</b>. Cada final aprobado la mueve solo.`;
+  const leyenda = con ? `<div class="ma-lg"><span><i style="background:#fff"></i>mínimo de la medición</span><span><i style="background:var(--ok)"></i>por encima</span><span><i style="background:var(--danger)"></i>por debajo</span></div>` : '';
+  const yr = year !== String(new Date().getFullYear()) ? ` · ${year}` : '';
+  return `<div class="ma-annual ma-multi" data-annual-id="${g.id}">
+    <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>
+      <span class="ma-acts"><button class="qobj-act-btn" onclick="openEditAnnualGoal('${g.id}')" title="Editar" aria-label="Editar meta del año">✎</button><button class="qobj-act-btn" onclick="deleteAnnualGoal('${g.id}')" title="Eliminar" aria-label="Eliminar meta del año">✕</button></span></div>
+    <div class="ma-mtt"><b ${g.why ? `title="${escHtml(g.why)}"` : ''}>${escHtml(g.text)}</b></div>
+    <div class="ma-sub2">${escHtml(sub.join(' · '))}</div>
+    <div class="ma-hero"><b style="color:${bigCol}">${escHtml(big)}</b><span class="ma-est ${cls}">${escHtml(a.tag)}</span></div>
+    ${a.meds.map(m => _annMedFilaHTML(year, m, g, n === 1 && !!m.conteo)).join('')}${leyenda}${nota ? `<div class="ma-note">${nota}</div>` : ''}${_annHitosHTML(g)}
+  </div>`;
 }
 
 // Mediciones que cuentan: «7 / 8» (el dinero y lo demás muestran %).
@@ -1029,21 +1288,28 @@ function _annCorto(a) {
 }
 function _annMoneyCorto(v) { const a = Math.abs(v); return a >= 1e6 ? '$' + _annNum(v / 1e6) + ' M' : a >= 1e3 ? '$' + Math.round(v / 1e3) + ' k' : '$' + Math.round(v); }
 // Desglose por trimestre de lo sumado («T1 2 · T2 2 · T3 2 · T4 1»): la misma medición, trimestre por trimestre. Solo hasta el trimestre en curso.
-function _annDesglose(year, g) {
-  if (!g.link) return '';
+function _annDesglose(year, g) { return g.link ? _annDesgloseLink(year, g.link, g.text) : ''; }
+function _annDesgloseLink(year, link, text) {
   const hoy = getActiveDate(), yh = +hoy.slice(0, 4);
   const hasta = +year < yh ? 4 : +year > yh ? 0 : Math.floor((+hoy.slice(5, 7) - 1) / 3) + 1;
   const partes = [];
   for (let q = 1; q <= hasta; q++) {
-    const p = qobjLinkProgress(`t${q}-${year}`, g.link, g.text), c = p && (p.cnt || p.ritmo);
+    const p = qobjLinkProgress(`t${q}-${year}`, link, text), c = p && (p.cnt || p.ritmo);
     if (!c) return '';
     partes.push(`T${q} ${p.ritmo && p.ritmo.money ? _annMoneyCorto(c.v) : _annNum(c.v)}`);
   }
   return partes.join(' · ');
 }
 
+function _annHitosHTML(g) {
+  const ms = Array.isArray(g.milestones) ? g.milestones : [];
+  return ms.length ? `<div class="ma-hitos">${ms.slice().sort((x, y) => String(x.date).localeCompare(String(y.date))).map(m =>
+    `<div class="ma-hito${m.done ? ' done' : ''}"><span class="ma-hito-t">${escHtml(m.text)}</span><small>${_annFmtFecha(m.date)}</small><input type="checkbox" ${m.done ? 'checked' : ''} onchange="toggleAnnualMilestone('${g.id}','${m.id}')" aria-label="Marcar hito"></div>`).join('')}</div>` : '';
+}
 function _annBlockHTML(year, g) {
-  const a = annualGoalProgress(year, g), p = a.p, rt = a.rt, c = _annConteo(a);
+  const a = annualGoalProgress(year, g);
+  if (a.multi) return _annBlockMultiHTML(year, g, a);
+  const p = a.p, rt = a.rt, c = _annConteo(a);
   const aMano = !p && !a.hitos.total;
   const val = p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total} hitos` : (g.done ? 'Lograda' : '');
   const tip = a.dias && rt ? `Día ${a.dias.pasados} de ${a.dias.total} · ${rt.title}` : '';
@@ -1053,8 +1319,7 @@ function _annBlockHTML(year, g) {
   else if (p && p.kind === 'pct' && p.estado) { izq = p.estado; cls = p.ok ? 'ok' : 'at'; }
   else if (a.done) { izq = 'Lograda'; cls = 'ok'; }
   const der = c ? _annDesglose(year, g) : (p ? p.label : '');
-  const hitos = a.hitos.total ? `<div class="ma-hitos">${g.milestones.slice().sort((x, y) => String(x.date).localeCompare(String(y.date))).map(m =>
-    `<div class="ma-hito${m.done ? ' done' : ''}"><span class="ma-hito-t">${escHtml(m.text)}</span><small>${_annFmtFecha(m.date)}</small><input type="checkbox" ${m.done ? 'checked' : ''} onchange="toggleAnnualMilestone('${g.id}','${m.id}')" aria-label="Marcar hito"></div>`).join('')}</div>` : '';
+  const hitos = _annHitosHTML(g);
   const yr = year !== String(new Date().getFullYear()) ? ` · ${year}` : '';
   return `<div class="ma-annual" data-annual-id="${g.id}">
     <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>
@@ -1151,15 +1416,29 @@ function annualCompassData() {
     else if (pctKind) { estado = { cls: 'pc', txt: (metaPct ? `Meta ${metaPct}% · ` : '') + 'sin marca de ritmo (es un %)' }; delta = { cls: 'pc', txt: 'un %' }; }
     else if (a.done) estado = { cls: 'ok', txt: 'Lograda' };
     else if (p) estado = { cls: '', txt: 'sin marca de ritmo' };
-    const valor = p ? (money ? `${_annMoneyCorto(ritmo.v)} / ${_annMoneyCorto(ritmo.t)}` : _annCorto(a))
+    let valor = p ? (money ? `${_annMoneyCorto(ritmo.v)} / ${_annMoneyCorto(ritmo.t)}` : _annCorto(a))
       : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total} hitos` : (g.done ? 'Lograda' : 'A mano');
-    const valorB = p ? (money ? a.pct + '%' : _annCorto(a) + (metaPct ? ` · meta ${metaPct}%` : '')) : valor;
+    let valorB = p ? (money ? a.pct + '%' : _annCorto(a) + (metaPct ? ` · meta ${metaPct}%` : '')) : valor;
+    // Meta con varias mediciones (o una sola «% de los días»): la barra es el % de la meta (promedio de los progresos); con UNA tasa, la tasa con una raya en su mínimo.
+    // Una sola acumulada (materias, sesiones, plata…) sigue como siempre, con su marca de ritmo.
+    const unaTasa = a.multi && a.meds.length === 1 && a.meds[0].clase !== 'acum' && a.meds[0].clase !== 'tope' ? a.meds[0] : null;
+    const especial = a.multi && !(a.meds.length === 1 && a.meds[0].p && !unaTasa);
+    let anchoE = null, marcaE = null;
+    if (especial) {
+      const n = a.meds.length;
+      if (unaTasa) { anchoE = _bp(unaTasa.barra.w); marcaE = { left: _bp(unaTasa.barra.marca), hud: true }; }
+      else anchoE = a.pct;
+      valor = a.conteo || a.pct + '%'; valorB = n > 1 ? `${a.pct}% · ${n} mediciones` : valor;
+      estado = a.estado === 'cumplida' ? { cls: 'ok', txt: 'Lograda' } : a.estado === 'no' ? { cls: 'at', txt: a.tag }
+        : a.bajo ? { cls: 'at', txt: a.tag } : { cls: a.ok ? 'ok' : '', txt: a.tag };
+      delta = a.estado === 'cumplida' ? { cls: 'ok', txt: 'lograda' } : a.bajo ? { cls: 'at', txt: `${a.bajo} bajo el mín.` } : { cls: 'ok', txt: 'al día' };
+    }
     const m = (Array.isArray(g.milestones) ? g.milestones : []).filter(x => x && !x.done && /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') && x.date >= hoy)
       .sort((x, y) => x.date.localeCompare(y.date))[0];
     return {
       id: g.id, text: g.text, area: QANN_COLOR[g.area] ? g.area : 'vida', color: QANN_COLOR[g.area] || QANN_COLOR.vida,
-      ancho: _bp(rt ? rt.vPct : a.pct), marca: rt ? { left: _bp(rt.f * 100), hud: false } : metaPct ? { left: metaPct, hud: true } : null,
-      atraso: rt && rt.atras ? { left: _bp(rt.vPct), w: _bp(Math.max(0, rt.f * 100 - rt.vPct)) } : null,
+      ancho: especial ? anchoE : _bp(rt ? rt.vPct : a.pct), marca: especial ? marcaE : rt ? { left: _bp(rt.f * 100), hud: false } : metaPct ? { left: metaPct, hud: true } : null,
+      atraso: !especial && rt && rt.atras ? { left: _bp(rt.vPct), w: _bp(Math.max(0, rt.f * 100 - rt.vPct)) } : null,
       valor, valorB, estado, delta,
       hito: m ? { text: m.text || 'Hito', fecha: _annFmtFecha(m.date), dias: _annDiasHasta(m.date, hoy) } : null,
     };
@@ -1218,8 +1497,23 @@ function _annMapaSumado(link, text, periodId) {   // lo sumado por la meta en un
   const p = qobjLinkProgress(periodId, link, text), c = p && (p.cnt || p.ritmo);
   if (!c || !(c.v > 0)) return '';
   if (p.ritmo && p.ritmo.money) return c.v >= 1e5 ? `$${_annNum(c.v / 1e6)} M` : _annMoneyCorto(c.v);
-  if (link.type === 'law' && link.modo === 'aprobadas') return `${_annNum(c.v)} ${c.v === 1 ? 'aprobada' : 'aprobadas'}`;
+  if (link.type === 'law' && (link.modo === 'aprobadas' || link.modo === 'elegidas')) return `${_annNum(c.v)} ${c.v === 1 ? 'aprobada' : 'aprobadas'}`;
   return `${_annNum(c.v)} ${c.u === 'h' ? 'h' : c.v === 1 ? c.u : c.up}`;
+}
+function _annMapaMed(md, text, pid, tq) {
+  const l = md.link, corto = _annNombreCorto(md);
+  if (md.clase === 'tasa') {
+    const t = _annTasaDe(l, pid, text);
+    if (!t || !t.h) return null;
+    const v = t.c / t.h * 100, ok = t.c * 100 >= md.min * t.h - 1e-9;
+    return { k: ok ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `${corto} ${Math.round(v)}%` };
+  }
+  if (md.clase === 'semana') {
+    const rg = _qobjRange(pid), dias = _annDiasDe(rg).length, r = dias ? _annSesiones(rg).length / Math.max(1, dias / 7) : 0;
+    return dias ? { k: r >= md.min - 1e-9 ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `Gym ${_annNum(r)} por sem.` } : null;
+  }
+  const s = _annMapaSumado(l, text, pid);
+  return s ? { k: 'y', t: s } : null;
 }
 function annualMapData(year) {
   year = String(year || getActiveDate().slice(0, 4));
@@ -1229,7 +1523,7 @@ function annualMapData(year) {
   const pers = (S.quarterlyObjectives && S.quarterlyObjectives.periods) || [];
   const metas = getAnnualGoals(year).filter(g => g && g.text).map(g => {
     const a = annualGoalProgress(year, g);
-    const valor = a.p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total}` : (g.done ? 'Lograda' : 'A mano');
+    const valor = a.multi && !(a.meds.length === 1 && a.p) ? (a.conteo || a.pct + '%') : a.p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total}` : (g.done ? 'Lograda' : 'A mano');
     const hitos = (Array.isArray(g.milestones) ? g.milestones : []).filter(m => m && /^\d{4}-\d{2}-\d{2}$/.test(m.date || '')).sort((x, y) => x.date.localeCompare(y.date));
     const cols = [1, 2, 3, 4].map(q => {
       const pid = `t${q}-${year}`, tq = tiempo(q), rg = _periodDateRange(pid);
@@ -1240,7 +1534,10 @@ function annualMapData(year) {
         const logrado = !!o.done || !!(r && r.t > 0 && r.v >= r.t) || !!(p && o.link.type === 'law' && !r && p.pct >= 100);
         items.push({ k: logrado ? 'y' : tq === 'pasado' ? 'n' : tq === 'actual' ? 'w' : '', t: _annMapaNum(p) || o.text || 'Objetivo' });
       });
-      if (!items.length && tq !== 'futuro' && g.link) { const s = _annMapaSumado(g.link, g.text, pid); if (s) items.push({ k: 'y', t: s }); }
+      // Meta con varias mediciones: una línea por medición con lo que hizo EN ESE trimestre (tasa del trimestre, ritmo semanal, lo sumado); ● si llegó al mínimo (o es contable y sumó),
+      // ○ si el trimestre ya cerró sin llegar, ◐ si es el actual. Las acumuladas sin nada sumado no ensucian la casilla.
+      if (!items.length && tq !== 'futuro' && a.multi) a.meds.forEach(md => { const it = _annMapaMed(md, g.text, pid, tq); if (it) items.push(it); });
+      else if (!items.length && tq !== 'futuro' && g.link) { const s = _annMapaSumado(g.link, g.text, pid); if (s) items.push({ k: 'y', t: s }); }
       const hq = hitos.filter(m => m.date >= rg[0] && m.date <= rg[1]).map(m => ({ k: 'h', t: `${m.text || 'Hito'} · ${_annFmtFecha(m.date)}` }));
       if (!items.length && !hq.length && tq !== 'futuro') items.push({ k: '', t: 'Sin plan' });
       return { q, items: items.concat(hq) };
@@ -1275,6 +1572,10 @@ let _cieDraft = null;   // { year, drag:{ [metaId]: { on, val } }, sug:{ [clave]
 function _cieBalance(year) {
   return getAnnualGoals(year).filter(g => g && g.text).map(g => {
     const a = annualGoalProgress(year, g), p = a.p, c = _annConteo(a);
+    if (a.multi) {   // varias mediciones: lograda solo si TODAS llegaron; «No conseguida · NN%» (o 7/8) y cuáles no llegaron
+      const ok = a.ok || !!g.done, num = a.conteo ? a.conteo.replace(/ /g, '') : a.pct + '%';
+      return { g, a, p, ok, num: ok ? num + ' ✓' : 'No conseguida · ' + num, fallan: ok ? [] : a.meds.filter(m => !m.ok).map(_annNombreCorto) };
+    }
     let ok;
     if (p && p.kind === 'pct') ok = p.meta > 0 ? p.val >= p.meta : false;
     else if (p && p.exceeded !== undefined) ok = !p.exceeded;
@@ -1311,6 +1612,7 @@ function _cieKey(l) { return !l ? '' : l.type === 'finance' ? 'finance:' + l.met
 function _cieAjuste(r) {
   const l = r.g.link, t = l ? +l.target : 0;
   if (!l || !(t > 0)) return null;
+  if (r.a && r.a.multi && !(r.a.meds.length === 1 && r.a.meds[0].clase === 'acum')) return null;   // varias mediciones, tasas o materias elegidas: se arrastran tal cual
   const p = r.p, pct = !!(p && p.kind === 'pct') || l.type === 'sleep' || l.type === 'habit', money = l.type === 'finance' && ['superavit', 'ingreso', 'gasto_total', 'gasto', 'patrimonio', 'cuenta'].includes(l.metric);
   const v = p ? (p.kind === 'pct' ? p.val : p.ritmo ? p.ritmo.v : null) : null;
   return { t, v, pct, money, esc: money && t >= 1e6 ? 1e6 : 1, hs: l.type === 'estudio' ? ' h' : '' };
@@ -1345,6 +1647,20 @@ function _cieSugerencias(year, excluidas) {
   return out;
 }
 
+function _annSinId(l) { const { id, ...resto } = l; return resto; }
+function _annArrastrarLinks(g, nuevoObjetivo) {
+  const years = (S.lawProgress && S.lawProgress.years) || [], out = [];
+  _annLinks(g).forEach(l => {
+    let c = { ..._annSinId(l), id: _annNewId('m') };
+    if (l.type === 'law' && l.modo === 'elegidas') {
+      const falta = (l.subjects || []).filter(s => { const y = years.find(y => y.id === s.yearId), sb = y && (y.subjects || []).find(x => x.id === s.subId); return sb && !sb.done; });
+      if (!falta.length) return;
+      c = { ...c, subjects: falta.map(s => ({ ...s })) };
+    } else if (nuevoObjetivo != null) c.target = nuevoObjetivo;
+    out.push(c);
+  });
+  return out;
+}
 // Texto de la meta con el número nuevo (si el objetivo viejo figuraba como número suelto en el texto: «Entrenar 200 veces» → «Entrenar 190 veces»).
 function _cieTextoNuevo(text, viejo, nuevo) {
   if (!(viejo > 0) || viejo === nuevo) return text;
@@ -1385,7 +1701,7 @@ function cierreAnualHTML(year) {
   const M = _cieModelo(year), hayOk = M.bal.some(r => r.ok);
   const paso = Math.max(est.paso || 1, M.bal.length ? 1 : 3);
   const col1 = M.bal.length
-    ? M.bal.map(r => `<div class="cie-ln"><span>${escHtml(r.g.text)}</span><em class="${r.ok ? 'ok' : 'no'}">${escHtml(r.num)}</em></div>`).join('')
+    ? M.bal.map(r => `<div class="cie-ln"><span>${escHtml(r.g.text)}${r.fallan && r.fallan.length ? `<small class="cie-falla">No llegó: ${escHtml(r.fallan.join(' · '))}</small>` : ''}</span><em class="${r.ok ? 'ok' : 'no'}">${escHtml(r.num)}</em></div>`).join('')
     : `<p class="cie-mut">No cargaste metas para ${year}.</p>`;
   const col2 = M.drags.map(({ r, aj, d }) => {
     const nm = escHtml(r.g.text), cb = `<input type="checkbox" class="cie-cb" ${d.on ? 'checked' : ''} onchange="cierreAnualToggleDrag('${r.g.id}')" aria-label="Pasar «${escHtml(r.g.text)}» a ${y1}">`;
@@ -1460,7 +1776,12 @@ function cierreAnualConfirmar() {
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
     const g = r.g;
-    if (aj) {
+    if (r.a && r.a.multi) {   // varias mediciones: se copian con ids nuevos; de las materias elegidas pasan solo las que faltan; una sola acumulada puede cambiar de objetivo
+      let v = null;
+      if (aj) { v = d.val; if (!(v > 0)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; } }
+      const links = _annArrastrarLinks(g, v);
+      nuevas.push({ id: _annNewId('a'), text: aj ? _cieTextoNuevo(g.text, Math.round(aj.t * 100) / 100 / (aj.money && aj.esc > 1 ? aj.esc : 1), v / (aj.money && aj.esc > 1 ? aj.esc : 1)) : g.text, area: g.area, why: g.why || '', link: links[0] ? _annSinId(links[0]) : null, links, done: false, milestones: [], fromId: g.id });
+    } else if (aj) {
       const v = d.val;
       if (!(v > 0) || (aj.pct && v > 100)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; }
       const t = Math.round(aj.t * 100) / 100, sc = aj.money && aj.esc > 1 ? aj.esc : 1;
@@ -1518,16 +1839,44 @@ function _openAnnualGoalModal(year, area, g) {
   document.getElementById('agoal-why').value = g ? (g.why || '') : '';
   const sel = document.getElementById('agoal-area');
   sel.innerHTML = Object.keys(QANN_AREA).map(k => `<option value="${k}" ${k === area ? 'selected' : ''}>${QANN_AREA[k]}</option>`).join('');
-  document.getElementById('agoal-link-wrap').innerHTML = qobjLinkPickerHTML('agoal-link', area, g ? g.link : null);
+  _agoalMeds = g ? _annLinks(g).map(l => ({ id: l.id || _annNewId('m'), kind: l.type, link: l })) : [{ id: _annNewId('m'), kind: '', link: null }];
+  _agoalRenderMeds();
   document.getElementById('agoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
   _agoalRenderHitos();
   openModal('modal-annual-goal');
 }
+// Mediciones de la ventana: [{ id, kind, link }] en memoria; el DOM se relee (_agoalSnapshot) antes de cada redibujo. La primera usa el prefijo 'agoal-link' de siempre.
+let _agoalMeds = [];
+const AGOAL_MAX_MEDS = 6;
+const _agoalPref = i => i === 0 ? 'agoal-link' : 'agoal-m' + i;
+function _agoalSnapshot() {
+  _agoalMeds = _agoalMeds.map((m, i) => { const k = document.getElementById(_agoalPref(i) + '-kind'); if (!k) return m; return { id: m.id, kind: k.value, link: k.value ? qobjReadLinkFromPicker(_agoalPref(i), _agoalArea) : null }; });
+}
+function _agoalMedHTML(i, m) {
+  const p = _agoalPref(i), order = QOBJ_KIND_ORDER[_agoalArea] || QOBJ_KIND_ORDER.vida, cur = QOBJ_KIND_LABEL[m.kind] ? m.kind : '';
+  return `<div class="ma-med-ed" data-i="${i}">
+    <div class="ma-med-h"><h4>Medición ${i + 1}</h4><button type="button" class="ma-rm" onclick="_agoalMedDel(${i})" aria-label="Quitar la medición ${i + 1}">Quitar ✕</button></div>
+    <div class="qobj-link-picker">
+      <select class="inp" id="${p}-kind" data-tab="${_agoalArea}" style="width:100%;margin-bottom:8px" onchange="_qobjLinkKindChange('${p}')" aria-label="Tipo de la medición ${i + 1}">
+        <option value="">Sin medición (a mano)</option>
+        ${order.map(k => `<option value="${k}" ${cur === k ? 'selected' : ''}>${QOBJ_KIND_LABEL[k]}</option>`).join('')}
+      </select>
+      <div id="${p}-kind-sub">${qobjKindSubHTML(p, _agoalArea, cur, m.link)}</div>
+    </div></div>`;
+}
+function _agoalRenderMeds() {
+  const n = _agoalMeds.length, wrap = document.getElementById('agoal-link-wrap');
+  wrap.innerHTML = `<div class="ma-sub">Mediciones <span class="ma-sub-n">· ${n}</span></div>${_agoalMeds.map((m, i) => _agoalMedHTML(i, m)).join('')}
+    <button type="button" class="ma-addmed" onclick="_agoalMedAdd()" ${n >= AGOAL_MAX_MEDS ? 'disabled' : ''}>＋ Agregar medición</button>
+    ${n ? `<p class="ma-hint">${n > 1 ? `Se cumple <b>solo si las ${n} llegan a su mínimo</b>. El % que ves es el promedio.` : 'Se cumple cuando llega a su mínimo.'}</p><p class="ma-hint">Las de «% de los días» se miden sobre los días que van pasando, sin contar descansos.</p>` : '<p class="ma-hint">Sin mediciones: la marcás a mano o con hitos.</p>'}`;
+}
+function _agoalMedAdd() { _agoalSnapshot(); if (_agoalMeds.length >= AGOAL_MAX_MEDS) return; _agoalMeds.push({ id: _annNewId('m'), kind: '', link: null }); _agoalRenderMeds(); }
+function _agoalMedDel(i) { _agoalSnapshot(); _agoalMeds.splice(i, 1); _agoalRenderMeds(); }
 function _agoalAreaChange() {
-  const link = qobjReadLinkFromPicker('agoal-link', _agoalArea);
+  _agoalSnapshot();
   _agoalArea = document.getElementById('agoal-area').value;
   document.querySelector('#modal-annual-goal .modal').style.setProperty('--c2', 'var(--c-' + _agoalArea + ', var(--hud))');
-  document.getElementById('agoal-link-wrap').innerHTML = qobjLinkPickerHTML('agoal-link', _agoalArea, link);
+  _agoalRenderMeds();
 }
 function _agoalRenderHitos() {
   document.getElementById('agoal-hitos').innerHTML = _agoalHitos.map((h, i) => `<div class="ma-hito-edit">
@@ -1547,15 +1896,23 @@ function saveAnnualGoal() {
   const why = document.getElementById('agoal-why').value.trim();
   const hitos = _agoalHitos.filter(h => (h.text || '').trim());
   if (hitos.some(h => !/^\d{4}-\d{2}-\d{2}$/.test(h.date || ''))) { showToast('Poné la fecha de cada hito.', 3000); return; }
-  const link = qobjReadLinkFromPicker('agoal-link', area);
+  _agoalSnapshot();
+  const links = [];
+  for (let i = 0; i < _agoalMeds.length; i++) {
+    const m = _agoalMeds[i];
+    if (!m.kind) continue;
+    if (!m.link) { showToast(`Completá la medición ${i + 1}.`, 3000); return; }
+    links.push({ ...m.link, id: m.id });
+  }
+  const link = links.length ? _annSinId(links[0]) : null;   // g.link = links[0]: un dispositivo con la versión vieja sigue mostrando algo
   const milestones = hitos.map(h => ({ id: h.id || _annNewId('h'), text: h.text.trim(), date: h.date, done: !!h.done }));
   const f = _agoalEditId ? _annFind(_agoalEditId) : null;
   if (f) {
-    Object.assign(f.goal, { text, area, why, link, milestones });
+    Object.assign(f.goal, { text, area, why, link, links, milestones });
   } else {
     const list = _annList(_agoalYear);
     if (list.length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${_agoalYear}: es el máximo.`, 3500); return; }
-    list.push({ id: _annNewId('a'), text, area, why, link, done: false, milestones });
+    list.push({ id: _annNewId('a'), text, area, why, link, links, done: false, milestones });
   }
   saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
@@ -1603,7 +1960,7 @@ function qobjAportaHTML(prefix, tabName, periodId, curId) {
   const orden = goals.slice().sort((a, b) => (b.area === tabName) - (a.area === tabName));
   const chips = orden.map(g => {
     const a = annualGoalProgress(year, g);
-    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${QANN_AREA[g.area] || g.area}${_annConteo(a) ? ' · ' + _annCorto(a) : ''}</small></button>`;
+    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${QANN_AREA[g.area] || g.area}${_annConteo(a) ? ' · ' + _annCorto(a) : a.multi ? ' · ' + a.pct + '%' : ''}</small></button>`;
   }).join('');
   return `<div class="ma-sub">¿Aporta a una meta del año?</div>
     <div class="ma-chips" id="${prefix}-annual">${chips}<button type="button" class="ma-chip dash${sel ? '' : ' sel'}" data-id="" onclick="_qobjPickAnnual('${prefix}','')"><b>Ninguna</b><small>queda suelto</small></button></div>`;
