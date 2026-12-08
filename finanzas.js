@@ -4780,7 +4780,7 @@ function _k2Meses() {
   return [...new Set([...Object.keys(S.budgets || {}), _curMonthKey()])].sort();
 }
 function _k2Pagos(it, mk) {
-  return (S.transactions || []).filter(t => t && t.fijoId === it.id && t.fijoMes === mk && t.type === 'expense');
+  return (S.transactions || []).filter(t => t && t.fijoId === it.id && t.fijoMes === mk && t.type === 'expense' && !t.pending);   // un movimiento pendiente (fecha futura) todavía no pagó
 }
 function _k2Money(n, cur) { return !cur || cur === 'ARS' ? _ccPesos(n) : fmtMoney(n, cur); }
 function renderFijosMes() {

@@ -130,6 +130,14 @@ test('5) borrar el movimiento enlazado devuelve el ítem a pendiente', async ({ 
   await expect(page.locator('#bd-pane-fijos .k2-sum')).toHaveText('Pagaste 1 de 3 · faltan $82.000');
 });
 
+test('5b) un movimiento enlazado pero pendiente (fecha futura, todavía no movió plata) no cuenta como pagado', async ({ cmPage: page }) => {
+  await sembrar(page, true);
+  await page.evaluate(() => { S.transactions.find(t => t.id === 'p-gim').pending = true; });
+  await abrirFijos(page);
+  await expect(fila(page, 'Gimnasio').locator('.k2-cb')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#bd-pane-fijos .k2-sum')).toHaveText('Pagaste 1 de 3 · faltan $82.000');
+});
+
 test('6) el mes anterior muestra su propio estado', async ({ cmPage: page }) => {
   await sembrar(page, true);
   await abrirFijos(page);
