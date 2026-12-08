@@ -250,7 +250,7 @@ const Finales = (() => {
     else if (pr.atraso > 0.5) estado = `<span class="fin-plan-atraso">Vas ${fmtHoras(pr.atraso)} h atrasado</span> · <button class="btn btn-ghost btn-sm" onclick="Finales.reacomodar('${f.id}')">Reacomodar</button>`;
     else estado = `<span class="fin-plan-ok">Vas al día · ${fmtHoras(pr.est)} de ${fmtHoras(p.totalHoras)} h</span>`;
     const falta = p.faltan > 0 ? `<div class="fin-plan-atraso">No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana</div>` : '';
-    return `<div class="fin-item-plan"><div>${estado} <button class="btn btn-ghost btn-sm" onclick="Finales.planAbrir('${f.id}')">Plan de estudio</button></div>${falta}</div>`;
+    return `<div class="fin-item-plan"><div>${estado} <button class="btn btn-ghost btn-sm" onclick="Finales.planAbrir('${f.id}')">Plan de estudio</button> <button class="btn btn-ghost btn-sm" onclick="Finales.uAbrir('${f.id}')">${hayU(f) ? 'Plan por unidades' : 'Cargar programa'}</button></div>${falta}</div>`;
   }
 
   // Estado corto del plan de la materia `sid` (su final activo con plan) para la línea del Pomodoro; null si no hay.
@@ -313,6 +313,7 @@ const Finales = (() => {
     f.plan = p;
     const dur = Math.min(TOPE_DIA_MIN, Math.max(5, Math.round(horasSemana * 60 / dias.length / 5) * 5));
     crearBloques(f, p, fechas, fechas.map(() => dur));
+    if (hayU(f)) { repartirUnidades(f); uBloques(f); }
     saveState(); planCerrar();
     notify('📚 Plan armado: ' + fechas.length + ' bloques en el planificador');
     refresh(); refrescarPlanner();
@@ -321,6 +322,7 @@ const Finales = (() => {
     const f = ensureF().find(x => x.id === id); if (!f) return;
     borrarBloques(f, hoy());
     delete f.plan;
+    if (hayU(f)) pendU(f).forEach(u => { u.dia = null; });
     saveState(); planCerrar();
     notify('🗑 Plan de estudio borrado');
     refresh(); refrescarPlanner();
@@ -347,6 +349,7 @@ const Finales = (() => {
       }
       aviso = p.faltan > 0 ? `No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana` : '📚 Plan reacomodado: ' + fmtHoras(rest) + ' h repartidas en ' + fechas.length + ' días';
     }
+    if (hayU(f)) { const au = repartirUnidades(f); uBloques(f); if (au) aviso += ' · ' + au; }
     return aviso;
   }
   // `sinAviso`: el que llama muestra el aviso (lo devuelve). Un final reactivado con plan recupera sus bloques con esto mismo.
@@ -358,6 +361,403 @@ const Finales = (() => {
     if (!sinAviso) notify(aviso);
     refresh(); refrescarPlanner();
     return aviso;
+  }
+
+  // ══════════ Plan por unidades del programa (L8) ══════════
+  // f.unidades = [{ id, n, titulo, estado:'pend'|'ok', dia:'YYYY-MM-DD'|null, rep:bool, hist:[{dia, e:'ok'|'rp'|'sm'}] }] (aditivo; el sync une por id).
+  // f.repasoDias = días de repaso general al final (0..N, por defecto 2). No hay un plan paralelo: las unidades se reparten en los días
+  // del f.plan de siempre y el bloque del planner pasa a decir «Estudiar X · U1, U2». Los repasos generales no se guardan: se calculan.
+  // «Reajuste» = el mismo disparador que las horas: repartir() (reacomodar, fecha movida, plan guardado) vuelve a repartir las pendientes.
+  const U_TOPE = 3;                         // unidades por día al reprogramar
+  const U_REPASO_DEF = 2;
+  const DIAS_CORTO = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const fmtDiaU = iso => DIAS_CORTO[dow(iso)] + ' ' + (+iso.slice(8, 10));
+  const hayU = f => !!(f && Array.isArray(f.unidades) && f.unidades.length);
+  const pendU = f => (f.unidades || []).filter(u => u.estado !== 'ok');
+  const porN = (a, b) => a.n - b.n;
+  // «Deshacer» de una reprogramación por días sin marcar: esas unidades quedan marcables hoy (f.undoPas = hoy) y no se vuelven a mover hasta mañana.
+  const esDeHoy = (f, u) => !!u.dia && (u.dia === hoy() || (u.dia < hoy() && f.undoPas === hoy()));
+  const clonU = f => JSON.parse(JSON.stringify(f.unidades || []));
+  const repasoDe = f => (Number.isInteger(f.repasoDias) && f.repasoDias >= 0 ? Math.min(f.repasoDias, 9) : U_REPASO_DEF);
+  let _avisoU = null;   // { fid, titulo, detalle, snap } — último aviso (con «Deshacer»); solo en memoria
+  let _u = null;        // estado de la ventana: { fid, vista:'carga'|'revision'|'plan', borrador, msg, leyendo, nombre }
+
+  // Días de estudio desde hoy hasta el día antes del final (hoy incluido si es día del plan, aunque la hora ya pasó).
+  function diasU(f) {
+    const p = f.plan, out = [];
+    if (!p) return out;
+    const ult = addDias(f.fecha, -1);
+    for (let d = hoy(), n = 0; d <= ult && n < 800; d = addDias(d, 1), n++) if (p.dias.includes(dow(d))) out.push(d);
+    return out;
+  }
+  // Los últimos `repasoDias` días son de repaso general; siempre queda al menos un día para estudiar.
+  function partU(f) {
+    const dias = diasU(f), r = Math.max(0, Math.min(repasoDe(f), dias.length - 1));
+    return { estudio: dias.slice(0, dias.length - r), repaso: dias.slice(dias.length - r), maxRepaso: Math.max(0, dias.length - 1) };
+  }
+  // Reparte las pendientes (en orden) en los días de estudio: las ya estudiadas no se tocan. Devuelve un aviso ('' si todo entra).
+  function repartirUnidades(f) {
+    const pend = pendU(f).sort(porN);
+    if (!pend.length) return '';
+    const { estudio, repaso } = partU(f), dest = estudio.length ? estudio : repaso;
+    if (!dest.length) { pend.forEach(u => { u.dia = null; }); return 'No quedan días para estudiar las unidades'; }
+    let i = 0, max = 0;
+    dest.forEach((d, k) => {
+      const c = Math.ceil((k + 1) * pend.length / dest.length) - Math.ceil(k * pend.length / dest.length);
+      max = Math.max(max, c);
+      for (let j = 0; j < c; j++) pend[i++].dia = d;
+    });
+    return max > U_TOPE ? `No te alcanzan los días: hay ${max} unidades por día. Sumá días de estudio` : '';
+  }
+  // Próximo día (después de hoy, nunca hoy ni de repaso) con menos unidades; si empatan, el más cercano. Tope 3 por día.
+  // Si no entra en ninguno va al repaso general. Devuelve { dia, aviso }.
+  function destinoU(f, u) {
+    const h = hoy(), { estudio, repaso } = partU(f);
+    const carga = d => (f.unidades || []).filter(x => x !== u && x.estado !== 'ok' && x.dia === d).length;
+    const cand = estudio.filter(d => d > h && carga(d) < U_TOPE);
+    if (cand.length) return { dia: cand.reduce((a, d) => (carga(d) < carga(a) ? d : a)), aviso: '' };
+    const rg = repaso.filter(d => d > h);
+    if (rg.length) return { dia: rg[0], aviso: 'No te alcanzan los días: pasó al repaso general' };
+    const lib = estudio.filter(d => d > h);
+    if (lib.length) return { dia: lib.reduce((a, d) => (carga(d) < carga(a) ? d : a)), aviso: 'No te alcanzan los días: ese día queda con más de ' + U_TOPE };
+    return { dia: null, aviso: 'No quedan más días antes del final: queda para el último repaso' };
+  }
+  // Las pendientes de un día que ya pasó sin marcar se reprograman como «A repasar». Devuelve el título del aviso o ''.
+  function reprogramarPasadas(f) {
+    const h = hoy();
+    if (f.undoPas === h) return '';
+    const atr = pendU(f).filter(u => u.dia && u.dia < h).sort((a, b) => a.dia.localeCompare(b.dia) || porN(a, b));
+    if (!atr.length) return '';
+    const snap = clonU(f), partes = [];
+    atr.forEach(u => {
+      const d = destinoU(f, u);
+      u.hist.push({ dia: u.dia, e: 'sm' });
+      u.dia = d.dia;
+      partes.push('U' + u.n + (d.dia ? ' pasó al ' + fmtDiaU(d.dia) : ' queda para el último repaso'));
+    });
+    _avisoU = { fid: f.id, titulo: atr.length === 1 ? 'Quedó 1 unidad sin marcar' : 'Quedaron ' + atr.length + ' unidades sin marcar', detalle: partes.join(' · '), snap, pas: true };
+    return _avisoU.titulo;
+  }
+  // Texto de los bloques del planner: «Estudiar X · U1, U2» (y «Repaso general» en esos días). `limpiar` = vuelve al texto de siempre.
+  function uBloques(f, limpiar) {
+    if (!plannerOk() || !f.plan) return;
+    const rep = partU(f).repaso;
+    bloquesDe(f).forEach(b => {
+      const us = hayU(f) && !limpiar ? f.unidades.filter(u => u.dia === b.date).sort(porN).map(u => 'U' + u.n) : [];
+      if (!limpiar && hayU(f) && rep.includes(b.date)) us.push('Repaso general');
+      b.task.text = 'Estudiar ' + f.materia + (us.length ? ' · ' + us.join(', ') : '');
+    });
+  }
+  // Tras cualquier cambio en las unidades: guarda y repinta todo lo que las muestra.
+  function uRefrescar(f) {
+    saveState(); uBloques(f); refrescarPlanner(); renderPrincipal(); uRender();
+  }
+  // En cada pasada de render: reprograma lo que quedó sin marcar en días anteriores (idempotente: sin atrasadas no hace nada).
+  function uRevisarPasadas() {
+    let aviso = '';
+    activos().forEach(f => { if (hayU(f) && f.plan) { const a = reprogramarPasadas(f); if (a) { aviso = a; uBloques(f); } } });
+    if (aviso) { saveState(); refrescarPlanner(); notify('📚 ' + aviso + ': se reprogramaron solas'); }
+  }
+  // Marca una unidad de hoy: e = 'ok' (estudiada) | 'rp' (a repasar → otro día).
+  function uMarcar(fid, uid, e, desde) {
+    const f = ensureF().find(x => x.id === fid), u = f && (f.unidades || []).find(x => x.id === uid);
+    if (!u || u.estado === 'ok' || !esDeHoy(f, u) || (e !== 'ok' && e !== 'rp')) return;
+    const snap = clonU(f);
+    if (e === 'ok') { u.estado = 'ok'; u.hist.push({ dia: hoy(), e: 'ok' }); _avisoU = { fid, titulo: 'U' + u.n + ' estudiada', detalle: '', snap }; }
+    else {
+      const d = destinoU(f, u);
+      u.hist.push({ dia: hoy(), e: 'rp' }); u.rep = true; u.dia = d.dia;
+      _avisoU = { fid, titulo: d.dia ? `U${u.n} pasa al ${fmtDiaU(d.dia)}` : `U${u.n} queda para el último repaso`, detalle: d.aviso || 'Es el próximo día con menos carga antes del repaso general', snap };
+    }
+    uRefrescar(f);
+    if (desde === 'pomo' && window.Pomodoro && Pomodoro.render) Pomodoro.render();
+  }
+  function uDeshacer() {
+    const a = _avisoU, f = a && ensureF().find(x => x.id === a.fid); if (!f) return;
+    f.unidades = a.snap; if (a.pas) f.undoPas = hoy(); _avisoU = null;
+    uRefrescar(f);
+    if (window.Pomodoro && Pomodoro.render) Pomodoro.render();
+  }
+  function uCerrarAviso() { _avisoU = null; renderPrincipal(); uRender(); }
+  function uRepaso(fid, delta) {
+    const f = ensureF().find(x => x.id === fid); if (!f || !f.plan) return;
+    const nuevo = Math.max(0, Math.min(partU(f).maxRepaso, repasoDe(f) + delta));
+    if (nuevo === repasoDe(f) && f.repasoDias != null) return;
+    f.repasoDias = nuevo;
+    const a = repartirUnidades(f);
+    uRefrescar(f);
+    if (a) notify(a);
+  }
+
+  // Repaso general por días: reparte U1..Un en `repaso.length` tramos seguidos.
+  function repasoTramos(f) {
+    const rg = partU(f).repaso, n = f.unidades.length, out = [];
+    rg.forEach((d, i) => {
+      const a = Math.floor(i * n / rg.length) + 1, b = Math.floor((i + 1) * n / rg.length);
+      out.push({ dia: d, txt: 'Repaso general' + (b >= a ? ' · ' + (a === b ? 'U' + a : 'U' + a + ' a U' + b) : '') });
+    });
+    return out;
+  }
+  const chipU = (u, cls) => `<span class="fu-u ${cls || ''}" title="${esc(u.titulo)}">U${u.n} ${cls === 'rpin' ? '· repaso' : esc(u.titulo)}</span>`;
+  // Fichas de un día: pendientes/estudiadas que caen ese día, tachadas las que se marcaron «a repasar» o quedaron sin marcar, y el repaso general.
+  function chipsDia(f, d, tramos) {
+    let h = '';
+    f.unidades.slice().sort(porN).forEach(u => {
+      if (u.dia === d) h += chipU(u, u.estado === 'ok' ? 'ok' : (u.rep ? 'rpin' : ''));
+      u.hist.forEach(x => { if (x.dia === d && x.e !== 'ok') h += `<span class="fu-u rp" title="${esc(u.titulo)}">U${u.n} ${esc(u.titulo)}</span>`; });
+    });
+    tramos.filter(t => t.dia === d).forEach(t => { h += `<span class="fu-u gen">${esc(t.txt)}</span>`; });
+    if (d === f.fecha) { const hr = horaDe(f); h += `<span class="fu-u fn">Final · ${esc(f.tipo.replace(/^Final\s*/, '').toLowerCase())}${hr ? ' ' + hr.hora : ''}</span>`; }
+    return h;
+  }
+  // Días a dibujar en la lista: los del plan desde hoy, los que ya tienen actividad y el del final.
+  function diasMostrar(f, tramos) {
+    const set = new Set(diasU(f));
+    f.unidades.forEach(u => { if (u.dia) set.add(u.dia); u.hist.forEach(x => set.add(x.dia)); });
+    tramos.forEach(t => set.add(t.dia)); set.add(f.fecha);
+    return Array.from(set).filter(d => d <= f.fecha).sort();
+  }
+  const ledsU = (h, t) => { let s = ''; const n = Math.min(t, 30); for (let i = 0; i < n; i++) s += '<i' + (i < Math.round(h * n / t) ? ' class="on"' : '') + '></i>'; return `<div class="led" aria-hidden="true">${s}</div>`; };
+  function progU(f) { const t = f.unidades.length, h = f.unidades.filter(u => u.estado === 'ok').length, rp = f.unidades.filter(u => u.estado !== 'ok' && u.rep).length; return { t, h, rp }; }
+  const progHtml = f => { const p = progU(f); return `<div class="fu-prog">${ledsU(p.h, p.t)}<span class="fu-prog-n">${p.h} de ${p.t} estudiadas${p.rp ? ' · ' + p.rp + ' a repasar' : ''}</span></div>`; };
+  function avisoUHtml(f) {
+    const a = _avisoU; if (!a || a.fid !== f.id) return '';
+    return `<div class="fu-toast" role="status"><div><b>${esc(a.titulo)}</b>${a.detalle ? `<small>${esc(a.detalle)}</small>` : ''}</div><div class="fu-toast-b"><button type="button" class="btn btn-ghost btn-sm" data-fu-deshacer onclick="Finales.uDeshacer()">Deshacer</button><button type="button" class="fu-x" aria-label="Cerrar aviso" onclick="Finales.uCerrarAviso()">✕</button></div></div>`;
+  }
+  // Unidades de hoy: las que caen hoy y las que se marcaron hoy (aunque «a repasar» ya las haya movido).
+  const unidadesHoy = f => (hayU(f) ? f.unidades.filter(u => esDeHoy(f, u) || u.hist.some(x => x.dia === hoy() && x.e !== 'sm')).sort(porN) : []);
+
+  // Bloque de la card de Finales (Conocimiento): progreso, lo de hoy y el acceso al plan por unidades.
+  function uCardHtml(f) {
+    if (!hayU(f)) return '';
+    const hoyU = f.unidades.filter(u => esDeHoy(f, u)).sort(porN);
+    return `<div class="fu-card" data-fu-card="${f.id}">${progHtml(f)}
+      ${hoyU.length ? `<div class="fu-today"><small>Hoy</small>${hoyU.map(u => chipU(u, u.estado === 'ok' ? 'ok' : '')).join('')}</div>` : ''}
+      ${avisoUHtml(f)}
+      <button class="btn btn-ghost btn-sm fu-open" onclick="Finales.uAbrir('${f.id}')">Plan por unidades</button></div>`;
+  }
+  // Pomodoro: «Hoy toca U1 U2» y, al terminar, la pregunta de cómo quedó cada una.
+  function uPomoHtml(sid, preguntar) {
+    const f = sid ? activos().find(x => hayU(x) && x.plan && subjectIdDe(x) === sid) : null; if (!f) return '';
+    const us = unidadesHoy(f);
+    if (!us.length) return '';
+    let h = `<div class="fu-today fu-pomo"><small>Hoy toca</small>${us.map(u => chipU(u, u.estado === 'ok' ? 'ok' : (esDeHoy(f, u) ? '' : 'rp'))).join('')}</div>`;
+    if (preguntar) {
+      h += us.filter(u => u.estado !== 'ok' && esDeHoy(f, u)).map(u => `<div class="fu-q" data-fu-q="${u.id}"><span>¿U${u.n} quedó estudiada o a repasar?</span><span class="fu-ch"><button type="button" class="ok" onclick="Finales.uMarcar('${f.id}','${u.id}','ok','pomo')">Estudiada</button><button type="button" onclick="Finales.uMarcar('${f.id}','${u.id}','rp','pomo')">A repasar</button></span></div>`).join('');
+    }
+    return h;
+  }
+  // Día de examen: las que quedaron «a repasar» (y cuántas nunca se llegaron a estudiar), para el último repaso.
+  function uExamenHtml(f) {
+    const pend = hayU(f) ? pendU(f).sort(porN) : [];
+    if (!pend.length) return '';
+    const rp = pend.filter(u => u.rep), sin = pend.length - rp.length;
+    return `<div class="fu-today fu-examen"><small>Último repaso</small>${rp.map(u => `<span class="fu-u rpin" title="${esc(u.titulo)}">U${u.n}</span>`).join('')}${rp.length ? '<span class="fu-nota">quedaron a repasar</span>' : ''}${sin ? `<span class="fu-nota">${rp.length ? '· ' : ''}${sin} sin estudiar</span>` : ''}</div>`;
+  }
+
+  // ── Leer el PDF del programa (solo en el navegador; pdf.js se baja de cdnjs al abrir la ventana, no en el arranque) ──
+  const PDFJS_V = '3.11.174', PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/' + PDFJS_V + '/';
+  let _pdfCarga = null, _extractor = null;
+  function cargarPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (_pdfCarga) return _pdfCarga;
+    _pdfCarga = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = PDFJS_BASE + 'pdf.min.js';
+      s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.js'; ok(window.pdfjsLib); } catch (e) { _pdfCarga = null; mal(e); } };
+      s.onerror = () => { _pdfCarga = null; mal(new Error('sin conexión')); };
+      document.head.appendChild(s);
+    });
+    return _pdfCarga;
+  }
+  // Devuelve { paginas, lineas:[texto por renglón] }. Reemplazable (setExtractor) para probar sin bajar la librería.
+  async function extraerPdf(file, progreso) {
+    if (_extractor) return _extractor(file, progreso);
+    const lib = await cargarPdfJs();
+    const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const lineas = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      if (progreso) progreso(p, doc.numPages);
+      const tc = await (await doc.getPage(p)).getTextContent();
+      let y = null, cur = '';
+      tc.items.forEach(it => {
+        const yy = it.transform ? it.transform[5] : 0;
+        if (y !== null && Math.abs(yy - y) > 2) { lineas.push(cur); cur = ''; }
+        cur += it.str; y = yy;
+        if (it.hasEOL) { lineas.push(cur); cur = ''; y = null; }
+      });
+      if (cur) lineas.push(cur);
+    }
+    return { paginas: doc.numPages, lineas };
+  }
+  const setExtractor = fn => { _extractor = fn || null; };
+
+  // ── Texto → unidades: «Unidad N», «U N», «Bolilla/Tema/Módulo/Capítulo N», luego «1.» y «I.»; si no hay nada, un renglón = una unidad ──
+  const RE_KW = /^\s*(?:unidad(?:es)?|unid\.?|bolilla|tema|m[oó]dulo|cap[ií]tulo|u)\s*(?:n[°ºo.]?\s*)?(\d{1,2}|[ivxl]{1,6})\b\s*[.:)\-–—]*\s*(.*)$/i;
+  const RE_NUM = /^\s*(\d{1,2})\s*[.)\-–—]\s*(\S.*)$/;
+  const RE_ROM = /^\s*([IVXL]{1,6})\s*[.)\-–—:]\s*(\S.*)$/;
+  const RE_NO_UNIDAD = /^(bibliograf|evaluaci|r[eé]gimen|objetivos|metodolog|carga horaria|contenidos? m[ií]nimos|criterios|modalidad|aprobaci)/i;
+  function limpiarTitulo(t) {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
+    const dot = t.search(/\.\s/); if (dot > 5) t = t.slice(0, dot);
+    t = t.replace(/[.:;,\s\-–—]+$/, '');
+    return t.length > 90 ? t.slice(0, 89).trimEnd() + '…' : t;
+  }
+  function parsearUnidades(lineas) {
+    const L = (lineas || []).map(s => String(s).replace(/\s+/g, ' ').trim()).filter(s => s.length > 1);
+    for (const re of [RE_KW, RE_NUM, RE_ROM]) {
+      const hits = [];
+      L.forEach((s, i) => { const m = re.exec(s); if (m) hits.push({ i, resto: (m[2] || '').trim() }); });
+      if (hits.length >= 2 || (re === RE_KW && hits.length === 1)) {
+        const marca = new Set(hits.map(h => h.i)), usada = new Set();
+        const us = hits.map(h => {
+          let t = h.resto;
+          if (!t && L[h.i + 1] && !marca.has(h.i + 1)) { t = L[h.i + 1]; usada.add(h.i + 1); }
+          t = limpiarTitulo(t) || 'Sin título';
+          return { i: h.i, titulo: t, borrada: RE_NO_UNIDAD.test(t) };
+        });
+        // Los renglones de «Bibliografía», «Evaluación»… entre unidades se ofrecen ya borrados (se pueden recuperar).
+        L.forEach((s, i) => { if (!marca.has(i) && !usada.has(i) && RE_NO_UNIDAD.test(s)) us.push({ i, titulo: limpiarTitulo(s), borrada: true }); });
+        return us.sort((a, c) => a.i - c.i).map(x => ({ titulo: x.titulo, borrada: x.borrada }));
+      }
+    }
+    return L.map(s => { const t = limpiarTitulo(s); return { titulo: t, borrada: RE_NO_UNIDAD.test(t) }; }).filter(x => x.titulo);
+  }
+  const uid8 = () => 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  // ── Ventana: carga del PDF → revisión → plan ──
+  function uAbrir(fid) {
+    const f = ensureF().find(x => x.id === fid); if (!f) return;
+    if (!f.plan) { notify('Armá primero el plan de estudio del final (días y horas)'); planAbrir(fid); return; }
+    let ov = document.getElementById('modal-unidades');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'modal-unidades';
+      ov.addEventListener('click', e => { if (e.target === ov) uCerrar(); });
+      document.body.appendChild(ov);
+    }
+    _u = { fid, vista: hayU(f) ? 'plan' : 'carga', borrador: [], msg: '', leyendo: null, nombre: '' };
+    uRender(); ov.classList.add('open');
+  }
+  function uCerrar() { document.getElementById('modal-unidades')?.classList.remove('open'); _u = null; }
+  const uFinal = () => (_u ? ensureF().find(x => x.id === _u.fid) || null : null);
+  function uCambiarPrograma() { if (_u) { _u.vista = 'carga'; _u.msg = ''; uRender(); } }
+  function uVolver() { const f = uFinal(); if (!_u || !f) return; _u.vista = hayU(f) ? 'plan' : 'carga'; _u.msg = ''; uRender(); }
+  async function uArchivo(input) {
+    const file = input && input.files && input.files[0]; if (!file || !_u) return;
+    const mio = _u;
+    mio.nombre = file.name; mio.msg = ''; mio.leyendo = { p: 0, t: 0 }; uRender();
+    try {
+      const r = await extraerPdf(file, (p, t) => { if (_u === mio) { mio.leyendo = { p, t }; uRender(); } });
+      if (_u !== mio) return;
+      mio.leyendo = null;
+      const lineas = (r && r.lineas) || [];
+      if (lineas.join('').replace(/\s/g, '').length < 40) { mio.msg = 'sin-texto'; mio.vista = 'carga'; uRender(); return; }
+      mio.borrador = parsearUnidades(lineas); mio.vista = 'revision'; uRender();
+    } catch (e) {
+      if (_u !== mio) return;
+      mio.leyendo = null; mio.vista = 'carga'; mio.msg = 'error'; mio.err = (e && e.message) || String(e); uRender();
+    }
+  }
+  function uAMano() { if (!_u) return; _u.borrador = []; _u.vista = 'revision'; _u.msg = ''; uRender(); }
+  function uEditar(i, v) { if (_u && _u.borrador[i]) { _u.borrador[i].titulo = v; const b = document.getElementById('u8-confirmar'); if (b) b.disabled = !_u.borrador.some(x => !x.borrada && x.titulo.trim()); } }
+  function uBorrarFila(i) { if (_u && _u.borrador[i]) { _u.borrador[i].borrada = !_u.borrador[i].borrada; uRender(); } }
+  function uUnir(i) {
+    if (!_u) return;
+    const b = _u.borrador; let j = i + 1; while (j < b.length && b[j].borrada) j++;
+    if (!b[i] || j >= b.length) return;
+    b[i].titulo = [b[i].titulo.trim(), b[j].titulo.trim()].filter(Boolean).join(' · ');
+    b.splice(j, 1); uRender();
+  }
+  function uAgregar() { if (!_u) return; _u.borrador.push({ titulo: '', borrada: false }); uRender(); const els = document.querySelectorAll('#modal-unidades .fu-rv-t'); if (els.length) els[els.length - 1].focus(); }
+  function uConfirmar() {
+    const f = uFinal(); if (!_u || !f) return;
+    const nuevas = _u.borrador.filter(x => !x.borrada && x.titulo.trim());
+    if (!nuevas.length) { notify('Agregá al menos una unidad'); return; }
+    const aplicar = () => {
+      f.unidades = nuevas.map((x, i) => ({ id: uid8() + i, n: i + 1, titulo: limpiarTitulo(x.titulo) || x.titulo.trim(), estado: 'pend', dia: null, rep: false, hist: [] }));
+      const a = repartirUnidades(f);
+      _avisoU = null; if (_u) { _u.vista = 'plan'; _u.msg = ''; }
+      uRefrescar(f);
+      notify(a || '📚 ' + f.unidades.length + ' unidades repartidas en tu plan de estudio');
+    };
+    if (hayU(f) && f.unidades.some(u => u.estado === 'ok')) confirmar({ titulo: 'Reemplazar el programa', texto: 'Se pierde lo que ya marcaste como estudiado. ¿Reemplazar las unidades?', okTxt: 'Reemplazar', peligro: true, alOk: aplicar });
+    else aplicar();
+  }
+  function uBorrarTodo() {
+    const f = uFinal(); if (!f) return;
+    confirmar({ titulo: 'Quitar el programa', texto: 'Se borran las unidades de este final. El plan de estudio por horas queda como está.', okTxt: 'Quitar', peligro: true, alOk: () => { delete f.unidades; _avisoU = null; uBloques(f, true); if (_u) _u.vista = 'carga'; saveState(); refrescarPlanner(); renderPrincipal(); uRender(); } });
+  }
+  function uEditarPlan() { const id = _u && _u.fid; uCerrar(); if (id) planAbrir(id); }
+
+  function uRender() {
+    const ov = document.getElementById('modal-unidades'); if (!ov || !_u) return;
+    const f = uFinal(); if (!f) { uCerrar(); return; }
+    const cuerpo = _u.vista === 'carga' ? uCargaHtml(f) : _u.vista === 'revision' ? uRevisionHtml(f) : uPlanVistaHtml(f);
+    const foco = document.activeElement && document.activeElement.id;
+    ov.innerHTML = `<div class="modal fu-modal"><div class="modal-handle"></div>${cuerpo}</div>`;
+    if (foco && foco !== 'u8-file') document.getElementById(foco)?.focus();
+  }
+  function uCargaHtml(f) {
+    const m = _u.msg;
+    return `<div class="modal-title">Programa · ${esc(f.materia)}</div>
+      <p class="fu-sub">Subí el PDF del programa de la materia. Se lee en este dispositivo y no se sube a ningún lado. La app separa las unidades y vos las revisás antes de repartirlas.</p>
+      <div class="fu-drop">
+        ${_u.leyendo ? `<div class="fu-file"><b>PDF</b><div><span>${esc(_u.nombre)}</span><small>${_u.leyendo.t ? 'Leyendo · página ' + _u.leyendo.p + ' de ' + _u.leyendo.t : 'Preparando la lectura…'}</small></div></div>
+          <div class="fu-read"><i style="width:${_u.leyendo.t ? Math.round(_u.leyendo.p / _u.leyendo.t * 100) : 5}%"></i></div>`
+        : `<label class="btn btn-primary fu-pick" for="u8-file">Elegir el PDF del programa</label>
+          <input type="file" id="u8-file" class="fu-file-inp" accept="application/pdf,.pdf" onchange="Finales.uArchivo(this)">`}
+      </div>
+      ${m === 'sin-texto' ? `<div class="fu-warn" role="alert" id="u8-aviso"><b>Este PDF no tiene texto que se pueda leer</b><small>Parece una foto escaneada y la app no puede leerla sin un servicio pago. Cargá las unidades a mano.</small><button type="button" class="btn btn-ghost btn-sm" onclick="Finales.uAMano()">Cargar a mano</button></div>` : ''}
+      ${m === 'error' ? `<div class="fu-warn" role="alert" id="u8-aviso"><b>No se pudo leer el PDF</b><small>${esc(_u.err || 'Error desconocido')}. Revisá la conexión (la primera vez se baja el lector) o cargá las unidades a mano.</small><button type="button" class="btn btn-ghost btn-sm" onclick="Finales.uAMano()">Cargar a mano</button></div>` : ''}
+      <div class="fu-warn fu-warn-i"><b>Si el PDF es una foto escaneada</b><small>No tiene texto adentro y no se puede leer: la app te lo dice y podés cargar las unidades a mano.</small></div>
+      <div class="modal-actions" style="flex-wrap:wrap"><button class="btn btn-ghost" onclick="Finales.uCerrar()">Cerrar</button>${hayU(f) ? `<button class="btn btn-ghost" onclick="Finales.uVolver()">Volver al plan</button>` : `<button class="btn btn-ghost" onclick="Finales.uAMano()">Cargar a mano</button>`}</div>`;
+  }
+  function uRevisionHtml(f) {
+    const b = _u.borrador; let k = 0;
+    const filas = b.map((x, i) => {
+      if (!x.borrada) k++;
+      return `<div class="fu-rv ${x.borrada ? 'borrada' : ''}" data-i="${i}"><span class="fu-rv-n">${x.borrada ? '—' : 'U' + k}</span><input class="fu-rv-t" type="text" value="${esc(x.titulo)}" placeholder="Nombre de la unidad" aria-label="Nombre de la unidad ${k}" ${x.borrada ? 'disabled' : ''} oninput="Finales.uEditar(${i},this.value)">
+        ${x.borrada ? `<em>borrada</em>` : `<button type="button" class="fu-ib" title="Unir con la de abajo" aria-label="Unir con la de abajo" onclick="Finales.uUnir(${i})">⤓</button>`}<button type="button" class="fu-ib" title="${x.borrada ? 'Recuperar' : 'Borrar'}" aria-label="${x.borrada ? 'Recuperar' : 'Borrar'}" onclick="Finales.uBorrarFila(${i})">${x.borrada ? '↺' : '✕'}</button></div>`;
+    }).join('');
+    const n = b.filter(x => !x.borrada && x.titulo.trim()).length;
+    return `<div class="modal-title">${n} ${n === 1 ? 'unidad encontrada' : 'unidades encontradas'} <span class="fu-rev">revisá</span></div>
+      <div class="fu-rvs">${filas || '<div class="fu-vacio">No hay unidades todavía. Agregalas con el botón de abajo.</div>'}</div>
+      <p class="fu-sub">Tocá un nombre para corregirlo · ⤓ une con la de abajo · ✕ borra</p>
+      <button type="button" class="btn btn-ghost btn-sm" id="u8-agregar" onclick="Finales.uAgregar()">+ Agregar unidad</button>
+      <div class="modal-actions" style="flex-wrap:wrap"><button class="btn btn-ghost" onclick="Finales.uVolver()">Atrás</button><button class="btn btn-primary" id="u8-confirmar" ${n ? '' : 'disabled'} onclick="Finales.uConfirmar()">Repartir ${n} ${n === 1 ? 'unidad' : 'unidades'}</button></div>`;
+  }
+  function uMarcarHtml(f) {
+    const us = unidadesHoy(f); if (!us.length) return '';
+    return `<div class="fu-mark" id="u8-hoy"><div class="fu-sec">Hoy · ${esc(f.materia)} <em>${esc(f.plan.hora)}</em></div>${us.map(u => {
+      const ok = u.estado === 'ok', rp = !ok && !esDeHoy(f, u), marcada = ok || rp;
+      return `<div class="fu-mk" data-u="${u.id}"><div><b>U${u.n} · ${esc(u.titulo)}</b><small>${u.rep || rp ? 'a repasar' : 'nueva'}</small></div><div class="fu-ch"><button type="button" class="${ok ? 'on ok' : ''}" ${marcada ? 'disabled' : ''} onclick="Finales.uMarcar('${f.id}','${u.id}','ok')">Estudiada</button><button type="button" class="${rp ? 'on rp' : ''}" ${marcada ? 'disabled' : ''} onclick="Finales.uMarcar('${f.id}','${u.id}','rp')">A repasar</button></div></div>`;
+    }).join('')}<p class="fu-sub">«Estudiada» la saca del plan. «A repasar» la manda a otro día.</p></div>`;
+  }
+  function uPlanVistaHtml(f) {
+    const tramos = repasoTramos(f), dias = diasMostrar(f, tramos), h = hoy(), pa = partU(f), rd = repasoDe(f);
+    const lista = dias.map(d => {
+      const c = chipsDia(f, d, tramos), cls = (d === h ? 'hoy' : '') + (tramos.some(t => t.dia === d) ? ' rg' : '') + (d === f.fecha ? ' fin' : '') + (d < h ? ' past' : '');
+      return `<div class="fu-d ${cls}" data-dia="${d}"><div class="fu-dl">${d === h ? '<span class="fu-ahora">Hoy</span>' : `<small>${DIAS_CORTO[dow(d)]}</small>`}<b>${d === h ? DIAS_CORTO[dow(d)] + ' ' : ''}${+d.slice(8, 10)}</b></div><div class="fu-us">${c || '<span class="fu-vacio">—</span>'}</div></div>`;
+    }).join('');
+    // Calendario (compu): semanas de lunes a domingo, desde el primer día mostrado hasta la semana del final.
+    const ini = dias[0] || h, lun = addDias(ini, -((dow(ini) + 6) % 7));
+    let celdas = '';
+    for (let d = lun, n = 0; n < 200; d = addDias(d, 1), n++) {
+      if (d > f.fecha && dow(d) === 1) break;
+      const c = chipsDia(f, d, tramos), delPlan = d >= h && d <= f.fecha && f.plan.dias.includes(dow(d));
+      const cls = (d === h ? 'hoy ' : '') + (d < h ? 'past ' : '') + (tramos.some(t => t.dia === d) ? 'rg ' : '') + (d === f.fecha ? 'fin ' : '') + (!c && !delPlan ? 'off' : '');
+      celdas += `<div class="fu-c ${cls}" data-dia="${d}"><b>${+d.slice(8, 10)}${d === h ? ' <span class="fu-ahora">Hoy</span>' : ''}</b>${c}</div>`;
+    }
+    const nd = diasRest(f.fecha);
+    return `<div class="modal-title">◆ ${esc(f.materia)} · final ${DIAS_CORTO[dow(f.fecha)]} ${fmtF(f.fecha)} <em class="fu-dd">${nd <= 0 ? 'hoy' : nd + (nd === 1 ? ' día' : ' días')}</em></div>
+      <div class="fu-cfg"><span>Días</span><span class="fu-dw">${DIAS_PLAN.map(([l, n]) => `<i class="${f.plan.dias.includes(n) ? 'on' : ''}">${l}</i>`).join('')}</span></div>
+      <div class="fu-cfg"><span>Repaso general</span><span class="fu-step"><button type="button" id="u8-rep-menos" aria-label="Un día de repaso menos" ${rd <= 0 ? 'disabled' : ''} onclick="Finales.uRepaso('${f.id}',-1)">−</button><b id="u8-rep-n" aria-live="polite">${pa.repaso.length}</b><small>${pa.repaso.length === 1 ? 'día' : 'días'}</small><button type="button" id="u8-rep-mas" aria-label="Un día de repaso más" ${rd >= pa.maxRepaso ? 'disabled' : ''} onclick="Finales.uRepaso('${f.id}',1)">+</button></span></div>
+      ${progHtml(f)}${avisoUHtml(f)}${uMarcarHtml(f)}
+      <div class="fu-list fu-days" id="u8-lista">${lista}</div>
+      <div class="fu-calw" id="u8-cal"><div class="fu-cal">${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(x => `<span class="fu-wh">${x}</span>`).join('')}${celdas}</div></div>
+      <div class="fu-leg"><span><i class="l1"></i>unidad nueva</span><span><i class="l2"></i>a repasar</span><span><i class="l3"></i>estudiada</span><span><i class="l4"></i>repaso general</span></div>
+      <div class="modal-actions" style="flex-wrap:wrap"><button class="btn btn-ghost" onclick="Finales.uCerrar()">Cerrar</button><button class="btn btn-ghost" onclick="Finales.uEditarPlan()">Días y horas</button><button class="btn btn-ghost" onclick="Finales.uCambiarPrograma()">Cambiar programa</button><button class="btn btn-ghost" onclick="Finales.uBorrarTodo()">Quitar programa</button></div>`;
   }
 
   // ══════════ Plan de Materias ↔ Finales ══════════
@@ -525,6 +925,7 @@ const Finales = (() => {
   }
 
   function renderPrincipal() {
+    uRevisarPasadas();
     renderPrep(); renderExamen();
     const el = document.getElementById('finales-wrap-conocimiento'); if (!el) return;
     // Primero los 3 no rendidos NO vencidos más cercanos (el resto está en "Ir a Finales / Plan de materias");
@@ -539,6 +940,7 @@ const Finales = (() => {
           <div class="fin-item-main">
             <div class="fin-item-name">${esc(f.materia)}</div>
             <div class="fin-item-meta"><span class="fin-tipo-badge">${esc(f.tipo)}</span><span>${fmtF(f.fecha)}</span>${comisionDe(f) ? `<span>${esc(comisionTxt(comisionDe(f)))}</span>` : ""}</div>
+            ${uCardHtml(f)}
           </div>
           <div class="fin-count">${c.html}</div>
           <input type="checkbox" class="fin-check" onclick="Finales.done('${f.id}');this.checked=false" title="Marcar como rendido" aria-label="Marcar ${esc(f.materia)} como rendido">
@@ -592,6 +994,7 @@ const Finales = (() => {
       const marc = new Set(Array.isArray(f.llevar) ? f.llevar : []);
       const llevo = T7_LLEVAR.filter(([k]) => marc.has(k)).length;
       cuerpo = `<div class="t7-xrow"><div><div class="t7-xmat">${esc(f.materia)}</div><div class="t7-xmeta">${hr ? hr.hora : 'Sin hora cargada'}${com ? ' · ' + esc(comisionTxt(com)) : ''}</div></div>${der}</div>
+        ${uExamenHtml(f)}
         <div class="t7-xll"><span class="t7-xllt">Qué llevar · ${llevo} de ${T7_LLEVAR.length}</span>
         <div class="t7-xck">${T7_LLEVAR.map(([k, n]) => `<label>${esc(n)}<input type="checkbox" class="t7-ck" ${marc.has(k) ? 'checked' : ''} onchange="Finales.t7Llevar('${f.id}','${k}')"></label>`).join('')}</div></div>
         <div class="t7-xpie"><button class="btn btn-ghost btn-sm" onclick="Finales.t7Rendi('${f.id}',true)">Ya rendí</button></div>`;
@@ -1063,7 +1466,8 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, uAbrir, uCerrar, uArchivo, uAMano, uEditar, uBorrarFila, uUnir, uAgregar, uConfirmar, uBorrarTodo, uEditarPlan, uVolver, uCambiarPrograma, uMarcar, uDeshacer, uCerrarAviso, uRepaso, uPomoHtml, U: { parsearUnidades, partU, diasU, repartirUnidades, destinoU, reprogramarPasadas, setExtractor, repasoTramos },
+    sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;
 window.openFinalesOverlay = Finales.open;

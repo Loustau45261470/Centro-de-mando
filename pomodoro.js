@@ -456,6 +456,9 @@ const Pomodoro = (() => {
     return `<div class="t7-pomo-final"><b>${cuando}</b><span class="t7-pomo-leds" aria-hidden="true">${led}</span><span class="t7-pomo-h">${fh(r.est)} de ${fh(r.sug)} h sugeridas</span></div>`;
   }
 
+  // Plan por unidades (L8): «Hoy toca U1 U2» del final de la materia y, al terminar la sesión, la pregunta de cómo quedó cada una.
+  const unidadesHoyHtml = (sid, preguntar) => ((sid && window.Finales && Finales.uPomoHtml) ? Finales.uPomoHtml(sid, preguntar) : '');
+
   // Opciones del selector de materia (el mismo en el Pomodoro, en la bitácora y en «Cargar estudio»).
   // `extraId`: una materia ya aprobada que igual hay que poder mostrar/elegir (sesión vieja de una materia que ya se rindió).
   function opcionesMateriaHtml(sel, extraId) {
@@ -480,7 +483,7 @@ const Pomodoro = (() => {
     return `<div class="pomo-materia">
       <label class="pomo-materia-lbl" for="pomo-materia-sel">Materia</label>
       <select id="pomo-materia-sel" class="inp" onchange="Pomodoro.setMateria(this.value)">${opcionesMateriaHtml(sel)}</select>
-    </div>${planLineHtml(sel)}${finalLineHtml(sel)}`;
+    </div>${planLineHtml(sel)}${finalLineHtml(sel)}${unidadesHoyHtml(sel, phase === 'done' && sessionMinutes > 0)}`;
   }
 
   const POMO_SEGS = 60;
@@ -520,7 +523,7 @@ const Pomodoro = (() => {
             ${paused ? '<div class="pomo-paused-tag">⏸ EN PAUSA</div>' : ''}
           </div>
         </div>
-        ${runMateria ? `<div class="pomo-materia-tag">📖 ${esc(runMateria)}</div>` : ''}${finalLineHtml(runSubjectId)}
+        ${runMateria ? `<div class="pomo-materia-tag">📖 ${esc(runMateria)}</div>` : ''}${finalLineHtml(runSubjectId)}${unidadesHoyHtml(runSubjectId, false)}
         ${resetAsk ? `<div class="pomo-reset-ask" role="alertdialog" aria-label="Guardar lo estudiado">
           <div class="pomo-reset-q">¿Guardar los ${resetAsk} min que llevás?</div>
           <div class="pomo-controls">
@@ -786,7 +789,7 @@ const Pomodoro = (() => {
     if (logEl && logEl.scrollHeight <= logEl.clientHeight) logEl.classList.add('is-short');
   }
 
-  return { mount, start, bump, togglePause, reset, resetGuardar, resetDescartar, resetSeguir, endSession, pauseOnHide, onShow, recuperar, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria, editarMateria, setSesionMateria, abrirCarga, cerrarCarga, borrador, guardarCarga };
+  return { render, mount, start, bump, togglePause, reset, resetGuardar, resetDescartar, resetSeguir, endSession, pauseOnHide, onShow, recuperar, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria, editarMateria, setSesionMateria, abrirCarga, cerrarCarga, borrador, guardarCarga };
 })();
 window.Pomodoro = Pomodoro;
 window.horasPorMateria = Pomodoro.horasPorMateria; // helper puro (lo usa el plan de estudio)
