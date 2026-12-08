@@ -136,7 +136,7 @@ function _lawLinkProgress(link, periodId) {
     const rg = _qobjRange(periodId), target = +link.target || 0;
     let n = 0;
     (S.lawProgress?.years || []).forEach(y => (y.subjects || []).forEach(sb => { if (sb.done && sb.doneAt && sb.doneAt >= rg.desde && sb.doneAt <= rg.fin) n++; }));
-    return { label: `⚖ ${n}/${target} materias aprobadas`, pct: _qobjCountPct(n, target), cnt: { v: n, t: target, u: 'materia', up: 'materias' } };
+    return { label: `⚖ ${n}/${target} materias aprobadas`, pct: _qobjCountPct(n, target), cnt: { v: n, t: target, u: 'materia', up: 'materias' }, ritmo: target > 0 ? { v: n, t: target, u: 'materia', up: 'materias' } : null };
   }
   const years = S.lawProgress?.years || [];
   const subs = link.subjects || [];
@@ -460,7 +460,7 @@ function qobjLinkPickerHTML(idPrefix, tabName, link) {
   const order = QOBJ_KIND_ORDER[tabName] || QOBJ_KIND_ORDER.vida;
   const cur = (link && QOBJ_KIND_LABEL[link.type]) ? link.type : '';
   return `<div class="qobj-link-picker">
-    <div class="qobj-link-picker-title">Enlazar a</div>
+    <div class="qobj-link-picker-title">Se mide con</div>
     <select class="inp" id="${idPrefix}-kind" data-tab="${tabName}" style="width:100%;margin-bottom:8px" onchange="_qobjLinkKindChange('${idPrefix}')">
       <option value="">Sin enlace</option>
       ${order.map(k => `<option value="${k}" ${cur===k?'selected':''}>${QOBJ_KIND_LABEL[k]}</option>`).join('')}
@@ -723,7 +723,7 @@ function renderQObjForTab(tabName) {
     if (period.flat && !isVida) {
       listHTML = `<div class="empty-state" style="font-size:var(--fs-12-5);padding:16px 0">Sin categorías en este período</div>`;
     } else if (period.flat) {
-      listHTML = objs.filter(o => !ann.hung.has(o.id)).map(o => qobjItemHTML(period.id, o)).join('');
+      listHTML = objs.filter(o => !ann.hung.has(o.id)).map(o => _annItem(period.id, o, ann.html ? 'suelta' : null)).join('');
     } else {
       listHTML = cats.map(cat => {
         const items = period.objectives.filter(o => o.category === cat && !ann.hung.has(o.id));
@@ -733,20 +733,23 @@ function renderQObjForTab(tabName) {
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openAddQObj('${period.id}','${cat}')">+</button>
         </div>
         <div class="qobj-category-body" id="${bodyId}">
-          ${items.length ? items.map(o => qobjItemHTML(period.id, o)).join('') : ''}
+          ${items.length ? items.map(o => _annItem(period.id, o, ann.html ? 'suelta' : null)).join('') : ''}
         </div>`;
       }).join('');
     }
 
-    contentHTML = `${ann.html}${ann.html ? ann.add : ''}${noteHTML}${qobjRitmoCabeceraHTML(period.id, objs)}
+    const resumenHTML = `${noteHTML}${qobjRitmoCabeceraHTML(period.id, objs)}
     <div class="qobj-progress-row">
       <span class="qobj-progress-num">${done}</span>
       <span class="qobj-progress-den">/${total}</span>
       <div class="qobj-progress-bar-wrap">
         <div class="qobj-progress-bar" style="width:${barWidth}%"></div>
       </div>
-    </div>
-    ${ann.html ? '<div class="ma-sub">Sin meta anual</div>' : ''}<div>${listHTML}</div>${ann.html ? '' : ann.add}`;
+    </div>`;
+    // Con metas anuales: meta del año + ramas → «Sin meta anual» → resumen del período → acceso a agregar meta. Sin ellas, como siempre.
+    contentHTML = ann.html
+      ? `${ann.html}<div class="ma-sub">Sin meta anual</div><div>${listHTML}</div>${resumenHTML}${ann.add}`
+      : `${resumenHTML}<div>${listHTML}</div>${ann.add}`;
   } else {
     const monthKey = activeView;
     const goals = getMonthlyGoals(tabName, monthKey);
@@ -828,10 +831,25 @@ function toggleQObjCat(bodyId, rowEl) {
   if (chevron) chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
 }
 
-function qobjItemHTML(periodId, o, rama) {
+function qobjItemHTML(periodId, o, modo, g) {
+  if (modo) {   // dentro de una card con metas anuales: título + una línea chica (sin barra LED), tag «↑ año» a la derecha si aporta
+    const linea = _annRamaLinea(periodId, o, g);
+    return `<div class="qobj-item ma-item${o.done?' done':''}">
+    <div class="qobj-item-body">
+      <span class="qobj-item-text">${escHtml(o.text)}</span>
+      ${linea ? `<small class="ma-linea">${linea}</small>` : ''}
+    </div>
+    ${modo === 'rama' && !o.done ? '<span class="ma-tag">↑ año</span>' : ''}
+    <div class="qobj-item-actions">
+      <button class="qobj-act-btn" onclick="openEditQObj('${periodId}',${o.id})" title="Editar" aria-label="Editar objetivo">✎</button>
+      <button class="qobj-act-btn" onclick="deleteQObj('${periodId}',${o.id})" title="Eliminar" aria-label="Eliminar objetivo">✕</button>
+    </div>
+    <input type="checkbox" ${o.done?'checked':''} onchange="toggleQObj('${periodId}',${o.id})" aria-label="Marcar objetivo">
+  </div>`;
+  }
   return `<div class="qobj-item${o.done?' done':''}">
     <div class="qobj-item-body">
-      <span class="qobj-item-text">${escHtml(o.text)}</span>${rama ? '<span class="ma-tag">↑ año</span>' : ''}
+      <span class="qobj-item-text">${escHtml(o.text)}</span>
       ${qobjLinkHTML(periodId, o.link, o.text, true)}
     </div>
     <div class="qobj-item-actions">
@@ -890,6 +908,7 @@ function openAddQObj(periodId, cat) {
   else catSel.style.display = 'block';
   document.getElementById('qobj-add-link-wrap').innerHTML = qobjLinkPickerHTML('qobj-add', _qobjAddTab, null);
   document.getElementById('qobj-add-annual-wrap').innerHTML = qobjAportaHTML('qobj-add', _qobjAddTab, periodId, null);
+  _qobjAnnualRefreshHelp('qobj-add'); _qobjModalHud('modal-add-qobj', 'qobj-add-title', 'Nuevo objetivo', periodId, _qobjAddTab);
   openModal('modal-add-qobj');
 }
 function saveNewQObj() {
@@ -913,6 +932,7 @@ function openEditQObj(periodId, objId) {
   _qobjEditTab = o.category ? QOBJ_CAT_TO_TAB[o.category] : 'vida';
   document.getElementById('qobj-edit-link-wrap').innerHTML = qobjLinkPickerHTML('qobj-edit', _qobjEditTab, o.link);
   document.getElementById('qobj-edit-annual-wrap').innerHTML = qobjAportaHTML('qobj-edit', _qobjEditTab, periodId, o.annualId);
+  _qobjAnnualRefreshHelp('qobj-edit'); _qobjModalHud('modal-edit-qobj', 'qobj-edit-title', 'Editar objetivo', periodId, _qobjEditTab);
   openModal('modal-edit-qobj');
 }
 function saveEditQObj() {
@@ -999,35 +1019,89 @@ function annualGoalProgress(year, g) {
   return { pct, p, rt: p ? _qobjRitmoDe(pid, p) : null, hitos, done, dias: _qobjDiasPeriodo(pid) };
 }
 
-// «7 / 8» para las mediciones que cuentan; el resto, el %.
+// Mediciones que cuentan: «7 / 8» (el dinero y lo demás muestran %).
+function _annConteo(a) { return a.p && !(a.p.ritmo && a.p.ritmo.money) ? (a.p.cnt || a.p.ritmo || null) : null; }
+const _annNum = n => (Math.round(n * 10) / 10).toLocaleString('es-AR');
 function _annCorto(a) {
-  const c = a.p && !(a.p.ritmo && a.p.ritmo.money) && (a.p.cnt || a.p.ritmo);
-  const nf = n => (Math.round(n * 10) / 10).toLocaleString('es-AR');
-  return c ? `${nf(c.v)} / ${nf(c.t)}${c.u === 'h' ? ' h' : ''}` : a.pct + '%';
+  const c = _annConteo(a);
+  return c ? `${_annNum(c.v)} / ${_annNum(c.t)}${c.u === 'h' ? ' h' : ''}` : a.pct + '%';
 }
+function _annMoneyCorto(v) { const a = Math.abs(v); return a >= 1e6 ? '$' + _annNum(v / 1e6) + ' M' : a >= 1e3 ? '$' + Math.round(v / 1e3) + ' k' : '$' + Math.round(v); }
+// Desglose por trimestre de lo sumado («T1 2 · T2 2 · T3 2 · T4 1»): la misma medición, trimestre por trimestre. Solo hasta el trimestre en curso.
+function _annDesglose(year, g) {
+  if (!g.link) return '';
+  const hoy = getActiveDate(), yh = +hoy.slice(0, 4);
+  const hasta = +year < yh ? 4 : +year > yh ? 0 : Math.floor((+hoy.slice(5, 7) - 1) / 3) + 1;
+  const partes = [];
+  for (let q = 1; q <= hasta; q++) {
+    const p = qobjLinkProgress(`t${q}-${year}`, g.link, g.text), c = p && (p.cnt || p.ritmo);
+    if (!c) return '';
+    partes.push(`T${q} ${p.ritmo && p.ritmo.money ? _annMoneyCorto(c.v) : _annNum(c.v)}`);
+  }
+  return partes.join(' · ');
+}
+
 function _annBlockHTML(year, g) {
-  const a = annualGoalProgress(year, g), p = a.p, rt = a.rt;
+  const a = annualGoalProgress(year, g), p = a.p, rt = a.rt, c = _annConteo(a);
   const aMano = !p && !a.hitos.total;
-  const c = p && !(p.ritmo && p.ritmo.money) && (p.cnt || p.ritmo);   // medición contable: se muestra «7 / 8»
   const val = p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total} hitos` : (g.done ? 'Lograda' : '');
-  const bar = `<div class="ma-bar"><u style="width:${a.pct}%"></u>${rt && rt.atras ? `<em style="left:${rt.vPct}%;width:${Math.max(0, rt.f * 100 - rt.vPct)}%"></em>` : ''}${rt ? `<q style="left:${rt.f * 100}%" title="${rt.title}"></q>` : ''}</div>`;
+  const tip = a.dias && rt ? `Día ${a.dias.pasados} de ${a.dias.total} · ${rt.title}` : '';
+  const bar = `<div class="ma-bar" ${tip ? `title="${escHtml(tip)}"` : ''}><u style="width:${a.pct}%"></u>${rt && rt.atras ? `<em style="left:${rt.vPct}%;width:${Math.max(0, rt.f * 100 - rt.vPct)}%"></em>` : ''}${rt ? `<q style="left:${rt.f * 100}%"></q>` : ''}</div>`;
   let izq = '', cls = '';
-  if (rt) { izq = rt.txt; cls = rt.atras ? 'at' : 'ok'; }
+  if (rt) { izq = rt.atras ? 'Vas atrasado' : 'Vas al día'; cls = rt.atras ? 'at' : 'ok'; }
   else if (p && p.kind === 'pct' && p.estado) { izq = p.estado; cls = p.ok ? 'ok' : 'at'; }
   else if (a.done) { izq = 'Lograda'; cls = 'ok'; }
-  const dia = rt && a.dias ? `<div class="ma-dia">Día ${a.dias.pasados} de ${a.dias.total} · la marca blanca es hoy</div>` : '';
+  const der = c ? _annDesglose(year, g) : (p ? p.label : '');
   const hitos = a.hitos.total ? `<div class="ma-hitos">${g.milestones.slice().sort((x, y) => String(x.date).localeCompare(String(y.date))).map(m =>
     `<div class="ma-hito${m.done ? ' done' : ''}"><span class="ma-hito-t">${escHtml(m.text)}</span><small>${_annFmtFecha(m.date)}</small><input type="checkbox" ${m.done ? 'checked' : ''} onchange="toggleAnnualMilestone('${g.id}','${m.id}')" aria-label="Marcar hito"></div>`).join('')}</div>` : '';
   const yr = year !== String(new Date().getFullYear()) ? ` · ${year}` : '';
   return `<div class="ma-annual" data-annual-id="${g.id}">
     <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>
       <span class="ma-acts"><button class="qobj-act-btn" onclick="openEditAnnualGoal('${g.id}')" title="Editar" aria-label="Editar meta del año">✎</button><button class="qobj-act-btn" onclick="deleteAnnualGoal('${g.id}')" title="Eliminar" aria-label="Eliminar meta del año">✕</button></span></div>
-    <div class="ma-mtt"><b>${escHtml(g.text)}</b><span>${val}</span>${aMano ? `<input type="checkbox" ${g.done ? 'checked' : ''} onchange="toggleAnnualGoal('${g.id}')" aria-label="Marcar meta del año">` : ''}</div>
-    ${g.why ? `<div class="ma-why">${escHtml(g.why)}</div>` : ''}
+    <div class="ma-mtt"><b ${g.why ? `title="${escHtml(g.why)}"` : ''}>${escHtml(g.text)}</b><span>${val}</span>${aMano ? `<input type="checkbox" ${g.done ? 'checked' : ''} onchange="toggleAnnualGoal('${g.id}')" aria-label="Marcar meta del año">` : ''}</div>
     ${p || a.hitos.total ? bar : ''}
-    ${p || izq ? `<div class="ma-st"><span class="${cls}">${escHtml(izq)}</span><span>${p && !c ? escHtml(p.label) : ''}</span></div>` : ''}${dia}${hitos}
+    ${izq || der ? `<div class="ma-st"><span class="${cls}">${escHtml(izq)}</span><span>${escHtml(der)}</span></div>` : ''}${hitos}
   </div>`;
 }
+
+// Línea chica bajo el título de un trimestral dentro de una card con metas anuales.
+function _annRamaLinea(periodId, o, g) {
+  const fecha = iso => _annFmtFecha(iso);
+  const ley = o.link && o.link.type === 'law' && Array.isArray(o.link.subjects) && o.link.subjects.length ? o.link.subjects : null;
+  const year = _annYearOfPeriod(periodId);
+  const metaLey = !!(g && g.link && g.link.type === 'law' && g.link.modo === 'aprobadas');
+  if (o.done) {
+    let s = (ley ? 'Aprobada' : 'Hecho') + (o.doneAt ? ' ' + fecha(o.doneAt) : '');
+    if (metaLey && ley) {
+      const years = (S.lawProgress && S.lawProgress.years) || [];
+      const n = ley.filter(x => { const y = years.find(yy => yy.id === x.yearId), sb = y && (y.subjects || []).find(z => z.id === x.subId); return sb && sb.done && sb.doneAt && sb.doneAt.slice(0, 4) === year; }).length;
+      if (n) s += ` · sumó ${n} a la meta del año`;
+    }
+    return escHtml(s);
+  }
+  if (ley && window.Finales && Finales.proximoDe) {
+    const prox = Finales.proximoDe(ley.map(x => x.subId));
+    if (prox) {
+      let s = 'Final ' + fecha(prox.fecha);
+      const c = metaLey ? annualGoalProgress(year, g).p : null, cc = c && c.cnt;
+      if (cc) s += cc.v + 1 >= cc.t ? ` · si aprobás, cerrás la meta ${cc.t} / ${cc.t}` : ' · si aprobás, sumás 1';
+      return escHtml(s);
+    }
+  }
+  const p = o.link ? qobjLinkProgress(periodId, o.link, o.text) : null;
+  if (!p) return 'A mano';
+  const rt = _qobjRitmoDe(periodId, p);
+  const c = p.ritmo && !p.ritmo.money ? p.ritmo : null;
+  let s = c ? `${_annNum(c.v)} / ${_annNum(c.t)}${c.u === 'h' ? ' h' : ''}` : p.label + (p.estado ? ' · ' + p.estado : '');
+  if (rt) s += ' · ' + (rt.atras ? 'Vas atrasado' : 'Vas al día');
+  return escHtml(s);
+}
+// Trimestral envuelto con su rama punteada. modo: 'rama' (aporta a una meta, con tag) | 'suelta' | falsy (card de siempre: sin envoltorio).
+function _annItem(periodId, o, modo, g) {
+  if (!modo) return qobjItemHTML(periodId, o);
+  return `<div class="ma-q${modo === 'suelta' ? ' suelta' : ''}">${qobjItemHTML(periodId, o, modo, g)}</div>`;
+}
+
 
 // Bloque «Meta del año» de una sección + sus trimestrales colgados. → { html, hung:Set(ids colgados), add:botón }
 function _annSectionHTML(tabName, period, objs) {
@@ -1040,7 +1114,7 @@ function _annSectionHTML(tabName, period, objs) {
   const html = metas.map(g => {
     const ramas = objs.filter(o => o.annualId === g.id);
     ramas.forEach(o => hung.add(o.id));
-    return `<div class="ma-grupo">${_annBlockHTML(year, g)}${ramas.map(o => `<div class="ma-q">${qobjItemHTML(period.id, o, true)}</div>`).join('')}</div>`;
+    return `<div class="ma-grupo">${_annBlockHTML(year, g)}${ramas.map(o => _annItem(period.id, o, 'rama', g)).join('')}</div>`;
   }).join('');
   return { html, hung, add };
 }
@@ -1070,6 +1144,7 @@ function _openAnnualGoalModal(year, area, g) {
   _agoalYear = year; _agoalEditId = g ? g.id : null; _agoalArea = area;
   _agoalHitos = g ? (g.milestones || []).map(m => ({ ...m })) : [];
   document.getElementById('agoal-title').textContent = `${g ? 'Editar meta' : 'Nueva meta'} del año · ${year}`;
+  document.querySelector('#modal-annual-goal .modal').style.setProperty('--c2', 'var(--c-' + area + ', var(--hud))');
   document.getElementById('agoal-text').value = g ? g.text : '';
   document.getElementById('agoal-why').value = g ? (g.why || '') : '';
   const sel = document.getElementById('agoal-area');
@@ -1082,6 +1157,7 @@ function _openAnnualGoalModal(year, area, g) {
 function _agoalAreaChange() {
   const link = qobjReadLinkFromPicker('agoal-link', _agoalArea);
   _agoalArea = document.getElementById('agoal-area').value;
+  document.querySelector('#modal-annual-goal .modal').style.setProperty('--c2', 'var(--c-' + _agoalArea + ', var(--hud))');
   document.getElementById('agoal-link-wrap').innerHTML = qobjLinkPickerHTML('agoal-link', _agoalArea, link);
 }
 function _agoalRenderHitos() {
@@ -1136,6 +1212,12 @@ function deleteAnnualGoal(id) {
   });
 }
 
+// Título «NUEVO OBJETIVO · T4 2026» y color del área en las esquinas HUD del modal.
+function _qobjModalHud(modalId, titleId, txt, periodId, tab) {
+  const per = ((S.quarterlyObjectives || {}).periods || []).find(p => p.id === periodId);
+  const t = document.getElementById(titleId); if (t) t.textContent = txt + (per ? ' · ' + per.label : '');
+  const m = document.querySelector('#' + modalId + ' .modal'); if (m) m.style.setProperty('--c2', 'var(--c-' + (tab || 'vida') + ', var(--hud))');
+}
 // ── «Aporta a» en los modales de objetivo trimestral (chips: se elige de la lista, nunca texto libre) ──
 const _qobjAnnualSel = {};   // prefijo del modal → id de meta anual | null
 const _qobjAnnualCtx = {};   // prefijo → { year, q }
@@ -1143,18 +1225,19 @@ function qobjAportaHTML(prefix, tabName, periodId, curId) {
   const year = _annYearOfPeriod(periodId);
   const goals = getAnnualGoals(year);
   const qm = /^t([1-4])-/.exec(String(periodId));
-  _qobjAnnualCtx[prefix] = { year, q: qm ? +qm[1] : 0 };
+  _qobjAnnualCtx[prefix] = { year, q: qm ? +qm[1] : 0, tab: tabName };
   _qobjAnnualSel[prefix] = goals.some(g => g.id === curId) ? curId : null;
+  const ayuda = document.getElementById(`${prefix}-annual-help`);
+  if (ayuda) ayuda.textContent = '';
   if (!goals.length) return '';
   const sel = _qobjAnnualSel[prefix];
   const orden = goals.slice().sort((a, b) => (b.area === tabName) - (a.area === tabName));
   const chips = orden.map(g => {
     const a = annualGoalProgress(year, g);
-    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${QANN_AREA[g.area] || g.area} · ${_annCorto(a)}</small></button>`;
+    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${QANN_AREA[g.area] || g.area}${_annConteo(a) ? ' · ' + _annCorto(a) : ''}</small></button>`;
   }).join('');
   return `<div class="ma-sub">¿Aporta a una meta del año?</div>
-    <div class="ma-chips" id="${prefix}-annual">${chips}<button type="button" class="ma-chip dash${sel ? '' : ' sel'}" data-id="" onclick="_qobjPickAnnual('${prefix}','')"><b>Ninguna</b><small>queda suelto</small></button></div>
-    <div class="ma-ayuda" id="${prefix}-annual-help">${_qobjAnnualHelp(prefix)}</div>`;
+    <div class="ma-chips" id="${prefix}-annual">${chips}<button type="button" class="ma-chip dash${sel ? '' : ' sel'}" data-id="" onclick="_qobjPickAnnual('${prefix}','')"><b>Ninguna</b><small>queda suelto</small></button></div>`;
 }
 function _qobjAnnualHelp(prefix) {
   const ctx = _qobjAnnualCtx[prefix], id = _qobjAnnualSel[prefix];
@@ -1164,14 +1247,20 @@ function _qobjAnnualHelp(prefix) {
   if (!c || !(c.t > 0)) return '';
   const falta = Math.max(0, c.t - c.v);
   if (!falta) return 'Esta meta del año ya está cumplida.';
-  const num = n => (Math.round(n * 10) / 10).toLocaleString('es-AR');
-  const cuanto = c.money ? fmtMoney(Math.ceil(falta), 'ARS') : c.u === 'h' ? num(falta) + ' h' : num(falta) + ' ' + (falta === 1 ? c.u : c.up);
-  const n = ctx.q ? 5 - ctx.q : 0;
-  return `Para el año te faltan ${cuanto}${n ? ` en ${n} trimestre${n === 1 ? '' : 's'}, contando este` : ''}.`;
+  const fu = n => c.money ? fmtMoney(Math.ceil(n), 'ARS') : c.u === 'h' ? _annNum(n) + ' h' : _annNum(n) + ' ' + (n === 1 ? c.u : c.up);
+  const m = ctx.q ? 5 - ctx.q : 0;
+  if (!m) return `Para el año te faltan ${fu(falta)}.`;
+  // Lo que se carga en «Se mide con», si es de la misma medición que la meta del año; si no, lo justo para ir al día.
+  const l = qobjReadLinkFromPicker(prefix, ctx.tab), mismo = l && g.link && l.type === g.link.type && (l.type !== 'finance' || l.metric === g.link.metric);
+  let x = mismo ? (l.type === 'law' ? (l.subjects || []).length : +l.target) : 0;
+  const ritmo = falta / m;
+  if (!(x > 0)) x = Math.ceil(ritmo);
+  const juicio = x > ritmo + 1e-9 ? 'adelantado' : x >= ritmo - 1e-9 ? 'al día' : null;
+  return `Para el año te faltan ${fu(falta)} en ${m} trimestre${m === 1 ? '' : 's'}: ${c.money ? fu(x) : _annNum(x) + (c.u === 'h' ? ' h' : '')} en T${ctx.q} ${juicio ? 'te deja ' + juicio : 'no alcanza para ir al día'}.`;
 }
+function _qobjAnnualRefreshHelp(prefix) { const h = document.getElementById(prefix + '-annual-help'); if (h) h.textContent = _qobjAnnualHelp(prefix); }
 function _qobjPickAnnual(prefix, id) {
   _qobjAnnualSel[prefix] = id || null;
   document.querySelectorAll(`#${prefix}-annual .ma-chip`).forEach(b => b.classList.toggle('sel', b.dataset.id === (id || '')));
-  const h = document.getElementById(`${prefix}-annual-help`);
-  if (h) h.textContent = _qobjAnnualHelp(prefix);
+  _qobjAnnualRefreshHelp(prefix);
 }

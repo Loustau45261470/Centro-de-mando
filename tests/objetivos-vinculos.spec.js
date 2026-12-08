@@ -202,7 +202,7 @@ test.describe('vínculos de objetivos: UI', () => {
     await cmPage.selectOption('#qobj-add-fin-metric', 'superavit');
     await cmPage.selectOption('#qobj-add-fin-modo', 'promedio');
     await cmPage.fill('#qobj-add-fin-target', '300000');
-    await cmPage.click('#modal-add-qobj button:has-text("Agregar")');
+    await cmPage.click('#modal-add-qobj button:has-text("Guardar")');
     const o = await cmPage.evaluate((t) => S.quarterlyObjectives.periods.find((p) => p.id === t).objectives.pop(), TRIM);
     expect(o.link).toEqual({ type: 'finance', metric: 'superavit', modo: 'promedio', target: 300000 });
     await expect(cmPage.locator('#qobj-wrap-finanzas .qobj-link-label').last()).toContainText('promedio por mes');

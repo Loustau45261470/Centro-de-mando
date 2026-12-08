@@ -41,8 +41,9 @@ test.describe('metas anuales', () => {
     const marca = await bloque.locator('.ma-bar > q').evaluate((e) => parseFloat(e.style.left));
     expect(marca).toBeCloseTo(183 / 365 * 100, 1);
     await expect(bloque.locator('.ma-bar > em')).toHaveCount(1);   // atraso rayado
-    await expect(bloque.locator('.ma-st .at')).toContainText('Atrás');
-    await expect(bloque.locator('.ma-dia')).toContainText('Día 183 de 365');
+    await expect(bloque.locator('.ma-st .at')).toHaveText('Vas atrasado');
+    await expect(bloque.locator('.ma-bar')).toHaveAttribute('title', /Día 183 de 365/);
+    await expect(bloque.locator('.ma-why')).toHaveCount(0);
     // al día: 120 sesiones de 200 con el 50,1 % del año
     await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 120 }, (_, i) => ({ date: '2026-03-' + String((i % 28) + 1).padStart(2, '0') })) }; renderQuarterlyObjectives(); });
     await expect(bloque.locator('.ma-st .ok')).toHaveText('Vas al día');
@@ -63,8 +64,12 @@ test.describe('metas anuales', () => {
     });
     const bloques = wrap(cmPage).locator('.ma-annual');
     await expect(bloques).toHaveCount(2);
-    for (const i of [0, 1]) await expect(bloques.nth(i).locator('.ma-bar > q')).toHaveCount(0);
+    await expect(bloques.nth(0).locator('.ma-bar > q')).toHaveCount(0);   // patrimonio: sin marca
+    await expect(bloques.nth(1).locator('.ma-bar > q')).toHaveCount(1);   // materias aprobadas en el año: contable, con marca
     await expect(bloques.nth(0).locator('.ma-st')).toContainText('Patrimonio');
+    // 1 aprobada de 8 con el 50 % del año: atrasado, y el desglose trimestre por trimestre (hasta T3)
+    await expect(bloques.nth(1).locator('.ma-st .at')).toHaveText('Vas atrasado');
+    await expect(bloques.nth(1).locator('.ma-st span').last()).toHaveText('T1 0 · T2 1 · T3 0');
     await expect(bloques.nth(1).locator('.ma-mtt span')).toHaveText('1 / 8');
     await expect(bloques.nth(1).locator('.ma-bar > u')).toHaveAttribute('style', /width:\s*13%/);
   });
@@ -89,13 +94,31 @@ test.describe('metas anuales', () => {
       objetivos: [
         { id: 1, text: 'Rendir Civil III', done: false, category: 'Facultad', link: null, annualId: 'a1' },
         { id: 2, text: 'Ordenar apuntes de Penal', done: false, category: 'Facultad', link: null },
+        { id: 3, text: 'Estudiar 60 h', done: false, category: 'Conocimiento', link: { type: 'estudio', metric: 'horas', target: 60 }, annualId: 'a1' },
+        { id: 4, text: 'Terminar el TP', done: true, doneAt: '2026-05-14', category: 'Conocimiento', link: null, annualId: 'a1' },
       ],
     });
+    await cmPage.evaluate(() => { S.pomodoroHistory = [{ date: '2026-07-01', minutes: 2460 }]; renderQuarterlyObjectives(); });
     const grupo = wrap(cmPage).locator('.ma-grupo');
-    await expect(grupo.locator('.ma-q')).toHaveCount(1);
-    await expect(grupo.locator('.ma-q')).toContainText('Rendir Civil III');
-    await expect(grupo.locator('.ma-q .ma-tag')).toHaveText('↑ año');
+    await expect(grupo.locator('.ma-q')).toHaveCount(3);
+    await expect(grupo.locator('.ma-q').first()).toContainText('Rendir Civil III');
+    await expect(grupo.locator('.ma-q .ma-tag')).toHaveCount(2);   // el hecho no lleva tag (como en la maqueta)
+    // una línea mono chica por rama: a mano / hecho con fecha / medible con ritmo
+    await expect(grupo.locator('.ma-q', { hasText: 'Rendir Civil III' }).locator('.ma-linea')).toHaveText('A mano');
+    await expect(grupo.locator('.ma-q', { hasText: 'Terminar el TP' }).locator('.ma-linea')).toHaveText('Hecho 14/05');
+    await expect(grupo.locator('.ma-q', { hasText: 'Estudiar 60 h' }).locator('.ma-linea')).toHaveText(/^41 \/ 60 h · Vas (al día|atrasado)$/);
+    await expect(grupo.locator('.ma-q .qobj-link-progress')).toHaveCount(0);   // sin barra LED dentro de las ramas
+    await expect(grupo.locator('.ma-q', { hasText: 'Terminar el TP' }).locator('.qobj-item-text')).toHaveCSS('text-decoration-line', 'none');
+    // el tag queda a la derecha de la fila, pegado a la casilla
+    const q = grupo.locator('.ma-q').first();
+    const tag = await q.locator('.ma-tag').boundingBox(), cb = await q.locator('input[type=checkbox]').boundingBox(), tx = await q.locator('.qobj-item-text').boundingBox();
+    expect(tag.x).toBeGreaterThan(tx.x + tx.width - 1);
+    expect(cb.x - (tag.x + tag.width)).toBeLessThan(20);
+    // orden de la card: meta + ramas → sin meta anual → resumen del período
+    const ys = await wrap(cmPage).evaluate((e) => ['.ma-grupo', '.ma-sub', '.qobj-progress-row'].map((sel) => e.querySelector(sel).getBoundingClientRect().top));
+    expect(ys[0]).toBeLessThan(ys[1]); expect(ys[1]).toBeLessThan(ys[2]);
     await expect(wrap(cmPage).locator('.ma-sub')).toHaveText('Sin meta anual');
+    await expect(wrap(cmPage).locator('.ma-q.suelta', { hasText: 'Ordenar apuntes de Penal' }).locator('.ma-linea')).toHaveText('A mano');
     await expect(wrap(cmPage).locator('.qobj-category-body .qobj-item', { hasText: 'Ordenar apuntes de Penal' })).toBeVisible();
     await expect(wrap(cmPage).locator('.qobj-category-body .qobj-item', { hasText: 'Rendir Civil III' })).toHaveCount(0);
   });
@@ -128,7 +151,7 @@ test.describe('metas anuales', () => {
     await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
     const bloque = wrap(cmPage).locator('.ma-annual');
     await expect(bloque.locator('.ma-mtt b')).toHaveText('Entrenar 150 veces');
-    await expect(bloque.locator('.ma-why')).toHaveText('Para llegar fuerte');
+    await expect(bloque.locator('.ma-mtt b')).toHaveAttribute('title', 'Para llegar fuerte');   // el por qué va de tooltip
     await expect(bloque.locator('.ma-hito')).toContainText('Chequeo médico');
     await expect(bloque.locator('.ma-hito small')).toHaveText('15/09');
 
@@ -139,7 +162,20 @@ test.describe('metas anuales', () => {
     await expect(cmPage.locator('#qobj-add-annual .ma-chip.sel')).toHaveText(/Ninguna/);
     await cmPage.click('#qobj-add-annual .ma-chip:not(.dash)');
     await expect(cmPage.locator('#qobj-add-annual .ma-chip.sel')).toContainText('Entrenar 150 veces');
-    await expect(cmPage.locator('#qobj-add-annual-help')).toContainText('Para el año te faltan 150 sesiones en 2 trimestres, contando este');
+    await expect(cmPage.locator('#qobj-add-annual-help')).toHaveText('Para el año te faltan 150 sesiones en 2 trimestres: 75 en T3 te deja al día.');
+    // orden de la maqueta: Objetivo → ¿Aporta…? → Se mide con → botones → ayuda; rótulo «Se mide con»
+    const ys = await cmPage.evaluate(() => ['#qobj-input-text', '#qobj-add-annual-wrap', '#qobj-add-link-wrap', '#modal-add-qobj .modal-actions', '#qobj-add-annual-help'].map((s) => document.querySelector(s).getBoundingClientRect().top));
+    for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThan(ys[i - 1]);
+    await expect(cmPage.locator('#modal-add-qobj .qobj-link-picker-title')).toHaveText('Se mide con');
+    await expect(cmPage.locator('#modal-add-qobj')).not.toContainText('Enlazar a');
+    await expect(cmPage.locator('#qobj-add-annual .ma-chip.sel small')).toHaveText('Conocimiento · 0 / 150');
+    const hud = await cmPage.locator('#modal-add-qobj .modal').evaluate((e) => getComputedStyle(e).backgroundImage.split('linear-gradient').length - 1);
+    expect(hud).toBe(8);   // esquinas HUD
+    // con una medición de sesiones: «X en Tk» sale de lo cargado en «Se mide con»
+    await cmPage.selectOption('#qobj-add-kind', 'gym');
+    await cmPage.fill('#qobj-add-cnt-target', '90');
+    await expect(cmPage.locator('#qobj-add-annual-help')).toHaveText('Para el año te faltan 150 sesiones en 2 trimestres: 90 en T3 te deja adelantado.');
+    await cmPage.selectOption('#qobj-add-kind', '');
     await cmPage.screenshot({ path: path.join(SHOTS, 'modal-aporta-' + cmPage.viewportSize().width + '.png') });
     await cmPage.fill('#qobj-input-text', 'Ir 3 veces por semana');
     await cmPage.click('#modal-add-qobj .btn-primary');

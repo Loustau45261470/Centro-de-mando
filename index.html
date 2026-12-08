@@ -2127,10 +2127,10 @@
 <div class="modal-overlay" id="modal-add-qobj" onclick="if(event.target===this)closeModal('modal-add-qobj')">
   <div class="modal">
     <div class="modal-header">
-      <div class="modal-title">Nuevo Objetivo</div>
+      <div class="modal-title" id="qobj-add-title">Nuevo Objetivo</div>
       <button class="modal-close" onclick="closeModal('modal-add-qobj')">✕</button>
     </div>
-    <input class="inp" id="qobj-input-text" placeholder="Objetivo..." style="margin-bottom:10px;width:100%">
+    <label class="ma-fld"><small>Objetivo</small><input class="inp" id="qobj-input-text" placeholder="Objetivo..."></label>
     <select class="inp" id="qobj-input-cat" style="margin-bottom:14px;width:100%;display:none">
       <option value="Facultad">Facultad</option>
       <option value="Economía">Economía</option>
@@ -2139,12 +2139,13 @@
       <option value="Vida">Vida</option>
       <option value="IA">IA</option>
     </select>
-    <div id="qobj-add-link-wrap"></div>
     <div id="qobj-add-annual-wrap"></div>
+    <div id="qobj-add-link-wrap" oninput="_qobjAnnualRefreshHelp('qobj-add')" onchange="_qobjAnnualRefreshHelp('qobj-add')"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modal-add-qobj')">Cancelar</button>
-      <button class="btn btn-primary" onclick="saveNewQObj()">Agregar</button>
+      <button class="btn btn-primary" onclick="saveNewQObj()">Guardar</button>
     </div>
+    <div class="ma-ayuda" id="qobj-add-annual-help"></div>
   </div>
 </div>
 
@@ -2152,18 +2153,19 @@
 <div class="modal-overlay" id="modal-edit-qobj" onclick="if(event.target===this)closeModal('modal-edit-qobj')">
   <div class="modal">
     <div class="modal-header">
-      <div class="modal-title">Editar Objetivo</div>
+      <div class="modal-title" id="qobj-edit-title">Editar Objetivo</div>
       <button class="modal-close" onclick="closeModal('modal-edit-qobj')">✕</button>
     </div>
-    <input class="inp" id="qobj-edit-text" placeholder="Objetivo..." style="margin-bottom:14px;width:100%">
+    <label class="ma-fld"><small>Objetivo</small><input class="inp" id="qobj-edit-text" placeholder="Objetivo..."></label>
     <input type="hidden" id="qobj-edit-period">
     <input type="hidden" id="qobj-edit-id">
-    <div id="qobj-edit-link-wrap"></div>
     <div id="qobj-edit-annual-wrap"></div>
+    <div id="qobj-edit-link-wrap" oninput="_qobjAnnualRefreshHelp('qobj-edit')" onchange="_qobjAnnualRefreshHelp('qobj-edit')"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modal-edit-qobj')">Cancelar</button>
       <button class="btn btn-primary" onclick="saveEditQObj()">Guardar</button>
     </div>
+    <div class="ma-ayuda" id="qobj-edit-annual-help"></div>
   </div>
 </div>
 
@@ -2191,10 +2193,10 @@
       <div class="modal-title" id="agoal-title">Nueva meta del año</div>
       <button class="modal-close" onclick="closeModal('modal-annual-goal')">✕</button>
     </div>
-    <input class="inp" id="agoal-text" placeholder="Ej: Aprobar 8 materias" style="margin-bottom:10px;width:100%">
+    <label class="ma-fld"><small>Meta</small><input class="inp" id="agoal-text" placeholder="Ej: Aprobar 8 materias"></label>
     <div class="ma-sub">Área</div>
     <select class="inp" id="agoal-area" style="margin-bottom:10px;width:100%" onchange="_agoalAreaChange()"></select>
-    <input class="inp" id="agoal-why" placeholder="Por qué (opcional, una línea)" style="margin-bottom:14px;width:100%">
+    <label class="ma-fld"><small>Por qué</small><input class="inp" id="agoal-why" placeholder="Opcional, una línea"></label>
     <div id="agoal-link-wrap"></div>
     <div class="ma-sub">Hitos con fecha</div>
     <div id="agoal-hitos"></div>
