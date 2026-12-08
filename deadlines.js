@@ -59,6 +59,7 @@ const CMDeadlines = (() => {
     tp:          [30, 15, 7],
     proy:        [7],
     cursada:     [1],               // clases y foros
+    hito:        [7],               // hitos de las metas del año: una semana antes + el día
     tarjeta:     [1],             // vencimiento de resumen: el día anterior + el mismo día
     proyeccion:  [],
     pedido:      [],
@@ -68,7 +69,7 @@ const CMDeadlines = (() => {
   // Su clave de "ya avisado" incluye fecha y hora (id@YYYY-MM-DDTHH:MM + sufijo). Las demás (meta_, act_, tarj_, foco_, prin_)
   // ya llevan la fecha en el id. `legacyKey` = la clave sin fecha de antes: dueAlerts la sigue respetando para no
   // reavisar, al desplegar, lo que ya se avisó con la fecha sin cambios.
-  const KEY_CON_FECHA = { rec: 1, proy: 1, final: 1, cursada: 1, proyeccion: 1, pedido: 1, registro: 1 };
+  const KEY_CON_FECHA = { rec: 1, proy: 1, final: 1, cursada: 1, hito: 1, proyeccion: 1, pedido: 1, registro: 1 };
 
   function buildAlerts(it, opts) {
     const tz = opts.tz, out = [];
@@ -401,6 +402,25 @@ const CMDeadlines = (() => {
             leads: c.tipo === 'tp' ? LEADS.tp : LEADS.cursada,
             doneAction: `Cursada.done('${c.id}')`, openAction: 'Cursada.open()' });
     });
+
+    // 4b) Hitos de las metas del año (S.annualGoals[año][].milestones): los pendientes de metas sin cumplir, de cualquier año.
+    //     Día completo; avisan a los 7 días (LEADS.hito) y el mismo día. Tildarlo (toggleAnnualMilestone) es el mismo dato que en la card de la meta.
+    //     El área de la meta es la pestaña (vida/finanzas/conocimiento/salud/ia). Los vencidos sin hacer siguen el mismo corte que los finales.
+    const ag = S.annualGoals && typeof S.annualGoals === 'object' && !Array.isArray(S.annualGoals) ? S.annualGoals : {};
+    const idOk = x => /^[A-Za-z0-9_-]+$/.test(x || '');
+    Object.keys(ag).forEach(y => (Array.isArray(ag[y]) ? ag[y] : []).forEach(g => {
+      if (!g || g.done || !idOk(g.id) || !Array.isArray(g.milestones)) return;
+      const tab = TABS.includes(g.area) ? g.area : 'vida';
+      g.milestones.forEach(m => {
+        if (!m || m.done || !idOk(m.id) || !isDate(m.date)) return;
+        const dias = Math.round((toMs(m.date, ALLDAY_HOUR, opts.tz) - now) / DAY);
+        add({ id: 'hito_' + g.id + '_' + m.id, kind: 'hito', kindLabel: 'Hito', icon: '◇', tab,
+              title: m.text || 'Hito', sub: g.text || '', date: m.date, allDay: true,
+              priority: dias <= 3 ? 'high' : 'medium',
+              doneAction: `toggleAnnualMilestone('${g.id}','${m.id}')`,
+              openAction: `switchTab('${tab}',document.querySelector('.nav-btn[data-tab=${tab}]'))` });
+      });
+    }));
 
     // 5) Metas del día con hora + 6) actividades del planner (ventana corta:
     //    son recurrentes y llenarían la lista si se expandieran a 60 días)

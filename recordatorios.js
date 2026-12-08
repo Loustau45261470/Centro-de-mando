@@ -39,11 +39,12 @@ const REM_KIND_ACCENT = {
   pedido:      'var(--c-finanzas)',
   tarjeta:     'var(--c-finanzas)',
   cumple:      'var(--c-vida)',
+  hito:        'var(--hud)',   // el chip toma el color del área de la meta (remKindChip)
 };
 // Chip de tipo (Final / TP / Proyecto / Meta / …). Los TPs pisan el acento de
 // cursada con el ámbar de alerta: entregan, no son solo agenda.
 function remKindChip(r) {
-  const accent = r.kindLabel === 'TP' ? 'var(--warn)' : (REM_KIND_ACCENT[r.kind] || 'var(--hud)');
+  const accent = r.kindLabel === 'TP' ? 'var(--warn)' : r.kind === 'hito' ? `var(--c-${r.tab}, var(--hud))` : (REM_KIND_ACCENT[r.kind] || 'var(--hud)');
   return `<span class="cm-kind" style="--k:${accent}"><span class="cm-kind-ico" aria-hidden="true">${r.icon || '🔔'}</span>${escHtml(r.kindLabel || 'Recordatorio')}</span>`;
 }
 

@@ -212,4 +212,47 @@ test.describe('metas anuales', () => {
     await expect(wrap(cmPage).locator('.ma-annual')).toHaveCount(0);
     expect(await cmPage.evaluate(() => S.annualGoals['2026'].length)).toBe(1);
   });
+
+  test('los hitos con fecha salen en Recordatorios y en la cinta; tildarlos allá es tildarlos en la meta (y al revés)', async ({ cmPage }) => {
+    const g = meta('a1', 'Recibirme', 'conocimiento', { milestones: [
+      { id: 'h1', text: 'Final de Civil III', date: '2026-07-10', done: false },
+      { id: 'h2', text: 'Entregar el TP', date: '2026-07-01', done: false },    // vencido ayer
+      { id: 'h3', text: 'Ya hecho', date: '2026-07-12', done: true },
+    ] });
+    await sembrar(cmPage, { metas: [g] });
+    await cmPage.evaluate(() => { refreshRemindersAll(); buildTickerAlerts(); });
+    // La card de Vencimientos de la pestaña (rnotif): el próximo con chip «Hito», el atrasado en «Vencido»; el hecho no está.
+    const card = cmPage.locator('#reminders-notif-conocimiento');
+    await expect(card.locator('.rnotif-next .rnotif-item', { hasText: 'Final de Civil III' })).toHaveCount(1);
+    await expect(card.locator('.rnotif-item', { hasText: 'Final de Civil III' }).locator('.cm-kind')).toContainText('Hito');
+    await expect(card.locator('.rnotif-item', { hasText: 'Final de Civil III' })).toContainText('Recibirme');
+    await expect(card.locator('.rnotif-over .rnotif-item', { hasText: 'Entregar el TP' })).toHaveCount(1);
+    await expect(card.locator('.rnotif-item', { hasText: 'Ya hecho' })).toHaveCount(0);
+    // Lista completa (panel «Ver todo»), donde se completa.
+    await cmPage.evaluate(() => openRemindersOverlay('conocimiento'));
+    const rem = cmPage.locator('#reminders-wrap-conocimiento');
+    const fila = rem.locator('.rem-item', { hasText: 'Final de Civil III' });
+    await expect(fila).toHaveCount(1);
+    await expect(rem.locator('.rem-item, .rem-urgent-item', { hasText: 'Ya hecho' })).toHaveCount(0);
+    await expect(rem.locator('.rem-urgent-item', { hasText: 'Entregar el TP' })).toContainText('Atrasada');
+    await expect(cmPage.locator('#ticker-inner')).toContainText('Entregar el TP · ATRASADO');
+    // tildar en Recordatorios → queda hecho en la meta, desaparece de la card y de la cinta
+    await fila.hover();
+    await fila.locator('button[title="Completar"]').click();
+    expect(await cmPage.evaluate(() => S.annualGoals['2026'][0].milestones.find((m) => m.id === 'h1').done)).toBe(true);
+    await expect(rem.locator('.rem-item', { hasText: 'Final de Civil III' })).toHaveCount(0);
+    await expect(card.locator('.rnotif-item', { hasText: 'Final de Civil III' })).toHaveCount(0);
+    await expect(wrap(cmPage).locator('.ma-hito.done', { hasText: 'Final de Civil III' })).toHaveCount(1);
+    await rem.locator('.rem-urgent-item', { hasText: 'Entregar el TP' }).getByRole('button', { name: /Completar/ }).click();
+    await expect(rem.locator('.rem-urgent-item', { hasText: 'Entregar el TP' })).toHaveCount(0);
+    await expect(cmPage.locator('#ticker-inner')).not.toContainText('Entregar el TP');
+    // al revés: destildar en la card de la meta lo devuelve a Recordatorios (se cierra el panel que la tapaba)
+    await cmPage.keyboard.press('Escape');
+    await expect(cmPage.locator('#ov-rem-conocimiento.show')).toHaveCount(0);
+    await wrap(cmPage).locator('.ma-hito', { hasText: 'Final de Civil III' }).locator('input[type=checkbox]').uncheck();
+    await expect(rem.locator('.rem-item', { hasText: 'Final de Civil III' })).toHaveCount(1);
+    // meta cumplida: sus hitos pendientes dejan de avisar
+    await cmPage.evaluate(() => toggleAnnualGoal('a1'));
+    await expect(rem.locator('.rem-item', { hasText: 'Final de Civil III' })).toHaveCount(0);
+  });
 });

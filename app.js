@@ -2073,7 +2073,7 @@ function buildTickerAlerts() {
     const nowMs = now.getTime();
     const endToday = new Date(now); endToday.setHours(23, 59, 59, 999);
     // Los pedidos tienen su propio bloque de ticker más abajo.
-    const DEADLINE_KINDS = ['proy', 'final', 'cursada', 'proyeccion', 'tarjeta'];
+    const DEADLINE_KINDS = ['proy', 'final', 'cursada', 'hito', 'proyeccion', 'tarjeta'];
     CMDeadlines.collect(S, { now: nowMs, pastDays: 14 })
       .filter(d => DEADLINE_KINDS.includes(d.kind) && d.at <= endToday.getTime())
       .slice(0, 6)

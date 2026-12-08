@@ -1119,16 +1119,21 @@ function _annSectionHTML(tabName, period, objs) {
   return { html, hung, add };
 }
 
+// Los hitos de las metas del año también viven en Recordatorios y en la cinta (deadlines.js, kind 'hito'): al tocar una meta o un hito se vuelven a dibujar.
+function _annRefrescarAvisos() {
+  if (typeof refreshRemindersAll === 'function') refreshRemindersAll();
+  if (typeof buildTickerAlerts === 'function') buildTickerAlerts();
+}
 function toggleAnnualGoal(id) {
   const f = _annFind(id); if (!f) return;
   f.goal.done = !f.goal.done;
-  saveState(); renderQuarterlyObjectives();
+  saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
 function toggleAnnualMilestone(id, mid) {
   const f = _annFind(id); if (!f) return;
   const m = (f.goal.milestones || []).find(x => x.id === mid); if (!m) return;
   m.done = !m.done;
-  saveState(); renderQuarterlyObjectives();
+  saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
 
 // ── Crear / editar / borrar ──────────────────────────────────────
@@ -1188,7 +1193,7 @@ function saveAnnualGoal() {
     if (list.length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${_agoalYear}: es el máximo.`, 3500); return; }
     list.push({ id: _annNewId('a'), text, area, why, link, done: false, milestones });
   }
-  saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives();
+  saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
 
 function deleteAnnualGoal(id) {
@@ -1200,14 +1205,14 @@ function deleteAnnualGoal(id) {
   const list = _annList(f.year), idx = list.indexOf(f.goal);
   if (idx >= 0) list.splice(idx, 1);
   cuelgan.forEach(([pid, oid]) => { const o = pers.find(p => p.id === pid).objectives.find(x => x.id === oid); if (o) delete o.annualId; });
-  saveState(); renderQuarterlyObjectives();
+  saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
   if (window.CMUndo) CMUndo.registrar({
     descripcion: 'Meta del año borrada',
     deshacer: () => {
       const l = _annList(f.year);
       if (!l.some(x => x.id === id)) l.splice(Math.min(idx, l.length), 0, f.goal);
       cuelgan.forEach(([pid, oid]) => { const per = pers.find(p => p.id === pid); const o = per && per.objectives.find(x => x.id === oid); if (o) o.annualId = id; });
-      saveState(); renderQuarterlyObjectives();
+      saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
     }
   });
 }
