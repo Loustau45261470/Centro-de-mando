@@ -3153,7 +3153,7 @@ function renderWishlist() {
       const hasNotes = w.notes && w.notes.trim();
       html += `<div class="wish-row">
         <div class="flex items-center justify-between">
-          <div class="wish-name">${_esc(w.name)}${affordable?' <span class="pill pill-ok" style="font-size:var(--fs-12-5)">¡Puedes comprarlo!</span>':''}</div>
+          <div class="wish-name">${_esc(w.name)}</div>
           <div class="flex gap-8 items-center">
             <span class="wish-priority-badge" style="color:${pi.color}">${pi.label}</span>
             <span class="mono text-sm">${fmtMoney(w.amount,w.currency)}</span>
@@ -3202,13 +3202,12 @@ function renderWishTop5() {
   const body = document.getElementById('wishTop5Body'); if (!body) return;
   const items = [...(S.wishlist || [])].sort((a, b) => _wishScore(b) - _wishScore(a) || ((+a.amount || 0) - (+b.amount || 0))).slice(0, 5);
   if (!items.length) { body.innerHTML = '<div class="wt-empty">Sin objetivos de adquisición. Tocá esta tarjeta para cargarlos y puntuarlos.</div>'; return; }
-  const nw = (typeof calcNetWorth === 'function') ? calcNetWorth() : 0;
   body.innerHTML = items.map((w, i) => {
-    const sc = _wishScore(w), affordable = nw >= (+w.amount || 0);
+    const sc = _wishScore(w);
     return `<div class="wt-item">
       <span class="wt-rank">${i + 1}</span>
       <div class="wt-body">
-        <div class="wt-name">${escHtml(w.name)}${affordable ? '<span class="wt-ok">alcanzable</span>' : ''}</div>
+        <div class="wt-name">${escHtml(w.name)}</div>
         <div class="wt-dots" aria-label="Puntaje ${sc} de 5">${[1, 2, 3, 4, 5].map(n => `<span class="wt-dot${n <= sc ? ' on' : ''}"></span>`).join('')}</div>
       </div>
       <span class="wt-amt mono">${fmtMoney(w.amount, w.currency)}</span>
