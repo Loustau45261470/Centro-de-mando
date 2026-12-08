@@ -11,11 +11,11 @@ const HOY = D(2026, 7, 1);
 const meta = (id, text, area, extra = {}) => Object.assign({ id, text, area, why: '', link: null, done: false, milestones: [] }, extra);
 const dia = (anio, n) => new Date(Date.UTC(anio, 0, 1 + n)).toISOString().slice(0, 10);   // n = 0 → 1 de enero
 
-// Las tres mediciones de la maqueta: hábito «Gym» 80 % de los días, dormir 7 h el 50 % de los días y sesiones 2 por semana.
+// Las tres mediciones de la maqueta: hábito «Gym» 80 % de los días, dormir 7 h el 50 % de los días y pesas 2 veces por semana (hábito propio: los días de gym son los días con el hábito marcado).
 const ATLETA = () => meta('a1', 'Ser atleta', 'salud', { links: [
   { id: 'm1', type: 'habit', section: 'salud', habitId: 'hg', target: 80 },
   { id: 'm2', type: 'sleep', metric: 'hours_min', horas: 7, target: 50 },
-  { id: 'm3', type: 'gym', metric: 'semana', target: 2 },
+  { id: 'm3', type: 'habit', section: 'salud', habitId: 'hp', metric: 'semana', target: 2 },
 ], link: { type: 'habit', section: 'salud', habitId: 'hg', target: 80 } });
 
 async function sembrar(page, { hoy = HOY, metas = [], tab = 'salud', periodo = 't3-2026', setup = null } = {}) {
@@ -28,7 +28,7 @@ async function sembrar(page, { hoy = HOY, metas = [], tab = 'salud', periodo = '
     S.annualClosings = {};
     S.quarterlyObjectives = { activePeriod: periodo, periods: [{ id: periodo, label: periodo, flat: false, note: null, objectives: [] }] };
     S.routineLog = {}; S.transactions = []; S.sleepLog = {}; S.lawProgress = { years: [] };
-    S.habitTrackers = { salud: [{ id: 'hg', name: 'Gym', emoji: '🏋', days: {} }], vida: [], conocimiento: [], ia: [], finanzas: [] };
+    S.habitTrackers = { salud: [{ id: 'hg', name: 'Gym', emoji: '🏋', days: {} }, { id: 'hp', name: 'Pesas', emoji: '💪', days: {} }], vida: [], conocimiento: [], ia: [], finanzas: [] };
     if (setup) (0, eval)('(' + setup + ')')();
     saveState();
   }, { metas, periodo, setup: setup ? String(setup) : null });
@@ -42,7 +42,8 @@ const sinScrollH = (page) => page.evaluate(() => document.documentElement.scroll
 // Los números exactos de la maqueta (136 de 160, 62 de 150, 44 en 26 semanas) con las tasas fijadas: lo que se prueba es la cuenta y lo que se dibuja.
 function datosMaqueta() {
   window._annTasaDe = (link) => link.type === 'habit' ? { c: 136, h: 160 } : { c: 62, h: 150 };
-  S.routineLog = { r1: Array.from({ length: 44 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i * 4)).toISOString().slice(0, 10) })) };
+  const days = {}; for (let i = 0; i < 44; i++) days[new Date(Date.UTC(2026, 0, 1 + i * 4)).toISOString().slice(0, 10)] = 'done';   // 44 días de pesas marcados en 26 semanas
+  S.habitTrackers.salud[1].days = days;
 }
 
 test.describe('metas del año con varias mediciones: cálculo', () => {
@@ -65,7 +66,7 @@ test.describe('metas del año con varias mediciones: cálculo', () => {
     const filas = b.locator('.ma-med');
     await expect(filas).toHaveCount(3);
     await expect(filas.locator('.ma-rt span')).toHaveText(['100%', '83%', '85%']);
-    await expect(filas.locator('.ma-rt b')).toHaveText(['🏋 Gym · 80% de los días', 'Dormir 7 h o más · 50% de los días', 'Sesiones de gym · 2 veces por semana']);
+    await expect(filas.locator('.ma-rt b')).toHaveText(['🏋 Gym · 80% de los días', 'Dormir 7 h o más · 50% de los días', '💪 Pesas · 2 veces por semana']);
     await expect(filas.nth(0).locator('.ma-why')).toHaveText('85% de los días (136 de 160) · mínimo 80%');
     await expect(filas.nth(1).locator('.ma-why').first()).toHaveText('41% de los días (62 de 150) · mínimo 50%');
     await expect(filas.nth(2).locator('.ma-why')).toHaveText('1,7 por semana (44 en 26 sem.) · mínimo 2');
@@ -115,40 +116,44 @@ test.describe('metas del año con varias mediciones: cálculo', () => {
     expect(await tasa(cmPage, link)).toEqual({ c: 10, h: 182 });
   });
 
-  test('gym «% de los días»: solo cuentan los días con algo planeado (el descanso no), y una sesión en día libre cuenta como hecha', async ({ cmPage }) => {
-    const link = { type: 'gym', metric: 'dias', target: 60 };
+  test('los días de gym son los del HÁBITO marcado: ni el plan de entreno ni las sesiones de rutinas cuentan; una medición gym vieja de días/semana pide elegir el hábito', async ({ cmPage }) => {
+    const link = { type: 'habit', section: 'salud', habitId: 'hp', target: 60 };
     await sembrar(cmPage, { metas: [], setup: () => {
       const item = (u) => ({ [u]: { uid: u, o: 0, franja: 'manana', tipo: 'rutina', id: 'r1' } });
-      S.planEntreno = { fijo: { 0: item('u0'), 2: item('u2'), 4: item('u4') }, semanas: {}, corridas: {}, pendientes: {} };   // lunes, miércoles y viernes
-      const lmv = []; for (let i = 0; i < 181; i++) { const dw = (new Date(Date.UTC(2026, 0, 1 + i)).getUTCDay() + 6) % 7; if (dw === 0 || dw === 2 || dw === 4) lmv.push(new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)); }
-      window.__lmv = lmv.length;
-      S.routineLog = { r1: [...lmv.slice(0, 50).map((date) => ({ date })), { date: '2026-01-04' }] };   // 50 días planeados + un domingo (libre)
+      S.planEntreno = { fijo: { 0: item('u0'), 2: item('u2'), 4: item('u4') }, semanas: {}, corridas: {}, pendientes: {} };
+      S.routineLog = { r1: Array.from({ length: 80 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) })) };   // 80 sesiones: no cuentan
+      const days = {};
+      for (let i = 0; i < 10; i++) days[new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10)] = 'done';
+      for (let i = 10; i < 14; i++) days[new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10)] = 'rest';   // 4 descansos: no cuentan
+      S.habitTrackers.salud[1].days = days;
     } });
-    const lmv = await cmPage.evaluate(() => window.__lmv);
-    expect(await tasa(cmPage, link)).toEqual({ c: 51, h: lmv + 1 });
+    expect(await tasa(cmPage, link)).toEqual({ c: 10, h: 177 });   // 181 días pasados − 4 descansos; hoy sin registro no cuenta
+    // gym viejo (plan/sesiones): ya no se calcula, dice qué hacer y nunca cuenta como cumplido
+    const v = await cmPage.evaluate(() => ['dias', 'semana'].map((metric) => { const m = _annMedicion('2026', { id: 'z', type: 'gym', metric, target: 60 }, 'x'); return [m.sinDatos, m.ok, m.linea]; }));
+    expect(v).toEqual([[true, false, 'Elegí el hábito: editá la meta'], [true, false, 'Elegí el hábito: editá la meta']]);
   });
 
   test('veces por semana: semanas = días transcurridos ÷ 7 con piso de 1 semana; año bisiesto cerrado = 366 días', async ({ cmPage }) => {
     const med = (id) => cmPage.evaluate((id) => { const g = getAnnualGoals('2026').find(x => x.id === id) || getAnnualGoals('2028').find(x => x.id === id); return JSON.parse(JSON.stringify(_annMedicion(g.id === 'b3' ? '2028' : '2026', g.links[0], g.text), (k, v) => (k === 'link' ? undefined : v))); }, id);
-    const sem2 = [{ id: 'q1', type: 'gym', metric: 'semana', target: 2 }];
-    // 3 de enero: 3 días → piso de 1 semana; 2 sesiones = 2 por semana → llega
-    await sembrar(cmPage, { hoy: D(2026, 1, 3), metas: [meta('b1', 'x', 'salud', { links: sem2 })], setup: () => { S.routineLog = { r: [{ date: '2026-01-01' }, { date: '2026-01-02' }] }; } });
+    const sem2 = [{ id: 'q1', type: 'habit', section: 'salud', habitId: 'hp', metric: 'semana', target: 2 }];
+    // 3 de enero: 3 días → piso de 1 semana; 2 días = 2 por semana → llega
+    await sembrar(cmPage, { hoy: D(2026, 1, 3), metas: [meta('b1', 'x', 'salud', { links: sem2 })], setup: () => { S.habitTrackers.salud[1].days = { '2026-01-01': 'done', '2026-01-02': 'done' }; } });
     expect((await med('b1')).ritmo).toBe(2); expect((await med('b1')).ok).toBe(true);
-    // 15 de enero: 15 días = 2,14 semanas; 4 sesiones = 1,87 por semana → no llega
+    // 15 de enero: 15 días = 2,14 semanas; 4 días = 1,87 por semana → no llega
     await cmPage.clock.setFixedTime(D(2026, 1, 15));
-    await cmPage.evaluate(() => { S.routineLog = { r: [1, 2, 3, 4].map((d) => ({ date: '2026-01-0' + d })) }; });
+    await cmPage.evaluate(() => { S.habitTrackers.salud[1].days = { '2026-01-01': 'done', '2026-01-02': 'done', '2026-01-03': 'done', '2026-01-04': 'done' }; });
     const m15 = await med('b1');
     expect(m15.ritmo).toBeCloseTo(4 / (15 / 7), 5); expect(m15.ok).toBe(false); expect(m15.bajo).toBe(true);
-    // 2028 bisiesto, cerrado (hoy = 10/1/2029): 366 días = 52,29 semanas → 105 sesiones llegan a 2 por semana, 104 no
-    await cmPage.evaluate(() => { S.annualGoals['2028'] = [{ id: 'b3', text: 'y', area: 'salud', why: '', link: null, done: false, milestones: [], links: [{ id: 'q3', type: 'gym', metric: 'semana', target: 2 }] }]; });
+    // 2028 bisiesto, cerrado (hoy = 10/1/2029): 366 días = 52,29 semanas → 105 días marcados llegan a 2 por semana, 104 no
+    await cmPage.evaluate(() => { S.annualGoals['2028'] = [{ id: 'b3', text: 'y', area: 'salud', why: '', link: null, done: false, milestones: [], links: [{ id: 'q3', type: 'habit', section: 'salud', habitId: 'hp', metric: 'semana', target: 2 }] }]; });
     await cmPage.clock.setFixedTime(D(2029, 1, 10));
     expect(await cmPage.evaluate(() => _annDiasDe(_qobjRange('y-2028')).length)).toBe(366);
     expect(await cmPage.evaluate(() => _annDiasDe(_qobjRange('y-2026')).length)).toBe(365);
-    const sesiones = (n) => cmPage.evaluate((n) => { S.routineLog = { r: Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2028, 0, 1 + (i * 3) % 360)).toISOString().slice(0, 10) })) }; }, n);
+    const sesiones = (n) => cmPage.evaluate((n) => { const d = {}; for (let i = 0; i < n; i++) d[new Date(Date.UTC(2028, 0, 1 + (i * 3) % 360)).toISOString().slice(0, 10)] = 'done'; S.habitTrackers.salud[1].days = d; }, n);
     await sesiones(105); let m = await med('b3'); expect(m.ritmo).toBeCloseTo(105 / (366 / 7), 5); expect(m.ok).toBe(true);
     await sesiones(104); m = await med('b3'); expect(m.ritmo).toBeCloseTo(104 / (366 / 7), 5); expect(m.ok).toBe(false);
     // un año que no empezó: nada que medir, nada en rojo
-    await cmPage.evaluate(() => { S.annualGoals['2030'] = [{ id: 'b4', text: 'z', area: 'salud', why: '', link: null, done: false, milestones: [], links: [{ id: 'q4', type: 'gym', metric: 'semana', target: 2 }] }]; });
+    await cmPage.evaluate(() => { S.annualGoals['2030'] = [{ id: 'b4', text: 'z', area: 'salud', why: '', link: null, done: false, milestones: [], links: [{ id: 'q4', type: 'habit', section: 'salud', habitId: 'hp', metric: 'semana', target: 2 }] }]; });
     const f = await cmPage.evaluate(() => { const m = _annMedicion('2030', getAnnualGoals('2030')[0].links[0], 'z'); return { prog: m.prog, bajo: m.bajo, ok: m.ok }; });
     expect(f).toEqual({ prog: 0, bajo: false, ok: false });
   });
@@ -212,7 +217,7 @@ test.describe('metas del año con varias mediciones: cálculo', () => {
 test.describe('metas del año con varias mediciones: las otras superficies', () => {
   test('Brújula del año y anillos del Consejero: el % de la meta es el promedio y dice cuántas están bajo el mínimo', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage, { tab: 'vida', metas: [ATLETA(), meta('a9', 'Aprobar 8', 'conocimiento', { links: [{ id: 'kk', type: 'law', modo: 'elegidas', subjects: [{ yearId: 'y1', subId: 's0' }, { yearId: 'y1', subId: 's1' }] }] })],
-      setup: () => { window._annTasaDe = (link) => link.type === 'habit' ? { c: 136, h: 160 } : { c: 62, h: 150 }; S.routineLog = { r1: Array.from({ length: 44 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i * 4)).toISOString().slice(0, 10) })) }; S.lawProgress = { years: [{ id: 'y1', label: 'A', subjects: [{ id: 's0', name: 'A', done: true, doneAt: '2026-03-01' }, { id: 's1', name: 'B', done: false }] }] }; } });
+      setup: () => { window._annTasaDe = (link) => link.type === 'habit' ? { c: 136, h: 160 } : { c: 62, h: 150 }; const dd = {}; for (let i = 0; i < 44; i++) dd[new Date(Date.UTC(2026, 0, 1 + i * 4)).toISOString().slice(0, 10)] = 'done'; S.habitTrackers.salud[1].days = dd; S.lawProgress = { years: [{ id: 'y1', label: 'A', subjects: [{ id: 's0', name: 'A', done: true, doneAt: '2026-03-01' }, { id: 's1', name: 'B', done: false }] }] }; } });
     const d = await cmPage.evaluate(() => { const x = annualCompassData(); return x.metas.map((m) => ({ id: m.id, ancho: m.ancho, valor: m.valor, valorB: m.valorB, estado: m.estado.txt, cls: m.estado.cls, marca: m.marca, atraso: m.atraso, delta: m.delta.txt })); });
     expect(d[0]).toMatchObject({ id: 'a1', ancho: 89, valor: '89%', valorB: '89% · 3 mediciones', estado: 'En curso · 2 bajo el mínimo', cls: 'at', marca: null, atraso: null, delta: '2 bajo el mín.' });
     expect(d[1].valor).toBe('1 / 2');       // una sola acumulada (materias elegidas): como siempre, con su marca de ritmo
@@ -230,26 +235,27 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
     const g = ATLETA();
     await sembrar(cmPage, { hoy: D(2027, 1, 5), metas: [g], tab: 'vida', setup: () => {
       window._annTasaDe = (l) => l.type === 'habit' ? { c: 290, h: 340 } : { c: 160, h: 340 };
-      S.routineLog = { r: Array.from({ length: 94 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10) })) };
+      const d = {}; for (let i = 0; i < 94; i++) d[new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10)] = 'done';
+      S.habitTrackers.salud[1].days = d;
     } });
     const a = await calc(cmPage, '2026', 'a1');
     expect(a.estado).toBe('no'); expect(a.pct).toBe(95); expect(a.tag).toBe('No conseguida · 95%');
     const card = cmPage.locator('#cierre-anual');
     await expect(card).toBeVisible();
     await expect(card.locator('.cie-stp').first().locator('.cie-ln em')).toHaveText('No conseguida · 95%');
-    await expect(card.locator('.cie-falla')).toHaveText('No llegó: Dormir 7 h o más · Sesiones de gym');
+    await expect(card.locator('.cie-falla')).toHaveText('No llegó: Dormir 7 h o más · 💪 Pesas');
     // la tarjeta de la meta del año cerrado también lo dice (período activo = T4 2026)
     await cmPage.evaluate(() => { S.quarterlyObjectives.periods[0].id = 't4-2026'; S.quarterlyObjectives.activePeriod = 't4-2026'; renderQuarterlyObjectives(); });
     await expect(bloque(cmPage)).toHaveCount(1);
     await expect(bloque(cmPage).locator('.ma-est')).toHaveText('No conseguida · 95%');
     await expect(bloque(cmPage).locator('.ma-sub2')).toContainText('año cerrado · sobre todos los días habilitados del año');
-    await expect(bloque(cmPage).locator('.ma-note')).toContainText('No llegaron 2 de 3: Dormir 7 h o más · Sesiones de gym');
+    await expect(bloque(cmPage).locator('.ma-note')).toContainText('No llegaron 2 de 3: Dormir 7 h o más · 💪 Pesas');
     // arrastrar y confirmar
     await card.locator('.cie-btn').click();
     const nuevas = await cmPage.evaluate(() => getAnnualGoals('2027').filter((x) => x.fromId).map((x) => ({ fromId: x.fromId, link: x.link, links: x.links.map((l) => ({ ...l })) })));
     expect(nuevas).toHaveLength(1);
     expect(nuevas[0].fromId).toBe('a1');
-    expect(nuevas[0].links.map((l) => l.type + ':' + (l.metric || l.habitId || ''))).toEqual(['habit:hg', 'sleep:hours_min', 'gym:semana']);
+    expect(nuevas[0].links.map((l) => l.type + ':' + (l.metric || l.habitId || ''))).toEqual(['habit:hg', 'sleep:hours_min', 'habit:semana']);
     expect(nuevas[0].links.map((l) => l.id).every((id) => id && !['m1', 'm2', 'm3'].includes(id))).toBe(true);
     expect(nuevas[0].link).toEqual({ type: 'habit', section: 'salud', habitId: 'hg', target: 80 });   // g.link = links[0] sin id
     expect(consoleErrors).toEqual([]);
@@ -265,15 +271,16 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
   });
 
   test('Mapa del año: cada casilla de una meta con varias mediciones muestra lo de ESE trimestre', async ({ cmPage }) => {
-    const g = meta('a1', 'Ser atleta', 'salud', { links: [{ id: 'm1', type: 'habit', section: 'salud', habitId: 'hg', target: 50 }, { id: 'm3', type: 'gym', metric: 'semana', target: 2 }] });
+    const g = meta('a1', 'Ser atleta', 'salud', { links: [{ id: 'm1', type: 'habit', section: 'salud', habitId: 'hg', target: 50 }, { id: 'm3', type: 'habit', section: 'salud', habitId: 'hp', metric: 'semana', target: 2 }] });
     await sembrar(cmPage, { hoy: D(2026, 8, 10), metas: [g], tab: 'vida', setup: () => {
       const days = {}; for (let i = 0; i < 90; i++) days[new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)] = 'done';   // T1 entero; T2 vacío
       S.habitTrackers.salud[0].days = days;
-      S.routineLog = { r: Array.from({ length: 26 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10) })) };   // 26 sesiones en T1 (2 por semana de 13)
+      const d = {}; for (let i = 0; i < 26; i++) d[new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10)] = 'done';   // 26 días de pesas en T1 (2 por semana)
+      S.habitTrackers.salud[1].days = d;
     } });
     const m = await cmPage.evaluate(() => { const x = annualMapData('2026').metas[0]; return { valor: x.valor, cols: x.cols.map((c) => c.items.map((i) => [i.k, i.t])) }; });
     expect(m.valor).toMatch(/%$/);
-    expect(m.cols[0]).toEqual([['y', '🏋 Gym 100%'], ['y', 'Gym 2 por sem.']]);
+    expect(m.cols[0]).toEqual([['y', '🏋 Gym 100%'], ['y', '💪 Pesas 2 por sem.']]);
     expect(m.cols[1][0][0]).toBe('n');              // T2 cerrado sin llegar al mínimo
     expect(m.cols[1][0][1]).toBe('🏋 Gym 0%');
     expect(m.cols[3]).toEqual([]);                  // T4 todavía no empezó: vacío
@@ -281,7 +288,7 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
 });
 
 test.describe('metas del año con varias mediciones: ventana de alta y edición', () => {
-  test('crear con dos mediciones (hábito de la lista + veces por semana), quitar una, guardar y reabrir; g.link = la primera sin id', async ({ cmPage, consoleErrors }) => {
+  test('crear con dos mediciones (dos hábitos de la lista: % de días y veces por semana), quitar una, guardar y reabrir; g.link = la primera sin id', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage, { metas: [] });
     await cmPage.click('#qobj-wrap-salud .ma-add');
     await expect(cmPage.locator('#modal-annual-goal')).toHaveClass(/open/);
@@ -293,9 +300,10 @@ test.describe('metas del año con varias mediciones: ventana de alta y edición'
     await cmPage.click('.ma-addmed');
     await expect(cmPage.locator('#modal-annual-goal .ma-med-ed')).toHaveCount(2);
     await expect(cmPage.locator('#agoal-link-wrap .ma-sub')).toContainText('Mediciones · 2');
-    await cmPage.selectOption('#agoal-m1-kind', 'gym');
-    await cmPage.selectOption('#agoal-m1-gym-modo', 'semana');
-    await cmPage.fill('#agoal-m1-cnt-target', '2');
+    await cmPage.selectOption('#agoal-m1-kind', 'habit');
+    await cmPage.selectOption('#agoal-m1-habit', 'hp');                  // el entrenamiento se elige de la lista de hábitos
+    await cmPage.selectOption('#agoal-m1-habit-modo', 'semana');
+    await cmPage.fill('#agoal-m1-habit-target', '2');
     // una tercera a medias (hábito sin elegir): no deja guardar y avisa; se quita y guarda
     await cmPage.click('.ma-addmed');
     await cmPage.selectOption('#agoal-m2-kind', 'habit');
@@ -310,7 +318,7 @@ test.describe('metas del año con varias mediciones: ventana de alta y edición'
     const g = await cmPage.evaluate(() => JSON.parse(JSON.stringify(getAnnualGoals('2026')[0])));
     expect(g.links).toHaveLength(2);
     expect(g.links[0]).toMatchObject({ type: 'habit', section: 'salud', habitId: 'hg', target: 80 });
-    expect(g.links[1]).toMatchObject({ type: 'gym', metric: 'semana', target: 2 });
+    expect(g.links[1]).toMatchObject({ type: 'habit', habitId: 'hp', metric: 'semana', target: 2 });
     expect(g.links.every((l) => /^m/.test(l.id))).toBe(true);
     expect(g.link).toEqual({ type: 'habit', section: 'salud', habitId: 'hg', target: 80 });
     await expect(bloque(cmPage).locator('.ma-med')).toHaveCount(2);
@@ -318,8 +326,9 @@ test.describe('metas del año con varias mediciones: ventana de alta y edición'
     await cmPage.click('#qobj-wrap-salud .ma-annual .ma-acts button >> nth=0');
     await expect(cmPage.locator('#modal-annual-goal .ma-med-ed')).toHaveCount(2);
     await expect(cmPage.locator('#agoal-link-kind')).toHaveValue('habit');
-    await expect(cmPage.locator('#agoal-m1-gym-modo')).toHaveValue('semana');
-    await expect(cmPage.locator('#agoal-m1-cnt-target')).toHaveValue('2');
+    await expect(cmPage.locator('#agoal-m1-habit-modo')).toHaveValue('semana');
+    await expect(cmPage.locator('#agoal-m1-habit')).toHaveValue('hp');
+    await expect(cmPage.locator('#agoal-m1-habit-target')).toHaveValue('2');
     await cmPage.click('#agoal-save-btn');
     const g2 = await cmPage.evaluate(() => JSON.parse(JSON.stringify(getAnnualGoals('2026')[0])));
     expect(g2.links.map((l) => l.id)).toEqual(g.links.map((l) => l.id));
@@ -332,7 +341,6 @@ test.describe('metas del año con varias mediciones: ventana de alta y edición'
     // la vieja: se abre con su medición cargada y, al guardar, queda como g.links[0] con el mismo contenido
     await cmPage.click('#qobj-wrap-conocimiento .ma-annual .ma-acts button >> nth=0');
     await expect(cmPage.locator('#agoal-link-kind')).toHaveValue('gym');
-    await expect(cmPage.locator('#agoal-link-gym-modo')).toHaveValue('total');
     await expect(cmPage.locator('#agoal-link-cnt-target')).toHaveValue('150');
     await cmPage.click('#agoal-save-btn');
     const g = await cmPage.evaluate(() => JSON.parse(JSON.stringify(getAnnualGoals('2026')[0])));
@@ -352,6 +360,23 @@ test.describe('metas del año con varias mediciones: ventana de alta y edición'
     const g2 = await cmPage.evaluate(() => JSON.parse(JSON.stringify(getAnnualGoals('2026')[1])));
     expect(g2.links[0]).toMatchObject({ type: 'law', modo: 'elegidas', subjects: [{ yearId: 'y1', subId: 'sb' }, { yearId: 'y1', subId: 'sc' }] });
     expect(g2.link.modo).toBe('elegidas');
+  });
+
+  test('una medición gym vieja de días/semana se abre como hábito sin elegir y no deja guardar hasta elegirlo', async ({ cmPage }) => {
+    const g = meta('v9', 'Entrenar', 'salud', { links: [{ id: 'old', type: 'gym', metric: 'semana', target: 3 }], link: { type: 'gym', metric: 'semana', target: 3 } });
+    await sembrar(cmPage, { metas: [g] });
+    await cmPage.click('#qobj-wrap-salud .ma-annual .ma-acts button >> nth=0');
+    await expect(cmPage.locator('#agoal-link-kind')).toHaveValue('habit');
+    await expect(cmPage.locator('#agoal-link-habit')).toHaveValue('');
+    await expect(cmPage.locator('#agoal-link-habit-modo')).toHaveValue('semana');
+    await expect(cmPage.locator('#agoal-link-habit-target')).toHaveValue('3');
+    await cmPage.click('#agoal-save-btn');
+    await expect(cmPage.locator('#modal-annual-goal')).toHaveClass(/open/);
+    await cmPage.selectOption('#agoal-link-habit', 'hp');
+    await cmPage.click('#agoal-save-btn');
+    await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
+    const l = await cmPage.evaluate(() => getAnnualGoals('2026')[0].links[0]);
+    expect(l).toMatchObject({ id: 'old', type: 'habit', habitId: 'hp', metric: 'semana', target: 3 });
   });
 
   test('la ventana a 390 no desborda; la ✕ de cerrar es la redonda de la app', async ({ cmPage }) => {

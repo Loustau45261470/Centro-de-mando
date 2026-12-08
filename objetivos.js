@@ -336,6 +336,18 @@ const QOBJ_KIND_ORDER = {
 const _qobjPer = idPrefix => idPrefix.indexOf('mgoal') === 0 ? 'mes' : idPrefix.indexOf('agoal') === 0 ? 'año' : 'trimestre';
 
 // Select de hábitos de una sección
+// Meta anual · mínimo de un hábito: «% de los días» (habilitados) o «veces por semana».
+function _agoalHabitMinHTML(p, link) {
+  const l = link && link.type === 'habit' ? link : null, sem = !!(l && l.metric === 'semana');
+  return `<select class="inp" id="${p}-habit-modo" style="width:100%;margin-top:8px" onchange="_agoalHabitModo('${p}')" aria-label="Cómo se mide el hábito">
+    <option value="dias" ${sem ? '' : 'selected'}>% de los días habilitados</option><option value="semana" ${sem ? 'selected' : ''}>Veces por semana</option></select>
+  <div class="qobj-link-row" style="margin-top:8px"><span>Mínimo</span><input class="inp" type="number" min="1" max="${sem ? 7 : 100}" step="${sem ? 0.5 : 1}" id="${p}-habit-target" placeholder="${sem ? 'veces' : '%'}" value="${(l && l.target) || ''}"><span id="${p}-habit-unidad">${sem ? 'veces por semana' : '% de los días (vacío: 100)'}</span></div>`;
+}
+function _agoalHabitModo(p) {
+  const sem = document.getElementById(p + '-habit-modo').value === 'semana', t = document.getElementById(p + '-habit-target');
+  t.max = sem ? 7 : 100; t.step = sem ? 0.5 : 1; t.placeholder = sem ? 'veces' : '%';
+  document.getElementById(p + '-habit-unidad').textContent = sem ? 'veces por semana' : '% de los días (vacío: 100)';
+}
 function _qobjHabitSelectHTML(idPrefix, section, link) {
   const sec = (link && link.type === 'habit' && link.section) || section;
   const habits = _getHabits(sec);
@@ -344,7 +356,7 @@ function _qobjHabitSelectHTML(idPrefix, section, link) {
     <option value="">Elegí un hábito</option>
     ${habits.map(h => `<option value="${h.id}" ${h.id===curId?'selected':''}>${h.emoji||'📌'} ${escHtml(h.name)}</option>`).join('')}
   </select>
-  <div class="qobj-link-row" style="margin-top:8px"><span>${idPrefix.indexOf('agoal') === 0 ? 'Mínimo' : 'Meta'}</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días ${idPrefix.indexOf('agoal') === 0 ? '(vacío: 100)' : '(opcional)'}</span></div>`;
+  ${idPrefix.indexOf('agoal') === 0 ? _agoalHabitMinHTML(idPrefix, link) : `<div class="qobj-link-row" style="margin-top:8px"><span>Meta</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días (opcional)</span></div>`}`;
 }
 
 // Sub-campos según la métrica financiera elegida (cuenta/categoría/monto meta o tope)
@@ -441,7 +453,6 @@ function qobjKindSubHTML(p, tab, kind, link) {
   if (kind === 'finance') return qobjFinanceMetricHTML(p, l);
   if (kind === 'sleep') return qobjSleepSubHTML(p, l);
   if (kind === 'law' && p.indexOf('agoal') === 0 && !(l && l.modo === 'aprobadas')) return _agoalLawListHTML(p, l);
-  if (kind === 'gym' && p.indexOf('agoal') === 0) return _agoalGymHTML(p, l);
   if (kind === 'law' && p.indexOf('agoal') === 0) return `<input class="inp" type="number" min="1" id="${p}-law-count" placeholder="Materias a aprobar en el año" value="${l && l.modo === 'aprobadas' && l.target != null ? l.target : ''}" style="width:100%">`;
   if (kind === 'law') {
     const years = S.lawProgress?.years || [];
@@ -460,16 +471,6 @@ function qobjKindSubHTML(p, tab, kind, link) {
   return '';
 }
 
-// Meta anual · gym: tres formas de medirlo (el modo 'total' es el de siempre: sesiones del año).
-const _AGOAL_GYM_PH = { dias: 'Mínimo: % de los días habilitados', semana: 'Mínimo: veces por semana', total: 'Sesiones de entrenamiento meta (del año)' };
-function _agoalGymHTML(p, l) {
-  const modo = l && l.metric === 'dias' ? 'dias' : l && l.metric === 'semana' ? 'semana' : 'total';
-  const opt = (v, t) => `<option value="${v}" ${modo === v ? 'selected' : ''}>${t}</option>`;
-  return `<select class="inp" id="${p}-gym-modo" style="width:100%;margin-bottom:8px" onchange="document.getElementById('${p}-cnt-target').placeholder=_AGOAL_GYM_PH[this.value]">
-    ${opt('dias', 'Días que entrenás (% de los días habilitados)')}${opt('semana', 'Sesiones por semana')}${opt('total', 'Sesiones en el año')}
-  </select>
-  <input class="inp" type="number" min="1" id="${p}-cnt-target" placeholder="${_AGOAL_GYM_PH[modo]}" value="${l && l.target != null ? l.target : ''}" style="width:100%">`;
-}
 // Meta anual · materias: se ELIGEN de la lista de la carrera (ids), casilla chica a la derecha.
 function _agoalLawListHTML(p, l) {
   const years = S.lawProgress?.years || [], sel = (yId, sId) => !!(l && (l.subjects || []).some(s => s.yearId === yId && s.subId === sId));
@@ -507,6 +508,10 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
   const el = id => document.getElementById(`${idPrefix}-${id}`);
   if (kind === 'habit') {
     const sel = el('habit');
+    if (idPrefix.indexOf('agoal') === 0 && el('habit-modo')?.value === 'semana') {   // meta anual: veces por semana (1 a 7, de a medio)
+      const v = Math.min(7, Math.round((+el('habit-target')?.value || 0) * 2) / 2);
+      return (sel && sel.value && v > 0) ? { type: 'habit', section: sel.dataset.section || tabName, habitId: sel.value, metric: 'semana', target: v } : null;
+    }
     const t = Math.min(100, Math.round(+el('habit-target')?.value || 0));
     return (sel && sel.value) ? { type: 'habit', section: sel.dataset.section || tabName, habitId: sel.value, ...(t >= 1 ? { target: t } : {}) } : null;
   }
@@ -534,9 +539,6 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
   if (kind === 'gym' || kind === 'estudio') {
     let target = +el('cnt-target')?.value || 0;
     if (target <= 0) return null;
-    const modo = kind === 'gym' ? el('gym-modo')?.value : '';   // solo en la meta anual: 'dias' (% de los días habilitados) | 'semana' (veces por semana) | 'total'
-    if (modo === 'dias') return { type: 'gym', metric: 'dias', target: Math.min(100, Math.round(target)) };
-    if (modo === 'semana') return { type: 'gym', metric: 'semana', target };
     return { type: kind, metric: { gym: 'sesiones', estudio: 'horas' }[kind], target };
   }
   if (kind === 'finance') {
@@ -1069,15 +1071,16 @@ function annualGoalProgress(year, g) {
 // para que un dispositivo con la versión vieja siga mostrando algo. Lectura compatible: sin links pero con link → [link] (_annLinks). Una meta con g.link y SIN g.links
 // (anterior a esto) se calcula y se dibuja como siempre hasta que se edita; al guardar pasa a g.links.
 // Clases de medición (cada una con su MÍNIMO):
-//   · tasa    — «% de los días»: hábito, sueño y gym {metric:'dias'}. link.target = mínimo en % (hábito sin mínimo: el del texto, o 100).
+//   · tasa    — «% de los días»: hábito y sueño. link.target = mínimo en % (hábito sin mínimo: el del texto, o 100). Cada entrenamiento (pesas, jiujitsu…) tiene su
+//               PROPIO hábito: los días de gym son los días con ese hábito marcado (nunca el plan de entreno ni las sesiones de rutinas).
 //               tasa = días cumplidos / días HABILITADOS que ya pasaron (descanso no cuenta; hoy solo cuenta si ya tiene registro; nunca contra los 365).
-//               Hábito: la regla de _habitLinkProgress. Sueño: igual, un día sin registro cuenta como no cumplido. Gym: habilitado = día con algo en el plan de entreno
-//               (sin plan cargado, todos) o con sesión; cumplido = hay sesión. Progreso = min(100, tasa / mínimo).
-//   · semana  — «N veces por semana» (gym {metric:'semana'}). ritmo = sesiones / semanas transcurridas del año. Progreso = min(100, ritmo / mínimo).
+//               Hábito: la regla de _habitLinkProgress. Sueño: igual, un día sin registro cuenta como no cumplido. Progreso = min(100, tasa / mínimo).
+//   · semana  — «N veces por semana» (hábito {metric:'semana', target:N}). ritmo = días marcados del hábito / semanas transcurridas del año. Progreso = min(100, ritmo / mínimo).
 //               Criterio de semanas parciales: semanas = días transcurridos (1/1 a hoy, hoy incluido; año cerrado: todos) ÷ 7, con piso de 1 semana (al principio del
-//               año una sola sesión no dispara el ritmo). Es continuo: la semana en curso cuenta en proporción a los días que ya pasaron.
-//   · acum    — acumuladas (sesiones, horas, plata, materias aprobadas o ELEGIDAS): logrado / objetivo, tope 100, con la marca de ritmo anual.
+//               año un solo día marcado no dispara el ritmo). Es continuo: la semana en curso cuenta en proporción a los días que ya pasaron.
+//   · acum    — acumuladas (sesiones del año {type:'gym', metric:'sesiones'} de siempre, horas, plata, materias aprobadas o ELEGIDAS): logrado / objetivo, tope 100, con la marca de ritmo anual.
 //   · tope    — gasto/presupuesto: 100 si no se pasó del tope, 0 si se pasó.
+// Compat: {type:'gym', metric:'dias'|'semana'} (medía con el plan/sesiones) ya no se calcula: aparece como «Elegí el hábito» y al editar se abre como hábito sin elegir.
 // % de la meta = promedio de los progresos. «Cumplida» solo si TODAS llegan a 100 (y, mientras el año corre, solo si no hay tasas: una tasa por encima del mínimo en
 // julio no es una meta cumplida; queda «En curso · todas en el mínimo»). «Bajo el mínimo»: tasa/semana por debajo; acumulada atrasada respecto de su marca; tope pasado.
 const _annMs = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
@@ -1095,7 +1098,8 @@ function _annDiasDe(rg) {   // fechas 'YYYY-MM-DD' de desde..fin (UTC: inmune a 
   return out;
 }
 function _annClase(link) {
-  if (link.type === 'habit' || link.type === 'sleep') return 'tasa';
+  if (link.type === 'habit') return link.metric === 'semana' ? 'semana' : 'tasa';
+  if (link.type === 'sleep') return 'tasa';
   if (link.type === 'gym' && link.metric === 'dias') return 'tasa';
   if (link.type === 'gym' && link.metric === 'semana') return 'semana';
   return 'acum';
@@ -1104,24 +1108,10 @@ function _annMinTasa(link, text) {
   const t = Math.round(+link.target || 0);
   return t >= 1 ? Math.min(100, t) : (link.type === 'habit' ? _qobjMetaDeTexto(text) : 0) || 100;
 }
-function _annGymHabilita(fecha) {   // ¿el día cuenta para «% de los días de gym»? Con plan cargado, solo los días con algo planeado (descanso no cuenta)
-  const P = window.PlanEntreno, plan = S.planEntreno;
-  if (!P || !plan || typeof P.itemsDelDia !== 'function') return true;
-  const fijo = plan.fijo || {}, sem = plan.semanas || {};
-  const hayPlan = Object.keys(fijo).some(k => fijo[k] && Object.keys(fijo[k]).length) || Object.keys(sem).length > 0;
-  return hayPlan ? P.itemsDelDia(plan, fecha).length > 0 : true;
-}
-function _annSesiones(rg) { const out = []; Object.values(S.routineLog || {}).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(e => { if (e && e.date >= rg.desde && e.date <= rg.fin) out.push(e.date); })); return out; }
 // → { c: días cumplidos, h: días habilitados que ya pasaron } o null si lo medido no existe
 function _annTasaDe(link, pid, text) {
   const hoy = getActiveDate();
   if (link.type === 'habit') { const p = _habitLinkProgress({ ...link, periodId: pid }, text); return p ? { c: p.done, h: p.total } : null; }
-  if (link.type === 'gym') {
-    const rg = _qobjRange(pid), ses = new Set(_annSesiones(rg));
-    let c = 0, h = 0;
-    _annDiasDe(rg).forEach(f => { const hizo = ses.has(f); if (f === hoy && !hizo) return; if (hizo || _annGymHabilita(f)) { h++; if (hizo) c++; } });
-    return { c, h };
-  }
   const C = window.CMSueno;
   if (!C || link.type !== 'sleep') return null;
   const rg = _qobjRange(pid), rango = { desde: rg.desde, hasta: rg.fin }, log = S.sleepLog || {}, ns = C.noches(log, rango);
@@ -1137,15 +1127,15 @@ function _annTasaDe(link, pid, text) {
 function _annMedNombre(link, min, p) {
   const veces = n => `${_annNum(n)} ${n === 1 ? 'vez' : 'veces'} por semana`;
   if (link.type === 'habit') {
-    const hb = (S.habitTrackers?.[link.section] || []).find(h => h.id === link.habitId);
-    return `${hb ? (hb.emoji || '📌') + ' ' + hb.name : 'Hábito'} · ${min}% de los días`;
+    const hb = (S.habitTrackers?.[link.section] || []).find(h => h.id === link.habitId), nom = hb ? (hb.emoji || '📌') + ' ' + hb.name : 'Hábito';
+    return link.metric === 'semana' ? `${nom} · ${veces(min)}` : `${nom} · ${min}% de los días`;
   }
   if (link.type === 'sleep') {
     const que = link.metric === 'wake_in' ? `Levantarte ${link.desde}–${link.hasta}` : link.metric === 'bed_before' ? `Acostarte antes de las ${link.hora}` : `Dormir ${link.horas} h o más`;
     return `${que} · ${min}% de los días`;
   }
   if (link.type === 'gym' && link.metric === 'dias') return `Gym · ${min}% de los días habilitados`;
-  if (link.type === 'gym' && link.metric === 'semana') return `Sesiones de gym · ${veces(min)}`;
+  if (link.type === 'gym' && link.metric === 'semana') return `Gym · ${veces(min)}`;
   if (link.type === 'law' && link.modo === 'elegidas') return `⚖ Materias elegidas de la carrera`;
   return p ? p.label : '';
 }
@@ -1156,7 +1146,7 @@ const _annNombreCorto = m => String(m.nombre || '').split(' · ')[0];
 function _annMedicion(year, link, text) {
   const pid = 'y-' + year, an = _annAnio(year), clase = _annClase(link), hoy = getActiveDate();
   const m = { link, id: link.id || '', clase, p: null, rt: null, conteo: '', der: '', linea: '', seguidos: '', izq: '', izqCls: '', barra: { w: 0, marca: null, atraso: null, rt: null } };
-  const sinDatos = () => Object.assign(m, { nombre: _annMedNombre(link, _annMinTasa(link, text)), min: 0, prog: 0, ok: false, bajo: false, sinDatos: true, rotulo: '0%', linea: 'No encuentro lo que mide (¿lo borraste?)' });
+  const sinDatos = () => Object.assign(m, { nombre: _annMedNombre(link, _annMinTasa(link, text)), min: 0, prog: 0, ok: false, bajo: false, sinDatos: true, rotulo: '0%', linea: link.type === 'gym' ? 'Elegí el hábito: editá la meta' : 'No encuentro lo que mide (¿lo borraste?)' });
   if (clase === 'tasa') {
     const min = _annMinTasa(link, text), tc = _annTasaDe(link, pid, text);
     if (!tc) return sinDatos();
@@ -1176,7 +1166,10 @@ function _annMedicion(year, link, text) {
     return m;
   }
   if (clase === 'semana') {
-    const min = +link.target || 0, rg = _qobjRange(pid), dias = _annDiasDe(rg).length, sem = Math.max(1, dias / 7), n = _annSesiones(rg).length, ritmo = dias ? n / sem : 0;
+    if (link.type !== 'habit') return sinDatos();   // gym «por semana» viejo (plan/sesiones): hay que elegir el hábito
+    const hp = _habitLinkProgress({ ...link, periodId: pid }, text);
+    if (!hp) return sinDatos();
+    const min = +link.target || 0, rg = _qobjRange(pid), dias = _annDiasDe(rg).length, sem = Math.max(1, dias / 7), n = hp.done, ritmo = dias ? n / sem : 0;
     const ok = dias > 0 && min > 0 && ritmo >= min - 1e-9;
     Object.assign(m, { nombre: _annMedNombre(link, min), min, ritmo, prog: dias && min > 0 ? Math.min(100, ritmo / min * 100) : 0, ok, bajo: dias > 0 && !ok });
     m.rotulo = Math.round(m.prog) + '%';
@@ -1184,7 +1177,7 @@ function _annMedicion(year, link, text) {
     m.izq = !dias ? 'Todavía sin días para medir' : ok ? (an.cerrado ? 'Llegó al mínimo' : 'Por encima del mínimo') : (an.cerrado ? 'No llegó al mínimo' : 'Por debajo del mínimo');
     m.izqCls = !dias ? '' : ok ? 'ok' : 'at';
     m.der = `barra 0–${_annNum(min * 1.5)} por sem.`;
-    m.linea = dias ? `${_annNum(ritmo)} por semana (${n} en ${_annNum(sem)} sem.) · mínimo ${_annNum(min)}` : '';
+    m.linea = dias ? `${_annNum(ritmo)} por semana (${_annNum(n)} en ${_annNum(sem)} sem.) · mínimo ${_annNum(min)}` : '';
     return m;
   }
   const p = qobjLinkProgress(pid, link, text);
@@ -1509,8 +1502,9 @@ function _annMapaMed(md, text, pid, tq) {
     return { k: ok ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `${corto} ${Math.round(v)}%` };
   }
   if (md.clase === 'semana') {
-    const rg = _qobjRange(pid), dias = _annDiasDe(rg).length, r = dias ? _annSesiones(rg).length / Math.max(1, dias / 7) : 0;
-    return dias ? { k: r >= md.min - 1e-9 ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `Gym ${_annNum(r)} por sem.` } : null;
+    const hp = l.type === 'habit' ? _habitLinkProgress({ ...l, periodId: pid }, text) : null;
+    const dias = _annDiasDe(_qobjRange(pid)).length, r = hp && dias ? hp.done / Math.max(1, dias / 7) : 0;
+    return hp && dias ? { k: r >= md.min - 1e-9 ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `${corto} ${_annNum(r)} por sem.` } : null;
   }
   const s = _annMapaSumado(l, text, pid);
   return s ? { k: 'y', t: s } : null;
@@ -1839,7 +1833,9 @@ function _openAnnualGoalModal(year, area, g) {
   document.getElementById('agoal-why').value = g ? (g.why || '') : '';
   const sel = document.getElementById('agoal-area');
   sel.innerHTML = Object.keys(QANN_AREA).map(k => `<option value="${k}" ${k === area ? 'selected' : ''}>${QANN_AREA[k]}</option>`).join('');
-  _agoalMeds = g ? _annLinks(g).map(l => ({ id: l.id || _annNewId('m'), kind: l.type, link: l })) : [{ id: _annNewId('m'), kind: '', link: null }];
+  // gym «% de los días» / «por semana» (medía con el plan y las sesiones): ahora se mide con el hábito de ese entrenamiento → se abre como hábito sin elegir.
+  const aHabito = l => l.type === 'gym' && (l.metric === 'dias' || l.metric === 'semana') ? { type: 'habit', section: area, habitId: '', target: l.target, ...(l.metric === 'semana' ? { metric: 'semana' } : {}) } : l;
+  _agoalMeds = g ? _annLinks(g).map(l => { const x = aHabito(l); return { id: l.id || _annNewId('m'), kind: x.type, link: x }; }) : [{ id: _annNewId('m'), kind: '', link: null }];
   _agoalRenderMeds();
   document.getElementById('agoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
   _agoalRenderHitos();
