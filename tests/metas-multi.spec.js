@@ -222,6 +222,7 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
     expect(d[0]).toMatchObject({ id: 'a1', ancho: 89, valor: '89%', valorB: '89% · 3 mediciones', estado: 'En curso · 2 bajo el mínimo', cls: 'at', marca: null, atraso: null, delta: '2 bajo el mín.' });
     expect(d[1].valor).toBe('1 / 2');       // una sola acumulada (materias elegidas): como siempre, con su marca de ritmo
     expect(d[1].marca).not.toBeNull();
+    await cmPage.evaluate(() => { document.getElementById('brujula-anual').innerHTML = annualCompassHTML('barras'); });   // sin filtro: las metas de este test son de Salud/Conocimiento y la Brújula de Vida solo muestra Vida + generales
     const fila = cmPage.locator('#brujula-anual .brj-mt').first();
     await expect(fila.locator('.brj-mtt span')).toHaveText('89%');
     await expect(fila.locator('.brj-st span').first()).toHaveText('En curso · 2 bajo el mínimo');

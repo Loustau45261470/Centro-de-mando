@@ -1,5 +1,6 @@
 // Brújula del año (M1 de la maqueta de metas anuales): card A en Vida (arriba de todo) y versión B (anillos) en el Consejero.
-// Una sola lectura de datos (annualCompassData) para las dos. Datos de ejemplo = los de la maqueta. Reloj fijo: martes 8 de diciembre de 2026 = día 342 de 365.
+// Una sola lectura de datos (annualCompassData) para las dos. Estos tests dibujan la card con TODAS las metas (annualCompassHTML sin filtro) para cubrir cada tipo de medición;
+// el filtro por sección (Vida + generales) está en metas-seccion.spec.js. Datos de ejemplo = los de la maqueta. Reloj fijo: martes 8 de diciembre de 2026 = día 342 de 365.
 'use strict';
 const { test, expect } = require('./support/fixtures');
 
@@ -15,6 +16,8 @@ const METAS = () => [
   meta('g3', 'Superávit del año', 'finanzas', { link: { type: 'finance', metric: 'superavit', target: 5000000 } }),
   meta('g4', 'Levantarme 7:00 el 80% de los días', 'vida', { link: { type: 'sleep', metric: 'wake_in', desde: '06:30', hasta: '07:00', target: 80 } }),
 ];
+
+const brujulaTodas = (page) => page.evaluate(() => { document.getElementById("brujula-anual").innerHTML = annualCompassHTML("barras"); });
 
 async function sembrar(page, { metas = METAS(), sesiones = 171, datos = true } = {}) {
   await page.clock.setFixedTime(AHORA);
@@ -34,6 +37,7 @@ async function sembrar(page, { metas = METAS(), sesiones = 171, datos = true } =
   }, { metas, sesiones, datos });
   await page.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
   await page.evaluate(() => renderQuarterlyObjectives());
+  await brujulaTodas(page);
 }
 
 const card = (page) => page.locator('#brujula-anual');
@@ -102,9 +106,9 @@ test.describe('brújula del año', () => {
   test('el «faltan N» sale del ritmo del año: 100 sesiones faltan 87, 186 falta 1 (singular), 187 va al día', async ({ cmPage }) => {
     await sembrar(cmPage, { sesiones: 100 });
     await expect(filas(cmPage).nth(0).locator('.brj-st .at')).toHaveText('Atrás · faltan 87 sesiones para ponerte al día');   // 200 × 342/365 = 187,4
-    await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 186 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) })) }; renderBrujulaAnual(); });
+    await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 186 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) })) }; document.getElementById("brujula-anual").innerHTML = annualCompassHTML("barras"); });
     await expect(filas(cmPage).nth(0).locator('.brj-st .at')).toHaveText('Atrás · faltan 1 sesión para ponerte al día');
-    await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 187 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) })) }; renderBrujulaAnual(); });
+    await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 187 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) })) }; document.getElementById("brujula-anual").innerHTML = annualCompassHTML("barras"); });
     await expect(filas(cmPage).nth(0).locator('.brj-st .ok')).toHaveText('Vas al día');
     await expect(filas(cmPage).nth(0).locator('.brj-bar > em')).toHaveCount(0);
   });

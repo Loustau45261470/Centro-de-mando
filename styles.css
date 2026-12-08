@@ -2293,6 +2293,7 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 .ma-annual { --a: var(--c2); border:1px solid color-mix(in srgb,var(--c2) 45%,transparent); border-radius:10px; padding:10px 11px; background:linear-gradient(180deg,color-mix(in srgb,var(--c2) 12%,transparent),transparent); }
 .ma-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .ma-lbl { font:600 9.5px/1.3 var(--ma-mono); letter-spacing:.14em; text-transform:uppercase; color:var(--c2); }
+.ma-gen { margin-right:auto; margin-left:8px; font:600 9px/1 var(--ma-mono); letter-spacing:.1em; text-transform:uppercase; color:var(--hud); border:1px solid var(--hud-dim); border-radius:999px; padding:2px 7px; }
 .ma-acts { display:flex; gap:2px; margin:-4px -4px -4px 0; }
 .ma-mtt { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-top:4px; }
 .ma-mtt b { font-size:13.5px; font-weight:650; min-width:0; overflow-wrap:anywhere; }

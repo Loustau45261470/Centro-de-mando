@@ -1031,7 +1031,13 @@ function borrarPeriodo(id) {
 //   · La medición reutiliza qobjLinkProgress sobre el período anual 'y-YYYY' (12 meses). Lectura para otras secciones:
 //     getAnnualGoals(year) y annualGoalProgress(year, goal).
 const QANN_MAX = 5;
-const QANN_AREA = { vida: 'Vida', finanzas: 'Economía', conocimiento: 'Conocimiento', salud: 'Salud', ia: 'IA' };
+const QANN_AREA = { vida: 'Vida', finanzas: 'Economía', conocimiento: 'Conocimiento', salud: 'Salud', ia: 'IA', general: 'General (todas las secciones)' };
+//   · area 'general' = meta sin sección: se ve en la card de Objetivos de TODAS las secciones, en la Brújula de Vida y en los «¿Aporta a?». Una meta de otra área se ve solo en la suya.
+//     Los resúmenes del año (Consejero, Mapa, Cierre) siguen mostrando todas. Para medirla se usan los hábitos de Vida (_agoalPickArea).
+const _annEsGeneral = g => !!g && g.area === 'general';
+const _annDeSeccion = (g, tabName) => !!g && (g.area === tabName || g.area === 'general');
+const _annAreaCorta = a => a === 'general' ? 'General' : (QANN_AREA[a] || a);
+const _annGenTag = g => _annEsGeneral(g) ? '<span class="ma-gen">General</span>' : '';
 
 function _annNewId(pre) { return pre + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function _annYearOfPeriod(periodId) { const m = /^t[1-4]-(\d{4})$/.exec(String(periodId)); return m ? m[1] : String(new Date().getFullYear()); }
@@ -1263,7 +1269,7 @@ function _annBlockMultiHTML(year, g, a) {
   const leyenda = con ? `<div class="ma-lg"><span><i style="background:#fff"></i>mínimo de la medición</span><span><i style="background:var(--ok)"></i>por encima</span><span><i style="background:var(--danger)"></i>por debajo</span></div>` : '';
   const yr = year !== String(new Date().getFullYear()) ? ` · ${year}` : '';
   return `<div class="ma-annual ma-multi" data-annual-id="${g.id}">
-    <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>
+    <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>${_annGenTag(g)}
       <span class="ma-acts"><button class="qobj-act-btn" onclick="openEditAnnualGoal('${g.id}')" title="Editar" aria-label="Editar meta del año">✎</button><button class="qobj-act-btn" onclick="deleteAnnualGoal('${g.id}')" title="Eliminar" aria-label="Eliminar meta del año">✕</button></span></div>
     <div class="ma-mtt"><b ${g.why ? `title="${escHtml(g.why)}"` : ''}>${escHtml(g.text)}</b></div>
     <div class="ma-sub2">${escHtml(sub.join(' · '))}</div>
@@ -1315,7 +1321,7 @@ function _annBlockHTML(year, g) {
   const hitos = _annHitosHTML(g);
   const yr = year !== String(new Date().getFullYear()) ? ` · ${year}` : '';
   return `<div class="ma-annual" data-annual-id="${g.id}">
-    <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>
+    <div class="ma-head"><span class="ma-lbl">Meta del año${yr}</span>${_annGenTag(g)}
       <span class="ma-acts"><button class="qobj-act-btn" onclick="openEditAnnualGoal('${g.id}')" title="Editar" aria-label="Editar meta del año">✎</button><button class="qobj-act-btn" onclick="deleteAnnualGoal('${g.id}')" title="Eliminar" aria-label="Eliminar meta del año">✕</button></span></div>
     <div class="ma-mtt"><b ${g.why ? `title="${escHtml(g.why)}"` : ''}>${escHtml(g.text)}</b><span>${val}</span>${aMano ? `<input type="checkbox" ${g.done ? 'checked' : ''} onchange="toggleAnnualGoal('${g.id}')" aria-label="Marcar meta del año">` : ''}</div>
     ${p || a.hitos.total ? bar : ''}
@@ -1365,7 +1371,7 @@ function _annItem(periodId, o, modo, g) {
 // Bloque «Meta del año» de una sección + sus trimestrales colgados. → { html, hung:Set(ids colgados), add:botón }
 function _annSectionHTML(tabName, period, objs) {
   const year = _annYearOfPeriod(period.id);
-  const todas = getAnnualGoals(year), metas = todas.filter(g => g && g.area === tabName);
+  const todas = getAnnualGoals(year), metas = todas.filter(g => _annDeSeccion(g, tabName));
   const lleno = todas.length >= QANN_MAX;
   const add = `<div class="ma-add-row"><button class="btn btn-ghost btn-sm ma-add" ${lleno ? 'disabled' : ''} onclick="openAddAnnualGoal('${tabName}')">＋ Meta del año</button>${lleno ? `<span class="ma-tope">Ya tenés ${QANN_MAX} metas para ${year}: es el máximo.</span>` : ''}</div>`;
   const hung = new Set();
@@ -1390,14 +1396,15 @@ function _annRefrescarAvisos() {
 // Una sola lectura de datos (annualCompassData) y dos presentaciones: annualCompassHTML('barras'|'anillos'). Medidas y colores de
 // .foreman/maqueta-metas-anuales.html #m1. Orden de las filas = orden de carga de las metas (no salta de lugar al cambiar el avance).
 // El año es el de HOY (no el del trimestre elegido en la card de Objetivos). Sin metas del año: estado vacío con botón; sin datos inventados.
-const QANN_COLOR = { vida: 'var(--c-vida)', finanzas: 'var(--c-finanzas)', salud: 'var(--c-salud)', conocimiento: 'var(--c-conocimiento)', ia: 'var(--c-ia)' };
+const QANN_COLOR = { general: 'var(--hud)', vida: 'var(--c-vida)', finanzas: 'var(--c-finanzas)', salud: 'var(--c-salud)', conocimiento: 'var(--c-conocimiento)', ia: 'var(--c-ia)' };
 const _BRJ_MESES = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 const _bp = n => Math.round(n * 100) / 100;
 function _annDiasHasta(iso, hoy) { const ms = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return Math.round((ms(iso) - ms(hoy)) / 864e5); }
 
-function annualCompassData() {
+// seccion (opcional): solo las metas de esa sección + las generales (Brújula de Vida). Sin parámetro: todas (Consejero).
+function annualCompassData(seccion) {
   const hoy = getActiveDate(), year = hoy.slice(0, 4), dias = _qobjDiasPeriodo('y-' + year);
-  const metas = getAnnualGoals(year).filter(g => g && g.text).map(g => {
+  const metas = getAnnualGoals(year).filter(g => g && g.text && (!seccion || _annDeSeccion(g, seccion))).map(g => {
     const a = annualGoalProgress(year, g), p = a.p, rt = a.rt, ritmo = p && p.ritmo, money = !!(ritmo && ritmo.money);
     const pctKind = !!(p && p.kind === 'pct'), metaPct = pctKind && p.meta > 0 ? p.meta : 0;
     let estado = { cls: '', txt: '' }, delta = { cls: '', txt: '' };
@@ -1442,8 +1449,8 @@ function annualCompassData() {
 }
 
 function _brjHitoTxt(h) { return `${escHtml(h.text)} · ${h.fecha}`; }
-function annualCompassHTML(modo) {
-  const d = annualCompassData(), diaTxt = d.dias ? `día ${d.dias.pasados} ${modo === 'anillos' ? '/' : 'de'} ${d.dias.total}` : '';
+function annualCompassHTML(modo, seccion) {
+  const d = annualCompassData(seccion), diaTxt = d.dias ? `día ${d.dias.pasados} ${modo === 'anillos' ? '/' : 'de'} ${d.dias.total}` : '';
   if (!d.metas.length) {
     if (modo === 'anillos') return '';
     return `<div class="brj-ttl">◎ Brújula ${d.year} <em>sin metas</em></div><div class="brj-vacio"><span>Todavía no cargaste metas para ${d.year}.</span><button class="btn btn-ghost btn-sm" onclick="openAddAnnualGoal('vida','${d.year}')">＋ Meta del año</button></div>`;
@@ -1466,10 +1473,10 @@ function annualCompassHTML(modo) {
 }
 function renderBrujulaAnual() {
   const el = document.getElementById('brujula-anual'); if (!el) return;
-  try { el.innerHTML = annualCompassHTML('barras'); } catch (e) { console.error('brújula del año', e); el.innerHTML = ''; }
+  try { el.innerHTML = annualCompassHTML('barras', 'vida'); } catch (e) { console.error('brújula del año', e); el.innerHTML = ''; }
 }
 function brujulaIrA(area) {
-  if (area === 'vida') { const w = document.getElementById('qobj-wrap-vida'); if (w) w.scrollIntoView({ block: 'start' }); return; }
+  if (area === 'vida' || area === 'general') { const w = document.getElementById('qobj-wrap-vida'); if (w) w.scrollIntoView({ block: 'start' }); return; }
   const btn = document.querySelector(`.nav-btn[data-tab="${area}"]`); if (btn) switchTab(area, btn);
 }
 // ════════════════════════════════════════════════════════
@@ -1817,6 +1824,7 @@ function toggleAnnualMilestone(id, mid) {
 
 // ── Crear / editar / borrar ──────────────────────────────────────
 let _agoalEditId = null, _agoalYear = null, _agoalArea = null, _agoalHitos = [];
+const _agoalPickArea = () => _agoalArea === 'general' ? 'vida' : _agoalArea;   // una meta general se mide con los hábitos de Vida
 
 function openAddAnnualGoal(tabName, yearArg) {
   const year = yearArg || _annActiveYear();
@@ -1834,7 +1842,7 @@ function _openAnnualGoalModal(year, area, g) {
   const sel = document.getElementById('agoal-area');
   sel.innerHTML = Object.keys(QANN_AREA).map(k => `<option value="${k}" ${k === area ? 'selected' : ''}>${QANN_AREA[k]}</option>`).join('');
   // gym «% de los días» / «por semana» (medía con el plan y las sesiones): ahora se mide con el hábito de ese entrenamiento → se abre como hábito sin elegir.
-  const aHabito = l => l.type === 'gym' && (l.metric === 'dias' || l.metric === 'semana') ? { type: 'habit', section: area, habitId: '', target: l.target, ...(l.metric === 'semana' ? { metric: 'semana' } : {}) } : l;
+  const aHabito = l => l.type === 'gym' && (l.metric === 'dias' || l.metric === 'semana') ? { type: 'habit', section: area === 'general' ? 'vida' : area, habitId: '', target: l.target, ...(l.metric === 'semana' ? { metric: 'semana' } : {}) } : l;
   _agoalMeds = g ? _annLinks(g).map(l => { const x = aHabito(l); return { id: l.id || _annNewId('m'), kind: x.type, link: x }; }) : [{ id: _annNewId('m'), kind: '', link: null }];
   _agoalRenderMeds();
   document.getElementById('agoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
@@ -1846,18 +1854,18 @@ let _agoalMeds = [];
 const AGOAL_MAX_MEDS = 6;
 const _agoalPref = i => i === 0 ? 'agoal-link' : 'agoal-m' + i;
 function _agoalSnapshot() {
-  _agoalMeds = _agoalMeds.map((m, i) => { const k = document.getElementById(_agoalPref(i) + '-kind'); if (!k) return m; return { id: m.id, kind: k.value, link: k.value ? qobjReadLinkFromPicker(_agoalPref(i), _agoalArea) : null }; });
+  _agoalMeds = _agoalMeds.map((m, i) => { const k = document.getElementById(_agoalPref(i) + '-kind'); if (!k) return m; return { id: m.id, kind: k.value, link: k.value ? qobjReadLinkFromPicker(_agoalPref(i), _agoalPickArea()) : null }; });
 }
 function _agoalMedHTML(i, m) {
-  const p = _agoalPref(i), order = QOBJ_KIND_ORDER[_agoalArea] || QOBJ_KIND_ORDER.vida, cur = QOBJ_KIND_LABEL[m.kind] ? m.kind : '';
+  const p = _agoalPref(i), order = QOBJ_KIND_ORDER[_agoalPickArea()] || QOBJ_KIND_ORDER.vida, cur = QOBJ_KIND_LABEL[m.kind] ? m.kind : '';
   return `<div class="ma-med-ed" data-i="${i}">
     <div class="ma-med-h"><h4>Medición ${i + 1}</h4><button type="button" class="ma-rm" onclick="_agoalMedDel(${i})" aria-label="Quitar la medición ${i + 1}">Quitar ✕</button></div>
     <div class="qobj-link-picker">
-      <select class="inp" id="${p}-kind" data-tab="${_agoalArea}" style="width:100%;margin-bottom:8px" onchange="_qobjLinkKindChange('${p}')" aria-label="Tipo de la medición ${i + 1}">
+      <select class="inp" id="${p}-kind" data-tab="${_agoalPickArea()}" style="width:100%;margin-bottom:8px" onchange="_qobjLinkKindChange('${p}')" aria-label="Tipo de la medición ${i + 1}">
         <option value="">Sin medición (a mano)</option>
         ${order.map(k => `<option value="${k}" ${cur === k ? 'selected' : ''}>${QOBJ_KIND_LABEL[k]}</option>`).join('')}
       </select>
-      <div id="${p}-kind-sub">${qobjKindSubHTML(p, _agoalArea, cur, m.link)}</div>
+      <div id="${p}-kind-sub">${qobjKindSubHTML(p, _agoalPickArea(), cur, m.link)}</div>
     </div></div>`;
 }
 function _agoalRenderMeds() {
@@ -1945,7 +1953,7 @@ const _qobjAnnualSel = {};   // prefijo del modal → id de meta anual | null
 const _qobjAnnualCtx = {};   // prefijo → { year, q }
 function qobjAportaHTML(prefix, tabName, periodId, curId) {
   const year = _annYearOfPeriod(periodId);
-  const goals = getAnnualGoals(year);
+  const goals = getAnnualGoals(year).filter(g => _annDeSeccion(g, tabName) || g.id === curId);   // las de esta sección + generales (y la ya elegida, si es de otra)
   const qm = /^t([1-4])-/.exec(String(periodId));
   _qobjAnnualCtx[prefix] = { year, q: qm ? +qm[1] : 0, tab: tabName };
   _qobjAnnualSel[prefix] = goals.some(g => g.id === curId) ? curId : null;
@@ -1956,7 +1964,7 @@ function qobjAportaHTML(prefix, tabName, periodId, curId) {
   const orden = goals.slice().sort((a, b) => (b.area === tabName) - (a.area === tabName));
   const chips = orden.map(g => {
     const a = annualGoalProgress(year, g);
-    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${QANN_AREA[g.area] || g.area}${_annConteo(a) ? ' · ' + _annCorto(a) : a.multi ? ' · ' + a.pct + '%' : ''}</small></button>`;
+    return `<button type="button" class="ma-chip${g.id === sel ? ' sel' : ''}" data-id="${g.id}" style="--a:var(--c-${g.area},var(--hud))" onclick="_qobjPickAnnual('${prefix}','${g.id}')"><b>${escHtml(g.text)}</b><small>${_annAreaCorta(g.area)}${_annConteo(a) ? ' · ' + _annCorto(a) : a.multi ? ' · ' + a.pct + '%' : ''}</small></button>`;
   }).join('');
   return `<div class="ma-sub">¿Aporta a una meta del año?</div>
     <div class="ma-chips" id="${prefix}-annual">${chips}<button type="button" class="ma-chip dash${sel ? '' : ' sel'}" data-id="" onclick="_qobjPickAnnual('${prefix}','')"><b>Ninguna</b><small>queda suelto</small></button></div>`;
