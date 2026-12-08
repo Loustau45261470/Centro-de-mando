@@ -1084,11 +1084,6 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 .txn-verdict-btn.on { opacity:1;filter:none;background:rgba(255,255,255,.07);border-color:var(--border); }
 .txn-verdict-btn:focus-visible { opacity:1;outline:2px solid var(--accent);outline-offset:1px; }
 
-.month-balance-row { display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05); }
-.month-balance-row:last-child { border-bottom:none; }
-.month-balance-label { font-size:var(--fs-14);color:var(--ts);font-weight:600; }
-.month-balance-val { font-family:var(--mono);font-size:var(--fs-14);font-weight:800; }
-.month-balance-sub { font-size:var(--fs-12-5);color:var(--tt);font-family:var(--mono);margin-top:2px; }
 
 .chart-wrap { position: relative; height: 160px; margin-top: 8px; }
 .chart-wrap-tall { position: relative; height: 200px; margin-top: 8px; }
@@ -2678,10 +2673,6 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 
 /* ── Monthly history rows ── */
 #tab-finanzas #monthBalanceList { padding: 0 !important; margin: 0 !important; border-top: none !important; }
-#tab-finanzas .month-balance-row { padding: 8px 14px; border-bottom: 1px solid var(--fin-border-s); }
-#tab-finanzas .month-balance-label { font-size: var(--fs-12-5); color: var(--fin-t2); font-weight: 400; }
-#tab-finanzas .month-balance-val { font-size: var(--fs-12-5); font-family: var(--mono); font-weight: 600; letter-spacing: -0.02em; }
-#tab-finanzas .month-balance-sub { font-size: var(--fs-12-5); color: var(--fin-t3); font-family: var(--mono); }
 
 /* ══ RECURRING OBLIGATIONS ═══════════════════════════════════ */
 #tab-finanzas .sub-row {
@@ -4951,7 +4942,7 @@ body:has(#login-screen) #hud-frame { opacity: 0; }
 input, select, textarea,
 .check-box, .goal-item, .planner-goal-chip,
 .account-row, .activity-row, .order-row, .sub-row, .wish-row,
-.month-balance-row, .fin-summary-row, .rem-urgent-row, .law-subject-row,
+.fin-summary-row, .rem-urgent-row, .law-subject-row,
 .qobj-category-row, .qobj-progress-row, .habit-ring-row,
 [class*="-chip"], [class*="-pill"], [class*="-tag"] {
   transition: background-color .22s var(--ease-out-quart), border-color .22s var(--ease-out-quart),
@@ -4965,7 +4956,7 @@ input, select, textarea,
 /* Micro-deslizamiento + highlight en filas de lista al pasar el mouse */
 @media (hover: hover) {
   .account-row:hover, .activity-row:hover, .order-row:hover, .sub-row:hover,
-  .wish-row:hover, .month-balance-row:hover, .law-subject-row:hover,
+  .wish-row:hover, .law-subject-row:hover,
   .qobj-category-row:hover, .rem-urgent-row:hover {
     transform: translateX(2px);
     background: var(--card-h);
@@ -5772,19 +5763,14 @@ input:focus, select:focus, textarea:focus {
 .bsum-cats .bsum-cat-val.text-danger { color: var(--danger); }
 .bsum-cats .bsum-cat-bar { height: 5px; }
 .bsum-gauge { display: block; width: 100%; height: 100%; overflow: visible; }
-/* Medidor de luces (HUD D9): 30 segmentos LED (verde/amarillo/rojo semánticos) + aguja. Se prenden en ola solo al entrar (.bsum-draw la pone finanzas.js vía CMMotion.once), no en cada re-render por datos */
+/* Medidor de luces (HUD D9): 30 segmentos LED (verde/amarillo/rojo semánticos), sin aguja. Se prenden en ola solo al entrar (.bsum-draw la pone finanzas.js vía CMMotion.once), no en cada re-render por datos */
 .bsum-seg { stroke: rgba(100,150,210,.16); stroke-width: 3; stroke-linecap: round; }
 .bsum-seg.on { stroke: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
-.bsum-needle { transform: rotate(var(--ang)); transform-origin: 60px 60px; }
-.bsum-needle line { stroke: #fff; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(255,255,255,.8)); }
-.bsum-hub { fill: #04090F; stroke: var(--ts); stroke-width: 1.6; }
 /* --age: ms que ya corrió la entrada si la sección se repinta dentro de la ventana (delay negativo = retoma, no reinicia) */
 .bsum-draw .bsum-seg.on { animation: bsum-seg-on .3s ease-out backwards; animation-delay: calc(var(--i) * 14ms - var(--age, 0ms)); }
-.bsum-draw .bsum-needle { animation: bsum-needle-in calc(var(--n) * 14ms + 150ms) linear backwards; animation-delay: calc(0ms - var(--age, 0ms)); }
 @keyframes bsum-seg-on { from { stroke: rgba(100,150,210,.16); filter: none; } }
-@keyframes bsum-needle-in { from { transform: rotate(135deg); } }
 /* Desde el 90 % el centro parpadea */
-.bsum-gauge-wrap.warn .bsum-gauge-center, .bsum-gauge-wrap.warn .bsum-hub { animation: bsum-warn 1s ease-in-out infinite; }
+.bsum-gauge-wrap.warn .bsum-gauge-center { animation: bsum-warn 1s ease-in-out infinite; }
 @keyframes bsum-warn { 50% { opacity: .35; } }
 .bsum-gauge-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 3%; }
 .bsum-gauge-pct { font-size: 26px; font-weight: 800; letter-spacing: -.03em; color: var(--tp); line-height: 1; font-variant-numeric: tabular-nums; }
@@ -5803,7 +5789,7 @@ input:focus, select:focus, textarea:focus {
 .bsum-tspent { transform-origin: 50% 100%; }
 .bsum-trend.bsum-draw .bsum-tspent { animation: bsum-bar-rise var(--dur-slow) var(--ease-out-expo) both; animation-delay: calc(0ms - var(--age, 0ms)); }
 @keyframes bsum-bar-rise { from { transform: scaleY(0); opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .bsum-seg, .bsum-needle, .bsum-tspent, .bsum-gauge-center, .bsum-hub { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .bsum-seg, .bsum-tspent, .bsum-gauge-center { animation: none !important; } }
 
 /* ════════════════════ FONDOS DE COMPRA · fila propia ════════════════════
    Antes reusaba .sub-row (pensada para suscripciones) y el acumulado —el dato
@@ -8725,9 +8711,9 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 /* ═══ Tanda 7 · J3 Próximo final · J6 Día de examen · J5 final en el Pomodoro ═══ */
 .t7-pf { --sc: var(--c-conocimiento); }
 .t7-pf .t7-tipo { font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .08em; color: var(--ts); text-transform: none; }
-.t7-grid { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
-.t7-grid > * { min-width: 0; }
-@media (min-width: 900px) { .t7-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; } }
+.t7-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 28px; }
+.t7-row > * { min-width: 0; }
+.t7-row .t7-cd { margin-top: 0; }
 .t7-ev { font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ts); }
 .t7-mat { font-size: 22px; font-weight: 700; letter-spacing: -.015em; margin: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; }
 .t7-cd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; }
@@ -8737,44 +8723,7 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 .t7-hms i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--tt); letter-spacing: .06em; margin-right: 6px; }
 .t7-hms .s { color: var(--sc); }
 .t7-ya { font-size: 18px; font-weight: 700; color: var(--warn); }
-.t7-mt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.t7-mt .lbl { font-size: 11.5px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--tt); }
-.t7-mt b { font-size: 28px; font-weight: 700; color: #fff; }
-.t7-mt b small { font-size: 14px; color: var(--ts); font-weight: 600; }
-.t7-st { font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.t7-st.short { color: var(--warn); } .t7-st.ok { color: var(--sc); }
-.t7-hr { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
-.t7-hr i { flex: 1 0 8px; max-width: 26px; min-width: 6px; height: 14px; border-radius: 2px; background: color-mix(in srgb, var(--sc) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 18%, transparent); }
-.t7-hr i.dn { background: #CFE0FF; box-shadow: 0 0 7px var(--sc); }
-.t7-hr i.pl { background: var(--sc); box-shadow: 0 0 7px color-mix(in srgb, var(--sc) 80%, transparent); }
-.t7-hr i.ms { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warn); animation: t7-ms 1.6s ease-in-out infinite; }
 @keyframes t7-ms { 50% { opacity: .4; } }
-.t7-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--tt); }
-.t7-leg span { display: inline-flex; gap: 6px; align-items: center; }
-.t7-leg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.t7-leg i.dn { background: #CFE0FF; } .t7-leg i.pl { background: var(--sc); } .t7-leg i.ms { box-shadow: inset 0 0 0 1.5px var(--warn); }
-.t7-nota { margin-top: 4px; font-size: 12px; color: var(--tt); }
-.t7-trk { display: flex; gap: 6px; margin-top: 18px; } .t7-trk > * { flex: 1 1 0; }
-.t7-day { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; display: grid; gap: 5px; justify-items: center; min-width: 0; }
-.t7-day:disabled { cursor: default; }
-.t7-day:focus-visible { outline: 2px solid var(--sc); outline-offset: 2px; border-radius: 4px; }
-.t7-h1 { font-size: 12px; font-weight: 700; color: #fff; height: 16px; white-space: nowrap; }
-.t7-stk { display: flex; flex-direction: column-reverse; gap: 3px; width: 100%; max-width: 46px; }
-.t7-stk i { height: 13px; border-radius: 2px; border: 1px dashed transparent; }
-.t7-stk i.p { background: var(--sc); box-shadow: 0 0 7px color-mix(in srgb, var(--sc) 75%, transparent); }
-.t7-stk i.f { border-color: color-mix(in srgb, var(--sc) 45%, transparent); }
-.t7-stk i.n { background: rgba(255,255,255,.025); }
-.t7-stk i.new { animation: t7-new .6s cubic-bezier(.16,1,.3,1); }
-@keyframes t7-new { 0% { background: #fff; box-shadow: 0 0 16px #fff; } }
-.t7-dl { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--ts); text-align: center; line-height: 1.25; }
-.t7-dl small { display: block; font-weight: 500; color: var(--tt); letter-spacing: 0; font-size: 11px; }
-.t7-day.hoy .t7-dl { color: var(--sc); }
-.t7-day.ex .t7-stk { height: 77px; justify-content: center; align-items: center; border-radius: 6px; border: 1.5px solid var(--sc); background: color-mix(in srgb, var(--sc) 18%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--sc) 45%, transparent); font-size: 10.5px; font-weight: 800; letter-spacing: .14em; color: #fff; writing-mode: vertical-rl; transform: rotate(180deg); }
-.t7-day.ex .t7-dl { color: var(--sc); }
-.t7-sug { margin-top: 14px; padding: 10px 12px; border-radius: 8px; font-size: 13.5px; color: var(--ts); background: rgba(0,0,0,.25); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
-.t7-sug.ok { border-color: color-mix(in srgb, var(--sc) 35%, transparent); }
-.t7-sug b { color: #fff; font-weight: 600; }
-.t7-vacio { font-size: 13.5px; color: var(--ts); padding: 4px 0; }
 
 /* J6 · día de examen: toma la cabecera de Conocimiento */
 #tab-conocimiento.t7-dia-examen .tab-header, #tab-conocimiento.t7-dia-examen .affirmation-strip { display: none; }
@@ -8813,7 +8762,7 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 .t7-pomo-leds i.on { background: var(--c-conocimiento); box-shadow: 0 0 5px var(--c-conocimiento); }
 .t7-pomo-sin { color: var(--tt); }
 @media (prefers-reduced-motion: reduce) {
-  .t7-hr i.ms, .t7-dot, .t7-stk i.new { animation: none; }
+  .t7-dot { animation: none; }
 }
 
 /* ═══ Tanda 7 B · J1 peso y sensaciones por sesión · J2 semana de entrenamiento · J7 tus noches ═══ */
@@ -8979,9 +8928,8 @@ textarea.rsm-in { resize: vertical; min-height: 92px; }
 }
 
 /* ═══ Tanda 7 · J8 — Marca de ritmo: ¿voy al día? (objetivos del trimestre y presupuesto por categoría) ═══ */
-.qobj-ritmo-sub, .bsum-ritmo-sub { font-size: var(--fs-12-5); color: var(--ts); margin: 0 2px 12px; line-height: 1.4; overflow-wrap: anywhere; }
-.qobj-ritmo-sub b, .bsum-ritmo-sub b { color: var(--tp); font-weight: 700; }
-.bsum-ritmo-sub { margin-bottom: 10px; }
+.qobj-ritmo-sub { font-size: var(--fs-12-5); color: var(--ts); margin: 0 2px 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.qobj-ritmo-sub b { color: var(--tp); font-weight: 700; }
 /* Marca blanca de hoy sobre la barra (la meta de los objetivos de % sigue siendo el láser magenta; esta es otra cosa y otro color) */
 .qobj-ritmo { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; z-index: 2; background: #fff; border-radius: 1px; box-shadow: 0 0 8px rgba(255,255,255,.85); pointer-events: auto; }
 .qobj-ritmo::before { content: ''; position: absolute; left: -3px; top: -4px; border: 4px solid transparent; border-top-color: #fff; border-bottom: 0; }

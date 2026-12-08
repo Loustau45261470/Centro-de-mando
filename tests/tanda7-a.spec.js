@@ -1,4 +1,4 @@
-// Tanda 7 · Grupo A — J3 «Próximo final» (reloj en vivo, luces de horas de estudio, días con lugar libre),
+// Tanda 7 · Grupo A — J3 «Próximo final» (solo fecha, materia y reloj en vivo; sin panel de horas ni días: el usuario lo pidió fuera),
 // J6 «Día de examen» (variante U1: hora de salida, qué llevar, ¿Cómo te fue?) y J5 recortado (final en N días en el Pomodoro).
 // Reloj fijo: martes 24/11/2026. Con T7A_SHOTS=<carpeta> guarda capturas de cada pieza (390 o 1280 según el proyecto).
 'use strict';
@@ -63,7 +63,7 @@ test.describe('Tanda 7 A', () => {
 
   // ───────── J3 ─────────
   test.describe('J3 Próximo final', () => {
-    test('muestra reloj, horas hechas / planificadas / faltan y días con lugar libre con los datos sembrados', async ({ cmPage: page, consoleErrors }) => {
+    test('muestra fecha, materia y reloj, sin panel de horas de estudio ni días, en una card compacta', async ({ cmPage: page, consoleErrors }) => {
       await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
       await irConocimiento(page);
       const c = page.locator('#t7-proximo-final');
@@ -75,19 +75,12 @@ test.describe('Tanda 7 A', () => {
       await expect(c.locator('.t7-h')).toHaveText('21');
       await expect(c.locator('.t7-m')).toHaveText('39');
       await expect(c.locator('.t7-s')).toHaveText('55');
-      // 4 h estudiadas (Pomodoro) + 3 h planificadas (bloques del plan) de 20 sugeridas → faltan 13
-      await expect(c.locator('.t7-mt b')).toContainText('7 de 20 h sugeridas');
-      await expect(c.locator('.t7-st')).toHaveText('Faltan 13 h');
-      await expect(c.locator('.t7-hr i.dn')).toHaveCount(4);
-      await expect(c.locator('.t7-hr i.pl')).toHaveCount(3);
-      await expect(c.locator('.t7-hr i.ms')).toHaveCount(13);
-      // días: 24..29 + FINAL; el 25 tiene 2 h planificadas (18-20) y lugar libre, el 27 una hora
-      await expect(c.locator('.t7-day[data-date]')).toHaveCount(6);
-      await expect(c.locator('.t7-day.ex')).toHaveCount(1);
-      await expect(c.locator('.t7-day[data-date="2026-11-25"] .t7-stk i.p')).toHaveCount(2);
-      await expect(c.locator('.t7-day[data-date="2026-11-25"] .t7-stk i.f')).toHaveCount(3);
-      await expect(c.locator('.t7-day[data-date="2026-11-27"] .t7-stk i.p')).toHaveCount(1);
-      await expect(c.locator('.t7-sug')).toContainText('Te faltan 13 h');
+      // sin horas de estudio, sin días ni aviso (el plan de estudio vive en Finales)
+      for (const sel of ['.t7-mt', '.t7-hr', '.t7-leg', '.t7-trk', '.t7-day', '.t7-sug', '.t7-vacio']) await expect(c.locator(sel)).toHaveCount(0);
+      await expect(c).not.toContainText('sugeridas');
+      // sin hueco: la card no es más alta que su contenido (título + fila de fecha/materia/reloj)
+      const alto = await c.locator('.t7-pf').evaluate((e) => { const r = e.getBoundingClientRect(), f = e.querySelector('.t7-row').getBoundingClientRect(); return r.bottom - f.bottom; });
+      expect(alto).toBeLessThan(40);
       await foto(page, c, 'j3');
       expect(consoleErrors).toEqual([]);
     });
@@ -110,30 +103,15 @@ test.describe('Tanda 7 A', () => {
       await expect(c.locator('.t7-hms')).toHaveCount(0);
     });
 
-    test('sin plan de estudio no inventa horas sugeridas y ofrece armarlo; sin finales la card no ocupa lugar', async ({ cmPage: page }) => {
+    test('sin plan de estudio la card muestra solo el reloj; sin finales la card no ocupa lugar', async ({ cmPage: page }) => {
       await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' }, plan: false });
       await irConocimiento(page);
       const c = page.locator('#t7-proximo-final');
-      await expect(c.locator('.t7-vacio')).toContainText('Todavía no armaste el plan de estudio');
-      await expect(c.locator('.t7-hr')).toHaveCount(0);
+      await expect(c.locator('.t7-d')).toHaveText('5');
+      await expect(c.locator('.t7-vacio')).toHaveCount(0);
       await page.evaluate(() => { S.lawPlan = []; S.sgc.finales = []; Finales.renderPrincipal(); });   // sin la fila del plan, que si no recrea el final
       await expect(c).toBeEmpty();
       await expect.poll(async () => (await c.boundingBox())?.height || 0).toBe(0);
-    });
-
-    test('tocar un día con lugar libre suma una hora de estudio al plan y sobrevive a una recarga', async ({ cmPage: page }) => {
-      await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
-      await irConocimiento(page);
-      const c = page.locator('#t7-proximo-final');
-      await c.locator('.t7-day[data-date="2026-11-26"]').click();
-      await expect(c.locator('.t7-mt b')).toContainText('8 de 20 h sugeridas');
-      await expect(c.locator('.t7-day[data-date="2026-11-26"] .t7-stk i.p')).toHaveCount(1);
-      const t = await page.evaluate(() => S.dayPlan['2026-11-26'].tasks);
-      expect(t).toHaveLength(1);
-      expect(t[0]).toMatchObject({ time: '08:00', duration: 60, studyPlan: 'f1', text: 'Estudiar Beta' });
-      await recargar(page);
-      await irConocimiento(page);
-      await expect(page.locator('#t7-proximo-final .t7-mt b')).toContainText('8 de 20 h sugeridas');
     });
 
     test('escapa el nombre de la materia', async ({ cmPage: page }) => {
@@ -150,9 +128,9 @@ test.describe('Tanda 7 A', () => {
       await armar(page, { final: { fecha: '2026-11-30', hora: '09:00' } });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await irConocimiento(page);
-      await expect(page.locator('#t7-proximo-final .t7-hr i.ms').first()).toBeVisible();
+      await expect(page.locator('#t7-proximo-final .t7-d')).toBeVisible();
       expect(await sinScrollH(page)).toBe(true);
-      await expect.poll(() => page.locator('#t7-proximo-final .t7-hr i.ms').first().evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+      await foto(page, page.locator('#t7-proximo-final'), 'j3-390');
     });
   });
 

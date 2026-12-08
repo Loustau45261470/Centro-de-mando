@@ -89,8 +89,6 @@ test('bife: noviembre sin ingreso; diciembre neto en gasto, presupuesto y compro
     out.spentNov = _spentMonth('2026-11');
     txnActiveMonth = '2026-11'; renderActivity();
     out.sumIncNov = document.getElementById('txnSumIncome').textContent;
-    renderMonthBalanceList();
-    out.balList = document.getElementById('monthBalanceList').innerText;
     budgetActiveMonth = '2026-12'; renderBudget();
     out.budget = document.getElementById('budgetBody') ? document.getElementById('budgetBody').innerText : document.body.innerText;
     out.ingresoMes = CMReintegros.esIngreso(S.transactions.find((t) => t.refundOf));
@@ -100,13 +98,10 @@ test('bife: noviembre sin ingreso; diciembre neto en gasto, presupuesto y compro
   expect(r.saldo).toBeCloseTo(1000000 + REINT, 2);               // el saldo de la cuenta sí sube
   expect(r.flujoNov.income.total).toBe(100000);                  // el reintegro no es ingreso (solo el sueldo)
   expect(r.sumIncNov.replace(/\D/g, '')).toBe('100000');       // "+$ 100.000,00" sin el reintegro
-  expect(r.balList).not.toMatch(/116[.,]?856/);                  // noviembre no cuenta ingreso de más
   expect(r.comp.gasto).toBeCloseTo(NETO, 2);                     // comprometido de diciembre, neto
   expect(r.comp.porCategoria.food).toBeCloseTo(NETO, 2);
   expect(r.spentDic).toBeCloseTo(NETO, 2);                       // presupuesto de diciembre, neto
   expect(r.spentNov).toBe(0);
-  expect(r.balList).toMatch(/67[.,]?42[56]/);                       // diciembre: "Ya comprometido" neto
-  expect(r.balList).not.toMatch(/84[.,]?282/);
   expect(r.budget).toMatch(/67[.,]?42[56]/);
   expect(r.ingresoMes).toBe(false);
   expect(consoleErrors).toEqual([]);
@@ -140,7 +135,7 @@ test('gasto común con reintegro del mismo mes: neto en gasto, categoría y tota
   expect(consoleErrors).toEqual([]);
 });
 
-test('compra en 3 meses con reintegro: el presupuesto de cada mes resta su parte; historial mensual neto', async ({ cmPage, consoleErrors }) => {
+test('compra en 3 meses con reintegro: el presupuesto de cada mes resta su parte', async ({ cmPage, consoleErrors }) => {
   await preparar(cmPage);
   const r = await cmPage.evaluate(() => {
     S.transactions = S.transactions.filter((t) => t.id === 'sueldo');
@@ -148,15 +143,13 @@ test('compra en 3 meses con reintegro: el presupuesto de cada mes resta su parte
     S.cardCharges = [ch];
     _addRefund(ch, 'TV', '2026-11-10');
     materializeCardExpenses();   // solo noviembre existe como movimiento
-    renderMonthBalanceList();
-    return { nov: _spentMonth('2026-11'), dic: _spentMonth('2026-12'), ene: _spentMonth('2027-01'), lista: document.getElementById('monthBalanceList').innerText,
+    return { nov: _spentMonth('2026-11'), dic: _spentMonth('2026-12'), ene: _spentMonth('2027-01'),
       porMes: CMReintegros.porMes(S) };
   });
   expect(r.nov).toBe(27000);   // 30000 - 3000
   expect(r.dic).toBe(27000);
   expect(r.ene).toBe(27000);
   expect(r.porMes['2026-11'].total + r.porMes['2026-12'].total + r.porMes['2027-01'].total).toBeCloseTo(9000, 2);
-  expect(r.lista).toMatch(/Gast: -ARS\s?27[.,]000/);   // historial mensual de noviembre neto
   expect(consoleErrors).toEqual([]);
 });
 

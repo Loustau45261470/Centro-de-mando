@@ -4572,15 +4572,14 @@ function renderBudgetSummary() {
   const ratio = budget > 0 ? spent / budget : 0;
   const over = budget > 0 && spent > budget;
 
-  // Por categoría (plan vs real), top 5 por gasto real
+  // Por categoría (plan vs real), top 4 por gasto real (dos filas de dos)
   const { realByCat, budByCat } = _budgetCatMonth(mk);
   const cats =[...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
-    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 5);
+    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 4);
 
   // Marca de ritmo (J8): el mes calendario de hoy (día 1 = 1 de N; hoy cuenta como día pasado). Solo categorías con plan > 0; ritmo parejo todo el mes.
   const _hoyR = getActiveDate(), _diaR = +_hoyR.slice(8), _diasMesR = new Date(+_hoyR.slice(0, 4), +_hoyR.slice(5, 7), 0).getDate();
   const _fR = _diaR / _diasMesR;
-  let _hayMarca = false;
   const catRows = cats.map(c => {
     const ci = getCatInfo(c, 'expense'); const plan = budByCat[c] || 0, real = realByCat[c] || 0;
     const w = plan > 0 ? Math.min(real / plan * 100, 100) : (real > 0 ? 100 : 0);
@@ -4589,7 +4588,6 @@ function renderBudgetSummary() {
     const pct = plan > 0 ? Math.round(real / plan * 100) + ' %' : 'sin plan';
     // Rápido = gastó más que lo que marca el día, con 6 puntos de margen; si ya se pasó del plan manda el rojo de siempre.
     const rapido = plan > 0 && !ov && real > 0 && real / plan > _fR + 0.06;
-    if (plan > 0) _hayMarca = true;
     const marca = plan > 0 ? `<span class="bsum-ritmo" style="left:${(_fR * 100).toFixed(2)}%"></span>` : '';
     const tit = fmtMoney(real, 'ARS') + ' de ' + fmtMoney(plan, 'ARS') + (plan > 0 ? ' · a esta altura del mes el plan marca ' + fmtMoney(Math.round(plan * _fR), 'ARS') : '');
     return `<div class="bsum-cat" title="${escHtml(tit)}">
@@ -4600,7 +4598,7 @@ function renderBudgetSummary() {
   }).join('');
 
   // Medidor de luces (HUD D9): arco de 270° con 30 segmentos LED que se prenden según lo gastado (verde → amarillo → rojo, colores
-  // semánticos), aguja que sigue al último encendido; desde el 90 % el centro parpadea. Se dibuja solo al entrar (CMMotion.once), no al guardar.
+  // semánticos), sin aguja (tapaba el número); desde el 90 % el centro parpadea. Se dibuja solo al entrar (CMMotion.once), no al guardar.
   const SEG_N = 30, A0 = 135, SWEEP = 270;
   const lit = ratio > 0 ? Math.min(SEG_N, Math.ceil(Math.min(ratio, 1) * SEG_N - 1e-9)) : 0;
   const segCol = k => {   // 0..1 → rgb: verde hasta .6, amarillo hacia .78, rojo en 1
@@ -4615,7 +4613,6 @@ function renderBudgetSummary() {
     const k = i / (SEG_N - 1), a = (A0 + SWEEP * k) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     return `<line class="bsum-seg${i < lit ? ' on' : ''}" style="--i:${i};--c:rgb(${segCol(k)})" x1="${(60 + c * 43).toFixed(2)}" y1="${(60 + s * 43).toFixed(2)}" x2="${(60 + c * 54).toFixed(2)}" y2="${(60 + s * 54).toFixed(2)}"/>`;
   }).join('');
-  const needleAng = (A0 + SWEEP * Math.min(ratio, 1)).toFixed(1);
   const drawAge = window.CMMotion && CMMotion.drawAge ? CMMotion.drawAge('bsum') : null;   // null = fuera de la entrada (guardados): sin animación
   const drawGauge = drawAge != null, ageStyle = drawGauge ? `--age:${drawAge}ms` : '';
   const warnGauge = budget > 0 && ratio >= 0.9;
@@ -4630,8 +4627,6 @@ function renderBudgetSummary() {
       <div class="bsum-gauge-wrap${warnGauge ? ' warn' : ''}" data-lit="${lit}">
         <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 104" aria-hidden="true" style="--n:${lit};${ageStyle}">
           ${segs}
-          <g class="bsum-needle" style="--ang:${needleAng}deg"><line x1="70" y1="60" x2="96" y2="60"/></g>
-          <circle class="bsum-hub" cx="60" cy="60" r="4.5"/>
         </svg>
         <div class="bsum-gauge-center">
           <div class="bsum-gauge-pct${over ? ' over' : ''}">${budget > 0 ? Math.round(ratio * 100) : 0}<span>%</span></div>
@@ -4645,7 +4640,6 @@ function renderBudgetSummary() {
       </div>
     </div>
     <div class="bsum-sec">Por categoría · % del plan</div>
-    ${_hayMarca ? `<div class="bsum-ritmo-sub">Día <b>${_diaR} de ${_diasMesR}</b> · Bastante por encima de la marca = gastar rápido · Se supone un ritmo parejo</div>` : ''}
     ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
     <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
   renderBudgetTrend();
@@ -5342,13 +5336,6 @@ function renderActivity() {
   const verHistBtn = document.getElementById('verHistorialBtn');
   if (verHistBtn) verHistBtn.style.display = S.transactions.length ? '' : 'none';
 
-  // Monthly balance toggle button
-  const histBtn = document.getElementById('toggleMonthBalance');
-  histBtn.style.display = S.transactions.length ? '' : 'none';
-
-  // Render month balance if visible
-  const histEl = document.getElementById('monthBalanceList');
-  if (histEl.style.display !== 'none') renderMonthBalanceList();
 }
 
 function renderTxnChart(transactions) {
@@ -5528,55 +5515,6 @@ function renderGastoAcumulado() {
     ? `<summary><span>Sin categoría</span><span class="gacc-sc-count">${sinCat.length}</span></summary><div class="gacc-sc-hint">Tocá un movimiento para asignarle categoría.</div><div class="gacc-sc-list">` +
       sinCat.map(t => `<button type="button" class="gacc-sc-row" onclick="openEditTxn('${t.id}')"><span class="gacc-sc-date">${fmtDate(t.date)}</span><span class="gacc-sc-name">${escHtml(t.name)}</span><span class="gacc-sc-amt">${fmtMoney(t.amount, 'ARS')}</span></button>`).join('') + '</div>'
     : '';
-}
-
-function renderMonthBalanceList() {
-  const el = document.getElementById('monthBalanceList');
-  if (!el) return;
-  const monthData = {};
-  S.transactions.forEach(t => {
-    if (!t.date || t.refundOf) return;   // un reintegro no es ingreso: resta del gasto de su compra (abajo)
-    const mk = t.date.slice(0,7);
-    if (!monthData[mk]) monthData[mk] = { inc:0, exp:0 };
-    if (t.type==='income') monthData[mk].inc += t.amount;
-    else monthData[mk].exp += t.amount;
-  });
-  if (window.CMReintegros) {
-    const rm = CMReintegros.porMes(S, { soloExistentes: true });
-    Object.keys(rm).forEach(mk => { if (monthData[mk]) monthData[mk].exp = Math.round((monthData[mk].exp - rm[mk].total) * 100) / 100; });
-  }
-  // Meses futuros con gasto ya comprometido (repartos y tarjeta diferida): se muestran aparte, rotulados
-  if (typeof comprometidoDelMes === 'function') {
-    const cur = getActiveDate().slice(0, 7);
-    for (let i = 1; i <= 24; i++) {
-      const mk = _repAddMonths(cur, i), comp = comprometidoDelMes(mk).gasto;
-      if (comp > 0) { if (!monthData[mk]) monthData[mk] = { inc: 0, exp: 0 }; monthData[mk].comp = comp; }
-    }
-  }
-  const months = Object.keys(monthData).sort().reverse();
-  if (!months.length) { el.innerHTML='<div class="empty-state" style="padding:16px 0">Sin historial aún</div>'; return; }
-  el.innerHTML = months.map(mk => {
-    const { inc, exp } = monthData[mk], comp = monthData[mk].comp || 0;
-    const bal = inc - exp - comp;
-    const [y,m] = mk.split('-');
-    return `<div class="month-balance-row">
-      <div>
-        <div class="month-balance-label">${CAL_MONTHS[+m-1]} ${y}</div>
-        <div class="month-balance-sub">Ingr: +${fmtMoney(inc,'ARS')} · Gast: -${fmtMoney(exp,'ARS')}${comp ? ` · Ya comprometido: -${fmtMoney(comp,'ARS')}` : ''}</div>
-      </div>
-      <div class="month-balance-val ${bal>=0?'text-ok':'text-danger'}">${bal>=0?'+':''}${fmtMoney(Math.abs(bal),'ARS')}</div>
-    </div>`;
-  }).join('');
-}
-
-function toggleMonthBalanceView() {
-  const el = document.getElementById('monthBalanceList');
-  const btn = document.getElementById('toggleMonthBalance');
-  if (!el) return;
-  const visible = el.style.display !== 'none';
-  el.style.display = visible ? 'none' : '';
-  btn.textContent = visible ? '↓ Ver historial mensual' : '↑ Ocultar historial';
-  if (!visible) renderMonthBalanceList();
 }
 
 // Los gastos de una compra con tarjeta (cardChargeId) no se editan: su monto y su cuenta salen del cargo.

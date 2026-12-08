@@ -180,10 +180,13 @@ test.describe('J8 · Presupuesto por categoría', () => {
       reservados: [['clean_food', 100000], ['pet', 100000], ['friends', 100000], ['home', 0], ['books', 50000]],
       gastos: [['clean_food', 130000], ['pet', 60000], ['friends', 44000], ['home', 5000]],
     });
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveText('Día 12 de 30 · Bastante por encima de la marca = gastar rápido · Se supone un ritmo parejo');
-    // con plan: clean_food, pet, friends, books (4). Sin plan (home, plan 0): ninguna marca.
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(4);
-    for (const n of ['Alimentación Sana', 'Mascota', 'Amigos', 'Libros']) expect(await izq(cat(page, n).locator('.bsum-ritmo'))).toBeCloseTo(40, 2);   // 12/30
+    // sin texto chico de «Día N de M» (pedido del usuario): la marca blanca alcanza
+    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveCount(0);
+    // solo las 4 con más gasto (Libros, sin gasto, queda afuera); con plan: clean_food, pet, friends (3). Sin plan (home): ninguna marca.
+    await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(4);
+    await expect(cat(page, 'Libros')).toHaveCount(0);
+    await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(3);
+    for (const n of ['Alimentación Sana', 'Mascota', 'Amigos']) expect(await izq(cat(page, n).locator('.bsum-ritmo'))).toBeCloseTo(40, 2);   // 12/30
     // Mascota: 60.000 / 100.000 = 60 % > 40 % + 6 puntos → rápido (ámbar)
     await expect(cat(page, 'Mascota').locator('.bsum-cat-fill')).toHaveClass(/fast/);
     await expect(cat(page, 'Mascota').locator('.bsum-cat-rt')).toHaveText('Vas rápido');
@@ -198,19 +201,18 @@ test.describe('J8 · Presupuesto por categoría', () => {
     // Hogar: plan 0 con gasto → «sin plan», sin marca
     await expect(cat(page, 'Hogar').locator('.bsum-cat-val')).toHaveText('sin plan');
     await expect(cat(page, 'Hogar').locator('.bsum-ritmo')).toHaveCount(0);
-    // Libros: plan 50.000 y gasto 0 → marca sí, nada encendido, neutro
-    await expect(cat(page, 'Libros').locator('.bsum-ritmo')).toHaveCount(1);
-    await expect(cat(page, 'Libros').locator('.bsum-cat-fill')).toHaveAttribute('style', /width:0%/);
-    await expect(cat(page, 'Libros').locator('.bsum-cat-fill')).not.toHaveClass(/fast/);
     await foto(page, page.locator('#budget-summary-card'), 'presupuesto');
     expect(await sinScrollH(page)).toBe(true);
     expect(consoleErrors).toEqual([]);
   });
 
-  test('primer día del mes: 1 de 30, la marca al 3,33 %; con 10 % gastado ya es rápido', async ({ cmPage: page }) => {
+  test('primer día del mes: la marca al 3,33 %; con 10 % gastado ya es rápido; con plan y sin gasto hay marca y nada encendido', async ({ cmPage: page }) => {
     await fijar(page, 2026, 11, 1);
-    await sembrarPres(page, { reservados: [['pet', 100000], ['friends', 100000]], gastos: [['pet', 10000], ['friends', 5000]] });
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toContainText('Día 1 de 30');
+    await sembrarPres(page, { reservados: [['pet', 100000], ['friends', 100000], ['books', 50000]], gastos: [['pet', 10000], ['friends', 5000]] });
+    // Libros: plan 50.000 y gasto 0 → marca sí, nada encendido, neutro
+    await expect(cat(page, 'Libros').locator('.bsum-ritmo')).toHaveCount(1);
+    await expect(cat(page, 'Libros').locator('.bsum-cat-fill')).toHaveAttribute('style', /width:0%/);
+    await expect(cat(page, 'Libros').locator('.bsum-cat-fill')).not.toHaveClass(/fast/);
     expect(await izq(cat(page, 'Mascota').locator('.bsum-ritmo'))).toBeCloseTo(3.3333, 2);
     await expect(cat(page, 'Mascota').locator('.bsum-cat-fill')).toHaveClass(/fast/);        // 10 % > 3,33 % + 6 = 9,33 %
     await expect(cat(page, 'Amigos').locator('.bsum-cat-fill')).not.toHaveClass(/fast/);     // 5 % ≤ 9,33 %
@@ -219,7 +221,6 @@ test.describe('J8 · Presupuesto por categoría', () => {
   test('último día: 30 de 30, la marca al 100 %; gastar justo el plan es neutro, no rápido', async ({ cmPage: page }) => {
     await fijar(page, 2026, 11, 30);
     await sembrarPres(page, { reservados: [['pet', 100000], ['friends', 100000]], gastos: [['pet', 100000], ['friends', 95000]] });
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toContainText('Día 30 de 30');
     expect(await izq(cat(page, 'Mascota').locator('.bsum-ritmo'))).toBeCloseTo(100, 2);
     await expect(page.locator('#budgetSummaryBody .bsum-cat-fill.fast')).toHaveCount(0);
     await expect(page.locator('#budgetSummaryBody .bsum-cat-rt')).toHaveCount(0);
@@ -228,7 +229,6 @@ test.describe('J8 · Presupuesto por categoría', () => {
   test('mes de 28 días (febrero 2027): día 14 de 28 → la marca al 50 %', async ({ cmPage: page }) => {
     await fijar(page, 2027, 2, 14);
     await sembrarPres(page, { reservados: [['pet', 100000]], gastos: [['pet', 20000]] });
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toContainText('Día 14 de 28');
     expect(await izq(cat(page, 'Mascota').locator('.bsum-ritmo'))).toBeCloseTo(50, 2);
   });
 

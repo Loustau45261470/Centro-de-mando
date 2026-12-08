@@ -141,6 +141,8 @@ test.describe('D9 · medidor de presupuesto', () => {
     let s = await estado(cmPage); expect(s).toMatchObject({ total: 30, on: 0, warn: false, blink: 0 });
     await pintar(cmPage, 50);
     s = await estado(cmPage); expect(s).toMatchObject({ on: 15, warn: false, blink: 0, pct: '50%' });
+    // sin aguja ni círculo central: tapaban el número (pedido del usuario)
+    await expect(cmPage.locator('#budgetSummaryBody .bsum-needle, #budgetSummaryBody .bsum-hub')).toHaveCount(0);
     await pintar(cmPage, 89);
     s = await estado(cmPage); expect(s).toMatchObject({ warn: false, blink: 0 });
     await pintar(cmPage, 95);
@@ -155,7 +157,7 @@ test.describe('D9 · medidor de presupuesto', () => {
   });
 
   test('se dibuja al entrar a Finanzas, el re-render de la entrada lo retoma sin reiniciar y un guardado posterior no re-anima', async ({ cmPage }) => {
-    const dibujando = () => cmPage.evaluate(() => document.getAnimations().filter(a => /^bsum-(seg-on|needle-in|bar-rise)$/.test(a.animationName || '') && a.playState === 'running').length);
+    const dibujando = () => cmPage.evaluate(() => document.getAnimations().filter(a => /^bsum-(seg-on|bar-rise)$/.test(a.animationName || '') && a.playState === 'running').length);
     await irA(cmPage, 'vida');
     await cmPage.waitForTimeout(1500);
     await cmPage.evaluate(() => { window._budgetMonthTotal = () => 100000; window._spentMonth = () => 60000; });
@@ -166,8 +168,8 @@ test.describe('D9 · medidor de presupuesto', () => {
     await cmPage.waitForTimeout(250);
     const r = await cmPage.evaluate(() => {
       renderBudgetSummary();
-      const needle = document.getAnimations().find(a => a.animationName === 'bsum-needle-in');
-      return needle ? { t: needle.effect.getComputedTiming().localTime, state: needle.playState } : null;
+      const seg = document.querySelector('#budgetSummaryBody .bsum-seg.on').getAnimations().find(a => a.animationName === 'bsum-seg-on');   // el primer segmento encendido
+      return seg ? { t: seg.effect.getComputedTiming().localTime, state: seg.playState } : null;
     });
     expect(r === null || r.state === 'finished' || r.t >= 150).toBe(true);
     await cmPage.waitForTimeout(1500);
