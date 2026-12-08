@@ -438,6 +438,15 @@ const Finales = (() => {
     _avisoU = { fid: f.id, titulo: atr.length === 1 ? 'Quedó 1 unidad sin marcar' : 'Quedaron ' + atr.length + ' unidades sin marcar', detalle: partes.join(' · '), snap, pas: true };
     return _avisoU.titulo;
   }
+  // Día de estudio sin unidad nueva (más días que unidades): repasa lo ya programado antes, o adelanta la próxima. '' si no aplica.
+  function textoVisto(f, d) {
+    if (!hayU(f) || !f.plan || d < hoy() || !partU(f).estudio.includes(d)) return '';
+    if (f.unidades.some(u => u.dia === d)) return '';
+    const ant = f.unidades.filter(u => u.dia && u.dia < d).map(u => u.n);
+    if (ant.length) { const a = Math.min(...ant), z = Math.max(...ant); return 'Repaso de lo visto · U' + a + (z > a ? '–U' + z : ''); }
+    const sig = f.unidades.filter(u => u.estado !== 'ok' && u.dia && u.dia > d).map(u => u.n);
+    return sig.length ? 'Adelantá la próxima: U' + Math.min(...sig) : '';
+  }
   // Texto de los bloques del planner: «Estudiar X · U1, U2» (y «Repaso general» en esos días). `limpiar` = vuelve al texto de siempre.
   function uBloques(f, limpiar) {
     if (!plannerOk() || !f.plan) return;
@@ -445,7 +454,8 @@ const Finales = (() => {
     bloquesDe(f).forEach(b => {
       const us = hayU(f) && !limpiar ? f.unidades.filter(u => u.dia === b.date).sort(porN).map(u => 'U' + u.n) : [];
       if (!limpiar && hayU(f) && rep.includes(b.date)) us.push('Repaso general');
-      b.task.text = 'Estudiar ' + f.materia + (us.length ? ' · ' + us.join(', ') : '');
+      const vis = limpiar ? '' : textoVisto(f, b.date);
+      b.task.text = 'Estudiar ' + f.materia + (us.length ? ' · ' + us.join(', ') : vis ? ' · ' + vis : '');
     });
   }
   // Tras cualquier cambio en las unidades: guarda y repinta todo lo que las muestra.
@@ -507,6 +517,7 @@ const Finales = (() => {
       u.hist.forEach(x => { if (x.dia === d && x.e !== 'ok') h += `<span class="fu-u rp" title="${esc(u.titulo)}">U${u.n} ${esc(u.titulo)}</span>`; });
     });
     tramos.filter(t => t.dia === d).forEach(t => { h += `<span class="fu-u gen">${esc(t.txt)}</span>`; });
+    const vis = textoVisto(f, d); if (vis) h += `<span class="fu-u vis">${esc(vis)}</span>`;
     if (d === f.fecha) { const hr = horaDe(f); h += `<span class="fu-u fn">Final · ${esc(f.tipo.replace(/^Final\s*/, '').toLowerCase())}${hr ? ' ' + hr.hora : ''}</span>`; }
     return h;
   }
@@ -540,7 +551,7 @@ const Finales = (() => {
   function uPomoHtml(sid, preguntar) {
     const f = sid ? activos().find(x => hayU(x) && x.plan && subjectIdDe(x) === sid) : null; if (!f) return '';
     const us = unidadesHoy(f);
-    if (!us.length) return '';
+    if (!us.length) { const vis = textoVisto(f, hoy()); return vis ? `<div class="fu-today fu-pomo"><small>Hoy toca</small><span class="fu-u vis">${esc(vis)}</span></div>` : ''; }
     let h = `<div class="fu-today fu-pomo"><small>Hoy toca</small>${us.map(u => chipU(u, u.estado === 'ok' ? 'ok' : (esDeHoy(f, u) ? '' : 'rp'))).join('')}</div>`;
     if (preguntar) {
       h += us.filter(u => u.estado !== 'ok' && esDeHoy(f, u)).map(u => `<div class="fu-q" data-fu-q="${u.id}"><span>¿U${u.n} quedó estudiada o a repasar?</span><span class="fu-ch"><button type="button" class="ok" onclick="Finales.uMarcar('${f.id}','${u.id}','ok','pomo')">Estudiada</button><button type="button" onclick="Finales.uMarcar('${f.id}','${u.id}','rp','pomo')">A repasar</button></span></div>`).join('');
@@ -593,7 +604,7 @@ const Finales = (() => {
   const setExtractor = fn => { _extractor = fn || null; };
 
   // ── Texto → unidades: «Unidad N», «U N», «Bolilla/Tema/Módulo/Capítulo N», luego «1.» y «I.»; si no hay nada, un renglón = una unidad ──
-  const RE_KW = /^\s*(?:unidad(?:es)?|unid\.?|bolilla|tema|m[oó]dulo|cap[ií]tulo|u)\s*(?:n[°ºo.]?\s*)?(\d{1,2}|[ivxl]{1,6})\b\s*[.:)\-–—]*\s*(.*)$/i;
+  const RE_KW = /^\s*(?:unidad(?:es)?|unid\.?|bolilla|tema|m[oó]dulo|cap[ií]tulo|u)\s*(?:n[°ºo.]?\s*)?(\d{1,2}|[ivxl]{1,6})(?=[\s.:)\-–—]|$)\s*[.:)\-–—]*\s*(.*)$/i;
   const RE_NUM = /^\s*(\d{1,2})\s*[.)\-–—]\s*(\S.*)$/;
   const RE_ROM = /^\s*([IVXL]{1,6})\s*[.)\-–—:]\s*(\S.*)$/;
   const RE_NO_UNIDAD = /^(bibliograf|evaluaci|r[eé]gimen|objetivos|metodolog|carga horaria|contenidos? m[ií]nimos|criterios|modalidad|aprobaci)/i;
@@ -605,10 +616,14 @@ const Finales = (() => {
   }
   function parsearUnidades(lineas) {
     const L = (lineas || []).map(s => String(s).replace(/\s+/g, ' ').trim()).filter(s => s.length > 1);
-    for (const re of [RE_KW, RE_NUM, RE_ROM]) {
-      const hits = [];
-      L.forEach((s, i) => { const m = re.exec(s); if (m) hits.push({ i, resto: (m[2] || '').trim() }); });
-      if (hits.length >= 2 || (re === RE_KW && hits.length === 1)) {
+    // Una sola coincidencia no alcanza para dar por buena una estrategia (un «U n…» suelto no anula la numeración ni los renglones);
+    // solo un único «Unidad N» explícito vale como último recurso, antes de caer en «un renglón = una unidad».
+    const hitsDe = re => { const hits = []; L.forEach((s, i) => { const m = re.exec(s); if (m) hits.push({ i, resto: (m[2] || '').trim() }); }); return hits; };
+    const cand = [RE_KW, RE_NUM, RE_ROM].map(hitsDe);
+    const elegida = cand.find(h => h.length >= 2) || (cand[0].length === 1 && /^\s*(unidad|bolilla|tema|m[oó]dulo|cap[ií]tulo|unid)/i.test(L[cand[0][0].i]) ? cand[0] : null);
+    {
+      const hits = elegida;
+      if (hits) {
         const marca = new Set(hits.map(h => h.i)), usada = new Set();
         const us = hits.map(h => {
           let t = h.resto;
@@ -1473,7 +1488,7 @@ const Finales = (() => {
     refresh(); if (tenia) refrescarPlanner();
   }
 
-  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, uAbrir, uCerrar, uArchivo, uAMano, uEditar, uBorrarFila, uUnir, uAgregar, uConfirmar, uBorrarTodo, uEditarPlan, uVolver, uCambiarPrograma, uMarcar, uDeshacer, uCerrarAviso, uRepaso, uPomoHtml, U: { parsearUnidades, partU, diasU, repartirUnidades, destinoU, reprogramarPasadas, setExtractor, repasoTramos },
+  return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, uAbrir, uCerrar, uArchivo, uAMano, uEditar, uBorrarFila, uUnir, uAgregar, uConfirmar, uBorrarTodo, uEditarPlan, uVolver, uCambiarPrograma, uMarcar, uDeshacer, uCerrarAviso, uRepaso, uPomoHtml, U: { textoVisto, uBloques, parsearUnidades, partU, diasU, repartirUnidades, destinoU, reprogramarPasadas, setExtractor, repasoTramos },
     sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
 })();
 window.Finales = Finales;

@@ -52,6 +52,44 @@ test('el parser separa unidades de un texto fijo: «Unidad N», numeración, rom
   expect(r.lineas.map((x) => x.borrada)).toEqual([false, false, true]);
 });
 
+test('parser: «Unión Europea» no es una unidad (la ó no corta la palabra), sola o mezclada con una lista numerada', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const P = Finales.U.parsearUnidades;
+    return {
+      sola: P(['Unión Europea']),
+      solaMas: P(['Unión Europea', 'Integración regional']),
+      mezcla: P(['Unión Europea', '1. Concepto de derecho', '2. Fuentes del derecho', '3. La norma']),
+      unaReal: P(['Programa', 'Unidad 1. Contrato']),
+      ok: P(['U1 Contrato', 'U 2: Daños', 'Unidad III - Obligaciones']),
+    };
+  });
+  expect(r.sola.map((x) => x.titulo)).toEqual(['Unión Europea']);                      // un renglón = una unidad (a revisar), no «U + n»
+  expect(r.solaMas.map((x) => x.titulo)).toEqual(['Unión Europea', 'Integración regional']);
+  expect(r.mezcla.map((x) => x.titulo)).toEqual(['Concepto de derecho', 'Fuentes del derecho', 'La norma']);
+  expect(r.unaReal.map((x) => x.titulo)).toEqual(['Contrato']);
+  expect(r.ok.map((x) => x.titulo)).toEqual(['Contrato', 'Daños', 'Obligaciones']);
+});
+
+test('días de estudio sin unidad nueva: «Repaso de lo visto · U1–U3» o «Adelantá la próxima: U1», en lista, bloque del planner y Pomodoro', async ({ cmPage }) => {
+  await armar(cmPage, { en: 17 });
+  await cmPage.evaluate(() => Finales.reacomodar('f1', true));
+  await sembrar(cmPage, 12);
+  // 12 unidades en 15 días de estudio: hay días sin unidad nueva. Se fuerza un caso determinista sin cambiar el reparto de las demás:
+  await cmPage.evaluate(() => { const f = S.sgc.finales[0]; f.unidades.forEach((u, i) => { u.dia = window.__mas(i < 3 ? i + 1 : i + 2); }); saveState(); Finales.U.uBloques(f); });
+  const v = await cmPage.evaluate(() => { const f = S.sgc.finales[0], V = Finales.U.textoVisto; return { hoy: V(f, window.__mas(0)), d2: V(f, window.__mas(2)), d4: V(f, window.__mas(4)), d5: V(f, window.__mas(5)), rg: V(f, window.__mas(15)) }; });
+  expect(v).toEqual({ hoy: 'Adelantá la próxima: U1', d2: '', d4: 'Repaso de lo visto · U1–U3', d5: '', rg: '' });
+  // bloque del planner
+  const b = await cmPage.evaluate(() => Finales.bloquesDe(S.sgc.finales[0]).filter((x) => [0, 4].includes(window.__off(x.date))).map((x) => [window.__off(x.date), x.task.text]));
+  expect(b).toContainEqual([4, 'Estudiar Constitución, derechos humanos y garantías · Repaso de lo visto · U1–U3']);
+  // lista (celu): el día sale con el texto y no con «—»
+  await cmPage.setViewportSize({ width: 390, height: 844 });
+  await abrir(cmPage);
+  await expect(cmPage.locator('#u8-lista .fu-d[data-dia]').filter({ hasText: 'Repaso de lo visto · U1–U3' })).toHaveCount(1);
+  await expect(cmPage.locator('#u8-lista .fu-d.hoy')).toContainText('Adelantá la próxima: U1');
+  // Pomodoro
+  expect(await cmPage.evaluate(() => Finales.uPomoHtml('s2_4', false))).toContain('Adelantá la próxima: U1');
+});
+
 test('subir el PDF (extractor simulado) → revisión (corregir, unir, borrar, agregar) → repartir; no se carga pdf.js en el arranque', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
   expect(await cmPage.evaluate(() => typeof window.pdfjsLib)).toBe('undefined');   // la librería no está en el arranque

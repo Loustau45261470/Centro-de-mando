@@ -9471,6 +9471,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .fu-u.rpin { background: rgba(245,166,35,.1); border: 1px dashed rgba(245,166,35,.8); color: #FFD69A; }
 .fu-u.rpin::before { content: "↻ "; }
 .fu-u.gen { background: rgba(245,166,35,.14); border-color: rgba(245,166,35,.45); color: #FFD69A; white-space: normal; }
+.fu-u.vis { background: none; border: 1px dashed color-mix(in srgb, var(--fu-c) 55%, transparent); color: var(--ts); white-space: normal; }
 .fu-u.fn { background: rgba(255,90,116,.16); border-color: rgba(255,90,116,.6); color: #FFB3C0; font-family: var(--mono); letter-spacing: .06em; }
 .fu-ahora { display: inline-block; font: 700 var(--fs-12) var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 0 5px; border-radius: 3px; background: #fff; color: #04090F; }
 .fu-toast { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-top: 8px; border: 1px solid rgba(245,166,35,.55); border-radius: 8px; padding: 8px 10px; background: rgba(245,166,35,.08); font-size: var(--fs-12-5); }
