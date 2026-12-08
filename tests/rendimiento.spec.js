@@ -540,8 +540,6 @@ test.describe('pestaña Rendimiento', () => {
     await abrir(page, { base: { status: 200, body: BASE_9_5 }, iol: { status: 200, body: IOL }, mercado: { status: 200, body: MERCADO_ANIO } });
     await expect(acumulado(page)).toBeVisible();
     await page.locator('.rnd-form .rnd-f-monto').fill('1000'); // el formulario también tiene que caber
-    // Las esquinas decorativas del boton ghost (D4: ::before/::after solo con mouse, 4px fuera del boton, invisibles en reposo) inflan scrollWidth sin ser contenido: se apagan para medir solo el contenido real.
-    await page.addStyleTag({ content: '.btn-ghost::before,.btn-ghost::after{display:none!important}' });
     const r = await sinScrollHorizontal(page);
     expect(r).toEqual({ doc: true, pane: true, ov: true });
     const tabs = await page.locator('#ov-cartera .plov-tab').evaluateAll(els => els.map(e => ({ t: e.textContent.trim(), ok: e.scrollWidth <= e.clientWidth + 1 })));

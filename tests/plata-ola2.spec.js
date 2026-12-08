@@ -185,8 +185,6 @@ test('aviso en la card Crédito: nada si cuadra; si lo que debés no coincide co
   await expect(av).toContainText('Visa: lo que debés ($130.000) no coincide con lo que falta pagar en el calendario ($155.000). Diferencia: $25.000.');
   await abrirTarjetas(page, 'tarjetas');
   await expect(fila(page, 'Visa').locator('.cc-check')).toContainText('Diferencia: $25.000');
-  // Las esquinas decorativas del boton ghost (D4: ::before/::after solo con mouse, 4px fuera del boton, invisibles en reposo) inflan scrollWidth sin ser contenido: se apagan para medir solo el contenido real.
-  await page.addStyleTag({ content: '.btn-ghost::before,.btn-ghost::after{display:none!important}' });
   const desborde = await page.evaluate(() => {
     const b = document.querySelector('#ov-tarjetas .cm-ov-body');
     return { ov: b.scrollWidth - b.clientWidth, doc: document.documentElement.scrollWidth - document.documentElement.clientWidth };

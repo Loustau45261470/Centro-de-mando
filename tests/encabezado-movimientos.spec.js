@@ -34,20 +34,12 @@ async function preparar(page) {
 }
 
 const medir = (page) => page.evaluate(() => {
-  // "Cortado" = el texto sobresale del botón. No se usa scrollWidth > clientWidth: las esquinas decorativas del
-  // botón ghost (::before/::after con mouse, right:-4px) lo inflan 4px sin cortar nada.
-  const textoCortado = (b) => {
-    const rg = document.createRange();
-    rg.selectNodeContents(b);
-    const t = rg.getBoundingClientRect(), r = b.getBoundingClientRect();
-    return t.left < r.left - 0.5 || t.right > r.right + 0.5;
-  };
   const card = document.getElementById('activity-card').getBoundingClientRect();
   const titulo = document.querySelector('#activity-card .card-title');
   const t = titulo.getBoundingClientRect();
   const botones = [...titulo.querySelectorAll('button')].map((b) => {
     const r = b.getBoundingClientRect();
-    return { t: b.textContent.trim(), top: r.top, l: r.left, r: r.right, w: r.width, h: r.height, cortado: textoCortado(b) };
+    return { t: b.textContent.trim(), top: r.top, l: r.left, r: r.right, w: r.width, h: r.height, cortado: b.scrollWidth > b.clientWidth + 1 };
   });
   const de = document.documentElement;
   return { card: { l: card.left, r: card.right }, titulo: { l: t.left, r: t.right }, botones, scrollX: de.scrollWidth - de.clientWidth };

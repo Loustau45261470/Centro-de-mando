@@ -7952,9 +7952,12 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 /* Fidelidad D4: el botón secundario dibuja su marco con luz (dos esquinas que crecen) al pasar el mouse o enfocarlo con el teclado; en pantallas táctiles no hay mouse y no se dibuja. El color es el de la sección (--accent). */
 @media (hover: hover) and (pointer: fine) {
   :where(.btn-ghost) { position: relative; }
-  .btn-ghost::before, .btn-ghost::after { content: ""; position: absolute; width: 10px; height: 10px; border: 0 solid var(--accent, var(--hud-bright)); opacity: 0; pointer-events: none; filter: drop-shadow(0 0 4px var(--accent, var(--hud))); transition: width .28s ease, height .28s ease, opacity .2s; }
-  .btn-ghost::before { left: -4px; top: -4px; border-width: 2px 0 0 2px; }
-  .btn-ghost::after { right: -4px; bottom: -4px; border-width: 0 2px 2px 0; }
+  .btn-ghost::before, .btn-ghost::after { content: ""; position: absolute; width: 10px; height: 10px; border: 0 solid var(--accent, var(--hud-bright)); opacity: 0; pointer-events: none; filter: drop-shadow(0 0 4px var(--accent, var(--hud))); transition: width .28s ease, height .28s ease, left .28s ease, top .28s ease, right .28s ease, bottom .28s ease, opacity .2s; }
+  /* En reposo las esquinas quedan dentro del botón (no agrandan el área desplazable de la card); salen 4px solo al dibujarse. */
+  .btn-ghost::before { left: 0; top: 0; border-width: 2px 0 0 2px; }
+  .btn-ghost::after { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+  .btn-ghost:hover:not(:disabled)::before, .btn-ghost:focus-visible::before { left: -4px; top: -4px; }
+  .btn-ghost:hover:not(:disabled)::after, .btn-ghost:focus-visible::after { right: -4px; bottom: -4px; }
   .btn-ghost:hover:not(:disabled)::before, .btn-ghost:hover:not(:disabled)::after, .btn-ghost:focus-visible::before, .btn-ghost:focus-visible::after { opacity: 1; width: calc(100% + 8px); height: calc(100% + 8px); }
 }
 @media (prefers-reduced-motion: reduce) { .btn-ghost::before, .btn-ghost::after { transition: none; } }

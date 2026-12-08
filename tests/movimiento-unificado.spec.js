@@ -335,16 +335,9 @@ for (const ancho of [1280, 390]) {
       const m = await cmPage.evaluate(() => {
         const card = document.getElementById('activity-card').getBoundingClientRect();
         const titulo = document.querySelector('#activity-card .card-title');
-        // "Cortado" = el texto sobresale del botón (scrollWidth lo inflan las esquinas decorativas del botón ghost con mouse).
-        const textoCortado = (b) => {
-          const rg = document.createRange();
-          rg.selectNodeContents(b);
-          const t = rg.getBoundingClientRect(), r = b.getBoundingClientRect();
-          return t.left < r.left - 0.5 || t.right > r.right + 0.5;
-        };
         const botones = [...titulo.querySelectorAll('button')].map((b) => {
           const r = b.getBoundingClientRect();
-          return { t: b.textContent.trim(), l: r.left, r: r.right, w: r.width, cortado: textoCortado(b) };
+          return { t: b.textContent.trim(), l: r.left, r: r.right, w: r.width, cortado: b.scrollWidth > b.clientWidth + 1 };
         });
         return { cardL: card.left, cardR: card.right, botones, tsw: titulo.scrollWidth, tcw: titulo.clientWidth };
       });
