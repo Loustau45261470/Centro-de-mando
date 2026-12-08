@@ -175,6 +175,10 @@ test.describe('Patrimonio v2', () => {
 
   test('pasar el mouse por una porción muestra la categoría en el centro y un tooltip; al salir vuelve el total', async ({ cmPage: page, consoleErrors }) => {
     await preparar(page);
+    // #app tiene scroll-behavior: smooth. hover() hace scrollIntoView y mueve el mouse a la coordenada ya medida; si el scroll suave sigue
+    // animándose (pasa en el perfil Pixel 7, medido: la dona se corrió 358 px con el mouse quieto → pointerleave), la dona se va de debajo
+    // del mouse y el centro vuelve al total. Scroll instantáneo solo acá: lo que se prueba es el hover, no la animación del scroll.
+    await page.addStyleTag({ content: '#app { scroll-behavior: auto !important; }' });
     await page.locator('#nwPieChart').hover({ position: await puntoDe(page, 'invest') });
     await expect(page.locator('#nwDonaLbl')).toHaveText('Inversión');
     await expect(page.locator('#nwDonaNum')).toHaveText('$4.900.000');

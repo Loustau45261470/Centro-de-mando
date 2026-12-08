@@ -117,9 +117,14 @@ for (const ancho of ANCHOS) {
     await irA(page, 'finanzas', ancho);
     await page.waitForFunction(() => typeof nwLineInst !== 'undefined' && !!nwLineInst);
     await sembrarFinanzas(page); await esperar(page);
-    const patri = await page.evaluate(() => { const el = document.getElementById('nwLineChart').closest('.card'); let t = 0; for (let e = el; e; e = e.offsetParent) t += e.offsetTop; return t + el.getBoundingClientRect().height; });
-    const hab = await bottom(page, '#finanzas-habits-wrap > .card');
-    expect(Math.abs(patri - hab)).toBeLessThanOrEqual(2);
+    // El total del patrimonio cuenta animado (~1 s, spans inline-block) y al terminar su línea baja ~2 px: se espera el estado final (ya re-alineado), no un instante.
+    // Las dos medidas en un solo evaluate para que no las separe el fin de la animación.
+    await expect(page.locator('#nwTotal')).not.toHaveClass(/dx-on/);   // animación terminada: se mide el estado asentado
+    const medir = () => page.evaluate(() => {
+      const pos = (el) => { let t = 0; for (let e = el; e; e = e.offsetParent) t += e.offsetTop; return t + el.getBoundingClientRect().height; };
+      return Math.abs(pos(document.getElementById('nwLineChart').closest('.card')) - pos(document.querySelector('#finanzas-habits-wrap > .card')));
+    });
+    await expect.poll(medir, { message: 'Hábitos termina con Patrimonio (±2 px) una vez asentada la animación del total' }).toBeLessThanOrEqual(2);
     expect(Math.abs((await top(page, '#activity-card')) - (await top(page, '#budget-summary-card')))).toBeLessThanOrEqual(2);
     const h = await page.locator('#nwLineChart').locator('xpath=ancestor::div[contains(@class,"chart-wrap")][1]').evaluate((w) => w.getBoundingClientRect().height);
     expect(h).toBeGreaterThanOrEqual(110);

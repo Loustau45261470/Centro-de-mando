@@ -7442,7 +7442,7 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .pr-fila { display: flex; gap: 8px; } .pr-fila .pr-in { flex: 1 1 0; min-width: 0; }
 
 /* Gasto repartido en meses (reparto-gastos.js): opción en el formulario, etiqueta en Actividad y bloque "Ya comprometido" */
-.rep-opt { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; letter-spacing: 0 !important; }
+.rep-opt { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; letter-spacing: 0 !important; padding-right: 44px; }  /* el botón flotante de tema (#theme-trigger, z 9990) queda sobre la casilla en el modal de celular: mismo margen que .gh-oblig */
 .rep-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rep-opt input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--accent); }
 .rep-box { margin: 0 0 12px; }
