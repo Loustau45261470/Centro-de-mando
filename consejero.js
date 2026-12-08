@@ -188,7 +188,7 @@ const NOTA_PRIV = 'En el plan gratuito de Google, lo que mandás puede usarse pa
 function _cnInner() {
   const paga = cnPagaActiva(), tienePaga = !!(_cnLS.get(CN_KEY_PAGA) || '').trim(), tieneLibre = !!(_cnLS.get(CN_KEY_LIBRE) || '').trim();
   const nPrin = (typeof _prData === 'function') ? _prData().principios.length : 0, uso = cnUsoHoy();
-  let h = '';
+  let h = (typeof annualCompassHTML === 'function') ? '<div class="brj" id="cn-brujula">' + annualCompassHTML('anillos') + '</div>' : '';   // Brújula del año (anillos): una sola fuente de datos con la card de Vida
   // clave
   if (paga ? (!tienePaga || _cnV.cambiarPaga) : !tieneLibre) {
     h += '<div class="pr-card"><div class="pr-card-h"><span class="pr-chip pr-chip-h">' + (paga ? 'Pegá tu clave paga de Gemini' : 'Pegá tu clave de Gemini') + '</span></div>'

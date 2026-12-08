@@ -657,6 +657,7 @@ function renderQObjForTab(tabName) {
   const wrap = document.getElementById('qobj-wrap-' + tabName);
   if (!wrap) return;
   qobjAutoCerrar();
+  if (tabName === 'vida') renderBrujulaAnual();
 
   const qo = S.quarterlyObjectives;
   const period = qo.periods.find(p => p.id === qo.activePeriod) || qo.periods[0];
@@ -1124,6 +1125,81 @@ function _annRefrescarAvisos() {
   if (typeof refreshRemindersAll === 'function') refreshRemindersAll();
   if (typeof buildTickerAlerts === 'function') buildTickerAlerts();
 }
+
+// ════════════════════════════════════════════════════════
+// BRÚJULA DEL AÑO (Vida arriba de todo + versión de anillos en el Consejero)
+// ════════════════════════════════════════════════════════
+// Una sola lectura de datos (annualCompassData) y dos presentaciones: annualCompassHTML('barras'|'anillos'). Medidas y colores de
+// .foreman/maqueta-metas-anuales.html #m1. Orden de las filas = orden de carga de las metas (no salta de lugar al cambiar el avance).
+// El año es el de HOY (no el del trimestre elegido en la card de Objetivos). Sin metas del año: estado vacío con botón; sin datos inventados.
+const QANN_COLOR = { vida: 'var(--c-vida)', finanzas: 'var(--c-finanzas)', salud: 'var(--c-salud)', conocimiento: 'var(--c-conocimiento)', ia: 'var(--c-ia)' };
+const _BRJ_MESES = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+const _bp = n => Math.round(n * 100) / 100;
+function _annDiasHasta(iso, hoy) { const ms = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return Math.round((ms(iso) - ms(hoy)) / 864e5); }
+
+function annualCompassData() {
+  const hoy = getActiveDate(), year = hoy.slice(0, 4), dias = _qobjDiasPeriodo('y-' + year);
+  const metas = getAnnualGoals(year).filter(g => g && g.text).map(g => {
+    const a = annualGoalProgress(year, g), p = a.p, rt = a.rt, ritmo = p && p.ritmo, money = !!(ritmo && ritmo.money);
+    const pctKind = !!(p && p.kind === 'pct'), metaPct = pctKind && p.meta > 0 ? p.meta : 0;
+    let estado = { cls: '', txt: '' }, delta = { cls: '', txt: '' };
+    if (rt && rt.atras) {
+      const fl = rt.falta;
+      estado = { cls: 'at', txt: money ? `Atrás · $${fmtNum(fl)} para ponerte al día` : `Atrás · faltan ${fl} ${fl === 1 ? ritmo.u : ritmo.up} para ponerte al día` };
+      delta = { cls: 'at', txt: '−' + (money ? (fl >= 1e6 ? _annMoneyCorto(fl) : '$' + Math.round(fl / 1e3) + ' mil') : fl + (ritmo.u === 'h' ? ' h' : '')) };
+    } else if (rt) { estado = { cls: 'ok', txt: 'Vas al día' }; delta = { cls: 'ok', txt: 'al día' }; }
+    else if (pctKind) { estado = { cls: 'pc', txt: (metaPct ? `Meta ${metaPct}% · ` : '') + 'sin marca de ritmo (es un %)' }; delta = { cls: 'pc', txt: 'un %' }; }
+    else if (a.done) estado = { cls: 'ok', txt: 'Lograda' };
+    else if (p) estado = { cls: '', txt: 'sin marca de ritmo' };
+    const valor = p ? (money ? `${_annMoneyCorto(ritmo.v)} / ${_annMoneyCorto(ritmo.t)}` : _annCorto(a))
+      : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total} hitos` : (g.done ? 'Lograda' : 'A mano');
+    const valorB = p ? (money ? a.pct + '%' : _annCorto(a) + (metaPct ? ` · meta ${metaPct}%` : '')) : valor;
+    const m = (Array.isArray(g.milestones) ? g.milestones : []).filter(x => x && !x.done && /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') && x.date >= hoy)
+      .sort((x, y) => x.date.localeCompare(y.date))[0];
+    return {
+      id: g.id, text: g.text, area: QANN_COLOR[g.area] ? g.area : 'vida', color: QANN_COLOR[g.area] || QANN_COLOR.vida,
+      ancho: _bp(rt ? rt.vPct : a.pct), marca: rt ? { left: _bp(rt.f * 100), hud: false } : metaPct ? { left: metaPct, hud: true } : null,
+      atraso: rt && rt.atras ? { left: _bp(rt.vPct), w: _bp(Math.max(0, rt.f * 100 - rt.vPct)) } : null,
+      valor, valorB, estado, delta,
+      hito: m ? { text: m.text || 'Hito', fecha: _annFmtFecha(m.date), dias: _annDiasHasta(m.date, hoy) } : null,
+    };
+  });
+  const proximo = metas.filter(x => x.hito).map(x => x.hito).sort((x, y) => x.dias - y.dias)[0] || null;
+  const mes = +hoy.slice(5, 7), dim = new Date(+year, mes, 0).getDate();
+  return { year, dias, pctAnio: dias ? Math.round(dias.pasados / dias.total * 100) : 0, mes, fMes: _bp(+hoy.slice(8) / dim * 100), metas, proximo };
+}
+
+function _brjHitoTxt(h) { return `${escHtml(h.text)} · ${h.fecha}`; }
+function annualCompassHTML(modo) {
+  const d = annualCompassData(), diaTxt = d.dias ? `día ${d.dias.pasados} ${modo === 'anillos' ? '/' : 'de'} ${d.dias.total}` : '';
+  if (!d.metas.length) {
+    if (modo === 'anillos') return '';
+    return `<div class="brj-ttl">◎ Brújula ${d.year} <em>sin metas</em></div><div class="brj-vacio"><span>Todavía no cargaste metas para ${d.year}.</span><button class="btn btn-ghost btn-sm" onclick="openAddAnnualGoal('vida','${d.year}')">＋ Meta del año</button></div>`;
+  }
+  if (modo === 'anillos') {
+    const C = 113.1;
+    const rings = d.metas.map(m => `<div class="brj-ring" style="--a:${m.color}"><svg viewBox="0 0 44 44" width="52" height="52" aria-hidden="true"><circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="5"/><circle cx="22" cy="22" r="18" fill="none" style="stroke:var(--a)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(m.ancho / 100 * C).toFixed(1)} ${C}" transform="rotate(-90 22 22)"/>${m.marca && !m.marca.hud ? `<line x1="22" y1="1" x2="22" y2="8" stroke="#fff" stroke-width="2" transform="rotate(${Math.round(m.marca.left * 3.6)} 22 22)"/>` : ''}</svg><div><b title="${escHtml(m.text)}">${escHtml(m.text)}</b><div class="brj-m">${escHtml(m.valorB)}</div>${m.delta.txt ? `<div class="brj-d ${m.delta.cls}">${escHtml(m.delta.txt)}</div>` : ''}</div></div>`).join('');
+    const px = d.proximo, pd = px && (px.dias === 0 ? 'es hoy' : px.dias === 1 ? 'falta 1 día' : `faltan ${px.dias} días`);
+    return `<div class="brj-ttl">◎ Brújula ${d.year} <em>${diaTxt}</em></div><div class="brj-rings">${rings}</div>`
+      + (px ? `<div class="brj-sub" style="margin-top:14px">Próximo hito</div><div class="brj-st"><span class="hito" style="color:var(--tp)">${_brjHitoTxt(px)} · ${pd}</span></div>` : '');
+  }
+  const pista = _BRJ_MESES.map((l, i) => i + 1 < d.mes ? '<i class="p"></i>' : i + 1 === d.mes ? `<i class="n" style="--f:${d.fMes}%"></i>` : '<i></i>').join('');
+  const filas = d.metas.map(m => `<div class="brj-mt" style="--a:${m.color}" role="button" tabindex="0" onclick="brujulaIrA('${m.area}')" onkeydown="if(event.key==='Enter')brujulaIrA('${m.area}')"><s></s><div>
+    <div class="brj-mtt"><b>${escHtml(m.text)}</b><span>${escHtml(m.valor)}</span></div>
+    <div class="brj-bar"><u style="width:${m.ancho}%"></u>${m.atraso ? `<em style="left:${m.atraso.left}%;width:${m.atraso.w}%"></em>` : ''}${m.marca ? `<q style="left:${m.marca.left}%"${m.marca.hud ? ' class="hud"' : ''}></q>` : ''}</div>
+    ${m.estado.txt || m.hito ? `<div class="brj-st"><span class="${m.estado.cls}">${escHtml(m.estado.txt)}</span>${m.hito ? `<span class="hito">${_brjHitoTxt(m.hito)}</span>` : ''}</div>` : ''}</div></div>`).join('');
+  return `<div class="brj-ttl">◎ Brújula ${d.year} <em>${d.metas.length} ${d.metas.length === 1 ? 'meta' : 'metas'}</em></div>
+    <div class="brj-yrhead"><b>${d.pctAnio}%</b><span>del año · ${diaTxt}</span></div>
+    <div class="brj-yr">${pista}</div><div class="brj-yrl">${_BRJ_MESES.map(l => `<span>${l}</span>`).join('')}</div>${filas}`;
+}
+function renderBrujulaAnual() {
+  const el = document.getElementById('brujula-anual'); if (!el) return;
+  try { el.innerHTML = annualCompassHTML('barras'); } catch (e) { console.error('brújula del año', e); el.innerHTML = ''; }
+}
+function brujulaIrA(area) {
+  if (area === 'vida') { const w = document.getElementById('qobj-wrap-vida'); if (w) w.scrollIntoView({ block: 'start' }); return; }
+  const btn = document.querySelector(`.nav-btn[data-tab="${area}"]`); if (btn) switchTab(area, btn);
+}
 function toggleAnnualGoal(id) {
   const f = _annFind(id); if (!f) return;
   f.goal.done = !f.goal.done;
@@ -1139,8 +1215,8 @@ function toggleAnnualMilestone(id, mid) {
 // ── Crear / editar / borrar ──────────────────────────────────────
 let _agoalEditId = null, _agoalYear = null, _agoalArea = null, _agoalHitos = [];
 
-function openAddAnnualGoal(tabName) {
-  const year = _annActiveYear();
+function openAddAnnualGoal(tabName, yearArg) {
+  const year = yearArg || _annActiveYear();
   if (getAnnualGoals(year).length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${year}: es el máximo.`, 3500); return; }
   _openAnnualGoalModal(year, tabName, null);
 }
