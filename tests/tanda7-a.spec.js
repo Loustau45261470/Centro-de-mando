@@ -68,7 +68,7 @@ test.describe('Tanda 7 A', () => {
       await irConocimiento(page);
       await expect(page.locator('#t7-proximo-final')).toHaveCount(0);
       await expect(page.locator('.t7-pf')).toHaveCount(0);
-      await expect(page.locator('#tab-conocimiento')).not.toContainText('Próximo final');
+      // la línea «Próximo final:» de Progreso de carrera se queda a propósito; lo que no tiene que estar es la card
       expect(consoleErrors).toEqual([]);
     });
   });

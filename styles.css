@@ -2346,7 +2346,6 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 #modal-add-qobj .qobj-link-picker-title, #modal-edit-qobj .qobj-link-picker-title, #modal-annual-goal .qobj-link-picker-title { font:500 10.5px var(--ma-mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ts); margin:12px 0 7px; }
 #modal-add-qobj .qobj-link-picker, #modal-edit-qobj .qobj-link-picker, #modal-annual-goal .qobj-link-picker { margin-bottom:0; }
 #modal-add-qobj .qobj-link-picker select.inp, #modal-edit-qobj .qobj-link-picker select.inp, #modal-annual-goal .qobj-link-picker select.inp { min-height:0; padding:7px 9px; border-radius:6px; font-size:13px; background:rgba(255,255,255,.02); }
-#modal-add-qobj .modal-close, #modal-edit-qobj .modal-close, #modal-annual-goal .modal-close { background:none; border:0; box-shadow:none; width:auto; height:auto; padding:2px 4px; font-size:13px; color:var(--ts); }
 .ma-fld { display:flex; align-items:center; justify-content:space-between; gap:8px; border:1px solid var(--border); border-radius:6px; padding:7px 9px; margin-bottom:6px; background:rgba(255,255,255,.02); }
 .ma-fld small { font:500 10px var(--ma-mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ts); flex:none; }
 .ma-fld .inp { flex:1; min-width:0; width:auto; border:0; background:none; box-shadow:none; padding:0; text-align:right; font-size:13px; }
