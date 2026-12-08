@@ -76,7 +76,9 @@ test.describe('Planificación: vista amplia', () => {
       await sc.hover();
       await page.mouse.wheel(0, -300);
       await expect.poll(() => sc.evaluate((s) => s._pcalSigue)).toBe(false);
-      const quieto = await sc.evaluate((s) => s.scrollTop);
+      // La rueda se aplica en los cuadros siguientes (a 390 llega después del evento): esperar a que el scroll se asiente antes de medir.
+      let quieto = -1;
+      await expect.poll(async () => { const v = await sc.evaluate((s) => s.scrollTop); const ok = v === quieto; quieto = v; return ok; }, { intervals: [150] }).toBe(true);
       await FIJAR(page, 11, 0);
       await page.evaluate(() => plannerAhoraTick());
       await page.waitForTimeout(300);
