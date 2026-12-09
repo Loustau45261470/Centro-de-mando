@@ -5,7 +5,19 @@
 **Reglas de deploy** → Regla obligatoria: push automático · Repositorio · Hosting
 **Cómo trabajar acá** → Lectura de archivos grandes · Disciplina de trabajo
 **Cuidado con datos/sync** → Regla crítica: bugs de sync/datos (DIAGNÓSTICO PRIMERO) · Registro witness de fixes (`fixes.json`)
+**Diseño** → Vara estética (REGLA DURA)
 **Fuera del repo** → Segundo cerebro (vault Obsidian)
+
+## Vara estética (REGLA DURA — acordada 2026-12-09)
+Problema recurrente: primera maqueta excelente y después propuestas o implementaciones de nivel mucho menor (recoloreos apagados, piezas planas, implementación más pobre que la maqueta). Esta regla lo impide. Aplica a TODA propuesta, maqueta, iteración e implementación con superficie visible.
+
+1. **La vara es la MEJOR pieza ya aprobada, no la pieza que se está tocando.** Hoy: la dona holográfica de Cartera (`holo-anillos.js`, `dona-holograma.js`), Mis tenencias (`tenencias-graficos.js`), el trazo de Patrimonio (`patrimonio-trazo.js`). Todo ticket de diseño o implementación visual cita al menos una de esas piezas como referencia y la abre antes de diseñar.
+2. **Nada plano.** Cada bloque visible lleva: esquinas/borde HUD con luz, halo o glow, y al menos un movimiento propio (count-up, trazo que se dibuja, partículas, barrido, latido, shimmer), apagado con `prefers-reduced-motion`. Un bloque de datos nunca es solo números en cajas: lleva su micro-visual (anillo, sparkline, barras LED, medidor). Si una pieza se puede describir como «cajas con texto» o «cintas planas», no pasa.
+3. **Iterar nunca baja el nivel.** Cambio de paleta, recorte de alcance o ajuste pedido: la versión nueva se compara lado a lado contra la versión aprobada anterior y debe tener igual o más luz, profundidad y movimiento. Quitar un color o una pieza se compensa, nunca se resta vida.
+4. **Gate del LEAD antes de mostrar nada a Tobías:** mirar las capturas (1280 y 390) lado a lado con la vara del punto 1 y la versión aprobada anterior, y pasar este checklist: ¿glow/halos? ¿esquinas HUD? ¿motion en cada bloque? ¿micro-visual en cada dato? ¿se ve igual o más tecnológica que la vara? Un solo «no» → se devuelve al diseñador y no se muestra. Mostrar al menos una captura a mitad de animación.
+5. **Seat de diseño = opus** con la skill `design-master`. Nunca maquetas de un agente sonnet sin dirección de diseño.
+6. **Implementación = fidelidad.** El ticket de implementación incluye la ruta de la maqueta aprobada; el worker entrega capturas lado a lado maqueta vs app; el `verificador` compara FIDELIDAD (luz, motion, jerarquía) además de comportamiento y da FAIL si la app se ve más pobre que la maqueta.
+7. **Ante la duda, dos variantes de la pieza dudosa** dentro de la misma maqueta (conmutador) para que Tobías elija, en vez de una sola apuesta.
 
 ## Estructura de archivos (reestructurado: ya NO es un solo archivo)
 El monolito `index.html` se separó en varios archivos para aligerarlo. NO volver a unirlos.
