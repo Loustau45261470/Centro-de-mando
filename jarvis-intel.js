@@ -30,13 +30,6 @@
   const _today = () => (typeof getActiveDate === 'function') ? getActiveDate() : new Date().toISOString().slice(0,10);
   const _ls = d => (typeof localStr === 'function') ? localStr(d) : d.toISOString().slice(0,10);
   const _money = () => (typeof fmtMoney === 'function');
-  function _compact(n){
-    const a = Math.abs(n), s = n < 0 ? '-' : '+';
-    if (a >= 1e6) return s + (a/1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
-    if (a >= 1e3) return s + Math.round(a/1e3) + 'k';
-    return s + Math.round(a);
-  }
-
   // ── Actividad de una sección (hábitos; vida suma metas del día) ──
   function habCount(sec, ds){
     const hs = (S.habitTrackers && S.habitTrackers[sec]) || []; let done = 0, tot = 0;
@@ -120,7 +113,15 @@
     if (window.CMReintegros) exp -= CMReintegros.partes(S).filter(p => (S.transactions||[]).some(t => t && t.id === p.txnId) && _inMonthUpToDay(p.date, mk, maxDay)).reduce((s,p) => s + p.cents, 0) / 100;   // gasto neto de reintegros
     return { inc, exp, bal: inc-exp };
   }
-  function _monthBalance(){ try { return _monthlyFin(_today().slice(0,7)); } catch(e) { return null; } }
+  // Balance del mes para la tarjeta Tendencias de Finanzas: lo que va del mes (hasta hoy) con la misma cuenta de siempre (_monthlyFin),
+  // la comparación con el mes anterior HASTA ESE MISMO DÍA (no contra un mes entero) y la serie día por día del mes en curso.
+  function monthBalanceTrend(){
+    try {
+      const hoy = _today(), mk = hoy.slice(0,7), dayN = +hoy.slice(8,10);
+      const serie = []; for (let d = 1; d <= dayN; d++) serie.push({ d: mk + '-' + String(d).padStart(2,'0'), bal: _monthlyFin(mk, d).bal });
+      return { mk, dayN, cur: _monthlyFin(mk, dayN), prev: _monthlyFin(_prevMonth(mk), dayN), serie };
+    } catch(e) { return null; }
+  }
   function _prevMonth(mk){ const [y,m] = mk.split('-').map(Number); const d = new Date(y, m-2, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
   function _inMonthUpToDay(ds, mk, maxDay){ // maxDay: nulo = mes completo; si no, solo días <= maxDay (comparación fecha con fecha)
     if (ds.slice(0,7) !== mk) return false;
@@ -262,94 +263,7 @@
     return al ? (out ? out + ' ' + al : al) : out;
   }
 
-  const _SEC_HUE = { vida:'#00D4FF', finanzas:'#22C55E', salud:'#F43F5E', conocimiento:'#6B8EFF', ia:'#C4D0E4' };
-
-  // Serie de 14 días de % de hábitos cumplidos (para sparkline real)
-  function _kSeries(sec){
-    const base = new Date(_today()+'T00:00:00'); const out = [];
-    for (let i=13;i>=0;i--){
-      const d = new Date(base); d.setDate(d.getDate()-i);
-      const ds = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-      const c = habCount(sec, ds);
-      out.push(c.tot ? (c.done/c.tot*100) : 0);
-    }
-    return out;
-  }
-
-  // Sparkline SVG inline (línea + área tenue + punto final luminoso)
-  function _sparkSVG(vals, color){
-    if (!vals || vals.length < 2) return '';
-    const min = Math.min(...vals), max = Math.max(...vals), rng = (max-min)||1, n = vals.length;
-    const pts = vals.map((y,i)=>{
-      const px = (i/(n-1))*100;
-      const py = 22 - ((y-min)/rng)*18;
-      return px.toFixed(1)+','+py.toFixed(1);
-    });
-    const last = pts[pts.length-1].split(',');
-    return `<svg class="k-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">`
-      + `<polygon points="0,24 ${pts.join(' ')} 100,24" fill="${color}" fill-opacity="0.1"/>`
-      + `<polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`
-      + `<circle cx="${last[0]}" cy="${last[1]}" r="2" fill="${color}"/></svg>`;
-  }
-
-  // Descifrado con el helper único de descifrar.js (termina en el texto exacto).
-  // Primera pintura de la sección: pop + descifrado completo. Re-render posterior: solo si el valor CAMBIÓ
-  // (flash + descifrado corto de los dígitos que cambiaron); si no cambió, no se anima nada.
-  function _animateKVals(container, firstPaint, prevVals){
-    container.querySelectorAll('.k-val').forEach((el,i)=>{
-      if (!firstPaint){
-        if (!prevVals || prevVals[i] === el.textContent) return;
-        el.classList.remove('k-flash'); void el.offsetWidth; el.classList.add('k-flash');
-        if (window.cmDescifrar) cmDescifrar(el, el.textContent, { from: prevVals[i] });
-        return;
-      }
-      el.classList.add('k-pop');
-      // Arranca después del primer cuadro pintado: cada descifrado mide su número (fuerza un layout) y eso, hecho 4 veces en el
-      // mismo render, era el 90 % del costo de esta tarjeta al entrar a la sección (50-95 ms). En ese cuadro la tira todavía entra
-      // desde opacidad 0 (cascada de motion.js), así que no se ve el cambio.
-      if (window.cmDescifrar) requestAnimationFrame(() => setTimeout(() => { if (el.isConnected) cmDescifrar(el, el.textContent, { full: true }); }, 0));
-    });
-  }
-
-  function renderKPIs(sec){
-    const el = document.getElementById('kpi-' + sec); if (!el) return;
-    const firstPaint = !el.dataset.kpiInit;
-    const today = _today();
-    const { done:hd, tot:ht } = habCount(sec, today);
-    const mp = _monthPace(sec); const mpct = mp ? Math.round(mp.pct) : 0;
-    const hue = _SEC_HUE[sec] || '#38BDF8';
-    const tile = (val, lbl, bar, spark) => `<div class="kpi-tile"><div class="k-val">${val}</div><div class="k-lbl">${lbl}</div>${spark||''}${bar!=null?`<div class="k-bar"><i style="width:${bar}%"></i></div>`:''}</div>`;
-    const hb = tile(hd+'/'+ht, 'Hábitos', ht?Math.round(hd/ht*100):0, _sparkSVG(_kSeries(sec), hue));
-    const ms = tile(mp ? (mp.done+'/'+mp.total) : '0/0', 'Mes', mpct);
-    let html = '';
-    if (sec === 'vida') {
-      const g = (S.goals && S.goals[today]) || [];
-      const dpct = g.length ? Math.round(g.filter(x => x.done).length / g.length * 100) : 0;
-      const st = (S.streak && S.streak.count) || 0;
-      html = tile(dpct+'%','Día',dpct) + tile('🔥 '+st,'Racha',null) + hb + ms;
-    } else if (sec === 'finanzas') {
-      const mb = _monthBalance(), sa = _spendAnomaly();
-      const balV = mb ? _compact(mb.bal) : '—';
-      const gastoV = sa ? (sa.diff>=0?'+':'') + Math.round(sa.diff) + '%' : '—';
-      html = tile(balV,'Balance',null) + tile(gastoV,'Gasto/prom',null) + hb + ms;
-    } else if (sec === 'salud') {
-      const ae = _avgEnergy(), sl = _lastSleep();
-      const enV = ae ? ae.avg.toFixed(1) : '—';
-      const slV = sl ? sl.h+'h' : '—';
-      html = tile(enV,'Energía',ae?Math.round(ae.avg/5*100):0) + tile(slV,'Sueño',sl?Math.min(100,Math.round(sl.h/8*100)):0) + hb + ms;
-    } else {
-      const ts = taskStats(sec);
-      html = hb + tile(ts.pending,'Tareas',null) + tile(ts.overdue,'Vencidas',null) + ms;
-    }
-    const prevVals = firstPaint ? null : Array.from(el.querySelectorAll('.k-val'), x => x._dx ? x._dx.final : x.textContent);
-    el.innerHTML = html;
-    el.classList.toggle('kpi-enter', firstPaint);   // spark/barra solo se dibujan al entrar a la sección, no en cada render
-    try { _animateKVals(el, firstPaint, prevVals); } catch(e){}
-    el.dataset.kpiInit = '1';
-  }
-
   function renderSection(sec){
-    try { renderKPIs(sec); } catch(e) {}
     const body = document.getElementById('intel-body-' + sec); if (!body) return;
     try {
       const ins = insights(sec).map(i => `<div class="intel-row ${i.lvl}"><span class="ii-ic">${i.ic}</span><span>${i.html}</span></div>`).join('');
@@ -420,7 +334,7 @@
     } catch(e) {}
   }
 
-  window.JARVIS_INTEL = { insights, briefing, renderCard, renderKPIs: renderCard, _agendaLine, maybeMorningBriefing: _maybeMorningBriefing };
+  window.JARVIS_INTEL = { insights, briefing, renderCard, monthBalanceTrend, _agendaLine, maybeMorningBriefing: _maybeMorningBriefing };
   setTimeout(_maybeMorningBriefing, 10000);
   setTimeout(() => renderCard(), 1200);
   setInterval(() => {

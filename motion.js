@@ -57,12 +57,12 @@ const CMMotion = (() => {
   // ── 1. Entrada en cascada de sección (HUD C2, fiel a la maqueta) ─────
   // Sin fantasma de salida (2026-11-24: el clon de la sección vieja no copiaba el scroll de #app y tapaba la nueva).
   // Pieza por pieza, como la maqueta pero más corta (la sección tiene que verse enseguida):
-  //   cabecera (título, frase, tira de KPIs): entra desde la izquierda (-12 px, 320 ms), 55 ms entre piezas;
+  //   cabecera (título, frase, título, frase): entra desde la izquierda (-12 px, 320 ms), 55 ms entre piezas;
   //   tarjetas visibles (≤8): suben 16 px con el borde y el brillo del color de la sección (card-cascade en styles.css),
   //   desde los 110 ms y 55 ms entre una y otra (tope 385 ms); a los ~230 ms de arrancar cada una ya está opaca.
   // Las de bajo el pliegue no se escalonan (las revela el scroll). Un re-render posterior no re-anima: .cx-in se quita al terminar.
   const MAX_ENTER = 8, HD_STEP = 55, HD_MS = 320, CX_BASE = 110, CX_STEP = 55, CX_CAP = 385, CX_MS = 620;
-  const HD_SEL = ':scope > .page-header, :scope > .tab-header, :scope > .affirmation-strip, :scope > .kpi-strip';
+  const HD_SEL = ':scope > .page-header, :scope > .tab-header, :scope > .affirmation-strip';
   function enterPanel(panel) {
     quiet(700);
     const tk = panel && panel.id ? panel.id.replace('tab-', '') : '';   // tarjeta Tendencias (D5): se dibuja al entrar a su sección
@@ -94,59 +94,31 @@ const CMMotion = (() => {
     const tot = new Map([...panel.querySelectorAll(NUM_SEL)].map(el => [el, el._dx ? el._dx.final : el.textContent]));   // valor al entrar
     requestAnimationFrame(() => setTimeout(() => {
       if (!panel.classList.contains('active')) return;   // ya se fue a otra sección
-      // Totales: descifrado completo al entrar (descifrar.js; los k-val del kpi-strip los maneja jarvis-intel con el mismo helper).
+      // Primero la tarjeta Tendencias: su alto (hasta 4 métricas) mueve lo que tiene debajo, y el descifrado de los totales decide si el número
+      // está en pantalla midiendo su posición; con el layout ya armado no empieza un descifrado que después queda bajo el pliegue.
+      if (vida) renderTendencias(tk, true);
+      // Totales: descifrado completo al entrar (descifrar.js).
       // Si en el medio se escribió un valor nuevo (guardar, sync), ese ya hizo su propio descifrado: no se lo vuelve a cifrar.
       for (const [el, v0] of tot) if (el.isConnected && el.getClientRects().length && (el._dx ? el._dx.final : el.textContent) === v0) { if (window.cmDescifrar) cmDescifrar(el, el.textContent, { full: true }); else countUp(el, { from: 0 }); }
-      drawSparks(panel);
-      if (vida) renderTendencias(tk, true);   // al final: calcular la serie (gastos día por día) no demora el descifrado de los totales
     }, 0));
     return els.length;
   }
 
-  // ── 1b. Mini gráficos que se dibujan (HUD D5) ──────────────────────
-  // Sparklines de tendencia de los KPI (.k-spark: Vida, Finanzas, Salud, Estudio, IA): al ENTRAR a la sección la línea se revela de izquierda a derecha
-  // (~800 ms) con un punto de luz en la punta y el último valor aparece al final. Se llama solo desde enterPanel (no al re-renderizar por guardar)
-  // y solo sobre los svg visibles. Todo WAAPI (clip-path + transform), nada queda animando al terminar.
-  const SPARK_MS = 800, SPARK_PAD = 6;
-  function drawSparks(panel) {
-    for (const svg of panel.querySelectorAll('svg.k-spark')) {
-      try {
-        if (!svg.getClientRects().length) continue;
-        const poly = svg.querySelector('polyline'); if (!poly) continue;
-        if (svg._skA) svg._skA.forEach(a => a.cancel());
-        const pts = (poly.getAttribute('points') || '').trim().split(/\s+/).map(p => p.split(',').map(Number)).filter(p => p.length === 2 && isFinite(p[0]) && isFinite(p[1]));
-        if (pts.length < 2) continue;
-        const col = poly.getAttribute('stroke') || 'currentColor';
-        const timing = { duration: SPARK_MS, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'backwards' };
-        // el svg se estira (preserveAspectRatio none): elipse con radios compensados para que el punto se vea redondo (3 px)
-        const bb = svg.getBoundingClientRect(), tip = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-        tip.setAttribute('class', 'k-tip'); tip.setAttribute('rx', String(3 / ((bb.width / 100) || 1))); tip.setAttribute('ry', String(3 / ((bb.height / 24) || 1))); tip.setAttribute('fill', col);
-        tip.style.filter = 'drop-shadow(0 0 4px ' + col + ') drop-shadow(0 0 8px ' + col + ')';
-        svg.appendChild(tip);
-        const anims = [];
-        anims.push(svg.animate(
-          [{ clipPath: `inset(-${SPARK_PAD}px 100% -${SPARK_PAD}px -${SPARK_PAD}px)` }, { clipPath: `inset(-${SPARK_PAD}px -${SPARK_PAD}px -${SPARK_PAD}px -${SPARK_PAD}px)` }], timing));
-        const n = pts.length;
-        const kf = pts.map((p, i) => ({ transform: `translate(${p[0]}px, ${p[1]}px)`, offset: i / (n - 1) }));
-        anims.push(tip.animate(kf, timing));
-        const lastC = svg.querySelector('circle:not(.k-tip)');
-        if (lastC) anims.push(lastC.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: SPARK_MS - 160, easing: 'ease-out', fill: 'backwards' }));
-        svg._skA = anims;
-        anims[1].onfinish = anims[1].oncancel = () => tip.remove();
-      } catch (e) {}
-    }
-  }
-
   // ── 1c. Tarjetas «Tendencias» por sección (HUD D5, fiel a la maqueta) ────
   // Una tarjeta en cada sección, con la MISMA función de dibujo y animación y distintas series (TEND_CFG):
-  //   Finanzas: Patrimonio y Gasto diario · Conocimiento: Horas de estudio · Vida: % de hábitos de Vida cumplidos por día (30 días)
-  //   · Salud: % de hábitos de salud por día (30 días) y entrenamientos por semana (8 semanas).
+  //   Finanzas: Patrimonio, Gasto diario, Balance del mes y Hábitos de finanzas · Conocimiento: Horas de estudio y Hábitos de estudio
+  //   · Vida: % de hábitos de Vida cumplidos por día (30 días) · IA: Hábitos de IA
+  //   · Salud: % de hábitos de salud por día (30 días), entrenamientos por semana (8 semanas), Energía y Sueño (30 días).
+  //   Estas tarjetas reemplazaron a las tiras de 4 KPIs chicos de cada sección: lo que la tira mostraba y la tarjeta no, vive ahora acá
+  //   (hábitos, balance, energía, sueño); lo que ya estaba en otro lado (gasto vs promedio, objetivos del mes, tareas vencidas) no se repite.
   // Cada fila tiene número grande, comparación y un mini gráfico que se dibuja de izquierda a derecha con una luz en la punta;
   // al pasar el mouse o apoyar el dedo muestra fecha y valor. Solo datos con fecha propia dentro del período, sin rellenos:
   // patrimonio = registros diarios (S.nwHistory, solo los del cálculo actual c:1);
   // gasto = movimientos por día con la misma regla que Reportes (_repGastos: neto de reintegros, sin cuotas de tarjeta del día 1);
   // estudio = minutos del Pomodoro (S.pomodoroHistory);
-  // hábitos = habitHeatDay (mismo criterio que el mapa de calor: un día sin hábitos programados no tiene punto, no es 0 %);
+  // balance del mes = ingresos − gastos hasta hoy (JARVIS_INTEL.monthBalanceTrend → _monthlyFin), comparado con el mes anterior hasta el mismo día;
+  //   energía y sueño = registro diario del bienestar (_wbVal), promedio de los 30 días con registro;
+  //   hábitos = habitHeatDay (mismo criterio que el mapa de calor: un día sin hábitos programados no tiene punto, no es 0 %);
   // entrenamientos = días marcados «hecho» en el hábito de entrenamiento de Salud (_gymDays, el mismo registro que usa la sección).
   // La comparación con el tramo anterior solo aparece si hay registros de ese tramo (si no, compararía contra días sin registrar).
   // Se pinta al ENTRAR a la sección (enterPanel) y al volver a la app; guardar no la re-anima. La luz late solo mientras la tarjeta
@@ -156,6 +128,7 @@ const CMMotion = (() => {
     vida: { datos: () => tendHabitos(), per: 'últimos 30 días' },
     finanzas: { datos: () => tendFinanzas(), per: 'últimos 30 días' },
     conocimiento: { datos: () => tendEstudio(), per: 'últimos 30 días' },
+    ia: { datos: () => tendIA(), per: 'últimos 30 días' },
     salud: { datos: () => tendSalud(), per: 'últimas 8 semanas' },
   };
   const TEND_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -214,7 +187,23 @@ const CMMotion = (() => {
     const gas = tendPorDia(x, { k: 'gas', lbl: 'Gasto diario', col: '#F43F5E', fmt: tPesos, dl: null, sinDatos: 'No hay gastos registrados en los últimos 30 días',
       desc: 'Lo que gastaste por día, promedio desde tu primer gasto registrado; cada punto es el promedio de esa semana. Descuenta reintegros y no incluye las cuotas de tarjeta del día 1.' },
       gDia, gPrim, () => _repGastos(gd, { desde: pDesde, hasta: pHasta }, true).total, tPesos, n => n <= 0);
-    return [pat, gas];
+    return [pat, gas, tendBalance(x)].concat(tendHabOpc(x, 'habf', 'Hábitos de finanzas', '#F59E0B', 'finanzas'));
+  }
+  // Balance del mes: ingresos − gastos de lo que va del mes. Cada punto = el balance acumulado de ese día; la comparación es contra el
+  // mes anterior hasta el mismo día (un mes entero contra uno a medias no es comparable).
+  function tendBalance(x) {
+    const o = { k: 'bal', lbl: 'Balance del mes', col: '#38BDF8', fmt: tPesos, dl: null, pts: [], val: '—', prevTxt: 'sin movimientos del mes pasado a esta fecha',
+      desc: 'Lo que ingresó menos lo que gastaste en lo que va del mes (descuenta reintegros). Cada punto es el balance acumulado de ese día; se compara con el mes pasado hasta el mismo día.' };
+    const j = window.JARVIS_INTEL && JARVIS_INTEL.monthBalanceTrend && JARVIS_INTEL.monthBalanceTrend();
+    if (!j || !(j.cur.inc || j.cur.exp)) { o.vacio = 'No hay movimientos registrados este mes'; return o; }
+    o.val = tPesos(j.cur.bal);
+    o.pts = j.serie.map(p => ({ d: p.d, v: p.bal, tip: tFecha(p.d) + ' · ' + tPesos(p.bal) }));
+    if (o.pts.length < 2) o.vacio = 'Con dos días del mes se dibuja la tendencia';
+    if (j.prev.inc || j.prev.exp) {
+      const dn = j.cur.bal - j.prev.bal;
+      o.dl = { n: dn, txt: tPesos(Math.abs(dn)).replace('-', ''), sub: 'vs el mes pasado a esta fecha', bueno: dn >= 0 };
+    }
+    return o;
   }
   function tendEstudio() {
     const x = tendCtx(), { pDesde, pHasta } = x;
@@ -222,7 +211,8 @@ const CMMotion = (() => {
     (S.pomodoroHistory || []).forEach(e => { if (!e || !e.date) return; min[e.date] = (min[e.date] || 0) + (+e.minutes || 0); if (!ePrim || e.date < ePrim) ePrim = e.date; });
     return [tendPorDia(x, { k: 'est', lbl: 'Horas de estudio', col: '#3B82F6', fmt: tHoras, dl: null, sinDatos: 'No hay sesiones de Pomodoro en los últimos 30 días',
       desc: 'Las horas que estudiaste con el Pomodoro, promedio por día desde tu primera sesión; cada punto es el promedio de esa semana.' },
-      d => (min[d] || 0) / 60, ePrim, () => { let s = 0; for (const d in min) if (d >= pDesde && d <= pHasta) s += min[d] / 60; return s; }, tHoras, n => n >= 0)];
+      d => (min[d] || 0) / 60, ePrim, () => { let s = 0; for (const d in min) if (d >= pDesde && d <= pHasta) s += min[d] / 60; return s; }, tHoras, n => n >= 0)]
+      .concat(tendHabOpc(x, 'habe', 'Hábitos de estudio', '#2DD4BF', 'conocimiento'));
   }
   // % de hábitos cumplidos por día: habitHeatDay (hechos / hábitos que aplican, descansos fuera). Sin hábitos programados = sin punto.
   function tendHabRow(x, k, lbl, col, habits, desc) {
@@ -244,13 +234,42 @@ const CMMotion = (() => {
   }
   // Cada sección muestra solo SUS hábitos: Vida los de Vida; los de Salud van en la tarjeta de Salud (con los entrenamientos).
   const tendHabDesc = (que) => 'El % de ' + que + ' del día que marcaste hechos en los últimos 30 días (los de descanso no cuentan). Un día sin hábitos programados no tiene punto.';
+  // Hábitos de una sección que no es Vida: la fila aparece solo si la sección tiene hábitos cargados.
+  const tendHabOpc = (x, k, lbl, col, sec) => { const h = _getHabits(sec); return h.length ? [tendHabRow(x, k, lbl, col, h, tendHabDesc('tus hábitos de ' + sec.replace('conocimiento', 'estudio').replace('ia', 'IA')))] : []; };
+  function tendIA() { return tendHabOpc(tendCtx(), 'habi', 'Hábitos de IA', '#C4D0E4', 'ia'); }
+  // Métrica de registro diario (energía, sueño): promedio de los días CON registro, un punto por día registrado, comparación contra los
+  // 30 días previos solo si ese tramo tiene al menos una semana de registros.
+  function tendDiario(x, o, valDia) {
+    const tramo = ds => { let s = 0, n = 0; ds.forEach(d => { const v = valDia(d); if (v != null) { s += v; n++; } }); return { s, n }; };
+    Object.assign(o, { dl: null, val: '—', prevTxt: 'sin datos de los 30 días previos', aria: ' (por día)' });
+    o.pts = x.dias.map(d => ({ d, v: valDia(d) })).filter(e => e.v != null).map(e => ({ d: e.d, v: e.v, tip: tFecha(e.d) + ' · ' + o.fmt(e.v) }));
+    const t = tramo(x.dias);
+    if (!t.n) { o.vacio = o.sinDatos; return o; }
+    o.val = o.fmt(t.s / t.n);
+    if (o.pts.length < 2) o.vacio = 'Con dos días de registro se dibuja la tendencia';
+    const prev = []; for (let i = 0; i < TEND_N; i++) prev.push(x.R.repSumarDias(x.pDesde, i));
+    const a = tramo(prev);
+    if (a.n >= 7) {
+      const dn = t.s / t.n - a.s / a.n;
+      o.dl = { n: Math.round(dn * 10) / 10, txt: o.fmt(Math.abs(dn)), sub: 'vs 30 días previos', bueno: dn >= 0 };
+    }
+    return o;
+  }
+  const tendBien = (x, id, o) => tendDiario(x, o, d => (typeof _wbVal === 'function' && S.sleepLog && S.sleepLog[d]) ? _wbVal(S.sleepLog[d], id) : null);
   function tendHabitos() {
     return [tendHabRow(tendCtx(), 'hab', 'Hábitos cumplidos', '#16B364', _getHabits('vida'), tendHabDesc('tus hábitos de Vida'))];
   }
   function tendSalud() {
     const sal = _getHabits('salud');
     return (sal.length ? [Object.assign(tendHabRow(tendCtx(), 'habs', 'Hábitos de salud', '#F43F5E', sal, tendHabDesc('tus hábitos de salud')), { per: 'últimos 30 días' })] : [])
-      .concat(tendEntrenos());
+      .concat(tendEntrenos(), tendBienestar());
+  }
+  function tendBienestar() {
+    const x = tendCtx();
+    return [tendBien(x, 'energy', { k: 'ene', lbl: 'Energía', col: '#C084FC', fmt: v => fmtNum(v, 1) + '/5', sinDatos: 'No cargaste tu energía en los últimos 30 días',
+      desc: 'Cómo anotaste tu energía cada día (de 1 a 5); el número es el promedio de los días que la anotaste.' }),
+      tendBien(x, 'hours', { k: 'sue', lbl: 'Sueño', col: '#5EEAD4', fmt: v => fmtNum(v, 1) + ' h', sinDatos: 'No cargaste horas de sueño en los últimos 30 días',
+        desc: 'Las horas que dormiste cada noche anotada; el número es el promedio de las noches que cargaste.' })];
   }
   // Entrenamientos por semana: 8 bloques de 7 días que terminan hoy; solo semanas enteras desde el primer registro.
   function tendEntrenos() {
@@ -290,7 +309,8 @@ const CMMotion = (() => {
     if (!cfg || !card || !box || !window.CMReportes || typeof S === 'undefined') return;
     let filas; try { filas = cfg.datos(); } catch (e) { return; }
     const st = card._tend || (card._tend = { card, t0: 0, raf: 0, vis: true, hov: null });
-    box.style.setProperty('--tn', filas.length);
+    card.style.display = filas.length ? '' : 'none';   // sin filas (p. ej. IA sin hábitos): la tarjeta no se muestra
+    box.style.setProperty('--tn', filas.length); box.dataset.n = filas.length;
     box.innerHTML = filas.map(r => tendHTML(r, r.per || cfg.per)).join('');
     const nota = card.querySelector('.tend-nota');
     if (nota) nota.innerHTML = filas.map(r => `<span><b>${tEsc(r.lbl)}:</b> ${tEsc(r.desc)}</span>`).join(' ');

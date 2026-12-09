@@ -14,6 +14,7 @@ const cargar = (page) => page.evaluate(() => {
   for (let i = 29; i >= 0; i--) { v += 9000 + (rnd() - .45) * 60000; nw.push({ date: dia(i), value: Math.round(v), c: 1 }); }
   nw.push({ date: dia(45), value: 1, });   // punto viejo sin c:1 (otro cálculo): no debe entrar
   S.nwHistory = nw;
+  S.habitTrackers = { vida: [], finanzas: [], salud: [], conocimiento: [], ia: [] }; S.sleepLog = {};   // sin hábitos ni sueño: solo las métricas de siempre (+ el balance del mes)
   const tx = [];
   for (let i = 69; i >= 0; i--) { const m = Math.round(15000 + rnd() * 20000 + (i > 29 ? 6000 : 0)); tx.push({ id: 'zt' + i, date: dia(i), name: 'Gasto ' + i, type: 'expense', amount: m, currency: 'ARS', category: 'food' }); }
   tx.push({ id: 'zinc', date: dia(3), name: 'Sueldo', type: 'income', amount: 999999, currency: 'ARS' });   // un ingreso no es gasto
@@ -58,13 +59,13 @@ test.describe('Tendencias por sección', () => {
     const esp = await cargar(page);
     // ubicación: una tarjeta por sección, ninguna repetida
     const donde = await page.evaluate(() => [...document.querySelectorAll('.tend-card')].map((c) => c.closest('.tab-panel').id + ':' + c.dataset.tend));
-    expect(donde.sort()).toEqual(['tab-conocimiento:conocimiento', 'tab-finanzas:finanzas', 'tab-salud:salud', 'tab-vida:vida']);
+    expect(donde.sort()).toEqual(['tab-conocimiento:conocimiento', 'tab-finanzas:finanzas', 'tab-ia:ia', 'tab-salud:salud', 'tab-vida:vida']);
     expect(await page.locator('#tendCard').count(), 'la tarjeta única de Vida ya no existe').toBe(0);
 
     await ir(page, 'finanzas');
     await expect(page.locator('#tend-finanzas')).toBeVisible();
-    await expect(page.locator('#tend-finanzas .tend-row')).toHaveCount(2);
-    expect(await estado(page, 'finanzas').then((e) => e.filas)).toBe(2);
+    await expect(page.locator('#tend-finanzas .tend-row')).toHaveCount(3);   // patrimonio, gasto diario y balance del mes (sin hábitos de finanzas)
+    expect(await estado(page, 'finanzas').then((e) => e.filas)).toBeGreaterThanOrEqual(2);   // el balance no tiene línea el día 1 del mes
     await page.locator('#tend-finanzas').scrollIntoViewIfNeeded();
     await page.waitForTimeout(2600);
     await expect(fila(page, 'finanzas', 'pat').locator('.tend-val')).toHaveText(esp.pat);
@@ -139,7 +140,7 @@ test.describe('Tendencias por sección', () => {
     await expect(page.locator('#tend-vida .tend-row')).toHaveCount(1);
     expect((await pts(page, 'vida', 'hab')).map((x) => x.v), 'Vida no cambia con hábitos de otras secciones').toEqual([100, 75, 0]);
     await ir(page, 'salud');
-    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(2);
+    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(4);   // hábitos, entrenamientos, energía y sueño
     expect((await pts(page, 'salud', 'habs')).map((x) => x.v), 'salud: 2 de 2, 1 de 2, 0 de 2').toEqual([100, 50, 0]);
     await expect(fila(page, 'salud', 'habs').locator('.tend-lbl')).toHaveText('Hábitos de salud');
     await foto(page, 'salud', `salud-habitos-${vw}`);
@@ -165,7 +166,7 @@ test.describe('Tendencias por sección', () => {
     });
     await ir(page, 'salud');
     await expect(page.locator('#tend-salud')).toBeVisible();
-    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(2);   // hábitos de salud (el de entrenamiento es uno) + entrenamientos por semana
+    await expect(page.locator('#tend-salud .tend-row')).toHaveCount(4);   // hábitos de salud (el de entrenamiento es uno) + entrenamientos por semana + energía + sueño
     const p = await pts(page, 'salud', 'ent');
     expect(p.map((x) => x.v), 'de la semana más vieja a la actual').toEqual([0, 0, 2, 0, 2, 0, 1, 3]);
     expect(p.length).toBe(8);
@@ -219,7 +220,7 @@ test.describe('Tendencias por sección · reducir movimiento', () => {
     await cargar(page);
     await ir(page, 'finanzas');
     const e = await estado(page, 'finanzas');
-    expect(e.filas).toBe(2);
+    expect(e.filas).toBeGreaterThanOrEqual(2);
     expect(e.t0, 'sin dibujo').toBe(-1);
     expect(e.raf, 'sin loop').toBe(0);
     expect(consoleErrors).toEqual([]);

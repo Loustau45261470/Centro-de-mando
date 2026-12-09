@@ -22,11 +22,6 @@ test.describe('cambio de sección sin re-render innecesario', () => {
     await contar(page);
     await irA(page, 'finanzas');
     expect(await llamadas(page), 'sin re-render').toBe(0);
-    // la tira de KPIs entra igual: descifrado en curso o ya terminado con su valor real
-    const k = await page.evaluate(() => [...document.querySelectorAll('#kpi-finanzas .k-val')].map((e) => ({ dx: !!e._dx || e.classList.contains('dx-on'), pop: e.classList.contains('k-pop') })));
-    expect(k.length).toBeGreaterThan(0);
-    expect(k.every((x) => x.pop)).toBe(true);
-    expect(k.some((x) => x.dx)).toBe(true);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -128,7 +123,7 @@ test.describe('cascada C2 fiel a la maqueta', () => {
     expect(Math.max(...d)).toBeLessThanOrEqual(385);
     expect(conCards.some((f) => f.c.some((c) => c.o < 0.5 && c.tr !== 'none'))).toBe(true);
     await page.waitForTimeout(400);
-    const fin = await page.evaluate(() => [...document.querySelectorAll('#tab-finanzas .card, #tab-finanzas > .tab-header, #tab-finanzas > .kpi-strip')].filter((c) => !c.classList.contains('sr-armed'))
+    const fin = await page.evaluate(() => [...document.querySelectorAll('#tab-finanzas .card, #tab-finanzas > .tab-header')].filter((c) => !c.classList.contains('sr-armed'))
       .filter((c) => { const s = getComputedStyle(c); return s.opacity !== '1' || s.transform !== 'none'; }).length);
     expect(fin).toBe(0);
     expect(consoleErrors).toEqual([]);

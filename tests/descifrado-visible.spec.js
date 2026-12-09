@@ -65,26 +65,4 @@ test.describe('descifrado visible', () => {
       expect(alto).toBe(600);
     });
   });
-
-  test('(c) la franja de KPI de la sección: una sola pintura al entrar y muchos cuadros cifrados, termina en el valor real', async ({ cmPage }) => {
-    await cmPage.evaluate(() => {
-      const td = new Date().toLocaleDateString('sv-SE'); S.habitTrackers = S.habitTrackers || {};
-      S.habitTrackers.conocimiento = [1, 2, 3, 4, 5, 6].map((n) => ({ id: 'h' + n, name: 'h' + n, days: n <= 2 ? { [td]: 'done' } : {} }));
-    });
-    const r = await cmPage.evaluate(() => new Promise((ok) => {
-      const box = document.getElementById('kpi-conocimiento'), log = [], t0 = performance.now(); let escrituras = 0;
-      const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
-      Object.defineProperty(box, 'innerHTML', { configurable: true, set(v) { escrituras++; d.set.call(this, v); }, get() { return d.get.call(this); } });
-      new MutationObserver(() => log.push({ t: performance.now() - t0, v: [...box.querySelectorAll('.k-val')].map((x) => x.textContent).join('|') })).observe(box, { childList: true, characterData: true, subtree: true });
-      document.querySelector('.nav-btn[data-tab="conocimiento"]').click();
-      setTimeout(() => { delete box.innerHTML; ok({ log, escrituras, final: [...box.querySelectorAll('.k-val')].map((x) => x.textContent).join('|') }); }, 3800);
-    }));
-    expect(r.escrituras, 'la franja se pinta una sola vez al entrar (sin valores parciales)').toBe(1);
-    expect(r.final.split('|')[0]).toBe('2/6');
-    const cif = r.log.filter((x) => x.v !== r.final);
-    expect(new Set(cif.map((x) => x.v)).size, 'cuadros distintos cifrados').toBeGreaterThanOrEqual(4);
-    const fin = r.log[r.log.length - 1];
-    expect(fin.v).toBe(r.final);
-    expect(fin.t - cif[0].t, 'duración del efecto hasta el valor real').toBeGreaterThanOrEqual(900);
-  });
 });

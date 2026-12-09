@@ -354,8 +354,7 @@
       <div class="tab-header-meta" id="saludHeaderMeta"></div>
     </div>
 
-    <div id="kpi-salud" class="kpi-strip kpi-sm"></div>
-    <!-- Tendencias (HUD D5): % de hábitos de salud por día (30 días) y entrenamientos por semana (8 semanas) -->
+    <!-- Tendencias (HUD D5): hábitos de salud, entrenamientos por semana, energía y sueño -->
     <div class="card tend-card" id="tend-salud" data-tend="salud">
       <div class="card-title">📈 Tendencias <span>30 días · 8 semanas</span></div>
       <div class="tend-rows"></div>
@@ -461,8 +460,7 @@
       <div class="tab-header-meta" id="conocimientoHeaderMeta"></div>
     </div>
 
-    <div id="kpi-conocimiento" class="kpi-strip kpi-sm"></div>
-    <!-- Tendencias (HUD D5): horas de estudio -->
+    <!-- Tendencias (HUD D5): horas de estudio y hábitos de estudio -->
     <div class="card tend-card" id="tend-conocimiento" data-tend="conocimiento">
       <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
       <div class="tend-rows"></div>
@@ -513,7 +511,12 @@
       <div class="tab-header-meta" id="iaHeaderMeta"></div>
     </div>
 
-    <div id="kpi-ia" class="kpi-strip kpi-sm"></div>
+    <!-- Tendencias (HUD D5): hábitos de IA (la tarjeta se oculta si la sección no tiene hábitos) -->
+    <div class="card tend-card" id="tend-ia" data-tend="ia">
+      <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
+      <div class="tend-rows"></div>
+      <p class="tend-nota"></p>
+    </div>
     <div class="card intel-card">
       <div class="card-title">📊 Análisis de IA</div>
       <div id="intel-body-ia" class="intel-body"></div>
@@ -540,8 +543,7 @@
     </div>
     <div id="cierre-mes" class="brj cmc" role="region" aria-label="Cierre del mes"></div>
 
-    <div id="kpi-finanzas" class="kpi-strip kpi-sm"></div>
-    <!-- Tendencias (HUD D5): patrimonio y gasto diario -->
+    <!-- Tendencias (HUD D5): patrimonio, gasto diario, balance del mes y hábitos de finanzas -->
     <div class="card tend-card" id="tend-finanzas" data-tend="finanzas">
       <div class="card-title">📈 Tendencias <span>últimos 30 días</span></div>
       <div class="tend-rows"></div>

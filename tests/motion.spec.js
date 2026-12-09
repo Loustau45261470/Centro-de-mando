@@ -38,9 +38,9 @@ test.describe('motion · con movimiento', () => {
     await espiarAnimate(cmPage);
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
     await expect(cmPage.locator('#tab-finanzas')).toHaveClass(/active/);
-    // 2026-11-26 (C2 fiel a la maqueta): la cabecera (título, frase, tira de KPIs) entra por WAAPI desde la izquierda, 55 ms entre piezas;
+    // 2026-11-26 (C2 fiel a la maqueta): la cabecera (título, frase) entra por WAAPI desde la izquierda, 55 ms entre piezas;
     // las tarjetas entran por CSS (.cx-in + --cx-d, card-cascade) — ver transicion-perf.spec.js (e).
-    const entrada = await cmPage.evaluate(() => window.__anim.filter((a) => /page-header|tab-header|affirmation-strip|kpi-strip/.test(a.cls)));
+    const entrada = await cmPage.evaluate(() => window.__anim.filter((a) => /page-header|tab-header|affirmation-strip/.test(a.cls)));
     expect(entrada.length, 'piezas de cabecera animadas al entrar').toBeGreaterThan(0);
     expect(entrada.length, 'tope de piezas').toBeLessThanOrEqual(4);
     const delays = entrada.map((a) => a.delay);
@@ -55,14 +55,14 @@ test.describe('motion · con movimiento', () => {
     expect(cx, 'tarjetas en cascada').toBeGreaterThan(0);
     expect(cx, 'tope de tarjetas animadas').toBeLessThanOrEqual(8);
     // Termina sola: nada queda animando
-    await expect.poll(() => cmPage.evaluate(`${FINITAS('#tab-finanzas', '.card, .kpi-strip')}.length`), { timeout: 3000 }).toBe(0);
+    await expect.poll(() => cmPage.evaluate(`${FINITAS('#tab-finanzas', '.card')}.length`), { timeout: 3000 }).toBe(0);
 
     // Re-render por datos: ni WAAPI ni animaciones CSS nuevas sobre las tarjetas
     await cmPage.evaluate(() => { window.__anim.length = 0; });
     await cmPage.evaluate(() => { renderFinanzasTab(); saveState(); renderFinanzasTab(); if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard('finanzas'); });
     await cmPage.waitForTimeout(150);
-    expect(await cmPage.evaluate(() => window.__anim.filter((a) => /\bcard\b|kpi-strip/.test(a.cls)).length)).toBe(0);
-    expect(await cmPage.evaluate(`${FINITAS('#tab-finanzas', '.card, .kpi-strip')}.length`)).toBe(0);
+    expect(await cmPage.evaluate(() => window.__anim.filter((a) => /\bcard\b/.test(a.cls)).length)).toBe(0);
+    expect(await cmPage.evaluate(`${FINITAS('#tab-finanzas', '.card')}.length`)).toBe(0);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -96,15 +96,6 @@ test.describe('motion · con movimiento', () => {
     expect(por['fecha'].arranca, 'una fecha no se cuenta').toBe(false);
     expect(por['0'].arranca, 'de 0 a 0 no anima').toBe(false);
 
-    // KPIs de una sección: lo que queda en pantalla es el texto del render, y un re-render sin cambios no anima
-    await irA(cmPage, 'salud');
-    await cmPage.waitForTimeout(2200);
-    const antes = await cmPage.locator('#kpi-salud .k-val').allTextContents();
-    expect(antes.length).toBeGreaterThan(0);
-    await cmPage.evaluate(() => JARVIS_INTEL.renderCard('salud'));
-    const despues = await cmPage.locator('#kpi-salud .k-val').allTextContents();
-    expect(despues).toEqual(antes);
-    expect(await cmPage.evaluate(`${FINITAS('#kpi-salud', '.k-val, .k-spark, .k-bar i')}.length`), 'sin animación si el valor no cambió').toBe(0);
     expect(consoleErrors).toEqual([]);
   });
 

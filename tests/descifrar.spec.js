@@ -56,25 +56,13 @@ test.describe('descifrar · con movimiento', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('(a2) KPIs del kpi-strip (Vida y Finanzas) y centro de la dona terminan en el valor real', async ({ cmPage, consoleErrors }) => {
+  test('(a2) el centro de la dona y el resumen de movimientos terminan en el valor real', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage);
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
     await expect(cmPage.locator('#tab-finanzas')).toHaveClass(/active/);
     const ex = await esperado(cmPage);
     await cmPage.waitForTimeout(2300);   // descifrado completo ~1,1 s + 200 ms de arranque + render pesado
     expect(await cmPage.locator('#nwDonaNum').textContent()).toBe(ex.total);
-    const kf = await cmPage.locator('#kpi-finanzas .k-val').allTextContents();
-    expect(kf.length).toBeGreaterThan(0);
-    // el texto que dejó el render es el que queda (se compara contra un re-render sin cambios)
-    await cmPage.evaluate(() => JARVIS_INTEL.renderCard('finanzas'));
-    await cmPage.waitForTimeout(500);
-    expect(await cmPage.locator('#kpi-finanzas .k-val').allTextContents()).toEqual(kf);
-    await cmPage.click('.nav-btn[data-tab="salud"]');
-    await cmPage.waitForTimeout(2300);
-    const kv = await cmPage.locator('#kpi-salud .k-val').allTextContents();
-    const esperadoVida = await cmPage.evaluate(() => Array.from(document.querySelectorAll('#kpi-salud .k-val'), (e) => e.textContent));
-    expect(kv).toEqual(esperadoVida);
-    for (const t of kv) expect(t).toMatch(/^[\d🔥%/.,+\-h—\s]+$/u);   // ningún carácter aleatorio ajeno
     // resumen de movimientos (Ingresos / Gastos / Balance del mes)
     const sum = await cmPage.evaluate(() => { renderActivity(); return ['#txnSumIncome', '#txnSumExpense', '#txnSumBalance'].map((s) => document.querySelector(s).textContent); });
     await cmPage.waitForTimeout(800);
@@ -187,20 +175,6 @@ test.describe('descifrar · con movimiento', () => {
       return { real, t: el.textContent };
     });
     expect(d.t).toBe(d.real);
-    expect(consoleErrors).toEqual([]);
-  });
-
-  test('(e2) lo mismo con las tiras de KPI (jarvis-intel): re-render a mitad de animación termina en el valor real', async ({ cmPage, consoleErrors }) => {
-    await sembrar(cmPage);
-    await irYVolver(cmPage, ['vida', 'finanzas', 'vida', 'finanzas']);
-    await cmPage.evaluate(async () => { JARVIS_INTEL.renderCard('finanzas'); await new Promise((ok) => setTimeout(ok, 60)); JARVIS_INTEL.renderCard('finanzas'); });
-    await cmPage.waitForFunction(() => [...document.querySelectorAll('#kpi-finanzas .k-val')].every((e) => !e._dx), null, { timeout: 15000 });
-    const a = await cmPage.locator('#kpi-finanzas .k-val').allTextContents();
-    await cmPage.evaluate(() => JARVIS_INTEL.renderCard('finanzas'));
-    await cmPage.waitForTimeout(600);
-    expect(await cmPage.locator('#kpi-finanzas .k-val').allTextContents()).toEqual(a);
-    for (const t of a) expect(t).toMatch(/^[0-9🔥%/.,+h—\s-]+$/u);
-    expect(await cmPage.evaluate(() => [...document.querySelectorAll('#kpi-finanzas .k-val')].some((e) => e._dx || e.getAttribute('role')))).toBe(false);
     expect(consoleErrors).toEqual([]);
   });
 });

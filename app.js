@@ -1847,17 +1847,6 @@ saveState = function () {
   S = a.raw;
   try { return _saveStateSinMarca.apply(this, arguments); } finally { if (S === a.raw) S = a.px; }
 };
-// Sección que no se re-renderiza: los números grandes de su tira de KPIs se descifran igual al entrar (los dibujos CSS se repiten solos al mostrarse).
-// El descifrado arranca después del primer cuadro pintado (cada uno mide su número: no frena la aparición); en ese cuadro la tira
-// todavía está entrando desde opacidad 0 (cascada de motion.js), así que no se ve el cambio.
-function _kpiReentrar(ks) {
-  if (!ks) return;
-  ks.classList.add('kpi-enter');
-  ks.querySelectorAll('.k-val').forEach(el => el.classList.add('k-pop'));
-  requestAnimationFrame(() => setTimeout(() => {
-    if (window.cmDescifrar && ks.closest('.tab-panel.active')) ks.querySelectorAll('.k-val').forEach(el => cmDescifrar(el, el.textContent, { full: true }));
-  }, 0));
-}
 function _tabNav(tab, btn) {
   _navGlow(btn, true);
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1884,7 +1873,6 @@ function _switchTabNow(tab, btn, navHecha) {
   btn.classList.add('active');
   currentTab = tab;
   if (!chartsInited[tab]) { initChartsForTab(tab); chartsInited[tab] = true; }
-  const _ks = document.getElementById('kpi-' + tab);
   // Livianos y de dependencias amplias (recordatorios lee todo lo que tiene fecha, incluidos los hábitos de todas las secciones;
   // proyectos vive fuera de S): se dibujan siempre al entrar (~20 ms) y no cuentan para decidir si la sección está vigente.
   const _livianos = () => {
@@ -1893,13 +1881,12 @@ function _switchTabNow(tab, btn, navHecha) {
     if (typeof renderProyectos === 'function') renderProyectos(tab);
     renderReminders(tab);
   };
-  if (_tabVigente(tab)) { _livianos(); _kpiReentrar(_ks); }   // lo pesado no cambió desde el último render: se muestra lo ya armado
+  if (_tabVigente(tab)) { _livianos(); }   // lo pesado no cambió desde el último render: se muestra lo ya armado
   else {
     const deps = _depsRastrear(() => {
       if (tab === 'salud')        { renderSaludTab(); renderSleepTracker(); }
       if (tab === 'finanzas')     { renderFinanzasTab({ diferir: true }); }
       if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
-      if (_ks) delete _ks.dataset.kpiInit; // re-dispara count-up al entrar
       if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
       renderHabitsCard(tab);
       if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
