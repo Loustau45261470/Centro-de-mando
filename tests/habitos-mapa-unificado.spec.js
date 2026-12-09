@@ -53,6 +53,18 @@ test('el selector Todos / hábito cambia el mapa: intensidad vs. estados, con su
   await expect(h.locator('.hh-leg')).toContainText('Incumplido');
   await h.locator('.hh-today').click();
   await expect(h.locator('.hh-info')).toContainText('Hecho');
+  // los estados se distinguen por forma, no solo por color: llena / mitad / solo contorno / rayado
+  const forma = await h.evaluate(el => Object.fromEntries(['done', 'partial', 'missed', 'rest'].map(k => {
+    const c = getComputedStyle(el.querySelector(`.hh-grid .hh-cell.s-${k}`));
+    return [k, { bg: c.backgroundColor, img: c.backgroundImage, sh: c.boxShadow }];
+  })));
+  expect(forma.done.img).toBe('none');
+  expect(forma.done.bg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(forma.partial.img).toMatch(/^linear-gradient/);
+  expect(forma.missed.bg).toBe('rgba(0, 0, 0, 0)');
+  expect(forma.missed.img).toBe('none');
+  expect(forma.missed.sh).toContain('inset');
+  expect(forma.rest.img).toMatch(/^repeating-linear-gradient/);
   // otro hábito
   await h.locator('.hh-chip', { hasText: 'Habito B' }).click();
   await expect(h.locator('.hh-today')).toHaveClass(/s-missed/);
@@ -83,8 +95,10 @@ for (const w of [390, 1280]) {
       const desalin = labs.map(l => Math.abs(l.getBoundingClientRect().left - l.nextElementSibling.getBoundingClientRect().left));
       const scrolls = [...el.querySelectorAll('*')].filter(x => { const o = getComputedStyle(x).overflowX; return (o === 'auto' || o === 'scroll') && x.scrollWidth > x.clientWidth + 1; }).length;
       const cell = g.querySelector('.hh-cell');
+      const chipTops = new Set([...el.querySelectorAll('.hh-chip')].map(x => Math.round(x.getBoundingClientRect().top)));
+      const leg = el.querySelector('.hh-leg'), legR = leg.getBoundingClientRect();
       const over = [...g.children].filter(x => x.getBoundingClientRect().right > r.right + 0.5).map(x => x.className + '|' + x.textContent + '|' + Math.round(x.getBoundingClientRect().right - r.right)).slice(0, 5);
-      return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, gScroll: g.scrollWidth - g.clientWidth, right: r.right, cRight: c.right, labs: labs.length, desalin: Math.max(...desalin), scrolls, over, cellW: cell.getBoundingClientRect().width, weeks: g.querySelectorAll('.hh-mon').length, nav: el.querySelectorAll('.hh-pg').length };
+      return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, gScroll: g.scrollWidth - g.clientWidth, right: r.right, cRight: c.right, labs: labs.length, desalin: Math.max(...desalin), scrolls, over, cellW: cell.getBoundingClientRect().width, weeks: g.querySelectorAll('.hh-mon').length, nav: el.querySelectorAll('.hh-pg').length, chipRows: chipTops.size, legOneLine: legR.height <= 16, legRight: legR.right };
     });
     expect(m.sw).toBeLessThanOrEqual(m.cw);
     expect(m.over).toEqual([]);   // ningún elemento de la grilla se sale de su borde derecho (el scrollWidth no sirve: cuenta la escala de la ola de entrada)
@@ -93,9 +107,37 @@ for (const w of [390, 1280]) {
     expect(m.labs).toBeGreaterThanOrEqual(3);
     expect(m.desalin).toBeLessThanOrEqual(1);
     expect(m.cellW).toBeGreaterThanOrEqual(9);
+    expect(m.chipRows).toBe(1);                       // chips en una sola fila
+    expect(m.legOneLine).toBe(true);                  // leyenda compacta en una línea
+    expect(m.legRight).toBeLessThanOrEqual(m.cRight + 1);
     if (w === 390) { expect(m.weeks).toBeLessThan(52); expect(m.nav).toBe(2); }   // no entra el año: últimas N semanas + paginación
   });
 }
+
+test('a 390 px con muchos hábitos los chips van en una fila deslizable y el elegido queda a la vista', async ({ cmPage }) => {
+  await cmPage.setViewportSize({ width: 390, height: 900 });
+  await irA(cmPage, 'salud');
+  await cmPage.evaluate(() => {
+    const hoy = getActiveDate();
+    S.habitTrackers.salud = ['Gym', 'BJJ', 'Box', 'Cardio', 'Dieta', 'Dormir temprano', 'Leer antes de dormir'].map((n, i) => ({ id: 'm' + i, name: n, emoji: '📌', days: { [hoy]: 'done' } }));
+    _habitActiveId.salud = 'm0'; _habitView.salud = 'month';
+    renderHabitsCard('salud');
+  });
+  await abrirAnio(cmPage);
+  const h = heat(cmPage);
+  const fila = () => h.evaluate(el => {
+    const row = el.querySelector('.hh-chips'), r = row.getBoundingClientRect(), sel = row.querySelector('.hh-chip.sel').getBoundingClientRect();
+    return { tops: new Set([...row.children].map(x => Math.round(x.getBoundingClientRect().top))).size, desliza: row.scrollWidth > row.clientWidth, selVisible: sel.left >= r.left - 1 && sel.right <= r.right + 1, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth };
+  });
+  let m = await fila();
+  expect(m.tops).toBe(1);
+  expect(m.desliza).toBe(true);
+  expect(m.sw).toBeLessThanOrEqual(m.cw);
+  await h.locator('.hh-chip').last().evaluate(b => b.click());
+  await expect(h.locator('.hh-chip.sel')).toHaveText('📌 Leer antes de dormir');
+  m = await fila();
+  expect(m.selVisible).toBe(true);
+});
 
 test('a 390 px las semanas anteriores se alcanzan con ‹ › (sin barra de scroll)', async ({ cmPage }) => {
   await cmPage.setViewportSize({ width: 390, height: 900 });

@@ -716,7 +716,7 @@ function habitHeatDay(habits, ds, today) {
 const HEAT_MAX_WEEKS = 52, HEAT_MIN_CELL = 10;
 function _habitHeatWeeks(el) {
   const w = (el.clientWidth || Math.min(window.innerWidth - 60, 560)) - 16 - 14;   // menos el padding de .hh y la columna de días
-  return Math.max(13, Math.min(HEAT_MAX_WEEKS, Math.floor(w / (HEAT_MIN_CELL + 2))));
+  return Math.max(13, Math.min(HEAT_MAX_WEEKS, Math.floor(w / (HEAT_MIN_CELL + 3))));   // + el gap de .hh-grid
 }
 function habitHeatSel(section, id) {
   _habitHeatSel[section] = id;
@@ -778,17 +778,21 @@ function renderHabitHeat(section) {
     }
   }
   const chips = `<button type="button" class="hh-chip${sel === 'all' ? ' sel' : ''}" data-h="all" aria-pressed="${sel === 'all'}">Todos</button>`
-    + habits.map(h => `<button type="button" class="hh-chip${h.id === sel ? ' sel' : ''}" data-h="${escHtml(h.id)}" aria-pressed="${h.id === sel}">${escHtml(h.emoji || '📌')} ${escHtml(h.name)}</button>`).join('');
+    + habits.map(h => `<button type="button" class="hh-chip${h.id === sel ? ' sel' : ''}" data-h="${escHtml(h.id)}" aria-pressed="${h.id === sel}"><span class="hh-em" aria-hidden="true">${escHtml(h.emoji || '📌')}</span> ${escHtml(h.name)}</button>`).join('');
   const nav = maxOff > 0 ? `<span class="hh-nav"><button type="button" class="hh-pg" data-pg="1" aria-label="Semanas anteriores"${off >= maxOff ? ' disabled' : ''}>‹</button><button type="button" class="hh-pg" data-pg="-1" aria-label="Semanas más recientes"${off <= 0 ? ' disabled' : ''}>›</button></span>` : '';
   const leg = hab
     ? `<span class="hh-leg hh-leg-st"><span><i class="hh-cell on s-done"></i>Hecho</span><span><i class="hh-cell on s-partial"></i>Parcial</span><span><i class="hh-cell on s-missed"></i>Incumplido</span><span><i class="hh-cell on s-rest"></i>Descanso</span><span><i class="hh-cell on s-none"></i>Sin registro</span></span>`
     : `<span class="hh-leg">Menos<i class="hh-cell on l0"></i><i class="hh-cell on l1"></i><i class="hh-cell on l2"></i><i class="hh-cell on l3"></i><i class="hh-cell on l4"></i>Más</span>`;
+  const chipsX = el.querySelector('.hh-chips')?.scrollLeft || 0;   // la fila de chips se desliza: al repintar se queda donde estaba
   el.innerHTML = `<div class="hh" role="group" aria-label="Mapa de calor de hábitos de las últimas ${N} semanas">
     <div class="hh-chips" aria-label="Hábito del mapa">${chips}</div>
-    <div class="hh-title"><span>Mapa de calor · ${N} semanas</span>${nav}</div>
+    <div class="hh-title"><span>Mapa de calor <em>· ${N} semanas</em></span>${nav}</div>
     <div class="hh-grid" role="img" aria-label="${hab ? escHtml(hab.name) : 'Todos los hábitos'}" style="grid-template-columns:14px repeat(${N},minmax(0,1fr))">${html}</div>
     <div class="hh-foot"><span class="hh-info">Tocá un día</span>${leg}</div>
   </div>`;
+  const row = el.querySelector('.hh-chips'), pick = row.querySelector('.hh-chip.sel');
+  row.scrollLeft = chipsX;
+  if (pick) { const r = row.getBoundingClientRect(), p = pick.getBoundingClientRect(); if (p.left < r.left || p.right > r.right - 22) row.scrollLeft += p.left - r.left - (r.width - p.width) / 2; }   // el chip elegido siempre a la vista
   const info = el.querySelector('.hh-info');
   const show = e => { const c = e.target.closest('.hh-cell[data-i]'); if (c) info.textContent = c.dataset.i; };
   el.querySelector('.hh-grid').addEventListener('mouseover', show);
