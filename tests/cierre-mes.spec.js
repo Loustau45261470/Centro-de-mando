@@ -108,7 +108,7 @@ test.describe('cierre del mes', () => {
     await sembrar(cmPage, escenarioMaqueta());
     const antes = await cmPage.evaluate(() => { const c = document.getElementById('cierre-mes'); return c.previousElementSibling.className + '|' + c.nextElementSibling.className; });
     expect(antes).toContain('tab-header');
-    expect(antes).toContain('affirmation-strip');
+    // (la frase de identidad que venía debajo se sacó a pedido del usuario: solo importa que quede justo debajo del encabezado)
   });
 
   test('paso 1 · el mes en números: 27% vs promedio de ago a oct (23%), montos, presupuesto y serie de 6 meses', async ({ cmPage }) => {
