@@ -54,7 +54,7 @@ for (const [w, h] of VIEWPORTS) {
       expect(Math.abs(b.width - b.height)).toBeLessThanOrEqual(1);
       const txt = await page.locator('#habit-stats-vida .habit-ring-txt').boundingBox();
       expect(txt.width).toBeLessThanOrEqual(b.width);
-      const stats = await page.locator('#habit-stats-vida .fin-summary-stat').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, ov: e.scrollWidth - e.clientWidth }; }));
+      const stats = await page.locator('#habit-stats-vida .hs').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, ov: e.scrollWidth - e.clientWidth }; }));
       expect(stats.length).toBe(3);
       stats.forEach((s) => { expect(s.r).toBeLessThanOrEqual(w + 0.5); expect(s.ov).toBeLessThanOrEqual(1); });
       expect(await sinScrollH(page)).toBeLessThanOrEqual(0);

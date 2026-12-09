@@ -22,18 +22,18 @@ const dias = (page) => page.evaluate((id) => S.habitTrackers.salud.find((x) => x
 test('el % y Completados cuentan solo los días transcurridos (hoy sin registro no entra)', async ({ cmPage }) => {
   await preparar(cmPage, { '2026-11-01': 'done', '2026-11-02': 'done', '2026-11-03': 'partial', '2026-11-04': 'rest' });
   // transcurridos: 1..9 (hoy sin registro no cuenta) menos 1 descanso = 8; puntos = 2.5
-  await expect(cmPage.locator('#habit-stats-salud .fin-summary-num').nth(1)).toHaveText('2.5/8');
+  await expect(cmPage.locator('#habit-stats-salud .hs-n').nth(1)).toHaveText('2,5/8');
   await expect(cmPage.locator('#habit-stats-salud .habit-ring-txt')).toHaveText('31%');
   // con registro hoy entra: 9 días
   await cmPage.evaluate(([id, hoy]) => { S.habitTrackers.salud.find((x) => x.id === id).days[hoy] = 'done'; renderHabitCal('salud'); }, [HID, HOY]);
-  await expect(cmPage.locator('#habit-stats-salud .fin-summary-num').nth(1)).toHaveText('3.5/9');
+  await expect(cmPage.locator('#habit-stats-salud .hs-n').nth(1)).toHaveText('3,5/9');
 });
 
 test('mes futuro: sin división por cero, muestra —', async ({ cmPage }) => {
   await preparar(cmPage, {});
   await cmPage.evaluate(() => { habitCalState.salud = { year: 2026, month: 11 }; renderHabitCal('salud'); });
   await expect(cmPage.locator('#habit-stats-salud .habit-ring-txt')).toHaveText('—');
-  await expect(cmPage.locator('#habit-stats-salud .fin-summary-num').nth(1)).toHaveText('—');
+  await expect(cmPage.locator('#habit-stats-salud .hs-n').nth(1)).toHaveText('—');
 });
 
 test('Completar mes llena solo vacíos hasta hoy, respeta lo existente y se deshace', async ({ cmPage }) => {

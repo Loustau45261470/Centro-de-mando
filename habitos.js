@@ -267,6 +267,8 @@ const HABIT_CHART_COLOR = {
 let _habitActiveId = { vida:null, finanzas:null, salud:null, conocimiento:null, ia:null };
 let _habitView = { vida:'month', finanzas:'month', salud:'month', conocimiento:'month', ia:'month' };
 let _habitChartInst = {};
+let _habitHeatSel = {};   // mapa del año: 'all' o id de hábito
+let _habitHeatOff = {};   // semanas hacia atrás respecto de la ventana más reciente
 
 function _getHabits(section) {
   const ht = S.habitTrackers;
@@ -518,6 +520,7 @@ function _habitMomLeer() {
 
 function setHabit(section, id) {
   _habitActiveId[section] = id;
+  _habitHeatSel[section] = id;   // el mapa del año acompaña al hábito elegido (se puede pasar a «Todos» con el chip)
   renderHabitsCard(section);
 }
 
@@ -592,18 +595,23 @@ function renderHabitCal(section) {
         <canvas class="habit-reactor-cv" role="img" aria-label="${pctTxt} del mes · racha ${curStreak} · mejor racha ${bestStreak}"></canvas>
         <span class="habit-ring-txt">${pctTxt}</span>
       </div>
-      <div class="fin-summary-row" style="flex:1;margin:0">
-        <div class="fin-summary-stat">
-          <div class="fin-summary-num" style="color:var(--ok)">${curStreak}</div>
-          <div class="fin-summary-lbl">Racha</div>
+      <div class="hs-row">
+        <div class="hs" style="--c:var(--ok)">
+          <div class="hs-l">Racha</div>
+          <div class="hs-n">${curStreak}<small>${curStreak === 1 ? 'día' : 'días'}</small></div>
+          <div class="hs-bar" aria-hidden="true"><u style="width:${bestStreak ? Math.round(curStreak / bestStreak * 100) : 0}%"></u></div>
+          <div class="hs-s">${!bestStreak ? 'sin racha todavía' : curStreak === bestStreak ? 'en tu récord' : 'a ' + (bestStreak - curStreak) + (bestStreak - curStreak === 1 ? ' día' : ' días') + ' del récord'}</div>
         </div>
-        <div class="fin-summary-stat">
-          <div class="fin-summary-num">${denom ? nPoints + '/' + denom : '—'}</div>
-          <div class="fin-summary-lbl">Completados</div>
+        <div class="hs" style="--c:var(--card-accent,var(--accent))">
+          <div class="hs-l">Completados</div>
+          <div class="hs-n">${denom ? nPoints.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '<small>/' + denom + '</small>' : '—'}</div>
+          <div class="hs-bar" aria-hidden="true"><u style="width:${pctClamped}%"></u></div>
+          <div class="hs-s">este mes</div>
         </div>
-        <div class="fin-summary-stat">
-          <div class="fin-summary-num" style="color:var(--warn)">${bestStreak}</div>
-          <div class="fin-summary-lbl">Mejor racha</div>
+        <div class="hs" style="--c:var(--warn)">
+          <div class="hs-l">Mejor racha</div>
+          <div class="hs-n">${bestStreak}<small>${bestStreak === 1 ? 'día' : 'días'}</small></div>
+          <div class="hs-s">récord</div>
         </div>
       </div>
     </div>`;
@@ -645,11 +653,9 @@ function renderHabitCal(section) {
   </div>`;
 
   if (view === 'year') {
-    calEl.innerHTML = toggle + _renderHabitHeatmap(section, habit, today);
+    calEl.innerHTML = toggle;   // el mapa vive en #habit-heat-<sección>, justo debajo (renderHabitHeat)
     const cw = document.getElementById(`habit-chart-wrap-${section}`);
     if (cw) cw.style.display = 'none';
-    const sc = calEl.querySelector('.hm-scroll');
-    if (sc) sc.scrollLeft = sc.scrollWidth;   // arrancar mostrando lo más reciente
     return;
   }
 
@@ -678,52 +684,8 @@ function renderHabitCal(section) {
 
 function _setHabitView(section, view) {
   _habitView[section] = view;
+  if (view === 'year') { _habitHeatSel[section] = _habitActiveId[section] || 'all'; _habitHeatOff[section] = 0; }
   renderHabitCal(section);
-}
-
-function _renderHabitHeatmap(section, habit, today) {
-  const days = habit.days || {};
-  const isDone = ds => days[ds] === 'done' || days[ds] === 'studied';
-  const end = new Date(today + 'T00:00:00');
-  const WEEKS = 53;
-  const start = new Date(end);
-  start.setDate(start.getDate() - (WEEKS * 7 - 1));
-  let dow = start.getDay(); dow = dow === 0 ? 6 : dow - 1;   // alinear a lunes
-  start.setDate(start.getDate() - dow);
-
-  const MON = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-  let cells = '', months = '', col = 0, dayOfCol = 0, lastMonth = -1;
-  const d = new Date(start);
-  while (d <= end || dayOfCol !== 0) {
-    const ds = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    let cls = 'hm-cell';
-    if (ds > today)                cls += ' future';
-    else if (isDone(ds))           cls += ' done';
-    else if (days[ds] === 'partial') cls += ' partial';
-    else if (days[ds] === 'missed')  cls += ' missed';
-    else if (days[ds] === 'rest')    cls += ' rest';
-    cells += `<div class="${cls}" title="${ds}"></div>`;
-    if (dayOfCol === 0) {
-      const mo = d.getMonth();
-      if (mo !== lastMonth) { months += `<span style="grid-column:${col+1}">${MON[mo]}</span>`; lastMonth = mo; }
-    }
-    d.setDate(d.getDate() + 1);
-    if (++dayOfCol === 7) { dayOfCol = 0; col++; }
-  }
-
-  const WD = ['L','','X','','V','',''];
-  return `<div class="hm-scroll"><div class="hm">
-    <div class="hm-months">${months}</div>
-    <div class="hm-wds">${WD.map(w => `<span>${w}</span>`).join('')}</div>
-    <div class="hm-grid">${cells}</div>
-  </div></div>
-  <div class="hm-legend">
-    <span><i class="dot" style="background:var(--accent)"></i>Hecho</span>
-    <span><i class="dot" style="background:color-mix(in srgb,var(--accent) 45%,transparent)"></i>Parcial</span>
-    <span><i class="dot" style="background:rgba(244,63,94,.45)"></i>Incumplido</span>
-    <span><i class="dot" style="background:rgba(255,255,255,.14)"></i>Descanso</span>
-    <span><i class="dot" style="background:rgba(255,255,255,.05)"></i>Sin registro</span>
-  </div>`;
 }
 
 // ── Mapa de calor de la sección (HUD D6): un cuadradito por día, intensidad = hechos / (hábitos que aplican − descansos),
@@ -748,47 +710,91 @@ function habitHeatDay(habits, ds, today) {
   return { n, pts, den, rest };
 }
 
-const HEAT_WEEKS = 19;
+// Mapa unificado (pestaña «Año»): el año en curso (hasta HEAT_MAX_WEEKS = 52 semanas) con celdas de al menos HEAT_MIN_CELL px.
+// Si el ancho no alcanza (celu) muestra las últimas N semanas que entran y se pagina hacia atrás con ‹ › — nunca hay scroll horizontal.
+// Chips: «Todos» = intensidad por día (habitHeatDay); un hábito = estado del día (hecho/parcial/incumplido/descanso/sin registro).
+const HEAT_MAX_WEEKS = 52, HEAT_MIN_CELL = 10;
+function _habitHeatWeeks(el) {
+  const w = (el.clientWidth || Math.min(window.innerWidth - 60, 560)) - 16 - 14;   // menos el padding de .hh y la columna de días
+  return Math.max(13, Math.min(HEAT_MAX_WEEKS, Math.floor(w / (HEAT_MIN_CELL + 2))));
+}
+function habitHeatSel(section, id) {
+  _habitHeatSel[section] = id;
+  renderHabitHeat(section);
+}
+function _habitHeatPage(section, dir) {
+  _habitHeatOff[section] = Math.max(0, (_habitHeatOff[section] || 0) + dir);
+  renderHabitHeat(section);
+}
+const _HEAT_ESTADO = { done: 'Hecho', studied: 'Hecho', partial: 'Parcial', missed: 'Incumplido', rest: 'Descanso' };
+const _HEAT_CLS = { done: 'done', studied: 'done', partial: 'partial', missed: 'missed', rest: 'rest' };
 function renderHabitHeat(section) {
   const el = document.getElementById(`habit-heat-${section}`);
   if (!el) return;
   const habits = _getHabits(section);
-  if (!habits.length) { el.innerHTML = ''; return; }
+  if (!habits.length || (_habitView[section] || 'month') !== 'year') { el.innerHTML = ''; return; }
+  if (!el._hro && typeof ResizeObserver !== 'undefined') {   // al mostrarse la pestaña o girar el celu, recalcula cuántas semanas entran
+    el._hro = new ResizeObserver(() => { if (el.isConnected && el.clientWidth && _habitHeatWeeks(el) !== el._hn) renderHabitHeat(section); });
+    el._hro.observe(el);
+  }
+  const N = _habitHeatWeeks(el);
+  el._hn = N;
+  const maxOff = HEAT_MAX_WEEKS - N;
+  const off = Math.min(maxOff, _habitHeatOff[section] || 0);
+  _habitHeatOff[section] = off;
+  let sel = _habitHeatSel[section] || 'all';
+  const hab = sel === 'all' ? null : habits.find(h => h.id === sel);
+  if (sel !== 'all' && !hab) sel = _habitHeatSel[section] = 'all';
   const today = getActiveDate();
   const t0 = new Date(today + 'T00:00:00');
   let dow = t0.getDay(); dow = dow === 0 ? 6 : dow - 1;
   const d = new Date(t0);
-  d.setDate(d.getDate() - dow - (HEAT_WEEKS - 1) * 7);   // lunes de la primera columna
+  d.setDate(d.getDate() - dow - (N - 1 + off) * 7);   // lunes de la primera columna
   const MON = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   const WD = ['L','','X','','V','','D'];
+  const f = v => String(v).replace('.', ',');
   let html = '<span class="hh-corner"></span>' + WD.map(w => `<span class="hh-wd">${w}</span>`).join('');
-  for (let c = 0; c < HEAT_WEEKS; c++) {
-    html += `<span class="hh-mon">${d.getDate() <= 7 ? MON[d.getMonth()] : ''}</span>`;
+  for (let c = 0; c < N; c++) {
+    html += `<span class="hh-mon">${d.getDate() <= 7 && c < N - 2 ? MON[d.getMonth()] : ''}</span>`;   // sin rótulo en las 2 últimas columnas: no cabe y se saldría de la grilla
     for (let r = 0; r < 7; r++) {
       const ds = calDateStr(d.getFullYear(), d.getMonth(), d.getDate());
       let cls = 'hh-cell', info = '';
       if (ds > today) cls += ' fut';
       else {
-        const x = habitHeatDay(habits, ds, today);
-        cls += x.n < 0 ? ' neu' : ` on l${x.n}`;
+        const fecha = d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
         if (ds === today) cls += ' hh-today';
-        const f = v => String(v).replace('.', ',');
-        info = (x.n < 0 ? 'sin hábitos que cuenten' : `${f(x.pts)} de ${x.den}`) + (x.rest ? ` · ${x.rest} en descanso` : '');
-        info = d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + info;
+        if (hab) {
+          const st = (hab.days || {})[ds];
+          cls += ' on s-' + (_HEAT_CLS[st] || 'none');
+          info = `${fecha} · ${_HEAT_ESTADO[st] || 'Sin registro'}`;
+        } else {
+          const x = habitHeatDay(habits, ds, today);
+          cls += x.n < 0 ? ' neu' : ` on l${x.n}`;
+          info = `${fecha} · ` + (x.n < 0 ? 'sin hábitos que cuenten' : `${f(x.pts)} de ${x.den}`) + (x.rest ? ` · ${x.rest} en descanso` : '');
+        }
       }
-      html += `<span class="${cls}" style="--hc:${c};--hr:${r}"${info ? ` data-i="${info}" title="${info}"` : ''}></span>`;
+      html += `<span class="${cls}" style="--hc:${c};--hr:${r}"${info ? ` data-i="${escHtml(info)}" title="${escHtml(info)}"` : ''}></span>`;
       d.setDate(d.getDate() + 1);
     }
   }
-  el.innerHTML = `<div class="hh" role="img" aria-label="Mapa de calor de hábitos de las últimas ${HEAT_WEEKS} semanas">
-    <div class="hh-title">Mapa de calor · ${HEAT_WEEKS} semanas</div>
-    <div class="hh-grid">${html}</div>
-    <div class="hh-foot"><span class="hh-info">Tocá un día</span><span class="hh-leg">Menos<i class="hh-cell on l0"></i><i class="hh-cell on l1"></i><i class="hh-cell on l2"></i><i class="hh-cell on l3"></i><i class="hh-cell on l4"></i>Más</span></div>
+  const chips = `<button type="button" class="hh-chip${sel === 'all' ? ' sel' : ''}" data-h="all" aria-pressed="${sel === 'all'}">Todos</button>`
+    + habits.map(h => `<button type="button" class="hh-chip${h.id === sel ? ' sel' : ''}" data-h="${escHtml(h.id)}" aria-pressed="${h.id === sel}">${escHtml(h.emoji || '📌')} ${escHtml(h.name)}</button>`).join('');
+  const nav = maxOff > 0 ? `<span class="hh-nav"><button type="button" class="hh-pg" data-pg="1" aria-label="Semanas anteriores"${off >= maxOff ? ' disabled' : ''}>‹</button><button type="button" class="hh-pg" data-pg="-1" aria-label="Semanas más recientes"${off <= 0 ? ' disabled' : ''}>›</button></span>` : '';
+  const leg = hab
+    ? `<span class="hh-leg hh-leg-st"><span><i class="hh-cell on s-done"></i>Hecho</span><span><i class="hh-cell on s-partial"></i>Parcial</span><span><i class="hh-cell on s-missed"></i>Incumplido</span><span><i class="hh-cell on s-rest"></i>Descanso</span><span><i class="hh-cell on s-none"></i>Sin registro</span></span>`
+    : `<span class="hh-leg">Menos<i class="hh-cell on l0"></i><i class="hh-cell on l1"></i><i class="hh-cell on l2"></i><i class="hh-cell on l3"></i><i class="hh-cell on l4"></i>Más</span>`;
+  el.innerHTML = `<div class="hh" role="group" aria-label="Mapa de calor de hábitos de las últimas ${N} semanas">
+    <div class="hh-chips" aria-label="Hábito del mapa">${chips}</div>
+    <div class="hh-title"><span>Mapa de calor · ${N} semanas</span>${nav}</div>
+    <div class="hh-grid" role="img" aria-label="${hab ? escHtml(hab.name) : 'Todos los hábitos'}" style="grid-template-columns:14px repeat(${N},minmax(0,1fr))">${html}</div>
+    <div class="hh-foot"><span class="hh-info">Tocá un día</span>${leg}</div>
   </div>`;
   const info = el.querySelector('.hh-info');
   const show = e => { const c = e.target.closest('.hh-cell[data-i]'); if (c) info.textContent = c.dataset.i; };
   el.querySelector('.hh-grid').addEventListener('mouseover', show);
   el.querySelector('.hh-grid').addEventListener('click', show);
+  el.querySelectorAll('.hh-chip').forEach(b => b.addEventListener('click', () => habitHeatSel(section, b.dataset.h)));
+  el.querySelectorAll('.hh-pg').forEach(b => b.addEventListener('click', () => _habitHeatPage(section, +b.dataset.pg * N)));
 }
 
 function _renderHabitChart(section, habit) {

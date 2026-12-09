@@ -13,6 +13,7 @@ const sembrar = (page, sec, specs) => page.evaluate(([sec, specs]) => {
   const d = new Date(hoy + 'T00:00:00'); d.setDate(d.getDate() - 3);
   const ant = calDateStr(d.getFullYear(), d.getMonth(), d.getDate());
   S.habitTrackers[sec] = specs.map(s => ({ id: s.id, name: s.id, emoji: '📌', days: Object.assign({ [ant]: 'done' }, s.hoy ? { [hoy]: s.hoy } : {}) }));
+  _habitView[sec] = 'year'; _habitHeatSel[sec] = 'all'; _habitHeatOff[sec] = 0;   // el mapa vive en la pestaña «Año», con el chip «Todos»
   renderHabitCal(sec);
 }, [sec, specs]);
 

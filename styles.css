@@ -2009,21 +2009,6 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 }
 .habit-view-toggle .habit-bulk-btn { margin-left:auto; background:transparent; border:1px dashed var(--border); color:var(--tt); }
 .habit-view-toggle button.active { background:var(--accent); border-color:var(--accent); color:#fff; }
-.hm-scroll { overflow-x:auto; padding:8px 0 2px; -webkit-overflow-scrolling:touch; }
-.hm { display:inline-grid; grid-template-columns:auto 1fr; gap:0 4px; }
-.hm-months { grid-column:2; display:grid; grid-auto-flow:column; grid-auto-columns:15px; height:12px; }
-.hm-months span { font-size:var(--fs-12-5); color:var(--tt); font-family:var(--mono); }
-.hm-wds { grid-column:1; grid-row:2; display:grid; grid-template-rows:repeat(7,12px); gap:3px; padding-right:3px; }
-.hm-wds span { font-size:var(--fs-12); color:var(--tt); line-height:12px; }
-.hm-grid { grid-column:2; grid-row:2; display:grid; grid-auto-flow:column; grid-template-rows:repeat(7,12px); grid-auto-columns:12px; gap:3px; }
-.hm-cell { width:12px; height:12px; border-radius:3px; background:rgba(255,255,255,.05); }
-.hm-cell.done { background:var(--accent); }
-.hm-cell.partial { background:color-mix(in srgb, var(--accent) 45%, transparent); }
-.hm-cell.missed { background:rgba(244,63,94,.45); }
-.hm-cell.rest { background:rgba(255,255,255,.14); }
-.hm-cell.future { background:transparent; }
-.hm-legend { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:var(--fs-12-5); color:var(--tt); margin-top:10px; }
-.hm-legend .dot { width:11px; height:11px; border-radius:3px; display:inline-block; vertical-align:middle; margin-right:3px; }
 
 /* ── Anillo de progreso del hábito (% del mes) ── */
 .habit-ring-row { display:flex; align-items:center; gap:14px; }
@@ -2037,6 +2022,20 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 @media (max-width:480px) { .habit-ring-row { flex-direction:column; gap:10px; } .habit-ring-row > .fin-summary-row { align-self:stretch; width:100%; flex:none; } .habit-reactor, .habit-reactor-cv { width:170px; height:170px; } .habit-reactor .habit-ring-txt { font-size:23px; } }
 .habit-reactor .habit-ring-txt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
   font-size:20px; letter-spacing:-.03em; color:var(--cc, var(--accent)); text-shadow:0 0 8px rgba(2,5,8,.9), 0 0 12px var(--cc, var(--accent)); }
+/* Recuadros Racha / Completados / Mejor racha: mismo lenguaje que la Brújula del año (.brj): esquinas HUD 10×2, borde del color del recuadro, número mono, rótulo en mayúsculas espaciadas y micro-barra con dato real. */
+.hs-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; flex:1; min-width:0; margin:0; }
+.hs { --c:var(--card-accent,var(--accent)); position:relative; display:flex; flex-direction:column; min-width:0; padding:11px 10px 9px; border:1px solid color-mix(in srgb,var(--c) 42%,transparent); border-radius:6px; background-color:var(--bg2);
+  background-image:linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c)),linear-gradient(var(--c),var(--c));
+  background-repeat:no-repeat; background-size:10px 2px,2px 10px,10px 2px,2px 10px,10px 2px,2px 10px,10px 2px,2px 10px;
+  background-position:left top,left top,right top,right top,left bottom,left bottom,right bottom,right bottom; }
+.hs-l { font:600 9.5px/1.3 var(--ma-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--c); white-space:nowrap; }
+.hs-n { display:flex; align-items:baseline; gap:4px; margin-top:5px; font:700 22px/1.1 var(--ma-mono); letter-spacing:-.02em; color:var(--tp); white-space:nowrap; }
+.hs-n small { font:500 11px var(--ma-mono); letter-spacing:0; color:#7C90A8; }
+.hs-bar { height:5px; border-radius:99px; background:rgba(255,255,255,.07); margin:9px 0 6px; overflow:hidden; }
+.hs-bar > u { display:block; height:100%; border-radius:99px; text-decoration:none; background:linear-gradient(90deg,color-mix(in srgb,var(--c) 55%,transparent),var(--c)); box-shadow:0 0 8px -1px var(--c); transition:width .4s; }
+.hs-s { margin-top:auto; padding-top:6px; font:500 10.5px/1.3 var(--ma-mono); color:#9CB3CC; }
+.hs-bar + .hs-s { padding-top:0; }
+@media (max-width:480px) { .hs { padding:10px 8px 8px; } .hs-l { font-size:9px; letter-spacing:.06em; } .hs-n { font-size:20px; } .hs-s { font-size:10px; } }
 
 .study-cal-num {
   font-size:var(--fs-12-5); font-weight:600; color:var(--tt);
@@ -2071,7 +2070,7 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 /* Mapa de calor de hábitos (HUD D6): color de la sección (--card-accent), 5 niveles; se enciende en ola solo al entrar (html.mo-in), hoy late como el calendario */
 .hh { margin:14px 0 4px; padding:0 8px; }
 .hh-title { font-size:var(--fs-12-5); color:var(--tt); font-family:var(--mono); letter-spacing:.04em; text-transform:uppercase; margin-bottom:6px; }
-.hh-grid { display:grid; grid-auto-flow:column; grid-template-rows:auto repeat(7,auto); grid-template-columns:14px repeat(19,minmax(0,1fr)); gap:2px; }
+.hh-grid { display:grid; grid-auto-flow:column; grid-template-rows:auto repeat(7,auto); grid-template-columns:14px; gap:2px; }
 .hh-corner, .hh-mon, .hh-wd { font-size:10px; line-height:1; color:var(--tt); font-family:var(--mono); white-space:nowrap; align-self:center; }
 .hh-mon { height:12px; overflow:visible; }
 .hh-cell { display:block; aspect-ratio:1; border-radius:20%; background:transparent; }
@@ -2087,6 +2086,20 @@ button.goal-hora-vacio:hover { color: var(--tp); background: rgba(255,255,255,.0
 .hh-info { color:var(--tp, inherit); font-family:var(--mono); }
 .hh-leg { display:inline-flex; align-items:center; gap:3px; }
 .hh-leg .hh-cell { width:11px; height:11px; aspect-ratio:auto; }
+.hh-chips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+.hh-chip { border:1px solid color-mix(in srgb,var(--card-accent,var(--accent)) 40%,transparent); border-radius:6px; padding:5px 9px; min-height:30px; font:600 var(--fs-12-5) var(--ma-mono); color:var(--ts); background:transparent; cursor:pointer; white-space:nowrap; }
+.hh-chip.sel { color:var(--tp); background:color-mix(in srgb,var(--card-accent,var(--accent)) 22%,transparent); box-shadow:0 0 10px -3px var(--card-accent,var(--accent)); }
+.hh-title { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.hh-nav { display:inline-flex; gap:4px; }
+.hh-pg { width:26px; height:22px; line-height:1; border:1px solid var(--border); border-radius:5px; background:transparent; color:var(--ts); font:600 14px var(--ma-mono); cursor:pointer; }
+.hh-pg:disabled { opacity:.3; cursor:default; }
+.hh-cell.on.s-none { background:rgba(255,255,255,.05); }
+.hh-cell.on.s-rest { background:rgba(255,255,255,.14); }
+.hh-cell.on.s-missed { background:rgba(244,63,94,.5); }
+.hh-cell.on.s-partial { background:color-mix(in srgb, var(--card-accent, var(--accent)) 45%, transparent); }
+.hh-cell.on.s-done { background:var(--card-accent, var(--accent)); box-shadow:0 0 5px color-mix(in srgb, var(--card-accent, var(--accent)) 55%, transparent); }
+.hh-leg-st { flex-wrap:wrap; gap:4px 10px; }
+.hh-leg-st > span { display:inline-flex; align-items:center; gap:4px; }
 .hh-today { position:relative; z-index:2; animation:cal-hoy-pulse 1.4s ease-in-out infinite; }
 .hh-today::after { content:""; position:absolute; inset:0; pointer-events:none; border:1.5px solid color-mix(in srgb, var(--card-accent, var(--accent)) 75%, transparent); border-radius:inherit; animation:hh-ring 1.1s ease-out infinite; }
 @keyframes hh-ring { from { inset:0; opacity:.75; } to { inset:-5px; opacity:0; } }
