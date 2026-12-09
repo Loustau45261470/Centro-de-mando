@@ -23,14 +23,14 @@ const TENENCIAS = [
 ];
 const FIXTURE = { generado: '2026-10-19T11:00:00Z', totales: { valorizado: 1000000, variacionPct: 0 }, tenencias: TENENCIAS };
 
-async function abrir(page) {
+async function abrir(page, fx = FIXTURE) {
   // Cuadro estático (sin animación): las barras quedan en su alto final y se pueden medir y muestrear.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' };
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/**', (r) => r.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' }));
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/datos/tenencias.json', (r) => r.request().method() === 'OPTIONS'
     ? r.fulfill({ status: 204, headers: CORS })
-    : r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(FIXTURE) }));
+    : r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(fx) }));
   await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; });
   await page.evaluate(() => CarteraOverlay.open());
   await expect(page.locator('#cov-pane-tenencias .ten-dona canvas')).toHaveCount(1);
@@ -74,6 +74,16 @@ test.describe('Dona de Cartera: Peso / Resultado', () => {
     expect(soloRuidoDeRed(consoleErrors)).toEqual([]);
   });
 
+  test('costo 0 (ppc 0): no suma al total de ganancia y cuenta como sin precio de compra', async ({ cmPage: page, consoleErrors }) => {
+    // Misma regla que la dona (costoDe): sin costo positivo no hay %. Ganancia real 100.000 sobre 800.000 = +12,50 %.
+    const fx = { ...FIXTURE, tenencias: [...TENENCIAS, pos('REGALO', 'CEDEARS', 50000, 50000, { ppc: 0 })] };
+    await abrir(page, fx);
+    const fila = page.locator('#cov-pane-tenencias .ten-gan-fila').first();
+    await expect(fila).toContainText('2 sin precio de compra, no entran');
+    await expect(fila).toContainText('12.50%');
+    expect(digitos(await fila.locator('.mono').innerText())).toContain('100000');
+    expect(soloRuidoDeRed(consoleErrors)).toEqual([]);
+  });
   test('la posición sin costo queda neutra: sin barra, ficha sin %, leyenda "sin costo"', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
     const b = await barras(page);

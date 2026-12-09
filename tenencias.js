@@ -310,9 +310,9 @@ const Tenencias = (() => {
     const solo = vista === 'acciones' ? GRUPOS[0].match : () => true;
     let gan = 0, costo = 0, con = 0, sin = 0;
     (d.tenencias || []).filter(t => t && solo(t.tipo) && (num(t.valorizado) ?? 0) > 0).forEach(t => {
-      const rm = num(t.rendimientoMonto);
-      if (num(t.ppc) == null || rm == null) { sin++; return; }
-      gan += rm; costo += num(t.valorizado) - rm; con++;
+      const c = costoDe(t);   // misma regla que la dona: sin costo positivo no entra (ppc null o costo 0)
+      if (!c) { sin++; return; }
+      gan += c.gan; costo += c.costo; con++;
     });
     return { gan, costo, pct: costo > 0 ? (gan / costo) * 100 : null, con, sin };
   }
