@@ -187,15 +187,19 @@ test('un scroll que mueve la celda (ej. el scroll suave tras cambiar de pestaña
     const a = document.getElementById('app');
     a.scrollTo({ top: a.scrollTop >= 40 ? a.scrollTop - 40 : a.scrollTop + 40, behavior: 'instant' });   // hacia donde haya lugar
   });
-  await cmPage.waitForTimeout(150);
   await expect(menu(cmPage)).toHaveCount(1);
-  const m = await menu(cmPage).evaluate((x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
-  const cel = await c.evaluate((x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
-  const vh = await cmPage.evaluate(() => window.innerHeight);
-  expect(Math.abs(cel.top - celdaAntes)).toBeGreaterThan(1);   // la celda se movió de verdad
-  // y el menú la acompaña: pegado abajo o arriba de la celda, o apoyado contra el borde de la pantalla
-  const pegado = Math.abs(m.top - (cel.bottom + 6)) < 2 || Math.abs(m.bottom - (cel.top - 6)) < 2 || m.top <= 8.5 || m.bottom >= vh - 8.5;
-  expect(pegado, JSON.stringify({ antes, m, cel, vh })).toBe(true);
+  // El menú sigue a la celda en el evento 'scroll' (el navegador lo despacha en el próximo cuadro): se espera
+  // el estado final en vez de medir a un instante fijo (150 ms), que bajo carga puede llegar antes de que el menú se reubique.
+  await expect.poll(async () => {
+    const m = await menu(cmPage).evaluate((x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+    const cel = await c.evaluate((x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+    const vh = await cmPage.evaluate(() => window.innerHeight);
+    if (Math.abs(cel.top - celdaAntes) <= 1) return 'la celda no se movió';   // la celda se movió de verdad
+    // y el menú la acompaña: pegado abajo o arriba de la celda, o apoyado contra el borde de la pantalla
+    const pegado = Math.abs(m.top - (cel.bottom + 6)) < 2 || Math.abs(m.bottom - (cel.top - 6)) < 2 || m.top <= 8.5 || m.bottom >= vh - 8.5;
+    return pegado ? 'ok' : 'el menú no acompaña ' + JSON.stringify({ antes, m, cel, vh });
+  }, { timeout: 5000 }).toBe('ok');
+  await expect(menu(cmPage)).toHaveCount(1);
   await menu(cmPage).getByRole('menuitem', { name: /Parcial/ }).click();
   expect(await estado(cmPage)).toBe('partial');
 });
