@@ -28,7 +28,11 @@ const Tenencias = (() => {
   const varCls = v => { const n = num(v); return n == null ? 'text-ter' : n > 0 ? 'text-ok' : n < 0 ? 'text-danger' : 'text-ter'; };
 
   let _openSimbolo = null;
-  let _orden = 'valorizado'; // 'valorizado' | 'rendimiento'
+  let _orden = 'valorizado'; // 'valorizado' | 'rendimiento' | 'ganancia' | 'dia' | 'semana'
+  let _asc = false;          // dirección del orden (tocar el mismo orden otra vez la invierte)
+  let _agrupar = true;       // lista agrupada por tipo (casilla «Agrupar por tipo»)
+  let _metrica = 'rendimiento'; // qué compara el gráfico de barras
+  let _mayorVal = 0, _mayorRend = 0; // escalas de las barritas de cada fila (se calculan al armar la tabla)
   let _donaVista = 'total';  // 'total' | 'acciones' — vista del gráfico "Cartera actual" (se recuerda mientras dure la sesión)
   let _donaModo = 'resultado'; // 'peso' | 'resultado' — qué muestra la dona (se recuerda mientras dure la sesión)
   let _ctx = null;   // { body, d, fuente } del último render — para repintar después de registrar una venta
@@ -103,20 +107,28 @@ const Tenencias = (() => {
     return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : esc(s);
   }
 
-  function historialLotes(t) {
+  // Agrupa lotes de la misma fecha y mismo precio (partes de una misma orden) sumando cantidad.
+  function agruparLotes(t) {
     const lotesValidos = (Array.isArray(t.lotes) ? t.lotes : []).filter(lo => lo && typeof lo === 'object');
-    if (!lotesValidos.length) return '';
-    // Agrupa lotes de la misma fecha y mismo precio (partes de una misma orden) sumando cantidad.
     const agrupados = [];
     for (const lo of lotesValidos) {
       const prev = agrupados.find(g => g.fecha === lo.fecha && num(g.precio) === num(lo.precio));
       if (prev) prev.cantidad = (num(prev.cantidad) ?? 0) + (num(lo.cantidad) ?? 0);
       else agrupados.push({ fecha: lo.fecha, cantidad: lo.cantidad, precio: lo.precio });
     }
+    return agrupados;
+  }
+  function historialLotes(t) {
+    const agrupados = agruparLotes(t);
+    if (!agrupados.length) return '';
+    const pa = num(t.precio);
+    // "vs hoy": cuánto gana o pierde cada compra contra el precio actual = (precio actual − precio pagado) ÷ precio pagado.
+    const vsHoy = lo => { const p = num(lo.precio); if (!p || pa == null) return '<span class="mono ten-lote-vs text-ter">—</span>'; const x = (pa / p - 1) * 100; return `<span class="mono ten-lote-vs ${varCls(x)}">${pct(x)}</span>`; };
     const filas = agrupados.map(lo => `<div class="ten-lote-item">
         <span class="mono ten-lote-fecha">${fechaCorta(lo.fecha)}</span>
         <span class="mono ten-lote-cant">${num(lo.cantidad)?.toLocaleString('es-AR') ?? '—'}</span>
         <span class="mono ten-lote-precio">${num(lo.precio) ? money(lo.precio, 4) : '—'}</span>
+        ${vsHoy(lo)}
       </div>`).join('');
     return `<div class="ten-lotes">
       <div class="ten-lotes-lbl">Historial de compras</div>
@@ -124,6 +136,7 @@ const Tenencias = (() => {
         <span class="ten-lote-fecha">Fecha</span>
         <span class="ten-lote-cant">Cantidad</span>
         <span class="ten-lote-precio">Precio unitario</span>
+        <span class="ten-lote-vs">vs hoy</span>
       </div>
       <div class="ten-lotes-list">${filas}</div>
     </div>`;
@@ -170,6 +183,8 @@ const Tenencias = (() => {
         <div class="ten-detail-item"><span class="ten-detail-lbl">Var. último día hábil</span><span class="mono ${varCls(t.variacionDiariaPct)}">${pct(t.variacionDiariaPct)}</span></div>
         <div class="ten-detail-item"><span class="ten-detail-lbl">Variación semanal</span><span class="mono ${varCls(t.variacionPct)}">${t.variacionPct == null ? 'Sin dato aún' : pct(t.variacionPct)}</span></div>
       </div>
+      <div class="ten-precio-lbl">Precio y tus compras</div>
+      <div class="ten-precio" data-simbolo="${esc(t.simbolo)}"><div class="ten-precio-skel" aria-label="Cargando la serie de precios de IOL"><i></i><i></i><i></i></div></div>
       <div class="ten-actions"><button type="button" class="btn btn-ghost ten-venta-btn" data-simbolo="${esc(t.simbolo)}">Registrar venta</button></div>
       ${historialLotes(t)}
       ${ventasParciales(t)}
@@ -178,20 +193,30 @@ const Tenencias = (() => {
 
   function fila(t, totalVal) {
     const abierto = _openSimbolo === t.simbolo;
+    const v = num(t.valorizado), peso = v != null && totalVal ? v / totalVal * 100 : null;
+    const leds = Math.max(peso ? 1 : 0, Math.round((v ?? 0) / (_mayorVal || 1) * 10));   // LED relativo a la mayor posición; el número es el % real
     return `<div class="ten-row-wrap">
-      <div class="ten-row ${abierto ? 'ten-row-active' : ''} ${rowMoodCls(t)}" data-simbolo="${esc(t.simbolo)}" tabindex="0" role="button" aria-expanded="${abierto}">
+      <div class="ten-row ${abierto ? 'ten-row-active' : ''} ${rowMoodCls(t)}" data-simbolo="${esc(t.simbolo)}" style="--g:${famColor(t.tipo)}" tabindex="0" role="button" aria-expanded="${abierto}">
         <div class="ten-row-main">
-          <span class="mono bold ten-sim">${esc(t.simbolo)}</span>
+          <span class="mono bold ten-sim"><s class="ten-sim-dot"></s>${esc(t.simbolo)}</span>
           <span class="ten-tipo">${esc(t.tipo)}</span>
+          <span class="mono ten-mv"><span class="ten-mv-d ${varCls(t.variacionDiariaPct)}">Día ${pct(t.variacionDiariaPct)}</span><span class="ten-mv-s ${varCls(t.variacionPct)}">Sem ${t.variacionPct == null ? '—' : pct(t.variacionPct)}</span></span>
         </div>
         <span class="mono col-r ten-num ten-num-sec ${varCls(t.variacionDiariaPct)}">${pct(t.variacionDiariaPct)}</span>
         <span class="mono col-r ten-num ten-num-sec ${varCls(t.variacionPct)}">${t.variacionPct == null ? '—' : pct(t.variacionPct)}</span>
-        ${rendimientoCompacto(t)}
+        <div class="col-r ten-rd">${rendimientoCompacto(t)}${barraRend(t)}</div>
         <span class="mono col-r ten-num ten-val">${money(t.valorizado, 0)}</span>
-        ${pctCartera(t, totalVal)}
+        <div class="col-r ten-pw">${pctCartera(t, totalVal)}<span class="ten-leds" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < leds ? 'on' : ''}"></i>`).join('')}</span></div>
       </div>
       ${abierto ? detalleFila(t, totalVal) : ''}
     </div>`;
+  }
+  // Barra de rendimiento centrada en cero (escala: la posición con mayor |%| de la vista). Sin precio de compra: sin barra.
+  function barraRend(t) {
+    const r = num(t.ppc) == null ? null : num(t.rendimientoPct);
+    if (r == null || !_mayorRend) return '';
+    const w = Math.min(1, Math.abs(r) / _mayorRend) * 50;
+    return `<span class="ten-dvb" aria-hidden="true"><u class="${r >= 0 ? 'p' : 'm'}" style="${r >= 0 ? `width:${w.toFixed(1)}%` : `left:${(50 - w).toFixed(1)}%;width:${w.toFixed(1)}%`}"></u></span>`;
   }
 
   // Agrupa la lista en "CEDEARs y acciones" (CEDEARS/ACCIONES), "Bonos y letras"
@@ -213,43 +238,80 @@ const Tenencias = (() => {
   }
 
   function hdrRow() {
+    const b = (k, l) => `<button type="button" class="ten-hdr-o ${_orden === k ? 'on' : ''} ${_orden === k && _asc ? 'asc' : ''}" data-orden="${k}" aria-label="Ordenar por ${l}">${l}</button>`;
     return `<div class="ten-row ten-hdr">
         <div class="ten-row-main"><span>Símbolo</span></div>
-        <span class="col-r">Día hábil</span>
-        <span class="col-r">Semanal</span>
-        <span class="col-r">Rendimiento</span>
-        <span class="col-r">Valorizado</span>
+        <span class="col-r">${b('dia', 'Día hábil')}</span>
+        <span class="col-r">${b('semana', 'Semanal')}</span>
+        <span class="col-r">${b('rendimiento', 'Rendimiento')}</span>
+        <span class="col-r">${b('valorizado', 'Valorizado')}</span>
         <span class="col-r">% cartera</span>
       </div>`;
   }
 
-  function grupoLbl(titulo, rows, totalVal) {
-    const suma = rows.reduce((a, t) => a + (num(t.valorizado) ?? 0), 0);
-    const pctTxt = totalVal ? `<span class="ten-grupo-pct">· <b class="mono">${((suma / totalVal) * 100).toFixed(0)}%</b> cartera</span>` : '';
-    return `<div class="sec-label ten-grupo-lbl">${esc(titulo)} ${pctTxt}</div>`;
+  // $ del día de una posición: lo que valía antes del último día hábil = valorizado ÷ (1 + variación); la diferencia es lo que se movió.
+  const diaMonto = t => { const v = num(t.valorizado), d = num(t.variacionDiariaPct); return v == null || d == null ? null : v - v / (1 + d / 100); };
+  // Subtotal de un grupo: valorizado, ganancia (solo lo que tiene precio de compra, ponderado por plata) y movimiento del día.
+  function subtotal(rows) {
+    let v = 0, gan = 0, costo = 0, h = 0, hb = 0, conH = 0;
+    rows.forEach(t => { const x = num(t.valorizado) ?? 0, rm = num(t.rendimientoMonto), dm = diaMonto(t); v += x;
+      if (num(t.ppc) != null && rm != null) { gan += rm; costo += x - rm; }
+      if (dm != null) { h += dm; hb += x - dm; conH++; } });
+    return { v, gan, gp: costo > 0 ? gan / costo * 100 : null, h, hp: conH && hb > 0 ? h / hb * 100 : null };
+  }
+  function grupoLbl(titulo, rows, totalVal, color) {
+    const s = subtotal(rows);
+    const pctTxt = totalVal ? `<span class="ten-grupo-pct">· <b class="mono">${((s.v / totalVal) * 100).toFixed(0)}%</b> cartera</span>` : '';
+    const sub = `<span class="ten-grupo-sub mono"><span class="ten-grupo-val">${money(s.v, 0)}</span>${s.gp == null ? '' : `<span>Ganancia <b class="ten-grupo-gan ${varCls(s.gan)}">${pct(s.gp)} · ${s.gan > 0 ? '+' : ''}${money(s.gan, 0)}</b></span>`}${s.hp == null ? '' : `<span>Hoy <b class="ten-grupo-hoy ${varCls(s.h)}">${pct(s.hp)}</b></span>`}</span>`;
+    return `<div class="sec-label ten-grupo-lbl" style="--g:${color}"><span class="ten-grupo-t">${esc(titulo)}</span> ${pctTxt}${sub}</div>`;
   }
 
-  // Comparador de orden dentro de cada grupo. 'rendimiento' manda las
-  // posiciones sin PPC calculable (rendimientoPct null) al final del grupo,
-  // nunca al principio ni mezcladas con las que sí tienen dato.
-  const ORDEN_CMP = {
-    valorizado: (a, b) => (num(b.valorizado) ?? 0) - (num(a.valorizado) ?? 0),
-    rendimiento: (a, b) => {
-      const ppcA = num(a.ppc), ppcB = num(b.ppc);
-      const ra = ppcA == null ? null : num(a.rendimientoPct);
-      const rb = ppcB == null ? null : num(b.rendimientoPct);
-      if (ra == null && rb == null) return 0;
-      if (ra == null) return 1;
-      if (rb == null) return -1;
-      return rb - ra;
-    }
+  // Órdenes: los de siempre (valorizado, rendimiento) + ganancia $, día y semana. Tocar el mismo otra vez invierte.
+  // Lo que no tiene el dato va siempre al final, en cualquier dirección (las sin precio de compra, en rendimiento y ganancia).
+  const ORDENES = {
+    valorizado: { lbl: 'Valorizado', k: t => num(t.valorizado) },
+    rendimiento: { lbl: 'Rendimiento', k: t => num(t.ppc) == null ? null : num(t.rendimientoPct) },
+    ganancia: { lbl: 'Ganancia $', k: t => num(t.ppc) == null ? null : num(t.rendimientoMonto) },
+    dia: { lbl: 'Día', k: t => num(t.variacionDiariaPct) },
+    semana: { lbl: 'Semana', k: t => num(t.variacionPct) },
   };
+  function cmpOrden(a, b) {
+    const k = (ORDENES[_orden] || ORDENES.valorizado).k, x = k(a), y = k(b);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return _asc ? x - y : y - x;
+  }
 
   function ordenControl() {
-    return `<div class="ten-orden-chips" role="group" aria-label="Ordenar por">
-      <button type="button" class="ten-orden-chip ${_orden === 'valorizado' ? 'on' : ''}" data-orden="valorizado" aria-pressed="${_orden === 'valorizado'}">Valorizado</button>
-      <button type="button" class="ten-orden-chip ${_orden === 'rendimiento' ? 'on' : ''}" data-orden="rendimiento" aria-pressed="${_orden === 'rendimiento'}">Rendimiento</button>
+    const chips = Object.entries(ORDENES).map(([k, o]) => `<button type="button" class="ten-orden-chip ${_orden === k ? 'on' : ''} ${_orden === k && _asc ? 'asc' : ''}" data-orden="${k}" aria-pressed="${_orden === k}">${o.lbl}${_orden === k ? '<i aria-hidden="true">▾</i>' : ''}</button>`).join('');
+    return `<div class="ten-orden-bar"><div class="ten-orden-chips" role="group" aria-label="Ordenar por">${chips}</div>
+      <label class="ten-agrupar">Agrupar por tipo <input type="checkbox" class="ten-agrupar-ck" ${_agrupar ? 'checked' : ''}></label></div>`;
+  }
+
+  // Banda «Hoy»: cuánto se movió la cartera en el último día hábil ($ y %), cuántas suben y bajan, la mejor y la peor.
+  function bandaHoy(d) {
+    const ps = (d.tenencias || []).filter(t => t && (num(t.valorizado) ?? 0) > 0 && num(t.variacionDiariaPct) != null);
+    if (!ps.length) return '';
+    const s = subtotal(ps), ord = ps.slice().sort((a, b) => num(b.variacionDiariaPct) - num(a.variacionDiariaPct));
+    const sube = ps.filter(t => num(t.variacionDiariaPct) > 0).length, baja = ps.filter(t => num(t.variacionDiariaPct) < 0).length;
+    const leds = ord.map(t => { const v = num(t.variacionDiariaPct); return `<i class="${v === 0 ? 'z' : v > 0 ? 'up' : 'dn'}" style="opacity:${v === 0 ? 1 : (.45 + .55 * Math.min(1, Math.abs(v) / 2)).toFixed(2)}" title="${esc(t.simbolo)} ${pct(v)}"></i>`; }).join('');
+    const mej = ord[0], peo = ord[ord.length - 1];
+    return `<div class="ten-hoy" aria-label="Variación de la cartera en el último día hábil">
+      <div><small>Hoy · día hábil</small><span class="mono ten-hoy-pct ${varCls(s.h)}">${pct(s.hp)}</span><span class="mono ten-hoy-monto ${varCls(s.h)}">${s.h > 0 ? '+' : ''}${money(s.h, 0)}</span></div>
+      <div class="ten-hoy-barra"><small class="ten-hoy-cuenta">${sube} suben · ${baja} bajan · ${ps.length - sube - baja} sin cambio</small><div class="ten-hoy-leds" style="--n:${ps.length}">${leds}</div></div>
+      <div class="ten-hoy-mm mono"><span>Mejor <b class="ten-hoy-mejor ${varCls(mej.variacionDiariaPct)}">${esc(mej.simbolo)} ${pct(mej.variacionDiariaPct)}</b></span><span>Peor <b class="ten-hoy-peor ${varCls(peo.variacionDiariaPct)}">${esc(peo.simbolo)} ${pct(peo.variacionDiariaPct)}</b></span></div>
     </div>`;
+  }
+
+  // Comparador de barras: una barra por posición con valorizado > 0.
+  function barrasItems(d) {
+    const tot = num((d.totales || {}).valorizado) || (d.tenencias || []).reduce((a, t) => a + (num(t && t.valorizado) ?? 0), 0);
+    return (d.tenencias || []).filter(t => t && (num(t.valorizado) ?? 0) > 0).map(t => {
+      const conPpc = num(t.ppc) != null, r = conPpc ? num(t.rendimientoPct) : null, g = conPpc ? num(t.rendimientoMonto) : null, dm = diaMonto(t), v = num(t.valorizado);
+      return { id: String(t.simbolo), color: famColor(t.tipo),
+        v: { rendimiento: r, ganancia: g, dia: num(t.variacionDiariaPct), semana: num(t.variacionPct), peso: tot ? v / tot * 100 : null },
+        det: { rendimiento: conPpc ? `${TenGraf.kf(num(t.ppc))}→${TenGraf.kf(num(t.precio) ?? 0)}` : 'sin precio de compra', ganancia: r == null ? 'sin precio de compra' : pct(r, 1),
+          dia: dm == null ? '' : (dm > 0 ? '+' : '') + TenGraf.corto(dm), semana: t.variacionPct == null ? 'sin dato aún' : TenGraf.corto(v), peso: TenGraf.corto(v) } };
+    });
   }
 
   // ── Gráfico "Cartera actual": dona "reactor" (holo-anillos.js, mismo holograma que Patrimonio). ──
@@ -265,6 +327,7 @@ const Tenencias = (() => {
   ];
   const DONA_MODOS = [{ id: 'peso', lbl: 'Peso' }, { id: 'resultado', lbl: 'Resultado' }];
   const familia = tipo => { const n = normTipo(tipo); return n === 'CEDEARS' || n === 'ACCIONES' ? n : GRUPOS[1].match(tipo) ? 'BONOS' : 'OTRO'; };
+  const famColor = tipo => DONA_FAMILIA[familia(tipo)];
   const famLbl = { CEDEARS: 'CEDEAR', ACCIONES: 'Acción', BONOS: 'Bono / letra', OTRO: 'Otro' };
   // Costo y ganancia de una posición: costo = valorizado − ganancia en $. Sin precio de compra no hay costo: null (nunca 0 %).
   function costoDe(t) {
@@ -453,24 +516,69 @@ const Tenencias = (() => {
   function tabla(d) {
     const todas = (d.tenencias || []);
     const totalVal = num((d.totales || {}).valorizado);
-    const cmp = ORDEN_CMP[_orden] || ORDEN_CMP.valorizado;
+    _mayorVal = Math.max(0, ...todas.map(t => num(t && t.valorizado) ?? 0));
+    _mayorRend = Math.max(0, ...todas.filter(t => t && num(t.ppc) != null && num(t.rendimientoPct) != null).map(t => Math.abs(num(t.rendimientoPct))));
     const matcheadas = new Set();
-    const grupos = GRUPOS.map(g => {
-      const rows = todas.filter(t => g.match(t.tipo)).sort(cmp);
+    const grupos = GRUPOS.map((g, i) => {
+      const rows = todas.filter(t => g.match(t.tipo)).sort(cmpOrden);
       rows.forEach(t => matcheadas.add(t));
-      return { titulo: g.titulo, rows };
+      return { titulo: g.titulo, rows, color: i ? '#A78BFA' : '#3DE8FF' };
     });
-    const otros = todas.filter(t => !matcheadas.has(t)).sort(cmp);
-    if (otros.length) grupos.push({ titulo: 'Otros', rows: otros });
+    const otros = todas.filter(t => !matcheadas.has(t)).sort(cmpOrden);
+    if (otros.length) grupos.push({ titulo: 'Otros', rows: otros, color: '#FF6AD5' });
     const gruposConDatos = grupos.filter(g => g.rows.length);
     if (!gruposConDatos.length) {
       return `${ordenControl()}<div class="card ten-card"><div class="empty-state">Sin tenencias en cartera</div></div>`;
     }
-    return ordenControl() + gruposConDatos.map(g => `<div class="card ten-card">
-      ${grupoLbl(g.titulo, g.rows, totalVal)}
+    const barras = `<div class="card ten-card ten-barras">${TenGraf.barrasHtml(barrasItems(d), _metrica)}</div>`;
+    const lista = _agrupar ? gruposConDatos : [{ titulo: 'Todas las posiciones', rows: todas.slice().sort(cmpOrden), color: '#7DD3FC' }];
+    return barras + bandaHoy(d) + ordenControl() + lista.map(g => `<div class="card ten-card">
+      ${grupoLbl(g.titulo, g.rows, totalVal, g.color)}
       ${hdrRow()}
       ${g.rows.map(t => fila(t, totalVal)).join('')}
     </div>`).join('');
+  }
+
+  // ── Gráfico de precio en el detalle: cierres diarios de IOL (/cartera/serie) + tus compras. Caché en memoria por símbolo
+  // durante la sesión (abrir y cerrar la fila no repite el pedido). Los 404 (IOL no tiene la serie, p. ej. FCI) también se
+  // recuerdan; los demás errores no, así el próximo intento vuelve a pedir.
+  const _series = new Map();
+  let _rango = 'Máx';
+  function fetchSerie(sim, desde) {
+    if (_series.has(sim)) return _series.get(sim);
+    const p = (async () => {
+      if (typeof _auth === 'undefined' || !_auth.currentUser) return { error: 'sin sesión' };
+      const idToken = await _auth.currentUser.getIdToken();
+      const res = await fetchConTimeout(`${URL_WORKER}/serie?simbolo=${encodeURIComponent(sim)}&desde=${desde}`, { headers: { authorization: `Bearer ${idToken}` }, cache: 'no-store' }, WORKER_FRESH_TIMEOUT_MS);
+      let j = null; try { j = await res.json(); } catch (_) { /* cuerpo no-JSON */ }
+      if (!res.ok) return { error: res.status === 404 ? 'sin_serie' : (j && (j.mensaje || j.error)) || 'HTTP ' + res.status, status: res.status };
+      if (!j || !Array.isArray(j.puntos)) return { error: 'respuesta sin puntos' };
+      return { data: j };
+    })().catch(e => ({ error: (e && e.message) || 'sin conexión' }));
+    p.then(r => { if (r.error && r.status !== 404) _series.delete(sim); });
+    _series.set(sim, p);
+    return p;
+  }
+  function comprasDe(t) { return agruparLotes(t).filter(l => /^\d{4}-\d{2}-\d{2}/.test(String(l.fecha)) && num(l.precio) != null).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))); }
+  function pintarPrecio(body) {
+    const el = body.querySelector('.ten-precio[data-simbolo]'); if (!el || !_ctx) return;
+    const t = (_ctx.d.tenencias || []).find(x => x && String(x.simbolo) === el.dataset.simbolo); if (!t) return;
+    const compras = comprasDe(t), ppc = num(t.ppc), precioActual = num(t.precio);
+    const base = compras.length ? new Date(compras[0].fecha.slice(0, 10) + 'T12:00:00Z').getTime() - 30 * 864e5 : Date.now() - 365 * 864e5;
+    fetchSerie(String(t.simbolo), new Date(base).toISOString().slice(0, 10)).then(r => {
+      if (!el.isConnected) return;
+      if (r.data) {
+        const pts = r.data.puntos, ult = pts.length ? +pts[pts.length - 1].cierre : null;
+        // Bonos: IOL da la serie cada 100 nominales y la cartera por unidad. Si la relación es ~100, se lleva a unidad (como las compras).
+        const k = ult && precioActual ? precioActual / ult : 1, escala = k > .008 && k < .0125 ? .01 : 1;
+        const dibujar = rango => TenGraf.precio(el, { puntos: pts, compras, ppc, aprox: t.ppcConfianza === 'aproximada', precioActual, escala, rango, onRango: x => { _rango = x; dibujar(x); } });
+        dibujar(_rango);
+        return;
+      }
+      const msg = r.error === 'sin_serie' ? 'IOL no tiene la serie de precios de este activo.' : `No se pudo traer la serie de precios de IOL (${esc(r.error)}).`;
+      el.innerHTML = `<div class="ten-precio-msg" role="status">${msg}${compras.length && precioActual != null ? ' Abajo, tus compras contra el precio de hoy.' : ''}</div><div class="ten-precio-resp"></div>`;
+      TenGraf.comprasVsHoy(el.querySelector('.ten-precio-resp'), { compras, ppc, aprox: t.ppcConfianza === 'aproximada', precioActual });
+    });
   }
 
   // fuente: 'live' (Worker → IOL, recién consultado) o 'estatico' (JSON commiteado,
@@ -501,6 +609,7 @@ const Tenencias = (() => {
     pintarDona(body, d);
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));
     const toggle = sim => {
+      if (_openSimbolo !== sim) _rango = 'Máx';
       _openSimbolo = _openSimbolo === sim ? null : sim;
       render(body, d, fuente);
       const restored = body.querySelector(`.ten-row[data-simbolo="${CSS.escape(sim)}"]`);
@@ -518,14 +627,33 @@ const Tenencias = (() => {
     body.querySelectorAll('.ten-venta-btn').forEach(btn => {
       btn.addEventListener('click', e => { e.stopPropagation(); abrirVenta(btn.dataset.simbolo); });
     });
-    body.querySelectorAll('.ten-orden-chip[data-orden]').forEach(btn => {
+    body.querySelectorAll('[data-orden]').forEach(btn => {
       btn.addEventListener('click', () => {
-        if (_orden === btn.dataset.orden) return;
-        _orden = btn.dataset.orden;
+        if (_orden === btn.dataset.orden) _asc = !_asc; else { _orden = btn.dataset.orden; _asc = false; }
+        const chip = btn.classList.contains('ten-orden-chip');
         render(body, d, fuente);
-        body.querySelector('.ten-orden-chip[data-orden="' + _orden + '"]')?.focus();
+        body.querySelector((chip ? '.ten-orden-chip' : '.ten-hdr-o') + '[data-orden="' + _orden + '"]')?.focus();
       });
     });
+    body.querySelector('.ten-agrupar-ck')?.addEventListener('change', e => { _agrupar = e.target.checked; render(body, d, fuente); body.querySelector('.ten-agrupar-ck')?.focus(); });
+    // Barras: cambiar de medida transforma las barras en el lugar; barra ↔ fila se iluminan juntas; tocar una barra abre su fila.
+    const items = barrasItems(d);
+    TenGraf.barrasPintar(body, items, _metrica);
+    body.querySelectorAll('[data-metrica]').forEach(btn => btn.addEventListener('click', () => { _metrica = btn.dataset.metrica; TenGraf.barrasPintar(body, items, _metrica); }));
+    const luz = sim => {
+      body.querySelectorAll('.ten-bar-col, .ten-bar-hr, .ten-bar-xl [data-simbolo], .ten-row[data-simbolo]').forEach(x => x.classList.toggle('hl', x.dataset.simbolo === sim));
+      body.querySelector('.ten-bar')?.classList.toggle('dim', !!sim);
+    };
+    body.querySelectorAll('.ten-bar-col, .ten-bar-hr, .ten-bar-xl [data-simbolo]').forEach(x => {
+      x.addEventListener('mouseenter', () => luz(x.dataset.simbolo)); x.addEventListener('mouseleave', () => luz(null));
+      x.addEventListener('click', () => {
+        const sim = x.dataset.simbolo; if (_openSimbolo !== sim) _rango = 'Máx';
+        _openSimbolo = sim; render(body, d, fuente);
+        body.querySelector(`.ten-row[data-simbolo="${CSS.escape(sim)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+    });
+    body.querySelectorAll('.ten-row[data-simbolo]').forEach(r => { r.addEventListener('mouseenter', () => luz(r.dataset.simbolo)); r.addEventListener('mouseleave', () => luz(null)); });
+    pintarPrecio(body);
   }
 
   // ── Registrar venta: modal + historial. El cálculo y los asientos viven en finanzas.js (registrarVentaCartera). ──
@@ -727,6 +855,7 @@ const Tenencias = (() => {
     _openSimbolo = null;
     _donaIntro = false;   // al abrir el overlay la dona vuelve a encenderse; los repintados de la misma apertura, no
     _orden = 'valorizado';
+    _asc = false;
     _errorVivo = null;
     hudCarga(bx, 'Cargando tenencias…', 4);
     const estP = leerEstatico(); // en paralelo al Worker: completa lotes/semanal de lo en vivo, o es el fallback

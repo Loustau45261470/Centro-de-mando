@@ -6227,6 +6227,131 @@ input:focus, select:focus, textarea:focus {
 .ten-lote-precio { flex: 0 0 auto; min-width: 70px; text-align: right; }
 .ten-lote-hdr { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ts); border-bottom: 1px solid rgba(255,255,255,.1); padding-bottom: 6px; margin-bottom: 4px; opacity: .8; }
 .ten-lote-hdr::before { display: none; }
+/* ══ Mis tenencias (variante C): barras de comparación, banda Hoy, órdenes con inversión, subtotales, barritas por fila y
+   gráfico de precio con tus compras (tenencias.js + tenencias-graficos.js). Estética de las referencias de inversión:
+   fondo negro con brillo verde, barra con degradé y resplandor, valor arriba, ticker en círculo abajo y nota al pie. ══ */
+.ten-barras { padding: 10px 0 12px; }
+.ten-bar-chips { margin: 0 14px 10px; }
+.ten-bar { position: relative; margin: 0 14px; padding: 16px 14px 12px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: #07090C; background-image: radial-gradient(520px 260px at 0% 0%, rgba(34,197,94,.13), transparent 70%); }
+.ten-bar-t { font: 800 clamp(20px, 3.2vw, 26px)/1.1 var(--sans); letter-spacing: -.02em; margin: 0; color: var(--tp); }
+.ten-bar-t em { font-style: normal; color: #22C55E; text-shadow: 0 0 18px rgba(34,197,94,.4); }
+.ten-bar-s { font-size: 10.5px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: #8A94A3; margin: 5px 0 12px; }
+.ten-bar-plot { position: relative; height: 240px; margin: 6px 0 0 52px; }
+.ten-bar-yl { position: absolute; left: -46px; top: 0; bottom: 0; width: 42px; }
+.ten-bar-yl span { position: absolute; right: 4px; transform: translateY(-50%); font-size: 10px; color: #6B7480; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ten-bar-yt { position: absolute; left: -60px; top: 50%; transform: rotate(-90deg) translateX(50%); transform-origin: left top; font-size: 9px; font-weight: 600; letter-spacing: .2em; color: #5D6673; white-space: nowrap; }
+.ten-bar-gl div { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255,255,255,.06); }
+.ten-bar-gl div.z { background: rgba(255,255,255,.28); }
+.ten-bar-cols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; }
+.ten-bar-col { position: relative; cursor: pointer; }
+.ten-bar-b { position: absolute; left: 18%; right: 18%; border-radius: 5px 5px 2px 2px; background: linear-gradient(180deg, var(--b), color-mix(in srgb, var(--b) 35%, transparent)); box-shadow: 0 0 18px -4px var(--b); transition: top .6s var(--ease-out-quart), height .6s var(--ease-out-quart), opacity .3s; }
+.ten-bar-b.neg { border-radius: 2px 2px 5px 5px; background: linear-gradient(0deg, var(--b), color-mix(in srgb, var(--b) 35%, transparent)); }
+.ten-bar-b.nd { background: repeating-linear-gradient(135deg, rgba(255,255,255,.12) 0 3px, transparent 3px 6px); box-shadow: none; border: 1px dashed rgba(255,255,255,.2); }
+.ten-bar-v { position: absolute; left: -6px; right: -6px; text-align: center; font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap; transition: top .6s var(--ease-out-quart); font-variant-numeric: tabular-nums; }
+.ten-bar-v.nd { color: #6B7480; font-weight: 600; }
+.ten-bar-col:hover .ten-bar-b, .ten-bar-col.hl .ten-bar-b { box-shadow: 0 0 26px 0 var(--b); }
+.ten-bar.dim .ten-bar-col:not(.hl) .ten-bar-b { opacity: .35; }
+.ten-bar-xl { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; margin: 10px 0 0 52px; }
+.ten-bar-xl > div { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; cursor: pointer; min-width: 0; }
+.ten-bar-xl i, .ten-bar-tk i { width: 26px; height: 26px; border-radius: 50%; background: #F4F7FB; color: #0B0F14; display: grid; place-items: center; font-size: 10px; font-weight: 800; font-style: normal; box-shadow: 0 0 0 2px var(--g), 0 0 12px -2px var(--g); flex: none; }
+.ten-bar-xl b { font-size: 11.5px; font-weight: 800; color: #fff; }
+.ten-bar-xl span { font-size: 9.5px; color: #6B7480; line-height: 1.25; overflow-wrap: anywhere; }
+.ten-bar-nota { text-align: right; font-size: 10.5px; color: #5D6673; margin-top: 10px; }
+.ten-bar-h { display: none; }
+@media (max-width: 640px) {
+  .ten-bar-plot, .ten-bar-xl { display: none; }
+  .ten-bar-h { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
+  .ten-bar-hr { display: grid; grid-template-columns: 64px minmax(0, 1fr) 66px; gap: 8px; align-items: center; cursor: pointer; }
+  .ten-bar-tk { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ten-bar-tk i { width: 20px; height: 20px; font-size: 8px; box-shadow: 0 0 0 1.5px var(--g); }
+  .ten-bar-tk b { font-size: 11.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+  .ten-bar-tr { position: relative; height: 14px; }
+  .ten-bar-tr::before { content: ""; position: absolute; left: var(--z); top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.3); }
+  .ten-bar-tr u { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--b); box-shadow: 0 0 10px -2px var(--b); transition: left .6s, width .6s; }
+  .ten-bar-tr u.nd { background: repeating-linear-gradient(135deg, rgba(255,255,255,.14) 0 3px, transparent 3px 6px); box-shadow: none; }
+  .ten-bar-hr em { font-size: 11.5px; font-weight: 800; font-style: normal; text-align: right; color: #fff; }
+  .ten-bar-hr.hl .ten-bar-tr u { box-shadow: 0 0 16px 0 var(--b); }
+}
+/* banda Hoy (la variación del día de la cartera) */
+.ten-hoy { position: relative; margin: 0 0 14px; border: 1px solid rgba(125,211,252,.28); border-radius: 10px; padding: 10px 14px; background: linear-gradient(90deg, rgba(56,189,248,.08), transparent 70%); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+.ten-hoy small { display: block; font-size: 9.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--ts); opacity: .85; }
+.ten-hoy-pct { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.ten-hoy-monto { display: block; font-size: 12.5px; font-weight: 700; }
+.ten-hoy-leds { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; height: 10px; margin-top: 4px; }
+.ten-hoy-leds i { border-radius: 2px; cursor: help; }
+.ten-hoy-leds i.up { background: #10E07C; box-shadow: 0 0 6px #10E07C; }
+.ten-hoy-leds i.dn { background: #FF3358; box-shadow: 0 0 6px #FF3358; }
+.ten-hoy-leds i.z { background: rgba(255,255,255,.14); }
+.ten-hoy-mm { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600; color: var(--ts); text-align: right; white-space: nowrap; }
+@media (max-width: 560px) { .ten-hoy { grid-template-columns: minmax(0, 1fr) auto; } .ten-hoy-barra { grid-column: 1 / -1; grid-row: 2; } }
+/* órdenes (con inversión) + agrupar; casilla chica y a la derecha */
+.ten-orden-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0 0 12px; }
+.ten-orden-bar .ten-orden-chips { margin: 0; }
+.ten-orden-chip i { font-style: normal; display: inline-block; margin-left: 3px; transition: transform .3s; }
+.ten-orden-chip.asc i { transform: rotate(180deg); }
+.ten-agrupar { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-12-5); font-weight: 600; color: var(--ts); cursor: pointer; }
+.ten-agrupar-ck { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0; border-radius: 4px; border: 1.5px solid var(--c-finanzas); background: rgba(0,0,0,.3); display: grid; place-items: center; cursor: pointer; }
+.ten-agrupar-ck:checked { background: var(--c-finanzas); box-shadow: 0 0 8px var(--c-finanzas); }
+.ten-agrupar-ck:checked::after { content: ""; width: 7px; height: 3.5px; border: 2px solid #04121C; border-top: 0; border-right: 0; transform: translate(0, -1px) rotate(-45deg); }
+.ten-agrupar-ck:focus-visible { outline: 2px solid var(--c-finanzas); outline-offset: 2px; }
+.ten-hdr-o { appearance: none; background: none; border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; padding: 2px 0; }
+.ten-hdr-o.on { color: var(--c-finanzas); text-shadow: 0 0 8px var(--c-finanzas); }
+.ten-hdr-o.on::after { content: " ▾"; } .ten-hdr-o.on.asc::after { content: " ▴"; }
+.ten-hdr-o { white-space: nowrap; }
+.ten-hdr-o:focus-visible { outline: 2px solid var(--c-finanzas); outline-offset: 2px; }
+/* subtotales del grupo */
+.ten-grupo-lbl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ten-grupo-t { color: var(--g, var(--ts)); text-shadow: 0 0 10px color-mix(in srgb, var(--g, #7DD3FC) 55%, transparent); }
+.ten-grupo-t::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--g); box-shadow: 0 0 8px var(--g); margin-right: 8px; vertical-align: 1px; }
+.ten-grupo-sub { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ts); }
+/* barritas de cada fila */
+.ten-sim { display: inline-flex; align-items: center; gap: 6px; }
+.ten-sim-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--g); box-shadow: 0 0 6px var(--g); flex: none; text-decoration: none; }
+.ten-rd { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
+.ten-dvb { position: relative; width: 100%; max-width: 140px; height: 5px; border-radius: 99px; background: rgba(255,255,255,.06); }
+.ten-dvb::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(255,255,255,.3); }
+.ten-dvb u { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
+.ten-dvb u.p { left: 50%; background: linear-gradient(90deg, rgba(16,224,124,.35), #10E07C); box-shadow: 0 0 8px #10E07C; }
+.ten-dvb u.m { background: linear-gradient(90deg, #FF3358, rgba(255,51,88,.35)); box-shadow: 0 0 8px #FF3358; }
+.ten-pw { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ten-leds { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; width: 100%; max-width: 60px; height: 5px; }
+.ten-leds i { border-radius: 1px; background: rgba(255,255,255,.08); }
+.ten-leds i.on { background: var(--g); box-shadow: 0 0 5px var(--g); }
+.ten-mv { display: none; }
+.ten-row.hl { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g) 35%, transparent); }
+.ten-lote-vs { flex: 0 0 auto; min-width: 64px; text-align: right; }
+/* gráfico de precio con tus compras */
+.ten-precio-lbl { margin: 14px 0 8px; font-family: var(--mono); font-size: 11px; color: var(--ts); text-transform: uppercase; letter-spacing: .06em; opacity: .8; }
+.ten-precio { position: relative; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: #07090C; background-image: radial-gradient(420px 200px at 0% 0%, rgba(34,197,94,.11), transparent 70%); padding: 12px 12px 10px; }
+.ten-precio-skel { display: grid; gap: 10px; padding: 4px 0; }
+.ten-precio-skel i { display: block; height: 14px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.1), rgba(255,255,255,.04)); background-size: 200% 100%; animation: tenSkel 1.2s linear infinite; }
+.ten-precio-skel i:first-child { width: 30%; height: 22px; } .ten-precio-skel i:last-child { height: 120px; }
+@keyframes tenSkel { to { background-position: -200% 0; } }
+.ten-precio-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 12px; margin-bottom: 6px; }
+.ten-precio-num { font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; color: var(--tp); }
+.ten-precio-var { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.ten-precio-var span { color: var(--ts); font-weight: 500; }
+.ten-precio-f { font-size: 11px; color: #6B7480; margin-top: 1px; }
+.ten-precio-rs { display: flex; gap: 4px; flex-wrap: wrap; }
+.ten-precio-r { appearance: none; font-family: var(--sans); font-size: 12px; font-weight: 700; padding: 5px 10px; min-height: 30px; border-radius: 999px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); color: var(--ts); cursor: pointer; }
+.ten-precio-r.on { background: rgba(34,197,94,.18); border-color: #22C55E; color: var(--tp); box-shadow: 0 0 12px -4px #22C55E; }
+.ten-precio-r:disabled { opacity: .35; cursor: default; }
+.ten-precio-plot { position: relative; }
+.ten-precio-svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.ten-precio-ax { font-size: 10px; fill: #6B7480; font-variant-numeric: tabular-nums; }
+.ten-precio-pill { font-size: 10.5px; font-weight: 800; fill: #04120A; }
+.ten-precio-ppc { font-size: 10px; font-weight: 700; fill: #F5A623; fill-opacity: .8; }
+.ten-precio-hoy { font-size: 10.5px; font-weight: 700; fill: #3DE8FF; }
+.ten-precio-line { filter: drop-shadow(0 0 4px rgba(34,197,94,.5)); }
+.ten-compra { cursor: pointer; outline: none; }
+.ten-compra-pulso { transform-box: fill-box; transform-origin: center; animation: tenPulso 2s ease-out infinite; }
+@keyframes tenPulso { from { transform: scale(1); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.ten-compra.on circle:nth-child(3), .ten-compra:focus-visible circle:nth-child(3) { stroke-width: 3.2; }
+.ten-precio-tip { display: none; position: absolute; z-index: 3; pointer-events: none; min-width: 120px; background: rgba(2,8,16,.94); border: 1px solid rgba(125,211,252,.6); box-shadow: 0 0 12px -2px #38BDF8; border-radius: 8px; padding: 6px 9px; font-size: 12px; line-height: 1.4; color: var(--tp); white-space: nowrap; }
+.ten-precio-tip b { font-weight: 700; } .ten-precio-tip span, .ten-precio-tip > b { display: block; } .ten-precio-tip i { font-style: normal; font-size: 11px; }
+.ten-precio-nota { font-size: 10.5px; color: #5D6673; margin-top: 6px; text-align: right; }
+.ten-precio-msg { font-size: var(--fs-13); color: var(--warn); margin-bottom: 8px; }
+@media (prefers-reduced-motion: reduce) { .ten-compra-pulso { animation: none; opacity: .5; } .ten-precio-skel i { animation: none; } .ten-bar-b, .ten-bar-v, .ten-bar-tr u { transition: none; } }
 @media (max-width: 900px) {
   .ten-row { grid-template-columns: 1.2fr .7fr .7fr .8fr .8fr .5fr; padding: 9px 10px 9px 9px; }
   .ten-detail-grid { grid-template-columns: repeat(2, 1fr); }
@@ -6240,6 +6365,10 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 480px) {
   .ten-row { grid-template-columns: 1.3fr .85fr .95fr; gap: 6px; padding: 11px 10px; min-height: 44px; }
   .ten-row > :nth-child(2), .ten-row > :nth-child(3), .ten-row > :nth-child(6) { display: none; }
+  .ten-mv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 11px; font-weight: 600; }   /* día y semana pasan debajo del ticker: en el celular no se esconde nada */
+  .ten-mv > span { white-space: nowrap; }
+  .ten-dvb { max-width: 110px; }
+  .ten-hdr { letter-spacing: .02em; font-size: 11.5px; }
   .ten-hdr .col-r { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) {
