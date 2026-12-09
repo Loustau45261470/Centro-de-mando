@@ -254,8 +254,8 @@ const Tenencias = (() => {
   // Subtotal de un grupo: valorizado, ganancia (solo lo que tiene precio de compra, ponderado por plata) y movimiento del día.
   function subtotal(rows) {
     let v = 0, gan = 0, costo = 0, h = 0, hb = 0, conH = 0;
-    rows.forEach(t => { const x = num(t.valorizado) ?? 0, rm = num(t.rendimientoMonto), dm = diaMonto(t); v += x;
-      if (num(t.ppc) != null && rm != null) { gan += rm; costo += x - rm; }
+    rows.forEach(t => { const x = num(t.valorizado) ?? 0, dm = diaMonto(t); v += x;
+      const c = costoDe(t); if (c) { gan += c.gan; costo += c.costo; }   // misma regla que la dona: sin costo positivo no entra
       if (dm != null) { h += dm; hb += x - dm; conH++; } });
     return { v, gan, gp: costo > 0 ? gan / costo * 100 : null, h, hp: conH && hb > 0 ? h / hb * 100 : null };
   }
@@ -570,7 +570,7 @@ const Tenencias = (() => {
       if (r.data) {
         const pts = r.data.puntos, ult = pts.length ? +pts[pts.length - 1].cierre : null;
         // Bonos: IOL da la serie cada 100 nominales y la cartera por unidad. Si la relación es ~100, se lleva a unidad (como las compras).
-        const k = ult && precioActual ? precioActual / ult : 1, escala = k > .008 && k < .0125 ? .01 : 1;
+        const k = ult && precioActual ? precioActual / ult : 1, escala = familia(t.tipo) === 'BONOS' && k > .008 && k < .0125 ? .01 : 1;   // solo bonos/letras
         const dibujar = rango => TenGraf.precio(el, { puntos: pts, compras, ppc, aprox: t.ppcConfianza === 'aproximada', precioActual, escala, rango, onRango: x => { _rango = x; dibujar(x); } });
         dibujar(_rango);
         return;

@@ -36,13 +36,13 @@ function serieAAA() {
   return { simbolo: 'AAA', mercado: 'bcba', desde: '2026-02-08', hasta: '2026-12-08', fuente: 'IOL', ajuste: 'sinAjustar', generado: '2026-12-08T20:00:00Z', puntos };
 }
 
-async function abrir(page) {
+async function abrir(page, fx = FIXTURE) {
   const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' };
   const pedidosSerie = [];
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/**', (r) => r.fulfill({ status: 503, contentType: 'application/json', headers: CORS, body: '{}' }));
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/datos/tenencias.json', (r) => r.request().method() === 'OPTIONS'
     ? r.fulfill({ status: 204, headers: CORS })
-    : r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(FIXTURE) }));
+    : r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(fx) }));
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/cartera/serie**', (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
     const u = new URL(r.request().url()), sim = u.searchParams.get('simbolo');
@@ -89,6 +89,14 @@ test.describe('Mis tenencias (variante C)', () => {
     expect(soloRuidoDeRed(consoleErrors)).toEqual([]);
   });
 
+  test('subtotal: una posición con costo 0 no entra en la ganancia del grupo (misma regla que la dona)', async ({ cmPage: page, consoleErrors }) => {
+    const fx = { ...FIXTURE, tenencias: [...TENENCIAS, pos('REG', 'CEDEARS', 10000, 0, { ppc: 1, rendimientoMonto: 10000 })] };
+    await abrir(page, fx);
+    const g = pane(page).locator('.ten-grupo-lbl:has(.ten-grupo-t)').first();
+    await expect(g.locator('.ten-grupo-val')).toHaveText('$310.000');
+    await expect(g.locator('.ten-grupo-gan')).toHaveText('+8.70% · +$20.000');
+    expect(soloRuidoDeRed(consoleErrors)).toEqual([]);
+  });
   test('banda Hoy: suben/bajan, mejor/peor y el $ del día = valorizado − valorizado/(1+v)', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
     const banda = pane(page).locator('.ten-hoy');
@@ -119,6 +127,8 @@ test.describe('Mis tenencias (variante C)', () => {
   });
 
   test('gráfico de precio: compras en su fecha y precio, globito con precio pagado y % de hoy; caché por símbolo', async ({ cmPage: page, consoleErrors }) => {
+    // el anillo de cada compra late (cambia de tamaño): sin movimiento, el hover no espera a un elemento que nunca queda quieto
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const pedidos = await abrir(page);
     await fila(page, 'AAA').click();
     const graf = pane(page).locator('.ten-precio');
