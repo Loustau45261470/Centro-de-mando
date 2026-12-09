@@ -93,11 +93,17 @@ lectura: nunca envía una orden a IOL.
   `descripcion`, `tipo`, `cantidad`, `comprometido`, `precio`,
   `variacionDiariaPct`, `valorizado`, `ppc`, `rendimientoPct`,
   `rendimientoMonto`, y `totales.valorizado`). Quedan sin poder servirse en vivo
-  — y se omiten, nunca se inventan — `precioAnterior`, `variacionPct` (semanal),
-  `totales.variacionPct`, `ppcConfianza` y `lotes`: piden un histórico o el
-  cálculo LIFO que hoy hace la rutina semanal, no algo que salga de una sola
-  consulta al portafolio. `tenencias.js` ya trata cada uno de esos campos como
+  — y se omiten, nunca se inventan — `precioAnterior`, `variacionPct` (semanal)
+  y `totales.variacionPct`. `tenencias.js` ya trata cada uno de esos campos como
   opcional.
+- `lotes` y `ppcConfianza` salen EN VIVO: al refrescar el portafolio se piden a
+  `/api/v2/operaciones` (todas las terminadas, un solo pedido) y se arma la pila
+  LIFO por símbolo, igual que la rutina semanal. Las operaciones se guardan en el
+  storage del Durable Object 10 min (`?fresh=1` las salta). `lotes[].precio` va
+  en la misma escala que `precio` de la posición (la regla está comentada sobre
+  `OPS_LOTES_TTL_MS`). Si el pedido de operaciones falla, `/cartera` responde igual
+  sin esos dos campos (el front cae al snapshot; «Actualizar» reintenta). Un
+  símbolo sin operaciones también sale sin esos campos.
 - El mapeo del campo `tipo` de IOL (`MAPA_TIPO` en `src/index.js`) es best-effort
   y **no está verificado contra la API real** — no hubo credenciales para
   probarlo durante el desarrollo. Revisar la primera respuesta real.

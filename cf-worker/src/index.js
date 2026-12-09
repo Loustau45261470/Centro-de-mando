@@ -294,13 +294,50 @@ export class CarteraGate {
       const res = await fetch(IOL_PORTAFOLIO_URL, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error('portafolio IOL falló (HTTP ' + res.status + ')');
       const raw = await res.json();
-      const body = JSON.stringify(transformarPortafolio(raw));
+      const datos = transformarPortafolio(raw);
+      // lotes / ppcConfianza en vivo desde las operaciones de IOL. Fail-soft: si falla, la cartera sale igual sin esos campos
+      // (el front completa con el snapshot) y «Actualizar» (?fresh=1) reintenta.
+      try {
+        aplicarLotes(datos, await this.operacionesParaLotes(forzar));
+      } catch (e) {
+        console.error('lotes en vivo', e && e.message ? e.message : String(e));
+      }
+      const body = JSON.stringify(datos);
       await storage.put('portafolio', { body, at: Date.now() });
       return { status: 200, body, fuente: 'iol' };
     } catch (e) {
       console.error('cartera error', e);
       return error(502, 'iol_unavailable', 'No se pudo obtener la cartera desde IOL: ' + (e && e.message ? e.message : String(e)));
     }
+  }
+
+  // Operaciones compactas (filaParaLotes) de TODO el historial, en UN solo pedido a IOL. Caché en el storage del DO
+  // (OPS_LOTES_TTL_MS), partida en trozos de OPS_LOTES_CHUNK filas por el límite de tamaño por clave. `forzar` (?fresh=1 que
+  // pasó el freno) la salta. Si el pedido falla tira: consultar() lo captura y sirve la cartera sin lotes.
+  async operacionesParaLotes(forzar) {
+    const storage = this.state.storage;
+    if (!forzar) {
+      const meta = await storage.get('ops:meta');
+      if (meta && typeof meta.at === 'number' && Date.now() - meta.at < OPS_LOTES_TTL_MS) {
+        const filas = [];
+        for (let i = 0; i < meta.n; i++) {
+          const trozo = await storage.get('ops:c' + i);
+          if (!Array.isArray(trozo)) { filas.length = 0; break; }
+          filas.push(...trozo);
+        }
+        if (filas.length || meta.n === 0) return filas;
+      }
+    }
+    const hasta = sumarDias(hoyAr(), 1);
+    const lista = await this.iolGet(`/operaciones?filtro.estado=terminadas&filtro.fechaDesde=${OPS_LOTES_DESDE}&filtro.fechaHasta=${hasta}&filtro.pais=argentina`);
+    if (!Array.isArray(lista)) throw new Error('IOL no devolvió la lista de operaciones');
+    const filas = lista.map(filaParaLotes).filter(Boolean);
+    const n = Math.ceil(filas.length / OPS_LOTES_CHUNK);
+    const previo = await storage.get('ops:meta');
+    for (let i = 0; i < n; i++) await storage.put('ops:c' + i, filas.slice(i * OPS_LOTES_CHUNK, (i + 1) * OPS_LOTES_CHUNK));
+    for (let i = n; previo && i < previo.n; i++) await storage.delete('ops:c' + i);
+    await storage.put('ops:meta', { at: Date.now(), n });
+    return filas;
   }
 
   // Un solo ingreso a IOL a la vez: /cartera y las rutas de /rendimiento pueden llegar juntas y no deben gastar dos logins.
@@ -1002,10 +1039,10 @@ const MAPA_TIPO = {
 // Solo incluye lo que sale honesto de un snapshot puntual del portafolio:
 // - variacionDiariaPct sí es derivable (IOL ya la da como variación vs. el
 //   cierre anterior, mismo significado que el campo homónimo del JSON estático).
-// - variacionPct (semanal), precioAnterior, ppcConfianza y lotes NO son
-//   derivables de esta consulta (piden un histórico o el cálculo LIFO que
-//   hace la rutina semanal) y se omiten a propósito — tenencias.js ya trata
-//   cada uno de esos campos como opcional.
+// - variacionPct (semanal) y precioAnterior NO son derivables de esta
+//   consulta y se omiten a propósito — tenencias.js ya trata cada uno de esos
+//   campos como opcional. lotes y ppcConfianza se agregan aparte con las
+//   operaciones de IOL (aplicarLotes, más abajo), no acá.
 function transformarPortafolio(data) {
   const activos = Array.isArray(data && data.activos) ? data.activos : [];
   const tenencias = activos.map(a => {
@@ -1031,6 +1068,101 @@ function transformarPortafolio(data) {
     tenencias,
     totales: { valorizado: valorizadoTotal, variacionPct: null },
   };
+}
+
+// ── Lotes (historial de compras) y ppcConfianza EN VIVO, con las operaciones de IOL ──
+// Mismo algoritmo que la rutina semanal de tenencias.json (pila LIFO por símbolo), para que el historial no dependa de un
+// snapshot semanal. Se piden las operaciones terminadas UNA vez (todo el historial, no una por símbolo), se guardan compactas
+// en el storage del DO (OPS_LOTES_TTL_MS) y se calcula por posición. Si algo falla, /cartera sale igual sin `lotes` ni
+// `ppcConfianza` y tenencias.js (fusionarEstatico) completa con el snapshot.
+//
+// ESCALA — regla: `lotes[].cantidad` va en la escala de `cantidad` (nominales) y `lotes[].precio` en la MISMA escala que el
+// `precio` (ultimoPrecio) de la posición, para que `precio / lote.precio` (la columna «vs hoy», el punteado del gráfico) dé el
+// mismo % en una acción y en un bono. IOL cotiza bonos/letras/ONs cada 100 nominales, pero no se asume cómo viene el `precio` de
+// /cartera: se mide con la propia respuesta (valorizado / (cantidad × precio) ≈ 0,01 → viene cada 100; ≈ 1 → por unidad).
+//  1) precio unitario de la operación = precioOperado × (monto / (cantidad × precio) ≈ 0,01 ? 0,01 : 1); si el monto no sirve
+//     para decidirlo, por el tipo de la posición (tit./letras/ONs → cada 100). Dividendo en acciones: precio 0.
+//  2) lote.precio = unitario × (100 si el precio de la posición viene cada 100; 1 si viene por unidad).
+const OPS_LOTES_TTL_MS = 10 * 60 * 1000;
+const OPS_LOTES_DESDE = '2000-01-01';
+const OPS_LOTES_CHUNK = 400; // filas compactas por clave: el storage del DO admite hasta 128 KiB por valor
+const EPS_CANT = 1e-9;
+const r8 = x => Math.round(x * 1e8) / 1e8;
+const LOTE100_RE = /^(tit|letra|ons?\b|obligac|bono)/i; // mismo criterio que rendimiento-calc.js (esLote100)
+
+// Fila de /api/v2/operaciones → fila compacta {o: fecha de orden, n: número, s: símbolo, t: 'c'|'v'|'d', q: cantidad, p: precio, m: monto}.
+// Solo terminadas; Compra, Venta y «Pago de Dividendos» con cantidad > 0 (dividendo en acciones: entra como compra a precio 0).
+function filaParaLotes(o) {
+  if (!o || !o.simbolo) return null;
+  if (o.estado != null && !/terminad/i.test(String(o.estado))) return null; // canceladas, pendientes, etc.
+  const clase = clasificarOperacion(o.tipo);
+  const q = numOrNull(o.cantidadOperada) ?? numOrNull(o.cantidad);
+  if (!(q > 0)) return null;
+  const t = clase === 'compra' ? 'c' : clase === 'venta' ? 'v' : clase === 'dividendo' ? 'd' : null;
+  if (!t) return null;
+  const orden = String(o.fechaOrden || o.fechaOperada || o.fechaAprobada || '');
+  if (!/^\d{4}-\d{2}-\d{2}/.test(orden)) return null;
+  return {
+    o: orden, n: o.numero ?? null, s: String(o.simbolo), t, q,
+    p: t === 'd' ? 0 : (numOrNull(o.precioOperado) ?? numOrNull(o.precio)),
+    m: t === 'd' ? null : (numOrNull(o.montoOperado) ?? numOrNull(o.monto)),
+  };
+}
+
+// Precio por UNIDAD de una operación (ver la regla de escala arriba). null si no se puede saber.
+function precioUnitarioOp(f, tipoPosicion) {
+  if (f.t === 'd') return 0;
+  if (!(f.p > 0)) return f.m > 0 ? f.m / f.q : null;
+  if (f.m > 0) {
+    const r = f.m / (f.q * f.p);
+    if (r >= 0.008 && r <= 0.0125) return f.p * 0.01;
+    if (r >= 0.9 && r <= 1.1) return f.p;
+  }
+  return LOTE100_RE.test(String(tipoPosicion || '').trim()) ? f.p * 0.01 : f.p;
+}
+
+// true si el `precio` de la posición viene cada 100 nominales (valorizado ≈ cantidad × precio / 100).
+function precioPosicionPor100(t) {
+  const cant = numOrNull(t.cantidad), precio = numOrNull(t.precio), val = numOrNull(t.valorizado);
+  if (!(cant > 0 && precio > 0 && val > 0)) return false;
+  const k = val / (cant * precio);
+  return k >= 0.008 && k <= 0.0125;
+}
+
+// Pila LIFO de una posición. Devuelve null si no hay operaciones de ese símbolo (no se inventa un historial vacío).
+function calcularLotes(filas, t) {
+  const propias = filas.filter(f => f.s === t.simbolo).sort((a, b) => (a.o < b.o ? -1 : a.o > b.o ? 1 : (Number(a.n) || 0) - (Number(b.n) || 0)));
+  if (!propias.length) return null;
+  const por100 = precioPosicionPor100(t);
+  const pila = [];
+  let sinCompra = false;
+  for (const f of propias) {
+    if (f.t === 'v') {
+      let resto = f.q;
+      while (resto > EPS_CANT && pila.length) {
+        const punta = pila[pila.length - 1]; // lo comprado más recientemente
+        const x = Math.min(punta.cantidad, resto);
+        punta.cantidad = r8(punta.cantidad - x);
+        resto = r8(resto - x);
+        if (punta.cantidad <= EPS_CANT) pila.pop();
+      }
+      if (resto > EPS_CANT) sinCompra = true; // venta sin compras que la cubran
+    } else {
+      const pu = precioUnitarioOp(f, t.tipo);
+      pila.push({ fecha: f.o.slice(0, 10), cantidad: f.q, precio: pu == null ? null : r8(pu * (por100 ? 100 : 1)) });
+    }
+  }
+  const lotes = pila.reverse(); // del más reciente al más antiguo
+  const total = lotes.reduce((a, l) => a + l.cantidad, 0);
+  const cant = numOrNull(t.cantidad) ?? 0;
+  const alta = !sinCompra && Math.abs(total - cant) < Math.max(0.5, 0.01 * cant);
+  return { lotes, ppcConfianza: alta ? 'alta' : 'aproximada' };
+}
+
+// Completa datos.tenencias con lotes / ppcConfianza. Calcula todo primero y asigna al final: si algo tira, no queda nada a medias.
+function aplicarLotes(datos, filas) {
+  const calculados = datos.tenencias.map(t => calcularLotes(filas, t));
+  datos.tenencias.forEach((t, i) => { if (calculados[i]) Object.assign(t, calculados[i]); });
 }
 
 // Gate compartido por /cartera y /datos/: Bearer ID token de Firebase Auth verificado de verdad + uid === env.OWNER_UID.
