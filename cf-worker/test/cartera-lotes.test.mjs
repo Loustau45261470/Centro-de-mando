@@ -112,7 +112,7 @@ test('dividendo en acciones: «Pago de Dividendos» con cantidad > 0 es un lote 
   assert.equal(t.ppcConfianza, 'alta');
 });
 
-test('confianza: venta sin compras → aproximada; cantidad que no coincide → aproximada; coincide dentro de max(0,5; 1 %) → alta', async () => {
+test('confianza: venta sin compras o cantidad que no coincide → no se publican lotes en vivo (cae al snapshot); coincide dentro de max(0,5; 1 %) → alta', async () => {
   const w = armar();
   w.iol.activos = [activo('MNOP', 3, 10), activo('QRST', 20, 10), activo('UVWX', 100, 10), activo('YZAB', 100, 10), activo('CDEF', 2, 10)];
   w.iol.lista = [
@@ -123,11 +123,10 @@ test('confianza: venta sin compras → aproximada; cantidad que no coincide → 
     op('CDEF', 'Compra', '2026-01-05', 2.4, 9),                    // diferencia 0,4 < 0,5 → alta
   ];
   const j = await (await w.pedir()).json();
-  assert.equal(tenencia(j, 'MNOP').ppcConfianza, 'aproximada');
-  assert.deepEqual(tenencia(j, 'MNOP').lotes, []);
-  assert.equal(tenencia(j, 'QRST').ppcConfianza, 'aproximada');
+  assert.ok(!('lotes' in tenencia(j, 'MNOP')) && !('ppcConfianza' in tenencia(j, 'MNOP')));   // aproximada: no se publica, el front usa el snapshot
+  assert.ok(!('lotes' in tenencia(j, 'QRST')) && !('ppcConfianza' in tenencia(j, 'QRST')));   // aproximada: no se publica, el front usa el snapshot
   assert.equal(tenencia(j, 'UVWX').ppcConfianza, 'alta');
-  assert.equal(tenencia(j, 'YZAB').ppcConfianza, 'aproximada');
+  assert.ok(!('lotes' in tenencia(j, 'YZAB')) && !('ppcConfianza' in tenencia(j, 'YZAB')));   // aproximada: no se publica, el front usa el snapshot
   assert.equal(tenencia(j, 'CDEF').ppcConfianza, 'alta');
 });
 
@@ -229,6 +228,7 @@ test('caché: dos /cartera seguidos = un pedido de operaciones; con la cartera v
 
   // ?fresh=1 (sin el freno de 30 s activo) salta ambas cachés; con el freno activo responde lo cacheado.
   w.iol.lista = [op('ABCD', 'Compra', '2026-01-05', 10, 9), op('ABCD', 'Compra', '2026-02-05', 1, 9)];
+  w.iol.activos = [activo('ABCD', 11, 10)];   // la cartera ya refleja la compra nueva: los lotes cuadran
   const rf = await w.pedir('?fresh=1');
   assert.equal(rf.headers.get('x-cartera-fuente'), 'iol');
   assert.equal(w.iol.ops, 3);

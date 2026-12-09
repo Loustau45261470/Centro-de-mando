@@ -1162,7 +1162,9 @@ function calcularLotes(filas, t) {
 // Completa datos.tenencias con lotes / ppcConfianza. Calcula todo primero y asigna al final: si algo tira, no queda nada a medias.
 function aplicarLotes(datos, filas) {
   const calculados = datos.tenencias.map(t => calcularLotes(filas, t));
-  datos.tenencias.forEach((t, i) => { if (calculados[i]) Object.assign(t, calculados[i]); });
+  // Solo se publican los lotes en vivo si cuadran con la cantidad real ('alta'): si no, se omiten y el front usa el
+  // snapshot semanal — un historial mal leído en vivo nunca pisa uno bueno.
+  datos.tenencias.forEach((t, i) => { if (calculados[i] && calculados[i].ppcConfianza === 'alta') Object.assign(t, calculados[i]); });
 }
 
 // Gate compartido por /cartera y /datos/: Bearer ID token de Firebase Auth verificado de verdad + uid === env.OWNER_UID.
