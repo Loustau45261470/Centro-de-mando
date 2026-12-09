@@ -61,8 +61,8 @@ for (const ancho of ANCHOS) {
     const vis = await page.locator('#dayPlannerList .pcal-row:visible').count();
     expect(vis).toBeLessThan(N); expect(vis).toBeGreaterThan(0);
     await expect(page.locator('#dayPlannerList .alin-mas')).toHaveText(`+${N - vis} más`);
-    // Hora simulada 18:10 → el ítem en curso (18:00) está visible.
-    await expect(page.locator('#dayPlannerList .pcal-row:visible', { hasText: 'Actividad 61' })).toHaveCount(1);
+    // Hora simulada 18:10 → el primer ítem que todavía no terminó (Actividad 60, 17:50–18:20) está visible: la ventana siempre lo incluye, entren pocas o muchas filas.
+    await expect(page.locator('#dayPlannerList .pcal-row:visible .pcal-text', { hasText: /^Actividad 60$/ })).toHaveCount(1);
     await page.screenshot({ path: process.env.ALIN_DIR ? `${process.env.ALIN_DIR}/vida-${ancho}.png` : undefined, fullPage: false });
   });
 }
@@ -77,7 +77,8 @@ test('Vida: agregar un hábito vuelve a alinear; recorrer la hora cambia la vent
   // Seguir la hora: a las 07:10 la ventana arranca temprano (no se ve la de las 20:00).
   await page.clock.setFixedTime(new Date(HOY + 'T07:10:00'));
   await page.evaluate(() => CMAlinear.run()); await esperar(page);
-  await expect(page.locator('#dayPlannerList .pcal-row:visible .pcal-text', { hasText: /^Actividad 2$/ })).toHaveCount(1);
+  await expect(page.locator('#dayPlannerList .pcal-row:visible .pcal-text', { hasText: /^Actividad 1$/ })).toHaveCount(1);
+  await expect(page.locator('#dayPlannerList .pcal-row:visible .pcal-text', { hasText: /^Actividad 60$/ })).toHaveCount(0);
   await expect(page.locator('#dayPlannerList .pcal-row:visible .pcal-text', { hasText: /^Actividad 80$/ })).toHaveCount(0);
 });
 
