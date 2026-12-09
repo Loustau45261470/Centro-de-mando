@@ -6117,23 +6117,60 @@ input:focus, select:focus, textarea:focus {
 .ten-orden-chip:focus-visible { outline: 2px solid var(--c-finanzas); outline-offset: 2px; border-radius: 999px; }
 @media (prefers-reduced-motion: reduce) { .ten-orden-chip { transition: none; } }
 .ten-card { margin: 0 0 14px; padding: 6px 0; }
-.ten-dona .ten-dona-chips { margin: 0 14px 12px; }
 .ten-gan { margin: 0 14px 12px; display: grid; gap: 6px; }
 .ten-gan-fila { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: var(--fs-13); }
 .ten-gan-lbl { color: var(--ts); display: flex; flex-direction: column; }
 .ten-gan-nota { font-size: var(--fs-12); color: var(--tt, var(--ts)); opacity: .8; }
-.ten-dona-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 28px; padding: 0 14px 10px; }
-.ten-dona-chart { position: relative; width: min(190px, 100%); height: 190px; flex: 0 0 auto; }
-.ten-dona-chart canvas { max-width: 100%; }
-.ten-dona-centro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; padding: 0 34px; }
-.ten-dona-centro-lbl { font-size: var(--fs-12); text-transform: uppercase; letter-spacing: .12em; color: var(--ts); }
-.ten-dona-centro-num { font-size: var(--fs-15); font-weight: 800; color: var(--tp); letter-spacing: -.02em; max-width: 100%; overflow-wrap: anywhere; }
-.ten-dona-leyenda { list-style: none; margin: 0; padding: 0; flex: 1 1 200px; min-width: 0; max-width: 360px; display: flex; flex-direction: column; gap: 7px; }
-.ten-dona-item { display: flex; align-items: center; gap: 9px; font-size: var(--fs-13); }
-.ten-dona-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
-.ten-dona-sim { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--tp); }
-.ten-dona-pct { flex: 0 0 auto; font-weight: 600; color: var(--ts); }
+/* Dona "reactor" de Cartera (holo-anillos.js): mismo marco holográfico que .nw-dona de Patrimonio (escaneo + banda de luz).
+   Dona y ficha/leyenda lado a lado en escritorio; en el celular la ficha y la leyenda van pegadas debajo. */
+.ten-dona-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; margin: 0 14px; }
+.ten-dona .ten-dona-ctl .ten-orden-chips { margin: 0 0 12px; }
+.ten-dona-modos .ten-orden-chip.on { background: color-mix(in srgb, #FF6AD5 20%, transparent); border-color: #FF6AD5; box-shadow: 0 0 12px -3px #FF6AD5; }
+.ten-dona-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 14px 12px; }
+@media (min-width: 760px) { .ten-dona-body { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); align-items: start; } }
+.ten-dona-chart { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
+.ten-dona-chart canvas { display: block; width: 100%; touch-action: pan-y; }
+.ten-dona-chart::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: 12px; background: repeating-linear-gradient(0deg, rgba(0,0,0,.30) 0 1px, transparent 1px 3px); }
+.ten-dona-chart::before { content: ""; position: absolute; left: 0; right: 0; height: 22%; top: -25%; z-index: 2; pointer-events: none; background: linear-gradient(180deg, transparent, rgba(61,232,255,.14), transparent); animation: nwScanBand 4.5s linear infinite; }
+.ten-dona-centro { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.ten-dona-centro-lbl { font-size: clamp(9px, calc(var(--hd, 200px) * .04), 12px); text-transform: uppercase; letter-spacing: .14em; color: var(--ts); max-width: calc(var(--hd, 200px) * .62); }
+.ten-dona-centro-num { font-size: clamp(13px, calc(var(--hd, 200px) * .085), 25px); font-weight: 700; color: #BBF7D0; text-shadow: 0 0 15px rgba(34,197,94,.5); letter-spacing: -.03em; max-width: calc(var(--hd, 200px) * .66); overflow-wrap: anywhere; transition: color .2s; }
+.ten-dona-centro-sub { font-size: clamp(9px, calc(var(--hd, 200px) * .036), 12px); font-weight: 600; color: var(--ts); max-width: calc(var(--hd, 200px) * .7); }
+.ten-dona-centro-sub:empty { display: none; }
+.ten-dona-chart.sel .ten-dona-centro-num { color: var(--cc); text-shadow: 0 0 15px var(--cc); }
+.ten-dona-lado { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* ficha de la porción elegida: tarjeta HUD con esquina del color de la posición */
+.ten-dona-ficha { --a: #7DD3FC; position: relative; border: 1px solid color-mix(in srgb, var(--a) 40%, transparent); border-radius: 8px; padding: 11px 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--a) 9%, transparent), transparent 70%), rgba(0,0,0,.2); transition: border-color .3s; }
+.ten-dona-ficha::before { content: ""; position: absolute; top: 4px; left: 4px; width: 8px; height: 8px; border: 2px solid var(--a); border-right: 0; border-bottom: 0; border-radius: 2px 0 0 0; }
+.ten-dona-hint { font-size: var(--fs-12); color: var(--ts); padding-left: 8px; }
+.ten-ficha-h { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; padding-left: 6px; }
+.ten-ficha-h b { font-size: 21px; font-weight: 800; line-height: 1.1; color: var(--a); text-shadow: 0 0 14px var(--a); }
+.ten-ficha-h span { font-size: var(--fs-12-5); color: var(--ts); overflow-wrap: anywhere; }
+.ten-ficha-h em { font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; border-radius: 99px; padding: 2px 8px; color: var(--a); background: color-mix(in srgb, var(--a) 14%, transparent); border: 1px solid color-mix(in srgb, var(--a) 35%, transparent); }
+.ten-ficha-mx { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-top: 10px; }
+.ten-ficha-mx div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ten-ficha-mx small { font-size: 10px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ts); opacity: .8; }
+.ten-ficha-mx b { font-size: 15px; font-weight: 700; }
+.ten-ficha-mx i { font-style: normal; font-size: 11.5px; color: var(--ts); }
+.ten-ficha-dv { position: relative; height: 8px; margin: 10px 0 3px; border-radius: 99px; background: rgba(255,255,255,.06); }
+.ten-ficha-dv::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.35); }
+.ten-ficha-dv u { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
+.ten-ficha-dv.up u { background: linear-gradient(90deg, rgba(16,224,124,.4), #10E07C); box-shadow: 0 0 10px #10E07C; }
+.ten-ficha-dv.dn u { background: linear-gradient(90deg, #FF3358, rgba(255,51,88,.4)); box-shadow: 0 0 10px #FF3358; }
+.ten-ficha-dvl { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--ts); opacity: .8; }
+.ten-ficha-otro { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; font-size: var(--fs-12-5); padding: 5px 0 0; border-top: 1px solid rgba(255,255,255,.06); margin-top: 6px; }
+/* leyenda pegada: grilla de fichas LED (ticker, peso, ganancia); tocar una elige la porción */
+.ten-dona-leyenda { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ten-dona-item { --a: #8BA5C0; appearance: none; width: 100%; display: grid; grid-template-columns: 3px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 1px 8px; align-items: center; text-align: left; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); border-radius: 7px; padding: 6px 8px; color: var(--tp); cursor: pointer; min-height: 40px; font: inherit; transition: border-color .2s, background .2s, opacity .2s; }
+.ten-dona-dot { grid-row: 1 / 3; align-self: stretch; width: 3px; border-radius: 2px; background: var(--a); box-shadow: 0 0 8px var(--a); }
+.ten-dona-sim { font-size: var(--fs-12-5); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ten-dona-pct { font-size: var(--fs-12-5); font-weight: 700; color: color-mix(in srgb, var(--a) 75%, #fff); text-align: right; }
+.ten-dona-res { grid-column: 2 / 4; font-size: 11px; font-weight: 600; }
+.ten-dona-item.on { border-color: var(--a); background: color-mix(in srgb, var(--a) 12%, transparent); box-shadow: 0 0 14px -4px var(--a); }
+.ten-dona-leyenda.dim .ten-dona-item:not(.on) { opacity: .45; }
+.ten-dona-item:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
 .ten-dona-vacio { padding: 18px 14px 12px; }
+@media (prefers-reduced-motion: reduce) { .ten-dona-chart::before { display: none; animation: none; } .ten-dona-centro-num, .ten-dona-item { transition: none; } }
 .ten-card .sec-label.ten-grupo-lbl { margin: 6px 14px 8px; color: var(--ts); }
 .ten-grupo-pct { color: var(--ts); font-weight: 600; text-transform: none; opacity: .85; margin-left: 2px; }
 .ten-grupo-pct b { font-weight: 700; color: var(--ts); }

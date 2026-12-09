@@ -30,7 +30,7 @@ const Tenencias = (() => {
   let _openSimbolo = null;
   let _orden = 'valorizado'; // 'valorizado' | 'rendimiento'
   let _donaVista = 'total';  // 'total' | 'acciones' — vista del gráfico "Cartera actual" (se recuerda mientras dure la sesión)
-  let _donaChart = null;     // instancia Chart.js vigente (se destruye antes de crear otra)
+  let _donaModo = 'resultado'; // 'peso' | 'resultado' — qué muestra la dona (se recuerda mientras dure la sesión)
   let _ctx = null;   // { body, d, fuente } del último render — para repintar después de registrar una venta
   let _venta = null; // { t, generado } mientras el modal "Registrar venta" está abierto (null = ya se confirmó o se cerró)
   let _actualizando = false; // hay un "Actualizar" en vuelo: el botón se pinta deshabilitado aunque se repinte la pantalla
@@ -252,35 +252,49 @@ const Tenencias = (() => {
     </div>`;
   }
 
-  // ── Gráfico "Cartera actual": dona con las posiciones + leyenda ticker/%. ──
-  // Paleta fija y apagada, armónica con el tema oscuro; "Otros" va en gris.
-  const DONA_COLORES = ['#38BDF8', '#34D399', '#818CF8', '#F5A623', '#F472B6', '#22D3EE', '#A3E635', '#FB7185', '#C084FC', '#FBBF24', '#2DD4BF', '#60A5FA'];
-  const DONA_COLOR_OTROS = '#64748B';
-  // Más allá de la paleta fija, tonos nuevos por ángulo áureo (no se repite un color dentro de la dona).
-  const donaColor = i => i < DONA_COLORES.length ? DONA_COLORES[i] : `hsl(${Math.round((i * 137.5 + 20) % 360)}, 55%, 58%)`;
-  const DONA_UMBRAL_OTROS = 2; // % por debajo del cual una posición se agrupa en "Otros"
+  // ── Gráfico "Cartera actual": dona "reactor" (holo-anillos.js, mismo holograma que Patrimonio). ──
+  // El ancho de cada porción es su peso; la corona de afuera es su ganancia o pérdida contra lo que costó (verde/roja,
+  // alto proporcional al %). Colores por familia de tipo de activo (todo lo cian es CEDEAR) en lugar de una paleta arco iris.
+  const DONA_FAMILIA = { CEDEARS: '#3DE8FF', ACCIONES: '#10E07C', BONOS: '#A78BFA', OTRO: '#FF6AD5' };
+  const DONA_RGB_OTROS = [128, 146, 170];
+  const DONA_UMBRAL_OTROS = 2;   // % por debajo del cual una posición se agrupa en "Otros"
+  const DONA_UMBRAL_ETIQUETA = .05;   // solo las de 5 % o más llevan etiqueta con línea guía (las demás: al tocar y en la leyenda)
   const DONA_VISTAS = [
     { id: 'total', lbl: 'Total cartera', centro: 'Total', vacio: 'Sin posiciones en la cartera' },
     { id: 'acciones', lbl: 'Solo acciones', centro: 'Acciones', vacio: 'Sin acciones ni CEDEARs en la cartera' }
   ];
+  const DONA_MODOS = [{ id: 'peso', lbl: 'Peso' }, { id: 'resultado', lbl: 'Resultado' }];
+  const familia = tipo => { const n = normTipo(tipo); return n === 'CEDEARS' || n === 'ACCIONES' ? n : GRUPOS[1].match(tipo) ? 'BONOS' : 'OTRO'; };
+  const famLbl = { CEDEARS: 'CEDEAR', ACCIONES: 'Acción', BONOS: 'Bono / letra', OTRO: 'Otro' };
+  // Costo y ganancia de una posición: costo = valorizado − ganancia en $. Sin precio de compra no hay costo: null (nunca 0 %).
+  function costoDe(t) {
+    const v = num(t.valorizado), rm = num(t.rendimientoMonto);
+    if (num(t.ppc) == null || rm == null || v == null) return null;
+    const costo = v - rm;
+    return costo > 0 ? { costo, gan: rm } : null;
+  }
 
-  // Posiciones válidas de la vista (valorizado > 0), % sobre la suma de ESAS posiciones,
-  // de mayor a menor; las menores al umbral se agrupan al final como "Otros".
+  // Posiciones válidas de la vista (valorizado > 0), % sobre la suma de ESAS posiciones, de mayor a menor;
+  // las menores al umbral se agrupan al final como "Otros". res = (valorizado − costo) / costo en %, o null sin costo.
   function donaDatos(d, vista) {
     const solo = vista === 'acciones' ? GRUPOS[0].match : () => true;
     const pos = (d.tenencias || []).filter(t => t && solo(t.tipo) && (num(t.valorizado) ?? 0) > 0)
-      .map(t => ({ simbolo: String(t.simbolo ?? '—'), v: num(t.valorizado) }))
+      .map(t => ({ t, simbolo: String(t.simbolo ?? '—'), v: num(t.valorizado), c: costoDe(t), fam: familia(t.tipo) }))
       .sort((a, b) => b.v - a.v);
     const total = pos.reduce((a, p) => a + p.v, 0);
     if (!total) return { total: 0, items: [] };
-    const items = [];
-    let otros = 0;
+    const items = [], otros = [], k = {};
     for (const p of pos) {
       const pc = (p.v / total) * 100;
-      if (pc < DONA_UMBRAL_OTROS) otros += p.v;
-      else items.push({ simbolo: p.simbolo, v: p.v, pct: pc, color: donaColor(items.length) });
+      if (pc < DONA_UMBRAL_OTROS) { otros.push(p); continue; }
+      k[p.fam] = k[p.fam] || 0;
+      items.push({ simbolo: p.simbolo, v: p.v, pct: pc, t: p.t, fam: p.fam, res: p.c ? p.c.gan / p.c.costo * 100 : null, gan: p.c ? p.c.gan : null,
+        rgb: HoloAnillos.tono(DONA_FAMILIA[p.fam], k[p.fam]++) });
     }
-    if (otros > 0) items.push({ simbolo: 'Otros', v: otros, pct: (otros / total) * 100, color: DONA_COLOR_OTROS, otros: true });
+    if (otros.length) {
+      const v = otros.reduce((a, p) => a + p.v, 0), cs = otros.filter(p => p.c), costo = cs.reduce((a, p) => a + p.c.costo, 0), gan = cs.reduce((a, p) => a + p.c.gan, 0);
+      items.push({ simbolo: 'Otros', v, pct: (v / total) * 100, otros: true, miembros: otros, res: costo > 0 ? gan / costo * 100 : null, gan: costo > 0 ? gan : null, rgb: DONA_RGB_OTROS });
+    }
     // Redondeo a 1 decimal repartiendo el resto (mayor resto) para que la leyenda sume exactamente 100,0%.
     const dec = items.map(it => Math.floor(it.pct * 10));
     let falta = 1000 - dec.reduce((a, x) => a + x, 0);
@@ -300,7 +314,7 @@ const Tenencias = (() => {
       if (num(t.ppc) == null || rm == null) { sin++; return; }
       gan += rm; costo += num(t.valorizado) - rm; con++;
     });
-    return { gan, pct: costo > 0 ? (gan / costo) * 100 : null, con, sin };
+    return { gan, costo, pct: costo > 0 ? (gan / costo) * 100 : null, con, sin };
   }
 
   function gananciaHtml(d) {
@@ -315,61 +329,125 @@ const Tenencias = (() => {
     return `<div class="ten-gan" aria-label="Ganancia o pérdida respecto de lo invertido">${filas}</div>`;
   }
 
+  const rgbCss = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+  const resCls = r => r == null ? 'text-ter' : r > 0 ? 'text-ok' : r < 0 ? 'text-danger' : 'text-ter';
+  const resTxt = r => r == null ? 'sin costo' : pct(r);
+
   function donaHtml(d) {
     const vista = DONA_VISTAS.find(v => v.id === _donaVista) || DONA_VISTAS[0];
-    const { total, items } = donaDatos(d, vista.id);
+    const { items } = donaDatos(d, vista.id);
     const chips = DONA_VISTAS.map(v => `<button type="button" class="ten-orden-chip ${v.id === vista.id ? 'on' : ''}" data-dona="${v.id}" aria-pressed="${v.id === vista.id}">${v.lbl}</button>`).join('');
+    const modos = DONA_MODOS.map(m => `<button type="button" class="ten-orden-chip ${m.id === _donaModo ? 'on' : ''}" data-modo="${m.id}" aria-pressed="${m.id === _donaModo}">${m.lbl}</button>`).join('');
     const cuerpo = !items.length
       ? `<div class="empty-state ten-dona-vacio">${vista.vacio}</div>`
       : `<div class="ten-dona-body">
           <div class="ten-dona-chart"><canvas role="img" aria-label="Distribución de la cartera: ${esc(vista.lbl)}"></canvas>
-            <div class="ten-dona-centro"><span class="ten-dona-centro-lbl">${vista.centro}</span><span class="mono ten-dona-centro-num">${money(total, 0)}</span></div></div>
-          <ul class="ten-dona-leyenda">${items.map(it => `<li class="ten-dona-item"><span class="ten-dona-dot" style="background:${it.color}"></span><span class="mono ten-dona-sim">${esc(it.simbolo)}</span><span class="mono ten-dona-pct">${it.pct.toFixed(1)}%</span></li>`).join('')}</ul>
+            <div class="ten-dona-centro"><span class="ten-dona-centro-lbl"></span><span class="mono ten-dona-centro-num"></span><span class="ten-dona-centro-sub"></span></div></div>
+          <div class="ten-dona-lado">
+            <div class="ten-dona-ficha" aria-live="polite"></div>
+            <ul class="ten-dona-leyenda">${leyendaHtml(items)}</ul>
+          </div>
         </div>`;
     return `<div class="card ten-card ten-dona">
       <div class="sec-label ten-grupo-lbl">Cartera actual</div>
-      <div class="ten-orden-chips ten-dona-chips" role="group" aria-label="Vista del gráfico">${chips}</div>
+      <div class="ten-dona-ctl">
+        <div class="ten-orden-chips ten-dona-chips" role="group" aria-label="Vista del gráfico">${chips}</div>
+        <div class="ten-orden-chips ten-dona-modos" role="group" aria-label="Qué muestra la dona">${modos}</div>
+      </div>
       ${gananciaHtml(d)}
       ${cuerpo}
     </div>`;
   }
+  function leyendaHtml(items) {
+    return items.map(it => `<li><button type="button" class="ten-dona-item" data-id="${esc(it.simbolo)}" style="--a:${rgbCss(it.rgb)}"><span class="ten-dona-dot"></span><span class="mono ten-dona-sim">${esc(it.simbolo)}</span><span class="mono ten-dona-pct">${it.pct.toFixed(1)}%</span><span class="mono ten-dona-res ${resCls(it.res)}">${resTxt(it.res)}</span></button></li>`).join('');
+  }
 
-  // Pinta (o repinta) la tarjeta de la dona dentro de body. Destruye la instancia previa
-  // antes de crear otra: el canvas viejo ya no existe tras un innerHTML nuevo.
+  // Ficha de la porción elegida (tocar o pasar el mouse). Sin elegir: una línea de ayuda.
+  function fichaHtml(it, total) {
+    if (!it) return '<div class="ten-dona-hint">Tocá o pasá el mouse por una porción para ver su ficha.</div>';
+    const peso = `<div><small>Peso</small><b class="mono">${it.pct.toFixed(1)}%</b><i class="mono">${money(it.v, 0)}</i></div>`;
+    const gan = it.res == null
+      ? '<div><small>Ganancia</small><b class="mono text-ter">—</b><i>sin precio de compra</i></div>'
+      : `<div><small>Ganancia</small><b class="mono ten-ficha-res ${resCls(it.res)}">${pct(it.res)}</b><i class="mono ${resCls(it.res)}">${it.gan > 0 ? '+' : ''}${money(it.gan, 0)}</i></div>`;
+    const barra = it.res == null ? '' : (() => { const half = Math.min(1, Math.abs(it.res) / 60) * 50;
+      return `<div class="ten-ficha-dv ${it.res >= 0 ? 'up' : 'dn'}"><u style="${it.res >= 0 ? `left:50%;width:${half}%` : `left:${50 - half}%;width:${half}%`}"></u></div><div class="ten-ficha-dvl"><span>−60 %</span><span>contra lo que pagaste</span><span>+60 %</span></div>`; })();
+    if (it.otros) {
+      const filas = it.miembros.map(p => { const r = p.c ? p.c.gan / p.c.costo * 100 : null;
+        return `<div class="ten-ficha-otro"><b class="mono">${esc(p.simbolo)}</b><span class="mono">${(p.v / total * 100).toFixed(1)}%</span><span class="mono ${resCls(r)}">${resTxt(r)}</span></div>`; }).join('');
+      return `<div class="ten-ficha-h"><b class="mono">Otros</b><span>${it.miembros.length} posiciones menores al ${DONA_UMBRAL_OTROS} %</span></div><div class="ten-ficha-mx">${peso}${gan}</div>${filas}`;
+    }
+    const hoy = num(it.t.variacionDiariaPct);
+    return `<div class="ten-ficha-h"><b class="mono">${esc(it.simbolo)}</b><span>${esc(it.t.descripcion || '')}</span><em>${famLbl[it.fam]}</em></div>
+      <div class="ten-ficha-mx">${peso}${gan}<div><small>Valorizado</small><b class="mono">${money(it.v, 0)}</b><i>en IOL</i></div><div><small>Día hábil</small><b class="mono ${varCls(hoy)}">${pct(hoy)}</b><i>variación del precio</i></div></div>${barra}`;
+  }
+
+  let _donaInst = null, _donaIntro = false;   // instancia viva de la dona y si ya hizo el encendido en esta apertura del overlay
+  function donaSpec(items, total) {
+    const res = _donaModo === 'resultado';
+    return [{ NC: 96, r0: .7, r1: .94, rows: 2, labels: true, lmin: DONA_UMBRAL_ETIQUETA, inPct: true, items: items.map(it => ({
+      id: it.simbolo, label: it.simbolo, value: it.v, rgb: it.rgb, res: it.res,
+      lsub: res ? resTxt(it.res) : money(it.v, 0), lcol: res ? (it.res == null ? '#8BA5C0' : it.res >= 0 ? '#7CF5B8' : '#FF8DA0') : null,
+      sub: `${it.pct.toFixed(1)}% · <span class="${resCls(it.res)}">${resTxt(it.res)}</span>` })) }];
+  }
+  function donaCentro(d, total) {
+    const vista = DONA_VISTAS.find(v => v.id === _donaVista) || DONA_VISTAS[0];
+    if (_donaModo !== 'resultado') return { totalText: money(total, 0), centroLbl: vista.centro, aria: 'Distribución de la cartera, ' + vista.lbl };
+    const g = gananciaVista(d, vista.id);
+    if (!g.con) return { totalText: '—', centroLbl: 'Ganancia', centroSub: 'sin precio de compra', aria: 'Ganancia de la cartera, ' + vista.lbl };
+    return { totalText: (g.gan > 0 ? '+' : '') + money(g.gan, 0), centroLbl: 'Ganancia', aria: 'Ganancia de la cartera, ' + vista.lbl,
+      centroSub: `<span class="${resCls(g.pct)}">${pct(g.pct)}</span> sobre ${money(g.costo, 0)}` };
+  }
+
+  // Pinta (o repinta) la tarjeta de la dona dentro de body. Destruye la instancia previa antes de crear otra:
+  // el canvas viejo ya no existe tras un innerHTML nuevo. Filtro y modo se cambian en el lugar (la dona anima la transición).
   function pintarDona(body, d) {
-    if (_donaChart) { _donaChart.destroy(); _donaChart = null; }
+    if (_donaInst) { _donaInst.destroy(); _donaInst = null; }
     const card = body.querySelector('.ten-dona');
     if (!card) return;
-    card.querySelectorAll('.ten-orden-chip[data-dona]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (_donaVista === btn.dataset.dona) return;
-        _donaVista = btn.dataset.dona;
-        if (_donaChart) { _donaChart.destroy(); _donaChart = null; }
-        const tmp = document.createElement('div');
-        tmp.innerHTML = donaHtml(d);
-        card.replaceWith(tmp.firstElementChild);
-        pintarDona(body, d);
-        body.querySelector('.ten-dona .ten-orden-chip[data-dona="' + _donaVista + '"]')?.focus();
-      });
-    });
+    const reemplazar = () => { const tmp = document.createElement('div'); tmp.innerHTML = donaHtml(d); card.replaceWith(tmp.firstElementChild); pintarDona(body, d); };
+    card.querySelectorAll('.ten-orden-chip[data-dona]').forEach(btn => btn.addEventListener('click', () => {
+      if (_donaVista === btn.dataset.dona) return;
+      const antes = donaDatos(d, _donaVista).items.length;
+      _donaVista = btn.dataset.dona;
+      const { items, total } = donaDatos(d, _donaVista);
+      if (!antes || !items.length || !_donaInst) { reemplazar(); body.querySelector('.ten-dona .ten-orden-chip[data-dona="' + _donaVista + '"]')?.focus(); return; }
+      card.querySelectorAll('.ten-orden-chip[data-dona]').forEach(b => { const on = b.dataset.dona === _donaVista; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      card._items = items; card._total = total;
+      card.querySelector('.ten-dona-leyenda').innerHTML = leyendaHtml(items); enlazarLeyenda(card);
+      _donaInst.setRings(donaSpec(items, total), { anim: true, ...donaCentro(d, total) });
+    }));
+    card.querySelectorAll('.ten-orden-chip[data-modo]').forEach(btn => btn.addEventListener('click', () => {
+      if (_donaModo === btn.dataset.modo) return;
+      _donaModo = btn.dataset.modo;
+      card.querySelectorAll('.ten-orden-chip[data-modo]').forEach(b => { const on = b.dataset.modo === _donaModo; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      if (!_donaInst) return;
+      _donaInst.setCorona(_donaModo === 'resultado');
+      _donaInst.setRings(donaSpec(card._items, card._total), { anim: true, ...donaCentro(d, card._total) });
+    }));
     const canvas = card.querySelector('canvas');
-    if (!canvas || typeof Chart === 'undefined') return; // sin Chart.js queda la leyenda sola
-    const { items } = donaDatos(d, _donaVista);
-    _donaChart = new Chart(canvas.getContext('2d'), {
-      type: 'doughnut',
-      data: { labels: items.map(i => i.simbolo), datasets: [{ data: items.map(i => i.v), backgroundColor: items.map(i => i.color), borderWidth: 0, hoverOffset: 4 }] },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '68%',
-        _noCrosshair: true,
-        animation: { duration: 500, easing: 'easeOutQuart' },
-        plugins: {
-          legend: { display: false },
-          tooltip: { callbacks: { label: c => ' ' + c.label + ' · ' + items[c.dataIndex].pct.toFixed(1) + '%' } }
-        }
+    if (!canvas || typeof HoloAnillos === 'undefined') return;   // sin el motor queda la leyenda sola
+    const { items, total } = donaDatos(d, _donaVista);
+    card._items = items; card._total = total;
+    const ficha = card.querySelector('.ten-dona-ficha');
+    ficha.innerHTML = fichaHtml(null);
+    _donaInst = HoloAnillos.create({
+      canvas, centroLbl: card.querySelector('.ten-dona-centro-lbl'), centroNum: card.querySelector('.ten-dona-centro-num'), centroSub: card.querySelector('.ten-dona-centro-sub'),
+      fmt: v => money(v, 0), pct: f => (f * 100).toFixed(1) + '%', maxR: 160, corona: _donaModo === 'resultado', glow: '255,106,213', sinEntrada: _donaIntro,
+      onTarget: s => {
+        const it = s ? card._items.find(x => x.simbolo === s.id) : null;
+        ficha.innerHTML = fichaHtml(it, card._total);
+        ficha.style.setProperty('--a', s ? s.color : '');
+        ficha.classList.toggle('on', !!it);
+        card.querySelectorAll('.ten-dona-item').forEach(b => b.classList.toggle('on', !!it && b.dataset.id === it.simbolo));
+        card.querySelector('.ten-dona-leyenda').classList.toggle('dim', !!it);
       }
     });
+    _donaIntro = true;
+    enlazarLeyenda(card);
+    _donaInst.setRings(donaSpec(items, total), { ...donaCentro(d, total) });
+  }
+  function enlazarLeyenda(card) {
+    card.querySelectorAll('.ten-dona-item').forEach(b => b.addEventListener('click', () => _donaInst && _donaInst.select(0, b.dataset.id)));
   }
 
   function tabla(d) {
@@ -647,6 +725,7 @@ const Tenencias = (() => {
   // este endpoint — la app nunca puede quedar peor que antes por su culpa.
   function renderInto(bx) {
     _openSimbolo = null;
+    _donaIntro = false;   // al abrir el overlay la dona vuelve a encenderse; los repintados de la misma apertura, no
     _orden = 'valorizado';
     _errorVivo = null;
     hudCarga(bx, 'Cargando tenencias…', 4);

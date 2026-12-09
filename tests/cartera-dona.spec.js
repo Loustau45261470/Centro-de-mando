@@ -1,4 +1,4 @@
-// Gráfico "Cartera actual" (dona) de la pestaña "Mis tenencias" del overlay Cartera (tenencias.js).
+// Gráfico "Cartera actual" (dona reactor, holo-anillos.js) de la pestaña "Mis tenencias" del overlay Cartera (tenencias.js).
 // Datos inventados acá mismo: nunca las posiciones reales. El Worker en vivo se mockea caído para que
 // Tenencias.renderInto caiga a la fuente estática (tenencias.json, que llega por el Worker en /datos/), también mockeada.
 'use strict';
@@ -42,10 +42,14 @@ async function abrir(page, fixture = fixtureDe(TENENCIAS)) {
   await page.evaluate(() => CarteraOverlay.open());
   await expect(page.locator('#cov-pane-tenencias .ten-dona')).toBeVisible();
 }
+// Una sola dona viva: cada instancia cuelga su globito del contenedor y lo quita al destruirse.
+const instancias = (page) => page.locator('#cov-pane-tenencias .ten-dona .nw-dona-tip').count();
 
 const leyenda = (page) => page.$$eval('#cov-pane-tenencias .ten-dona-item', (lis) =>
   lis.map((li) => [li.querySelector('.ten-dona-sim').textContent, li.querySelector('.ten-dona-pct').textContent]));
-const centro = (page) => page.locator('#cov-pane-tenencias .ten-dona-centro-num').innerText();
+// El centro gira los dígitos antes de asentarse (cmDescifrar): se espera al valor final.
+const centroEs = (page, d) => expect.poll(async () => digitos(await page.locator('#cov-pane-tenencias .ten-dona-centro-num').innerText())).toBe(d);
+const modo = (page, id) => page.locator(`#cov-pane-tenencias .ten-dona .ten-orden-chip[data-modo="${id}"]`);
 const digitos = (s) => s.replace(/\D/g, '');
 const chip = (page, id) => page.locator(`#cov-pane-tenencias .ten-dona .ten-orden-chip[data-dona="${id}"]`);
 
@@ -60,30 +64,26 @@ test.describe('Dona "Cartera actual" en Mis tenencias', () => {
     expect(orden.filter(Boolean)).toHaveLength(1);
 
     expect(await leyenda(page)).toEqual(TOTAL_ESPERADO);
-    expect(digitos(await centro(page))).toBe('1100000');
+    await modo(page, 'peso').click();   // en Peso el centro muestra el total de la vista
+    await centroEs(page, '1100000');
     await expect(chip(page, 'total')).toHaveAttribute('aria-pressed', 'true');
     await expect(chip(page, 'acciones')).toHaveAttribute('aria-pressed', 'false');
     // Los % de la leyenda suman exactamente 100,0 (el redondeo se reparte).
     const suma = (await leyenda(page)).reduce((a, [, p]) => a + parseFloat(p), 0);
     expect(Math.round(suma * 10)).toBe(1000);
 
-    // Chart.js es un script del CDN: si cargó, hay una dona con un dato por fila de la leyenda.
-    if (await page.evaluate(() => typeof Chart !== 'undefined')) {
-      const info = await page.evaluate(() => {
-        const c = Chart.getChart(document.querySelector('#cov-pane-tenencias .ten-dona canvas'));
-        return c && { type: c.config.type, n: c.data.datasets[0].data.length };
-      });
-      expect(info).toEqual({ type: 'doughnut', n: TOTAL_ESPERADO.length });
-    }
+    await expect(page.locator('#cov-pane-tenencias .ten-dona canvas')).toHaveCount(1);
+    expect(await instancias(page)).toBe(1);
     expect(soloRuidoDeRed(consoleErrors)).toEqual([]); // el 503 mockeado de /cartera deja su línea de red
   });
 
   test('Solo acciones recalcula dona, centro y %; Total cartera vuelve; la vista sobrevive al repintado', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
 
+    await modo(page, 'peso').click();
     await chip(page, 'acciones').click();
     expect(await leyenda(page)).toEqual(ACCIONES_ESPERADO);
-    expect(digitos(await centro(page))).toBe('820000');
+    await centroEs(page, '820000');
     await expect(chip(page, 'acciones')).toHaveAttribute('aria-pressed', 'true');
     await expect(chip(page, 'total')).toHaveAttribute('aria-pressed', 'false');
     // Ni el bono ni la letra aparecen en la vista de acciones.
@@ -92,18 +92,16 @@ test.describe('Dona "Cartera actual" en Mis tenencias', () => {
     expect(sims).not.toContain('LETRA');
 
     // Repintado completo (abrir el detalle de una fila): una sola instancia viva, vista intacta.
-    const instancias = () => page.evaluate(() => (typeof Chart === 'undefined' ? -1 : Object.keys(Chart.instances).length));
-    const antes = await instancias();
     await page.locator('#cov-pane-tenencias .ten-row[data-simbolo="AAA"]').click();
     await expect(page.locator('#cov-pane-tenencias .ten-detail')).toBeVisible();
-    expect(await instancias()).toBe(antes);
+    expect(await instancias(page)).toBe(1);
     await expect(page.locator('#cov-pane-tenencias .ten-dona canvas')).toHaveCount(1);
     expect(await leyenda(page)).toEqual(ACCIONES_ESPERADO);
 
     await chip(page, 'total').click();
     expect(await leyenda(page)).toEqual(TOTAL_ESPERADO);
-    expect(digitos(await centro(page))).toBe('1100000');
-    expect(await instancias()).toBe(antes);
+    await centroEs(page, '1100000');
+    expect(await instancias(page)).toBe(1);
     expect(soloRuidoDeRed(consoleErrors)).toEqual([]); // el 503 mockeado de /cartera deja su línea de red
   });
 
