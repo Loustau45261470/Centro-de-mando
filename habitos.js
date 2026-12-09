@@ -314,7 +314,6 @@ function renderHabitsCard(section) {
         <button class="btn btn-ghost btn-sm" onclick="openAddHabitFor('${section}')">+ Hábito</button>
       </div>
     </div>
-    <div id="habit-hoy-${section}" class="hh" hidden></div>
     <div class="habit-tabs">${tabsHTML}</div>
     ${(() => { const ah = habits.find(h => h.id === _habitActiveId[section]); return ah && ah.auto ? `<div class="habit-auto-tag">${ah.auto.type === 'comidas' ? '🍽️' : '🌙'} ${habitAutoTexto(ah.auto)}</div>` : ''; })()}
     <div id="habit-stats-${section}"></div>
@@ -366,14 +365,13 @@ function renderHabitsCard(section) {
 
 // ════════════════════════════════════════════════════════
 // HÁBITOS SEGÚN LA HORA (L9) — cada hábito puede tener un «momento del día»
-//   habit.momento = 'manana' | 'mediodia' | 'tarde' | 'noche' | 'hora'   (ausente = «Cualquiera»: la card se ve como siempre)
+//   habit.momento = 'manana' | 'mediodia' | 'tarde' | 'noche' | 'hora'   (ausente = «Cualquiera»: no aparece en la línea de tiempo)
 //   habit.hora    = 'HH:MM'  (solo con momento 'hora': cae en la franja que contiene esa hora y se ordena por hora)
 // Las franjas son las de la barra del día (app.js: cmInicioDiaMin / DAY_CUTS / SLEEP): el día arranca a las 5 o cuando se abrió el Centro;
-// «Hora de dormir» (el último 10 %) cuenta como Noche. Sin ningún hábito con momento, el bloque «Hoy» no se dibuja.
+// «Hora de dormir» (el último 10 %) cuenta como Noche.
+// Los hábitos con momento viven en «Planificación del día» (card de Vida y vista Día del panel): con hora exacta, en su hora; con franja, al inicio de la franja.
 // ════════════════════════════════════════════════════════
 const HABIT_MOMENTOS = [['manana', 'Mañana'], ['mediodia', 'Mediodía'], ['tarde', 'Tarde'], ['noche', 'Noche']];
-const HABIT_FR_DE = ['de la mañana', 'del mediodía', 'de la tarde', 'de la noche'];
-let _habitHoyFold = {};   // { sección: { mas: bool, hechos: bool } } — qué plegables de la variante del celu están abiertos
 
 // Franjas de hoy: [{ k, n, a, b }] en minutos desde medianoche.
 function habitFranjas() {
@@ -410,79 +408,9 @@ function habitHoyModelo(section, ahoraMin) {
   return { F, cur, items, hechos: items.filter(x => x.hecho).length };
 }
 
-function _habHoyRow(x, section, B, cur) {
-  const h = x.h, nom = escHtml((h.emoji ? h.emoji + ' ' : '') + h.name);
-  let peq = x.min != null ? _habHoraTxt(h.hora) : '';
-  if (x.tipo === 'late') peq = x.fi < cur ? (B ? '' : 'quedó ') + HABIT_FR_DE[x.fi] : (B ? '' : 'quedó ') + 'de las ' + _habHoraTxt(h.hora);
-  else if (x.tipo === 'fut' && B) peq = x.min != null ? _habHoraTxt(h.hora) : HABIT_MOMENTOS[x.fi][1].toLowerCase();
-  else if (x.tipo === 'dn' && B) peq = x.min != null ? _habHoraTxt(h.hora) : '';
-  const mark = x.hecho ? '✓' : x.est === 'partial' ? '½' : x.est === 'missed' ? '✗' : x.est === 'rest' ? '—' : '';
-  const tit = x.hecho ? 'Hecho hoy: tocá para desmarcar' : x.est ? 'Cambiar la marca de hoy' : 'Marcar hecho hoy';
-  return `<div class="hh-row ${x.tipo}" data-id="${escHtml(h.id)}"><span class="hh-nm">${nom}</span><small>${escHtml(peq)}</small>`
-    + `<button type="button" class="hh-cb${x.hecho ? ' on' : x.est ? ' otro' : ''}" aria-label="${tit} · ${escHtml(h.name)}" title="${tit}" onclick="habitHoyToggle('${section}','${escHtml(h.id)}',event)">${mark}</button></div>`;
-}
-
-function _habHoyHead(txt, ahora, cuenta) {
-  return `<div class="hh-h${ahora ? ' now' : ''}">${ahora ? '<span class="hh-ahora">Ahora</span> ' : ''}<span>${txt}</span>${cuenta ? `<em>${cuenta}</em>` : ''}</div>`;
-}
-
-function _habHoyHTML(section, M, B) {
-  const { F, cur, items } = M, enFr = i => items.filter(x => x.fi === i), cnt = l => l.filter(x => x.hecho).length + ' / ' + l.length;
-  const row = x => _habHoyRow(x, section, B, cur);
-  const total = `<div class="hh-ttl"><span>Hoy · por momento del día</span><em>${M.hechos} / ${items.length}</em></div>`;
-  const cual = items.filter(x => x.fi < 0);
-  if (!B) {
-    const frac = cur < 0 ? 0 : Math.max(0, Math.min(1, (_habAhoraMin() - F[cur].a) / (F[cur].b - F[cur].a)));
-    const strip = `<div class="hh-strip" aria-label="Franjas del día">${F.map((f, i) => {
-      const l = enFr(i), p = l.length ? Math.round(cnt(l).split(' / ')[0] / l.length * 100) : 0;
-      return `<div class="d${i === cur ? ' now' : ''}"><i style="--p:${p}%"></i><span>${f.n}</span></div>`;
-    }).join('')}${cur >= 0 ? `<b class="hh-q" style="left:${((cur + frac) / 4 * 100).toFixed(1)}%"></b>` : ''}</div>`;
-    let g = '';
-    F.forEach((f, i) => {
-      const l = enFr(i); if (!l.length) return;
-      g += `<div class="hh-grp" data-fr="${i}">${_habHoyHead(f.n, i === cur, cnt(l))}${l.map(row).join('')}</div>`;
-    });
-    if (cual.length) g += `<div class="hh-grp" data-fr="-1">${_habHoyHead('Cualquier momento', false, cnt(cual))}${cual.map(row).join('')}</div>`;
-    return total + strip + g;
-  }
-  // Celu: solo lo de ahora (lo que quedó de antes arriba, en ámbar) + «Más tarde» plegado + los hechos de antes.
-  const fold = _habitHoyFold[section] || (_habitHoyFold[section] = {});
-  const tardes = items.filter(x => x.tipo === 'late'), ahora = items.filter(x => x.tipo === 'now');
-  const mas = items.filter(x => x.tipo === 'fut'), antes = items.filter(x => x.tipo === 'dn');
-  let g = '';
-  if (cur >= 0) g += `<div class="hh-grp" data-fr="${cur}">${_habHoyHead(F[cur].n, true, '')}${tardes.concat(ahora).map(row).join('') || '<div class="hh-vacio">Nada para este momento</div>'}</div>`;
-  else if (tardes.length) g += `<div class="hh-grp">${tardes.map(row).join('')}</div>`;
-  if (cual.length) g += `<div class="hh-grp" data-fr="-1">${_habHoyHead('Cualquier momento', false, cnt(cual))}${cual.map(row).join('')}</div>`;
-  if (mas.length) g += `<button type="button" class="hh-fold" data-fold="mas" aria-expanded="${!!fold.mas}" onclick="habitHoyPlegar('${section}','mas')"><span>Más tarde · ${mas.length}</span><span>${fold.mas ? '▴' : '▾'}</span></button>`
-    + (fold.mas ? `<div class="hh-fbody">${mas.map(row).join('')}</div>` : '');
-  if (antes.length) {
-    const frs = [...new Set(antes.map(x => x.fi))];
-    g += `<button type="button" class="hh-dnbtn" data-fold="hechos" aria-expanded="${!!fold.hechos}" onclick="habitHoyPlegar('${section}','hechos')">Hechos ${frs.length === 1 ? HABIT_FR_DE[frs[0]] : 'de antes'}: ${antes.length} · se ven al tocar</button>`
-      + (fold.hechos ? `<div class="hh-fbody">${antes.map(row).join('')}</div>` : '');
-  }
-  return total + g;
-}
-
 function _habAhoraMin() { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); }
-function habitHoyCelu() { return window.matchMedia('(max-width: 600px)').matches; }
 
-// Dibuja el bloque «Hoy» de una sección (no hace nada si ningún hábito tiene momento: la card queda como siempre).
-function _habitHoyRender(section) {
-  const el = document.getElementById('habit-hoy-' + section);
-  if (!el) return;
-  const hs = _getHabits(section);
-  if (!hs.some(h => h.momento)) { el.innerHTML = ''; el.hidden = true; return; }
-  const B = habitHoyCelu();
-  el.hidden = false;
-  el.className = 'hh ' + (B ? 'hh-b' : 'hh-a');
-  el.innerHTML = _habHoyHTML(section, habitHoyModelo(section, _habAhoraMin()), B);
-}
-function habitHoyPlegar(section, cual) {
-  const f = _habitHoyFold[section] || (_habitHoyFold[section] = {});
-  f[cual] = !f[cual];
-  _habitHoyRender(section);
-}
-// Casilla de hoy: sin marca → hecho; hecho → la saca; con otra marca (parcial, descanso, no lo hice) abre el menú del día.
+// Casilla de hoy (Planificación del día): sin marca → hecho; hecho → la saca; con otra marca (parcial, descanso, no lo hice) abre el menú del día.
 function habitHoyToggle(section, id, ev) {
   const h = _getHabits(section).find(x => x.id === id);
   if (!h) return;
@@ -490,11 +418,43 @@ function habitHoyToggle(section, id, ev) {
   if (est && est !== 'done' && est !== 'studied') { openHabitDayMenu(ev && ev.currentTarget, section, id, hoy, ev); return; }
   setHabitDay(section, id, hoy, est ? '' : 'done', ev);
 }
-// Al pasar de franja (o de hora exacta) el bloque se actualiza solo.
-function habitHoyRefrescarTodo() { Object.keys(HABIT_CFG).forEach(_habitHoyRender); }
-setInterval(() => { if (!document.hidden) habitHoyRefrescarTodo(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) habitHoyRefrescarTodo(); });
-try { window.matchMedia('(max-width: 600px)').addEventListener('change', habitHoyRefrescarTodo); } catch (e) {}
+// ── Hábitos de hoy con momento, para «Planificación del día» ──
+// Solo hoy, de las 5 secciones. «Cualquiera» no entra. pos = minuto donde cae en la línea de tiempo; lateAt = desde qué minuto, sin marca, pasa a ámbar
+// (hora exacta: su hora; solo franja: cuando termina la franja). Lo pinta app.js (lista de la card y grilla del panel) con las funciones de abajo.
+function plannerHabitosHoy() {
+  const ahora = _habAhoraMin(), out = [];
+  Object.keys(HABIT_CFG).forEach(sec => {
+    const M = habitHoyModelo(sec, ahora);
+    M.items.forEach(x => {
+      if (x.fi < 0) return;
+      const lateAt = x.min != null ? x.min : M.F[x.fi].b;
+      out.push({ sec, h: x.h, est: x.est, hecho: x.hecho, pos: x.min != null ? x.min : M.F[x.fi].a, lateAt, late: !x.est && ahora >= lateAt, label: x.min != null ? _habHoraTxt(x.h.hora) : HABIT_MOMENTOS[x.fi][1] });
+    });
+  });
+  return out.sort((a, b) => a.pos - b.pos);   // estable: a igual minuto, el orden de sección y de la lista
+}
+function _habDiaHTML(x, cls, style) {
+  const id = escHtml(x.h.id), nom = escHtml(x.h.name), color = (typeof PLANNER_AREAS !== 'undefined' && PLANNER_AREAS[x.sec] || { cssVar: '--hud' }).cssVar;
+  const mark = x.hecho ? '✓' : x.est === 'partial' ? '½' : x.est === 'missed' ? '✗' : x.est === 'rest' ? '—' : '';
+  const tit = x.hecho ? 'Hecho hoy: tocá para desmarcar' : x.est ? 'Cambiar la marca de hoy' : 'Marcar hecho hoy';
+  return `<div class="${cls}${x.hecho ? ' hecho' : ''}${x.late ? ' late' : ''}" data-hab="${id}" data-sec="${x.sec}" data-pos="${x.pos}" data-lateat="${x.lateAt}" style="${style}--area-c:var(${color})" title="${nom} · hábito de hoy · ${escHtml(x.label)}">`
+    + `<span class="pcal-row-time">${escHtml(x.label)}</span><div class="pcal-text">${escHtml(x.h.emoji || '📌')} ${nom}</div>`
+    + `<button type="button" class="pcal-hab-cb${x.hecho ? ' on' : x.est ? ' otro' : ''}" aria-label="${tit} · ${nom}" title="${tit}" onclick="event.stopPropagation();habitHoyToggle('${x.sec}','${id}',event)">${mark}</button></div>`;
+}
+// Fila de la lista (card Planificación del día).
+function habitDiaRowHTML(x) { return _habDiaHTML(x, 'pcal-row pcal-hab', ''); }
+// Carril de hábitos al costado de la grilla de la vista Día: cada uno a su hora (si se pisan, el siguiente baja un poco).
+function habitDiaLaneHTML(hourPx, startMin, endMin) {
+  const hs = plannerHabitosHoy();
+  if (!hs.length) return '';
+  let prev = -1e9;
+  const chips = hs.map(x => {
+    const top = Math.max((Math.min(Math.max(x.pos, startMin), endMin - 15) - startMin) / 60 * hourPx, prev + 30);
+    prev = top;
+    return _habDiaHTML(x, 'pcal-hab pcal-hab-chip', `top:${top.toFixed(1)}px;`);
+  }).join('');
+  return `<div class="pcal-hab-lane" aria-label="Hábitos de hoy" style="background-size:100% ${hourPx}px">${chips}</div>`;
+}
 
 // ── Selector «Momento del día» de la ventana de editar hábito ──
 function habitMomSet(v) {
@@ -527,7 +487,6 @@ function setHabit(section, id) {
 function renderHabitCal(section) {
   const calEl   = document.getElementById(`habit-cal-${section}`);
   const statsEl = document.getElementById(`habit-stats-${section}`);
-  _habitHoyRender(section);   // L9: bloque «Hoy» por momento del día (se repinta con cada marca)
   if (!calEl) return;
   renderHabitHeat(section);
 
@@ -1242,6 +1201,7 @@ function saveHabit() {
   }
   if (hab && hab.auto) { _habitSleepSyncAll(hab, 60); _habitComidasSyncAll(hab, 60); }
   saveState(); closeModal('modal-habit'); renderHabitsCard(section);
+  if (typeof renderDayPlanner === 'function') renderDayPlanner();   // el momento del hábito cambia dónde aparece en Planificación del día
 }
 
 // Crea un hábito sin pasar por el modal (lo usa libros.js al pasar un ítem "Para aplicar" a hábito). Mismo formato que saveHabit.
@@ -1268,6 +1228,7 @@ function deleteHabit(id) {
   if (wasActive)
     _habitActiveId[section] = S.habitTrackers[section][0]?.id||null;
   saveState(); closeModal('modal-habit'); renderHabitsCard(section);
+  if (typeof renderDayPlanner === 'function') renderDayPlanner();
   if (window.CMUndo && habit) CMUndo.registrar({
     descripcion: 'Hábito eliminado',
     deshacer: () => {

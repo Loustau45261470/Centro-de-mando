@@ -9244,43 +9244,33 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .cie-aviso { margin:8px 0 0; font:500 11px var(--ma-mono); color:#FF8DA0; }
 .cie-hecho .cie-mut { margin-bottom:8px; }
 
-/* ── Hábitos según la hora (L9): bloque «Hoy» por momento del día en la card de Hábitos + selector en la ventana de editar ──
-   Celu (≤600 px): variante B (lo de ahora + pendientes en ámbar + «Más tarde» plegado). Compu: variante A (todo agrupado). */
-.hh { margin: 2px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.hh[hidden] { display: none; }
-.hh-ttl { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-family: var(--mono); font-size: var(--fs-12); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
-.hh-ttl em { font-style: normal; letter-spacing: .08em; color: var(--ts); white-space: nowrap; }
-.hh-strip { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin-bottom: 4px; }
-.hh-strip i { display: block; height: 6px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--p), rgba(255,255,255,.08) var(--p)); }
-.hh-strip .d.now i { box-shadow: 0 0 8px -1px var(--accent); }
-.hh-strip span { display: block; margin-top: 3px; font-family: var(--mono); font-size: var(--fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ts); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hh-strip .d.now span { color: var(--tp); font-weight: 700; }
-.hh-strip .hh-q { display: block; position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: #fff; box-shadow: 0 0 8px #fff; pointer-events: none; }
-.hh-h { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-family: var(--mono); font-size: var(--fs-12); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ts); }
-.hh-h::after { content: ""; order: 3; flex: 1; height: 1px; background: rgba(255,255,255,.08); }
-.hh-h em { order: 4; font-style: normal; letter-spacing: .06em; }
-.hh-h.now { color: var(--tp); }
-.hh-h.now::after { background: linear-gradient(90deg, #fff, transparent); opacity: .6; }
-.hh-ahora { font-family: var(--mono); font-size: var(--fs-12); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #04090F; background: #fff; border-radius: 3px; padding: 0 6px; box-shadow: 0 0 10px rgba(255,255,255,.5); }
-.hh-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 10px; align-items: center; padding: 6px 0; font-size: var(--fs-14); color: var(--tp); }
-.hh-row small { font-family: var(--mono); font-size: var(--fs-12); color: var(--ts); white-space: nowrap; }
-.hh-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hh-row.late { color: #FFD69A; }
-.hh-row.late small { color: #FFC96B; }
-.hh-row.fut { opacity: .5; }
-.hh-row.dn { color: var(--ts); }
-.hh-cb { position: relative; width: 16px; height: 16px; padding: 0; border: 1.5px solid var(--ts); border-radius: 4px; background: none; color: #04090F; font-size: 10px; line-height: 1; display: inline-grid; place-items: center; cursor: pointer; }
-.hh-cb::after { content: ""; position: absolute; inset: -12px; }
-.hh-cb.on { background: var(--accent); border-color: var(--accent); }
-.hh-cb.otro { color: var(--ts); }
-.hh-row.late .hh-cb { border-color: var(--warn); }
-.hh-vacio { padding: 8px 0; font-family: var(--mono); font-size: var(--fs-12); color: var(--ts); }
-.hh-fold { width: 100%; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; background: none; border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; color: var(--ts); font-family: var(--mono); font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
-.hh-fold:hover { color: var(--tp); border-color: rgba(130,185,240,.34); }
-.hh-dnbtn { display: block; margin-top: 8px; padding: 4px 0; background: none; border: 0; color: var(--ts); font-family: var(--mono); font-size: var(--fs-12); text-align: left; cursor: pointer; }
-.hh-dnbtn:hover { color: var(--tp); }
+/* ── Hábitos según la hora (L9): van en Planificación del día (fila chica en la lista de la card y carril al costado de la grilla de la vista Día) ──
+   Mismo lenguaje que las actividades (color de su sección, borde de luz) pero más bajos, con borde punteado y casilla chica a la derecha. */
+.pcal-hab-cb { position: relative; flex: none; width: 16px; height: 16px; padding: 0; border: 1.5px solid var(--ts); border-radius: 4px; background: none; color: #04090F; font-size: 10px; line-height: 1; display: inline-grid; place-items: center; cursor: pointer; }
+.pcal-hab-cb::after { content: ""; position: absolute; inset: -6px; }
+.pcal-hab-cb.on { background: var(--area-c, var(--accent)); border-color: var(--area-c, var(--accent)); }
+.pcal-hab-cb.otro { color: var(--ts); }
+.pcal-hab .pcal-text { font-size: var(--fs-12-5); font-weight: 600; }
+.pcal-hab .pcal-row-time { color: var(--ts); font-weight: 600; }
+.pcal-hab.hecho .pcal-text { text-decoration: line-through; }
+.pcal-hab.hecho > :not(.pcal-hab-cb) { opacity: .5; }
+.pcal-hab.late .pcal-text, .pcal-hab.late .pcal-row-time { color: #FFD69A; }
+.pcal-hab.late .pcal-hab-cb { border-color: var(--warn); }
+.pcal-list .pcal-row.pcal-hab { min-height: 28px; padding: 3px 10px; gap: 8px; border-style: dashed; background: transparent; cursor: default; }
+.pcal-list .pcal-row.pcal-hab:hover { border-color: color-mix(in srgb, var(--area-c, var(--hud)) 70%, transparent); }
+.pcal-list .pcal-row.pcal-hab.late { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.pcal-list .pcal-row.pcal-hab .pcal-row-time { min-width: 46px; }
+.pcal-hab-lane { position: relative; flex: 0 0 240px; width: 240px; margin: 0 4px 0 0; border-left: 1px solid var(--border); background-image: linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px); }   /* las rayas de hora siguen hasta el carril (background-size en línea = alto de una hora) */
+.pcal-hab-chip { position: absolute; left: 6px; right: 0; height: 26px; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; border-radius: 8px;
+  border: 1px dashed color-mix(in srgb, var(--area-c, var(--hud)) 55%, transparent); background: color-mix(in srgb, var(--area-c, var(--hud)) 9%, rgba(8,13,22,.82)); color: var(--tp); }
+.pcal-hab-chip .pcal-row-time { flex: none; font-family: var(--mono); font-size: var(--fs-12); }
+.pcal-hab-chip.late { border-color: color-mix(in srgb, var(--warn) 65%, transparent); }
+@media (max-width: 600px) {
+  .pcal-hab-lane { flex-basis: 136px; width: 136px; margin-right: 2px; }
+  .pcal-hab-chip .pcal-row-time { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .hh-row.late .hh-cb { animation: hhAmb 1.9s ease-in-out infinite; }
+  .pcal-hab.late .pcal-hab-cb { animation: hhAmb 1.9s ease-in-out infinite; }
   @keyframes hhAmb { 50% { border-color: #FFC96B; box-shadow: 0 0 8px -1px var(--warn); } }
 }
 .hm-chips { display: flex; flex-wrap: wrap; gap: 6px; }

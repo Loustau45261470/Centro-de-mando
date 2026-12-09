@@ -59,7 +59,8 @@
     const hs = rows.map(r => r.getBoundingClientRect().height);
     const gap = rows.length > 1 ? Math.max(0, rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().bottom) : 0;
     const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
-    const fin = rows.map(r => {   // [inicio, fin] en minutos; una tarea sin duración cuenta media hora
+    const fin = rows.map(r => {   // [inicio, fin] en minutos; una tarea sin duración cuenta media hora; un hábito (data-pos) cuenta 15 min
+      if (r.dataset.pos != null && r.dataset.pos !== '') return +r.dataset.pos + 15;
       const tt = r.querySelector('.pcal-row-time'), txt = tt ? tt.textContent : '';
       const ini = _min(txt), f = _min(txt.split(/[–-]/)[1]);
       return f != null && f > ini ? f : (ini != null ? ini + 30 : 0);

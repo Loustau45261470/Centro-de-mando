@@ -3649,6 +3649,7 @@ function plannerAhoraPintar(root) {
     ln.style.top = ((now - PCAL_START_MIN) / 60 * parseFloat(tr.dataset.hourpx)) + 'px';
     ln.dataset.hora = _minToTime(Math.floor(now));
   });
+  root.querySelectorAll('.pcal-hab[data-lateat]').forEach(el => el.classList.toggle('late', !el.classList.contains('hecho') && now >= +el.dataset.lateat && !el.querySelector('.pcal-hab-cb.otro')));   // hábitos con momento: ámbar si quedó pendiente
   root.querySelectorAll('[data-ini]').forEach(el => {
     const ini = +el.dataset.ini, fin = el.dataset.fin == null ? ini : +el.dataset.fin, prog = el.querySelector(':scope > .pcal-prog');
     const en = now >= ini && now < fin && fin > ini;
@@ -3664,7 +3665,7 @@ function plannerAhoraPintar(root) {
   });
   root.querySelectorAll('.pcal-list').forEach(ls => {
     ls.querySelectorAll('.pcal-ahora-antes, .pcal-ahora-fin').forEach(r => r.classList.remove('pcal-ahora-antes', 'pcal-ahora-fin'));
-    const rows = [...ls.querySelectorAll(':scope > .pcal-row')];
+    const rows = [...ls.querySelectorAll(':scope > .pcal-row:not(.pcal-hab)')];   // la línea de ahora sigue a las actividades, no a los hábitos
     if (!rows.length) return;
     const sig = rows.find(r => +r.dataset.ini > now);
     if (sig) sig.classList.add('pcal-ahora-antes'); else rows[rows.length - 1].classList.add('pcal-ahora-fin');
@@ -3707,8 +3708,11 @@ function buildDayList(containerEl, date) {
   if (!containerEl) return;
   const tasks = plannerDayAgenda(date).sort((a, b) => _timeToMin(a.time) - _timeToMin(b.time));
   const endia = plannerEndiaHTML(date);
-  const body = tasks.length
-    ? `<div class="pcal-list">${tasks.map(t => plannerListRowHTML(date, t)).join('')}</div>`
+  // Hábitos de hoy con momento (habitos.js): filas chicas entre las actividades, por hora (sort estable: a igual minuto va primero la actividad).
+  const habs = date === getActiveDate() && typeof plannerHabitosHoy === 'function' ? plannerHabitosHoy() : [];
+  const filas = tasks.map(t => ({ m: _timeToMin(t.time), h: plannerListRowHTML(date, t) })).concat(habs.map(x => ({ m: x.pos, h: habitDiaRowHTML(x) }))).sort((a, b) => a.m - b.m);
+  const body = filas.length
+    ? `<div class="pcal-list">${filas.map(f => f.h).join('')}</div>`
     : endia ? '' : '<p class="empty-state">Sin actividades planificadas para hoy.</p>';
   containerEl.innerHTML = plannerDaybarHTML(date) + endia + body;
   if (date === getActiveDate()) plannerAhoraPintar(containerEl);
@@ -3725,6 +3729,7 @@ function buildDayCalendar(containerEl, date) {
     <div class="pcal-day-scroll"><div class="pcal-day-wrap">
       <div class="pcal-hours-col" style="height:${(PCAL_SPAN_MIN / 60) * PCAL_HOUR_PX}px">${plannerHourTicksHTML(PCAL_HOUR_PX)}</div>
       <div class="pcal-day-body">${plannerDayTrackHTML(date, PCAL_HOUR_PX, false)}</div>
+      ${date === getActiveDate() && typeof habitDiaLaneHTML === 'function' ? habitDiaLaneHTML(PCAL_HOUR_PX, PCAL_START_MIN, PCAL_END_MIN) : ''}
     </div></div>`;
   const sc = containerEl.querySelector('.pcal-day-scroll');
   if (date === getActiveDate()) {
