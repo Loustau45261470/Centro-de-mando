@@ -6126,7 +6126,7 @@ input:focus, select:focus, textarea:focus {
 .ten-dona-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; margin: 0 14px; }
 .ten-dona .ten-dona-ctl .ten-orden-chips { margin: 0 0 12px; }
 .ten-dona-modos .ten-orden-chip.on { background: color-mix(in srgb, #FF6AD5 20%, transparent); border-color: #FF6AD5; box-shadow: 0 0 12px -3px #FF6AD5; }
-.ten-dona-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 14px 12px; }
+.ten-dona-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 14px 31px; }
 @media (min-width: 760px) { .ten-dona-body { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); align-items: start; } }
 .ten-dona-chart { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
 .ten-dona-chart canvas { display: block; width: 100%; touch-action: pan-y; }
