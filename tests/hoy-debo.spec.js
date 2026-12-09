@@ -136,6 +136,8 @@ test.describe('Inicio: tarjeta «Hoy DEBO»', () => {
     expect(await page.evaluate((h) => S.goals[h].length, HOY)).toBe(4);   // no duplicó nada
     // misma meta en Metas del día
     await page.click('.nav-btn[data-tab="vida"]');
+    // Las hechas van plegadas al final de su cuadro (matriz con reloj): se abre el pliegue para verla.
+    for (const f of await page.locator('#metasReadonlyBody .tl-dfold[aria-expanded="false"]').all()) await f.click();
     await expect(page.locator('#metasReadonlyBody .mrd-item.done', { hasText: 'Estudiar el cap. 4' })).toHaveCount(1);
     // recarga real
     await recargar(page);
@@ -143,6 +145,7 @@ test.describe('Inicio: tarjeta «Hoy DEBO»', () => {
     await expect(card(page).locator('.dh-row').nth(0).locator('.dh-ck')).toBeChecked();
     // y al revés: destildar en Metas del día se ve en la tarjeta
     await page.click('.nav-btn[data-tab="vida"]');
+    for (const f of await page.locator('#metasReadonlyBody .tl-dfold[aria-expanded="false"]').all()) await f.click();
     await page.locator('#metasReadonlyBody .mrd-item', { hasText: 'Estudiar el cap. 4' }).locator('.mrd-check').click();
     await expect(page.locator('#metasReadonlyBody .mrd-item.done', { hasText: 'Estudiar el cap. 4' })).toHaveCount(0);
     await page.click('.nav-btn[data-tab="jarvis"]');

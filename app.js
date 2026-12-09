@@ -2333,10 +2333,89 @@ function _initMetasCardLink() { _initCardLinkPlanner(document.getElementById('me
 const _PLN_PROPIO = '.pcal-row, .planner-atajos, button, select, input, label, a, [contenteditable="true"]';
 function _initPlannerCardLink() { _initCardLinkPlanner(document.getElementById('dayPlannerCard'), _PLN_PROPIO); }
 
-// Lista de tareas del día en la sección: ver, marcar, agregar, editar el texto (clic), cambiar de categoría (⇅) y arrastrar entre categorías. Borrar vive en Planificación (overlay).
+// Lista de tareas del día en la sección: «Matriz con reloj». Cuadro 2x2 (urgente / importante) filtrado por la franja del momento:
+// Mañana <13 h, Tarde 13-19, Noche desde las 19 (mismos arranques que deadlines.js). Ver, marcar, agregar, editar el texto (clic),
+// cambiar de categoría (cuadradito de 4 puntos) y arrastrar entre cuadros. Borrar vive en Planificación (overlay).
+// La franja elegida a mano vive solo en memoria (_tl): no toca S ni se sincroniza, y vuelve a la automática al cambiar la franja o recargar.
+const TL_QS = {
+  ui: { n: 'Urgente · importante', s: 'Hacelo hoy sí o sí', c: '#FF6B6B', sh: ['Urgente', 'importante'] },
+  ni: { n: 'No urgente · importante', s: 'Lo que te hace avanzar', c: '#6BC7FF', sh: ['No urgente', 'importante'] },
+  un: { n: 'Urgente · no importante', s: 'Rápido o delegalo', c: '#F2C063', sh: ['Urgente', 'no importante'] },
+  nn: { n: 'No urgente · no importante', s: 'Si sobra tiempo', c: '#6BE3A4', sh: ['No urgente', 'no importante'] },
+};
+const TL_ORDEN = ['ui', 'ni', 'un', 'nn'];   // por filas del 2x2: importantes arriba, no importantes abajo
+const TL_FR = ['m', 't', 'n'];
+const TL_FR_LA = { m: 'la mañana', t: 'la tarde', n: 'la noche' };
+const TL_TOPE = 4;      // visibles por cuadro antes de «+ N más» (lo que quedó de antes no cuenta)
+const TL_MOVIL = 600;   // ancho de la tarjeta desde el que la matriz pasa a 4 botones
+let _tl = { sel: null, auto: null, cell: 'ui', abierto: {}, movil: null, ahora: null, recien: new WeakSet() };   // recien: las que se acaban de tildar acá se quedan en su lugar (con el destello) hasta que se cambia de vista
+
+function _tlMinDe(t) { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); }
+function _tlFranjaMin(min) { return min < 780 ? 'm' : min < 1140 ? 't' : 'n'; }
+function _tlAhoraMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+function _tlFranjaDe(g) { return g.time ? _tlFranjaMin(_tlMinDe(g.time)) : (GOAL_FRANJAS[g.franja] ? g.franja : null); }
+function _tlVista(ahora) { return (_tl.sel && _tl.auto === ahora) ? _tl.sel : ahora; }
+// «Quedó de antes»: pendiente arrastrada de otro día, o de una franja de hoy anterior a la actual (solo mirando la franja vigente).
+function _tlEsAntes(x, hoy, ahora, vista) {
+  if (x.g.done || vista === 'all') return false;
+  if (x.date !== hoy) return true;
+  const f = _tlFranjaDe(x.g);
+  return vista === ahora && !!f && TL_FR.indexOf(f) < TL_FR.indexOf(ahora);
+}
+function _tlLed(arr) {
+  let prev = null;
+  return arr.slice().sort((a, b) => TL_ORDEN.indexOf(cuadranteDe(a.g)) - TL_ORDEN.indexOf(cuadranteDe(b.g)) || (b.g.done ? 1 : 0) - (a.g.done ? 1 : 0))
+    .map(x => { const q = cuadranteDe(x.g), h = `<i class="${x.g.done ? 'on' : ''}${prev && prev !== q ? ' g' : ''}" style="--qc:${TL_QS[q].c}"></i>`; prev = q; return h; }).join('');
+}
+function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr) {
+  const { g, i: idx, date: gd } = x, q = cuadranteDe(g);
+  const f = _tlFranjaDe(g);
+  const soloReloj = !g.time && !!f && !mostrarFr;   // franja sin hora exacta: en una vista de una sola franja basta el reloj (la franja ya es la de la vista)
+  const vencida = !g.done && (gd !== hoy || (g.time ? _tlMinDe(g.time) < ahoraMin : !!f && TL_FR.indexOf(f) < TL_FR.indexOf(ahora)));
+  return `<div class="mrd-item${g.done ? ' done' : ''}${gd !== hoy ? ' mrd-arrastrada' : ''}" style="--qc:${TL_QS[q].c}" data-idx="${idx}"${gd !== hoy ? ` data-from="${escHtml(gd)}"` : ''}>`
+    + `<span class="mrd-prio"></span>`
+    + `<span class="goal-q-wrap tl-qg q-${q}" title="${TL_QS[q].n} · tocá para cambiar"><i></i><i></i><i></i><i></i><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(q)}</select></span>`
+    + (soloReloj ? `<span class="tl-hr-sp"></span>` : _goalHoraBtn(g, gd, idx, 'mrd-time' + (vencida ? ' late' : ''), true))
+    + `<span class="mrd-text" title="Tocá para editar">${escHtml(g.text)}</span>`
+    + (soloReloj ? `<button class="goal-hora goal-hora-vacio tl-hr-fr" type="button" onclick="openGoalHora('${escHtml(gd)}',${idx})" title="${goalHoraTxt(g)} · cambiar horario" aria-label="Editar horario: ${goalHoraTxt(g)}${g.oblig ? ', obligatoria' : ''}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}` : _goalHoraBtn(g, gd, idx, 'mrd-time', false))
+    + `${_goalRepBtn(g, gd, idx)}`
+    + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="Marcar tarea"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
+}
+function _tlCelda(q, items, vista, ahora, hoy, ahoraMin) {
+  const pend = items.filter(x => !x.g.done), dn = items.filter(x => x.g.done && !_tl.recien.has(x.g));
+  const pendVis = items.filter(x => !x.g.done || _tl.recien.has(x.g));   // + las recién tildadas, que se quedan donde estaban
+  const antes = pend.filter(x => _tlEsAntes(x, hoy, ahora, vista));
+  const resto = pendVis.filter(x => !antes.includes(x));
+  const prog = x => { const f = _tlFranjaDe(x.g); return f ? TL_FR.indexOf(f) : 3; };
+  const prog2 = vista === 'all' ? resto.slice().sort((a, b) => prog(a) - prog(b) || (b.g.time ? 1 : 0) - (a.g.time ? 1 : 0) || (a.g.time && b.g.time ? _tlMinDe(a.g.time) - _tlMinDe(b.g.time) : 0)) : resto;
+  const sched = vista === 'all' ? prog2 : prog2.filter(x => _tlFranjaDe(x.g)), suelta = vista === 'all' ? [] : prog2.filter(x => !_tlFranjaDe(x.g));
+  const ab = _tl.abierto, mas = !!ab[q + ':mas'], tot = sched.length + suelta.length;
+  let vis = mas ? tot : Math.min(TL_TOPE, tot);
+  const s1 = sched.slice(0, vis); vis -= s1.length; const s2 = suelta.slice(0, Math.max(0, vis));
+  const fila = x => _tlFila(x, hoy, ahora, ahoraMin, vista === 'all' || antes.includes(x));
+  let h = `<section class="tl-q" data-q="${q}" style="--qc:${TL_QS[q].c}"><header class="tl-q-head"><div><b class="tl-q-name">${TL_QS[q].n}</b><small>${TL_QS[q].s}</small></div>`
+    + `<span class="tl-cnt"><b>${pend.length}</b><small>por hacer</small></span></header>`;
+  if (antes.length) {
+    const op = !!ab[q + ':antes'];
+    h += `<button type="button" class="tl-antes" data-tl="antes" data-q="${q}" aria-expanded="${op}">${antes.length === 1 ? '1 quedó de antes' : antes.length + ' quedaron de antes'} <span aria-hidden="true">${op ? '▾' : '▸'}</span></button>`;
+    if (op) h += `<div class="tl-antes-fila"><div class="tl-antes-rows" data-q="${q}">${antes.map(fila).join('')}</div>`
+      + `<button type="button" class="tl-bring" data-tl="traer" data-q="${q}">↑ Pasarlas a ${TL_FR_LA[ahora]}</button></div>`;
+  }
+  h += `<div class="tl-q-list" data-q="${q}">${s1.map(fila).join('')}${s2.length ? '<div class="tl-sub">Sin horario · cuando puedas</div>' + s2.map(fila).join('') : ''}</div>`;
+  if (tot > TL_TOPE) h += `<button type="button" class="tl-more" data-tl="mas" data-q="${q}">${mas ? 'Mostrar menos' : `+ ${tot - TL_TOPE} más`}</button>`;
+  if (dn.length) {
+    const op = !!ab[q + ':hechas'];
+    h += `<button type="button" class="tl-dfold" data-tl="hechas" data-q="${q}" aria-expanded="${op}"><span aria-hidden="true">✓</span> ${dn.length} ${dn.length === 1 ? 'hecha' : 'hechas'} <span aria-hidden="true">${op ? '▴' : '▾'}</span></button>`
+      + (op ? `<div class="tl-done-rows">${dn.map(fila).join('')}</div>` : '');
+  }
+  return h + '</section>';
+}
+function _tlMovil(body) { const w = body.clientWidth || window.innerWidth; return w <= TL_MOVIL; }
+
 function renderMetasReadonly() {
   _initMetasCardLink();
   const body = document.getElementById('metasReadonlyBody'); if (!body) return;
+  _tlInit(body);
   const date = getActiveDate();
   const goals = S.goals[date] || [];
   const view = _goalsHoyVista(date);   // las de hoy + las arrastradas de días anteriores (estas no cuentan en el progreso)
@@ -2344,37 +2423,93 @@ function renderMetasReadonly() {
     body.innerHTML = '<div class="mrd-empty">Sin tareas para hoy. Tocá <b>+ Tarea</b> para agregar la primera.</div>';
     return;
   }
+  const ahora = _tlFranjaMin(_tlAhoraMin()), ahoraMin = _tlAhoraMin(), vista = _tlVista(ahora);
+  _tl.ahora = ahora;
+  const movil = _tl.movil = _tlMovil(body);
   const done = goals.filter(g => g.done).length;
-  body.innerHTML = `<div class="mrd-prog"><span class="mrd-prog-num">${done}</span><span class="mrd-prog-sep">/</span><span class="mrd-prog-tot">${goals.length}</span><span class="mrd-prog-lbl">completadas</span></div>`
-    + '<div class="tl-matrix">' + GOAL_QUADS.map(([key, label]) => {
-      const items = view.filter(x => cuadranteDe(x.g) === key);
-      const propias = items.filter(x => x.date === date);   // las arrastradas no entran en el contador de la categoría
-      const nDone = propias.filter(x => x.g.done).length;
-      return `<section class="tl-q" data-q="${key}"><div class="tl-q-head"><span class="tl-q-name">${label}</span><span class="gs-count">${nDone}/${propias.length}</span></div>`
-        + `<div class="tl-q-list" data-q="${key}">` + (items.length ? items.map(({ g, i: idx, date: gd }) => `<div class="mrd-item${g.done ? ' done' : ''}${gd !== date ? ' mrd-arrastrada' : ''}" data-idx="${idx}"${gd !== date ? ` data-from="${escHtml(gd)}"` : ''}>
-        ${_goalHoraBtn(g, gd, idx, 'mrd-time', true)}
-        <span class="mrd-prio" style="background:${PRIORITY_COLOR[g.priority] || '#666'}"></span>
-        <span class="mrd-text" title="Tocá para editar">${escHtml(g.text)}</span>
-        ${_goalHoraBtn(g, gd, idx, 'mrd-time', false)}${_goalRepBtn(g, gd, idx)}
-        <span class="goal-q-wrap" title="Cambiar de categoría"><span class="goal-q-ic" aria-hidden="true">⇅</span><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(key)}</select></span>
-        <button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="Marcar tarea"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button>
-      </div>`).join('') : '<div class="tl-q-vacia">Nada acá</div>')
-        + '</div></section>';
-    }).join('') + '</div>';
+  const opts = [['m', 'Mañana'], ['t', 'Tarde'], ['n', 'Noche'], ['all', 'Todo el día']], xi = opts.findIndex(o => o[0] === vista);
+  const hh = String(Math.floor(ahoraMin / 60)).padStart(2, '0') + ':' + String(ahoraMin % 60).padStart(2, '0');
+  let h = `<div class="tl-prog"><div class="mrd-prog"><span class="mrd-prog-num">${done}</span><span class="mrd-prog-sep">/</span><span class="mrd-prog-tot">${goals.length}</span><span class="mrd-prog-lbl">completadas</span></div>`
+    + `<div class="tl-leds" aria-hidden="true">${_tlLed(view.filter(x => x.date === date))}</div></div>`;
+  h += `<div class="tl-bar"><div class="tl-sel" style="--n:4;--x:${xi}" role="group" aria-label="Qué franja ver"><i></i>`
+    + opts.map(([v, l]) => `<button type="button" data-tl="franja" data-f="${v}" data-f-on="${v === vista ? 1 : 0}" class="${v === vista ? 'on' : ''}" aria-pressed="${v === vista}">${l}${v === ahora ? '<small>ahora</small>' : ''}</button>`).join('') + '</div>'
+    + (_tl.sel && _tl.auto === ahora ? '<button type="button" class="tl-volver" data-tl="volver">Volver a ahora</button>' : '<span class="tl-auto">Cambia sola con la hora</span>')
+    + `<span class="tl-nowp">Ahora ${hh} · ${GOAL_FRANJAS[ahora]}</span></div>`;
+  const enVista = x => vista === 'all' || !_tlFranjaDe(x.g) || _tlFranjaDe(x.g) === vista || _tlEsAntes(x, date, ahora, vista);
+  const deQ = q => view.filter(x => cuadranteDe(x.g) === q && enVista(x));
+  if (!movil) {
+    h += '<div class="tl-mx"><div class="tl-axt"><span>Urgente</span><span>No urgente</span></div><div class="tl-axl"><span>Importante</span><span>No importante</span></div>'
+      + `<div class="tl-mxc">${TL_ORDEN.map(q => _tlCelda(q, deQ(q), vista, ahora, date, ahoraMin)).join('')}<span class="tl-mxn" aria-hidden="true"></span></div></div>`;
+  } else {
+    if (!TL_QS[_tl.cell]) _tl.cell = 'ui';
+    h += '<div class="tl-tiles">' + TL_ORDEN.map(q => {
+      const v = deQ(q);
+      return `<button type="button" class="tl-tile${_tl.cell === q ? ' on' : ''}" data-tl="celda" data-q="${q}" style="--qc:${TL_QS[q].c}" aria-pressed="${_tl.cell === q}" aria-label="${TL_QS[q].n}: ${v.filter(x => !x.g.done).length} por hacer"><span>${TL_QS[q].sh[0]}<br>${TL_QS[q].sh[1]}</span><b>${v.filter(x => !x.g.done).length}</b><span class="tl-leds" aria-hidden="true">${_tlLed(v)}</span></button>`;
+    }).join('') + '</div>' + _tlCelda(_tl.cell, deQ(_tl.cell), vista, ahora, date, ahoraMin);
+  }
+  body.innerHTML = h;
   body.querySelectorAll('.mrd-item').forEach(row => {
     const idx = +row.dataset.idx, rd = row.dataset.from || date;
     row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
   });
   if (typeof Sortable !== 'undefined') {
-    const matrix = body.querySelector('.tl-matrix');
-    matrix.querySelectorAll('.tl-q-list').forEach(sec => Sortable.create(sec, {
+    body.querySelectorAll('.tl-q-list, .tl-antes-rows').forEach(sec => Sortable.create(sec, {
       group: 'goalsCard', animation: 150, draggable: '.mrd-item',
       filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora', preventOnFilter: false,
       delay: 250, delayOnTouchOnly: true,   // en el celu: mantener apretado para arrastrar (si no, choca con el scroll)
-      onEnd: () => { _goalMatrixReorder(matrix, date, '.mrd-item'); setTimeout(renderGoals, 0); }
+      onMove: ev => { body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over')); const c = ev.to.closest('.tl-q'); if (c) c.classList.add('over'); },
+      onEnd: ev => {
+        body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over'));
+        // Soltar en otro cuadro cambia la categoría (q y su prioridad); soltar en el mismo no cambia nada (la vista se ordena sola).
+        const q2 = ev.to && ev.to.dataset.q, el = ev.item;
+        if (q2 && ev.to !== ev.from && q2 !== (ev.from.dataset.q)) setTimeout(() => setGoalQuad(el.dataset.from || date, +el.dataset.idx, q2), 0);
+        else setTimeout(renderMetasReadonly, 0);
+      }
     }));
   }
+}
+
+// Clics de la matriz (delegados, una sola vez) + re-pintado al cambiar de franja o de ancho (celu/escritorio).
+function _tlInit(body) {
+  if (body._tlInit) return;
+  body._tlInit = true;
+  // En captura (antes del onclick de la casilla): una tarea que está por tildarse se queda en su lugar, para que se vea el destello.
+  body.addEventListener('click', e => {
+    const ck = e.target.closest && e.target.closest('.mrd-check'); if (!ck) return;
+    const row = ck.closest('.mrd-item'), g = row && (S.goals[row.dataset.from || getActiveDate()] || [])[+row.dataset.idx];
+    if (g && !g.done) _tl.recien.add(g);
+  }, true);
+  body.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-tl]'); if (!b || !body.contains(b)) return;
+    _tl.recien = new WeakSet();
+    const a = b.dataset.tl, q = b.dataset.q, ab = _tl.abierto, ahora = _tlFranjaMin(_tlAhoraMin());
+    if (a === 'franja') { if (b.dataset.f === ahora) _tl.sel = null; else { _tl.sel = b.dataset.f; _tl.auto = ahora; } }
+    else if (a === 'volver') _tl.sel = null;
+    else if (a === 'celda') _tl.cell = q;
+    else if (a === 'mas') ab[q + ':mas'] = !ab[q + ':mas'];
+    else if (a === 'antes') ab[q + ':antes'] = !ab[q + ':antes'];
+    else if (a === 'hechas') ab[q + ':hechas'] = !ab[q + ':hechas'];
+    else if (a === 'traer') { tlTraerAhora(q); return; }
+    renderMetasReadonly();
+  });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (body.clientWidth && _tl.movil !== null && _tlMovil(body) !== _tl.movil) renderMetasReadonly(); }).observe(body);
+  setInterval(() => { if (_tl.ahora && _tlFranjaMin(_tlAhoraMin()) !== _tl.ahora) renderMetasReadonly(); }, 30000);
+}
+// «Pasarlas a la franja actual»: lo que quedó de antes (en este cuadro) pasa a la franja vigente. Una hora vencida se quita (queda solo la franja);
+// una arrastrada de otro día primero pasa a hoy (como Confirmar), así cuenta en el progreso de hoy.
+function tlTraerAhora(q) {
+  const hoy = getActiveDate(), ahora = _tlFranjaMin(_tlAhoraMin());
+  const lista = _goalsHoyVista(hoy).filter(x => cuadranteDe(x.g) === q && _tlEsAntes(x, hoy, ahora, ahora));
+  lista.forEach(x => {
+    let g = x.g;
+    if (x.date !== hoy) { const m = _aHoySiPasada(x.date, (S.goals[x.date] || []).indexOf(x.g)); if (!m) return; g = S.goals[m.date][m.idx]; }
+    if (g.time) { g.time = null; delete g.oblig; }
+    g.franja = ahora;
+  });
+  _tl.abierto[q + ':antes'] = false;
+  saveState(); renderGoals();
+  renderReminders('vida');
 }
 
 // Reordena S.goals[date] según el DOM de una matriz de categorías; mover a otra categoría guarda q (y su prioridad).

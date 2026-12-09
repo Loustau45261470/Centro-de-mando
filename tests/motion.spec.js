@@ -128,6 +128,7 @@ test.describe('motion · con movimiento', () => {
         { id: 'g1', text: 'Meta de ejemplo uno', done: false, priority: 'mid' },
         { id: 'g2', text: 'Meta de ejemplo dos', done: false, priority: 'high', time: '15:00' },
       ];
+      _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin());   // sin depender de la hora real
       renderMetasReadonly();
     });
     const fila = cmPage.locator('#metas-readonly-card .mrd-item');

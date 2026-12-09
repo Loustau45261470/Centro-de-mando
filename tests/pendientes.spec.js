@@ -28,6 +28,9 @@ async function armar(page, porFecha) {
     S.goals = {};
     Object.keys(pf).forEach((f) => { S.goals[f] = pf[f].map((g, i) => ({ id: f + '-' + i, done: false, priority: 'mid', ...g })); });
     saveState(); renderGoals();
+    // Las arrastradas van en la línea plegable «quedaron de antes» de cada cuadro: se deja abierta para ver sus filas.
+    ['ui', 'un', 'ni', 'nn'].forEach((q) => { _tl.abierto[q + ':antes'] = true; });
+    renderMetasReadonly();
   }, porFecha);
 }
 const goalsDe = (page, f) => page.evaluate((x) => (S.goals[x] || []).map((g) => ({ id: g.id, text: g.text, done: g.done, q: g.q })), f);
@@ -186,7 +189,7 @@ test('10) el progreso del día no cuenta las arrastradas hasta confirmarlas o ma
   await expect(cmPage.locator('#goalsDoneNum')).toHaveText('1');
   await expect(cmPage.locator('#goalsTotalNum')).toHaveText('/ 2');
   await expect(cmPage.locator('#goalsBar > div')).toHaveCount(2);
-  await expect(enLista(cmPage)).toHaveCount(4);                      // se ven, pero no cuentan
+  await expect(enLista(cmPage)).toHaveCount(3);                      // se ven, pero no cuentan (la hecha de hoy va plegada)
   await filas(cmPage).first().getByRole('button', { name: 'Confirmar' }).click();
   await expect(cmPage.locator('#goalsTotalNum')).toHaveText('/ 3');
   await expect(cmPage.locator('#goalsDoneNum')).toHaveText('1');

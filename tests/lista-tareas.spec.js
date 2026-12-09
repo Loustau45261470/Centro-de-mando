@@ -189,9 +189,12 @@ test('9) la tarjeta de la sección también agrupa por categoría', async ({ cmP
     renderMetasReadonly();
   });
   const t = cmPage.locator('#metas-readonly-card');
-  await expect(t.locator('.tl-q-name')).toHaveText(NOMBRES);
+  // Matriz con reloj: títulos con «·» y orden por filas del 2x2 (importantes arriba, no importantes abajo); la hecha va plegada.
+  await expect(t.locator('.tl-q-name')).toHaveText(['Urgente · importante', 'No urgente · importante', 'Urgente · no importante', 'No urgente · no importante']);
   await expect(t.locator('.tl-q[data-q="ui"] .mrd-text')).toHaveText(['Roja']);
   await expect(t.locator('.tl-q[data-q="un"] .mrd-text')).toHaveText(['Azul']);
+  await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveCount(0);
+  await t.locator('.tl-q[data-q="nn"] .tl-dfold').click();
   await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveText(['Verde']);
   await expect(t.locator('.mrd-prog-num')).toHaveText('1');
   expect(consoleErrors).toEqual([]);

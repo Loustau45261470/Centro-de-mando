@@ -14,6 +14,8 @@ async function armar(page, goals) {
   await page.evaluate((gs) => {
     S.goals[getActiveDate()] = gs.map((g, i) => ({ id: 'th' + i, done: false, priority: 'mid', q: 'ni', ...g }));
     saveState(); renderGoals();
+    _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin());   // «Todo el día»: no depende de la hora real
+    renderMetasReadonly();
   }, goals);
 }
 const estado = (page, texto) => page.evaluate((t) => S.goals[getActiveDate()].find((g) => g.text === t), texto);
@@ -83,8 +85,11 @@ test('4) dentro de la categoría: con hora (por hora) -> franja (mañana, tarde,
     { text: 'Tarde', franja: 't' },
     { text: 'Sin horario B' },
   ]);
+  // Matriz con reloj, vista «Todo el día»: por franja (con la hora primero dentro de cada una) y las sin horario al final; la hecha va plegada.
+  await cmPage.locator('#metas-readonly-card .tl-q[data-q="ni"] .tl-more').click();
+  await cmPage.locator('#metas-readonly-card .tl-q[data-q="ni"] .tl-dfold').click();
   await expect(cmPage.locator('#metas-readonly-card .tl-q[data-q="ni"] .mrd-text')).toHaveText(
-    ['Hora 09', 'Hora 14', 'Mañana', 'Tarde', 'Noche', 'Sin horario A', 'Sin horario B', 'Hecha']);
+    ['Hora 09', 'Mañana', 'Hora 14', 'Tarde', 'Noche', 'Sin horario A', 'Sin horario B', 'Hecha']);
   // El orden manual queda como desempate entre iguales (A antes que B), sin tocar el almacenado.
   expect(await cmPage.evaluate(() => S.goals[getActiveDate()].map((g) => g.text)))
     .toEqual(['Sin horario A', 'Noche', 'Hora 14', 'Mañana', 'Hecha', 'Hora 09', 'Tarde', 'Sin horario B']);
@@ -127,7 +132,7 @@ test('7) también se edita desde la lista completa de Planificación', async ({ 
   expect(consoleErrors).toEqual([]);
 });
 
-test('8) en escritorio la card ocupa todo el ancho del panel y muestra los 4 cuadrantes en una fila', async ({ cmPage, consoleErrors }, testInfo) => {
+test('8) en escritorio la card ocupa todo el ancho del panel y muestra el cuadrado 2x2 (dos filas de dos)', async ({ cmPage, consoleErrors }, testInfo) => {
   test.skip(testInfo.project.name.includes('mobile'), 'solo escritorio');
   await cmPage.setViewportSize({ width: 1400, height: 900 });
   await armar(cmPage, [{ text: 'Una' }]);
@@ -138,7 +143,7 @@ test('8) en escritorio la card ocupa todo el ancho del panel y muestra los 4 cua
     return { panel: panel.width, card: card.width, tops };
   });
   expect(m.card).toBeGreaterThan(m.panel * 0.9);
-  expect(new Set(m.tops).size).toBe(1);
+  expect(new Set(m.tops).size).toBe(2);   // matriz con reloj: 2x2, no 4 en una fila
   expect(m.tops.length).toBe(4);
   expect(consoleErrors).toEqual([]);
 });

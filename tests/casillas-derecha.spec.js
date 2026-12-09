@@ -36,6 +36,7 @@ const LISTAS = [
         { id: 'g1', text: 'Meta de ejemplo uno', done: false, priority: 'mid' },
         { id: 'g2', text: 'Meta de ejemplo dos', done: false, priority: 'high', time: '15:00' },
       ];
+      _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin());   // sin depender de la hora real
       renderMetasReadonly();
     },
     fila: '#metas-readonly-card .mrd-item', casilla: '.mrd-check', texto: '.mrd-text',
