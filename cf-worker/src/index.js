@@ -243,6 +243,11 @@ export class CarteraGate {
       const r = await this.rendimiento(url.pathname.slice('/rendimiento/'.length), params);
       return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
     }
+    if (request.method === 'POST' && url.pathname === '/serie') {
+      const params = await request.json().catch(() => ({}));
+      const r = await this.serie(params);
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
+    }
     if (request.method === 'POST' && url.pathname.startsWith('/radar/')) {
       const params = await request.json().catch(() => ({}));
       const r = await this.radar(url.pathname.slice('/radar/'.length), params);
@@ -371,7 +376,11 @@ export class CarteraGate {
       const token = await this.getIolToken();
       const res = await fetch(IOL_API + path, { headers: { Authorization: `Bearer ${token}` } });
       if (res.status === 401 && intento === 0) { await storage.delete('token'); continue; }
-      if (!res.ok) throw new Error('IOL respondió HTTP ' + res.status + ' en ' + path.split('?')[0]);
+      if (!res.ok) {
+        const err = new Error('IOL respondió HTTP ' + res.status + ' en ' + path.split('?')[0]);
+        err.status = res.status; // /cartera/serie distingue «IOL no tiene esa serie» (400/404) de «IOL falló»
+        throw err;
+      }
       return res.json();
     }
     throw new Error('IOL rechazó el token');
@@ -454,6 +463,49 @@ export class CarteraGate {
     const valor = { desde, generado: new Date().toISOString(), mep: val(mep, 'mep'), spy: val(spy, 'spy'), ipc: val(ipc, 'ipc'), cpi: val(cpi, 'cpi'), errores };
     if (!Object.keys(errores).length) await storage.put(clave, { at: Date.now(), valor });
     return valor;
+  }
+
+  // ── /cartera/serie: serie histórica de cierres (sin ajustar) de un símbolo de bCBA, por IOL ──
+  // Una entrada del storage por día + símbolo + desde (`serie:<hoy>:<SIM>:<desde>`): dentro del mismo día IOL no se vuelve a consultar.
+  // Al guardar se borran las entradas de días anteriores (nunca se vuelven a leer). Pedidos idénticos simultáneos comparten una consulta.
+  serie(params) {
+    const clave = 'serie|' + JSON.stringify(params || {});
+    let p = this.vuelos.get(clave);
+    if (!p) {
+      p = this.serieUnica(params || {});
+      this.vuelos.set(clave, p);
+      const liberar = () => { if (this.vuelos.get(clave) === p) this.vuelos.delete(clave); };
+      p.then(liberar, liberar);
+    }
+    return p;
+  }
+
+  async serieUnica({ simbolo, desde }) {
+    const storage = this.state.storage;
+    const err = (status, code, message) => ({ status, body: JSON.stringify({ error: code, message, mensaje: message }) });
+    const sinSerie = () => err(404, 'sin_serie', 'IOL no devuelve una serie de precios para ' + simbolo + ' (por ejemplo, un fondo común de inversión).');
+    const hoy = hoyAr();
+    const clave = `serie:${hoy}:${simbolo}:${desde}`;
+    try {
+      const hit = await storage.get(clave);
+      if (typeof hit === 'string') return { status: 200, body: hit };
+      let crudo;
+      try {
+        crudo = await this.iolGet(`/${SERIE_MERCADO}/Titulos/${encodeURIComponent(simbolo)}/Cotizacion/seriehistorica/${desde}/${sumarDias(hoy, 1)}/sinAjustar`);
+      } catch (e) {
+        if (e && (e.status === 400 || e.status === 404)) return sinSerie();
+        throw e;
+      }
+      const puntos = puntosDeSerie(crudo, hoy);
+      if (!puntos.length) return sinSerie();
+      const body = JSON.stringify({ simbolo, mercado: SERIE_MERCADO, desde, hasta: hoy, fuente: 'IOL', ajuste: 'sinAjustar', generado: new Date().toISOString(), puntos });
+      await storage.put(clave, body);
+      for (const k of (await storage.list({ prefix: 'serie:' })).keys()) if (!k.startsWith(`serie:${hoy}:`)) await storage.delete(k);
+      return { status: 200, body };
+    } catch (e) {
+      console.error('serie error', simbolo, e && e.message);
+      return err(502, 'iol_unavailable', 'No se pudo obtener la serie desde IOL: ' + (e && e.message ? e.message : String(e)));
+    }
   }
 
   // ── /radar/*: precios en vivo (Yahoo) y freno de pedidos al workflow de la SEC. Estado en el storage del DO (la Cache API no sirve en workers.dev). ──
@@ -685,6 +737,20 @@ function cierreDelDia(serie, fecha) {
   for (const x of arr) if (x && String(x.fechaHora || '').slice(0, 10) === fecha) r = x;
   const v = r ? numOrNull(r.ultimoPrecio) : null;
   return v != null && v > 0 ? v : null;
+}
+
+const SERIE_MERCADO = 'bCBA';
+// Serie histórica de IOL → [{fecha, cierre}] ascendente, un punto por día (el último de ese día; ultimoPrecio), sin fechas futuras ni precios nulos o <= 0.
+function puntosDeSerie(serie, hasta) {
+  const porFecha = new Map();
+  const filas = (Array.isArray(serie) ? serie : []).filter(x => x && typeof x.fechaHora === 'string').sort((a, b) => (a.fechaHora < b.fechaHora ? -1 : a.fechaHora > b.fechaHora ? 1 : 0));
+  for (const x of filas) {
+    const fecha = x.fechaHora.slice(0, 10);
+    const cierre = numOrNull(x.ultimoPrecio);
+    if (!RND_FECHA_RE.test(fecha) || fecha > hasta || cierre == null || !(cierre > 0)) continue;
+    porFecha.set(fecha, cierre);
+  }
+  return [...porFecha].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([fecha, cierre]) => ({ fecha, cierre }));
 }
 
 async function pedirOk(url, headers) {
@@ -1082,6 +1148,53 @@ async function handleCartera(request, env) {
   }
 }
 
+// ── GET /cartera/serie?simbolo=<SIM>&desde=<YYYY-MM-DD> — serie de cierres (sin ajustar) de IOL para el gráfico de una posición ──
+// Mismo gate que /cartera. El login, el token y la caché viven en CarteraGate (serie()).
+const SERIE_SIMBOLO_RE = /^[A-Za-z0-9.]{1,15}$/;
+const SERIE_MAX_ANIOS = 10;
+
+// Los errores propios llevan el texto en `message` (como el resto del Worker) y en `mensaje` (contrato del cliente de la serie).
+const serieError = (status, code, texto) => {
+  const r = jsonError(status, code, texto);
+  return new Response(JSON.stringify({ error: code, message: texto, mensaje: texto }), { status, headers: r.headers });
+};
+
+async function handleCarteraSerie(request, env) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CARTERA_CORS_HEADERS });
+  if (request.method !== 'GET') return serieError(405, 'method_not_allowed', 'Este endpoint solo acepta GET.');
+
+  const denegado = await autorizarDueno(request, env);
+  if (denegado) return denegado;
+
+  const q = new URL(request.url).searchParams;
+  const simbolo = q.get('simbolo');
+  const desde = q.get('desde');
+  if (!SERIE_SIMBOLO_RE.test(simbolo || '')) return serieError(400, 'bad_param', 'El parámetro simbolo es obligatorio y admite solo letras, números y punto (hasta 15).');
+  const hoy = hoyAr();
+  const masAntiguo = (Number(hoy.slice(0, 4)) - SERIE_MAX_ANIOS) + hoy.slice(4);
+  const desdeValido = RND_FECHA_RE.test(desde || '') && !isNaN(Date.parse(desde + 'T00:00:00Z')) && sumarDias(desde, 0) === desde && desde <= hoy && desde >= masAntiguo;
+  if (!desdeValido) return serieError(400, 'bad_param', `El parámetro desde (YYYY-MM-DD) es obligatorio, no puede ser futuro ni anterior a ${SERIE_MAX_ANIOS} años.`);
+
+  if (!env.IOL_USER || !env.IOL_PASS) {
+    return serieError(500, 'missing_credentials', 'El Worker no tiene configuradas las credenciales de IOL (secrets IOL_USER / IOL_PASS).');
+  }
+  try {
+    const gate = env.CARTERA.get(env.CARTERA.idFromName('cartera'));
+    const res = await gate.fetch('https://do/serie', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ simbolo: simbolo.toUpperCase(), desde }),
+    });
+    const h = new Headers(res.headers);
+    Object.entries(CARTERA_CORS_HEADERS).forEach(([k, v]) => h.set(k, v));
+    h.set('Cache-Control', 'private, no-store');
+    return new Response(res.body, { status: res.status, headers: h });
+  } catch (e) {
+    console.error('serie gate error', e);
+    return serieError(502, 'iol_unavailable', 'No se pudo obtener la serie desde IOL: ' + (e && e.message ? e.message : String(e)));
+  }
+}
+
 // ── GET /rendimiento/{operaciones,cierres,mercado} — datos para la pestaña "Rendimiento" de Cartera ──
 // Mismo gate que /cartera (ID token de Firebase + OWNER_UID). Solo lectura: jamás se envía una orden a IOL.
 // Los parámetros se validan ACÁ (formato estricto) antes de armar cualquier URL hacia IOL o hacia las fuentes públicas.
@@ -1250,6 +1363,7 @@ async function handleRadar(request, env, ruta) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/cartera/serie') return handleCarteraSerie(request, env);
     if (url.pathname === '/cartera') return handleCartera(request, env);
     if (url.pathname.startsWith('/rendimiento/')) return handleRendimiento(request, env, url.pathname.slice('/rendimiento/'.length));
     if (url.pathname.startsWith('/radar/')) return handleRadar(request, env, url.pathname.slice('/radar/'.length));
