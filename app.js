@@ -2512,7 +2512,8 @@ function _tlInit(body) {
 // una arrastrada de otro día primero pasa a hoy (como Confirmar), así cuenta en el progreso de hoy.
 function tlTraerAhora(q) {
   const hoy = getActiveDate(), ahora = _tlFranjaMin(_tlAhoraMin());
-  const lista = _goalsHoyVista(hoy).filter(x => cuadranteDe(x.g) === q && _tlEsAntes(x, hoy, ahora, ahora));
+  const vista = _tlVista(ahora);   // la misma vista que pintó la línea «quedaron de antes»: se mueve solo lo que ella lista
+  const lista = _goalsHoyVista(hoy).filter(x => cuadranteDe(x.g) === q && _tlEsAntes(x, hoy, ahora, vista));
   lista.forEach(x => {
     let g = x.g;
     if (x.date !== hoy) { const m = _aHoySiPasada(x.date, (S.goals[x.date] || []).indexOf(x.g)); if (!m) return; g = S.goals[m.date][m.idx]; }

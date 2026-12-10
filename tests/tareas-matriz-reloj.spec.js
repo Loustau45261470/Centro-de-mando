@@ -110,6 +110,27 @@ test('3) «Todo el día» muestra todo, sin la línea de antes; tocar otra franj
   expect(consoleErrors).toEqual([]);
 });
 
+test('3b) con una franja elegida a mano, «traer» mueve SOLO lo que muestra la línea de antes', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, 16, 0, [{ text: 'Hoy mañana', franja: 'm' }, { text: 'Hoy 08:00', time: '08:00', oblig: true }]);
+  await cmPage.evaluate(() => {
+    const d = new Date(getActiveDate() + 'T12:00:00'); d.setDate(d.getDate() - 1);
+    const ayer = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    S.goals[ayer] = [{ id: 'ay0', text: 'Ayer X', done: false, q: 'ui', priority: 'high' }];
+    renderMetasReadonly();
+  });
+  await card(cmPage).locator('.tl-sel button[data-f="m"]').click();
+  const ui = card(cmPage).locator('.tl-q[data-q="ui"]');
+  await expect(ui.locator('.tl-antes')).toContainText('1 quedó de antes');
+  await ui.locator('.tl-antes').click();
+  await ui.locator('.tl-bring').click();
+  const h8 = await estado(cmPage, 'Hoy 08:00'), hm = await estado(cmPage, 'Hoy mañana'), ax = await estado(cmPage, 'Ayer X');
+  expect(h8.time).toBe('08:00');       // no se toca lo que no estaba en la línea
+  expect(h8.oblig).toBe(true);
+  expect(hm.franja).toBe('m');
+  expect(ax && ax.franja).toBe('t');   // la arrastrada pasó a hoy, a la franja vigente
+  expect(consoleErrors).toEqual([]);
+});
+
 test('4) la elección manual vuelve sola a la automática cuando cambia la franja', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, 11, 10, BASE);
   await card(cmPage).locator('.tl-sel button[data-f="n"]').click();
