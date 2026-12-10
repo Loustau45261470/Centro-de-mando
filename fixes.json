@@ -876,6 +876,13 @@
       "desc": "Conciliar un resumen comparaba el numero del banco contra el bruto de compras (sin restar los adelantos hechos hasta el cierre): el adelanto se restaba dos veces y el Usado quedaba negativo. Ademas el campo era type=number y 101.310 se leia 101,31. Ahora compara contra pendingDues con los pagos hasta el cierre y lee el monto a la argentina (_ccMontoAR).",
       "file": "finanzas.js",
       "marker": "const alCierre = (S.cardPayments || []).filter(p => p && !(p.date > r.closeDate));"
+    },
+    {
+      "id": "tareas-matriz-hora-ahora-avanza",
+      "fecha": "2026-12-10",
+      "desc": "La píldora «Ahora HH:MM» de la matriz de tareas quedaba trabada: el temporizador solo re-pintaba al cambiar de franja. _tlTick actualiza la hora cada 30 s.",
+      "file": "app.js",
+      "marker": "setInterval(_tlTick, 30000)"
     }
   ]
 }
