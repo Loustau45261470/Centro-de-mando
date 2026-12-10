@@ -8,7 +8,7 @@
 //   node stockanalysis.js --datos <carpeta> [--tickers A,B]
 //
 // Salida en --datos: pe-forward-sa.json
-//   { v:1, fuente, generado, empresas: { T: { actual, actual_fecha, serie:[[fecha,valor]], media_5a, mediana_5a, desde, trimestres,
+//   { v:1, fuente, generado, empresas: { T: { actual, actual_fecha, serie:[[fecha,valor]] (20), serie_completa:[[fecha,valor]] (todo lo de la página), media_5a, mediana_5a, desde, trimestres,
 //                                             url, actualizado, nota?, media_desde?, mediana_desde?, pe_ttm_referencia, stale_since?, ultimo_error? } } }
 // Reglas: un dato bueno NUNCA se pisa con uno vacío o con error (403/429/captcha, HTML que cambió y no se puede parsear, menos
 // historia que antes): se conserva el anterior con `stale_since`. Pausa ≥3 s entre pedidos, User-Agent de navegador, máx 2 reintentos;
@@ -53,7 +53,8 @@ function parsearRatios(html) {
   return { fechas: d, forward: f, pe: p };
 }
 
-const serieDe = (fechas, valores) => fechas.map((x, i) => [x, valores[i]]).filter(([x, v]) => ISO.test(x) && esNum(v) && v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-TRIMESTRES_5A);
+const serieCompletaDe = (fechas, valores) => fechas.map((x, i) => [x, valores[i]]).filter(([x, v]) => ISO.test(x) && esNum(v) && v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+const serieDe = (fechas, valores) => serieCompletaDe(fechas, valores).slice(-TRIMESTRES_5A);
 const media = a => redond(a.reduce((s, [, v]) => s + v, 0) / a.length, 2);
 const medianaDe = a => { const o = a.map(x => x[1]).sort((x, y) => x - y), n = o.length; return redond(n % 2 ? o[(n - 1) / 2] : (o[n / 2 - 1] + o[n / 2]) / 2, 2); };
 
@@ -61,12 +62,13 @@ const medianaDe = a => { const o = a.map(x => x[1]).sort((x, y) => x - y), n = o
 // Media/mediana sobre los últimos 20 trimestres; con menos de 16 NO se publican como "5 años" (quedan en media_desde / mediana_desde con la nota).
 function construirEmpresa({ ticker, parseado, hoy }) {
   if (!parseado) return null;
-  const serie = serieDe(parseado.fechas, parseado.forward);
+  const completa = serieCompletaDe(parseado.fechas, parseado.forward);
+  const serie = completa.slice(-TRIMESTRES_5A);
   if (!serie.length) return null;
   const i0 = parseado.fechas.indexOf('TTM');
   const actual = i0 >= 0 && esNum(parseado.forward[i0]) && parseado.forward[i0] > 0 ? redond(parseado.forward[i0], 2) : null;
   const n = serie.length, desde = desdeTxt(serie[0][0]);
-  const e = { actual, actual_fecha: hoy, serie, media_5a: null, mediana_5a: null, desde, trimestres: n, url: urlDe(ticker), actualizado: hoy };
+  const e = { actual, actual_fecha: hoy, serie, serie_completa: completa, media_5a: null, mediana_5a: null, desde, trimestres: n, url: urlDe(ticker), actualizado: hoy };
   if (n >= MIN_TRIMESTRES) {
     e.media_5a = media(serie); e.mediana_5a = medianaDe(serie);
     e.nota = n >= TRIMESTRES_5A ? '20 trimestres (5 años).' : n + ' trimestres (' + String(redond(n / 4, 2)).replace('.', ',') + ' años, desde ' + desde + '): no cubre 5 años completos.';

@@ -230,12 +230,60 @@ function parsearMercado(resumen, hist, opts) {
   return out;
 }
 
-// Mercado mínimo de un PAR (comparable): precio, P/E TTM, P/E forward NTM, EV/EBITDA y crecimiento esperado del EPS. Sin ficha ni historia.
+// Mercado de un PAR (comparable) con todos los múltiplos de la ficha (specs/radar-a-v3.md §1.3). Sin historia.
+// Reutiliza lo que ya calcula parsearMercado (P/E TTM, P/E NTM con peDe/epsNtm, EV/EBITDA, EV/ventas, CAGR de EPS); lo nuevo se arma acá con los mismos módulos.
+// Banco (opts.financiera): EV/EBITDA, EV/ventas, P/OCF, P/EBIT y margen bruto → null 'no aplica (banco)'. Un múltiplo con denominador ≤ 0 → null 'n/s'; faltante → null 'sin dato'. Nunca 0 por faltante.
+// P/FCF queda SIEMPRE en null (banco o no) con motivo 'sin dato comparable': el freeCashflow de Yahoo es «levered» y no es comparable (ver el comentario de parsearMercado).
+const NO_APLICA_BANCO = 'no aplica (banco)';
+const SIN_DATO_PF = 'sin dato comparable';
+
+// Múltiplo «positivo o n/s»: valor > 0 → campo; valor ≤ 0 → n/s; sin número → conserva su motivo o 'sin dato'.
+function multiploPositivo(c, hoy) {
+  if (!c) return campo(null, hoy, 'sin dato');
+  if (esNum(c.valor)) return c.valor > 0 ? c : campo(null, c.fecha || hoy, 'n/s');
+  return c.motivo ? c : campo(null, c.fecha || hoy, 'sin dato');
+}
+
 function parsearPar(resumen, opts) {
-  const m = parsearMercado(resumen, null, opts);
+  const R = resumen || {};
+  const hoy = (opts && opts.hoy) || new Date().toISOString().slice(0, 10);
+  const financiera = !!(opts && opts.financiera);
+  const m = parsearMercado(R, null, opts);
+  const price = R.price || {}, sd = R.summaryDetail || {}, fd = R.financialData || {};
+  const monedaDistinta = !!(price.currency && fd.financialCurrency && price.currency !== fd.financialCurrency);
+  const motivoMoneda = 'no comparable: EPS en ' + fd.financialCurrency + ', precio en ' + price.currency;
+  const banco = () => campo(null, hoy, NO_APLICA_BANCO);
+  const cap = num(price.marketCap);
+  // Cociente capitalización / flujo: denominador ≤ 0 → n/s; falta alguno → sin dato; ADR con moneda de reporte distinta → no comparable.
+  const sobreCap = den => (monedaDistinta ? campo(null, hoy, motivoMoneda) : !esNum(cap) || !esNum(den) ? campo(null, hoy, 'sin dato') : den <= 0 ? campo(null, hoy, 'n/s') : campo(redond(cap / den, 4), hoy));
+  const ratio = v => (esNum(v) ? campo(v, hoy) : campo(null, hoy, 'sin dato'));
+
+  const ps = monedaDistinta ? campo(null, hoy, motivoMoneda) : multiploPositivo(campo(num(sd.priceToSalesTrailing12Months), hoy), hoy);
+  const ingresos = num(fd.totalRevenue), margenOp = num(fd.operatingMargins);
+  const pocf = financiera ? banco() : sobreCap(num(fd.operatingCashflow));
+  const pebit = financiera ? banco() : sobreCap(esNum(ingresos) && esNum(margenOp) ? ingresos * margenOp : null);
+  const evEbitda = financiera ? banco() : multiploPositivo(m.ev_ebitda, hoy);
+  const evVentas = financiera ? banco() : multiploPositivo(m.ev_ventas, hoy);
+
+  // PEG = P/E adelantado NTM / (crecimiento anual del EPS a 2 años, en %). Crecimiento ≤ 0 → n/s.
+  const pef = m.pe_forward_ntm, cr = m.eps_cagr_2a;
+  let peg;
+  if (!esNum(pef.valor)) peg = campo(null, hoy, pef.motivo || 'sin dato');
+  else if (!esNum(cr.valor)) peg = campo(null, hoy, cr.motivo || 'sin dato');
+  else if (cr.valor <= 0) peg = campo(null, hoy, 'n/s');
+  else peg = campo(redond(pef.valor / (cr.valor * 100), 4), hoy);
+
+  // Un banco no tiene margen bruto (Yahoo informa 0): no es un dato. Un 0 exacto en una no financiera tampoco.
+  const brutoY = num(fd.grossMargins);
+  const margenBruto = financiera ? banco() : esNum(brutoY) && brutoY !== 0 ? campo(brutoY, hoy) : campo(null, hoy, 'sin dato');
+
   return {
-    nombre: m.nombre, moneda: m.moneda, moneda_financiera: m.moneda_financiera, precio: m.precio, pe_ttm: m.pe_ttm, pe_forward_ntm: m.pe_forward_ntm, ev_ebitda: m.ev_ebitda,
+    nombre: m.nombre, moneda: m.moneda, moneda_financiera: m.moneda_financiera, precio: m.precio, pe_ttm: m.pe_ttm, pe_forward_ntm: m.pe_forward_ntm, ev_ebitda: evEbitda,
     crecimiento_eps_2a: m.eps_cagr_2a, crecimiento_eps_1a: m.eps_crecimiento_1a_consenso,
+    ps, pocf, pebit, ev_ventas: evVentas, peg,
+    pf: campo(null, hoy, SIN_DATO_PF),   // también en bancos: corrección de L0 («SIEMPRE sin dato comparable»; así lo fija el fixture)
+    crec_ingresos: ratio(num(fd.revenueGrowth)), margen_bruto: margenBruto, margen_operativo: ratio(margenOp),
+    financiera,
   };
 }
 
