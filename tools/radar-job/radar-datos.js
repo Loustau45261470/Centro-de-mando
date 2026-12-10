@@ -11,6 +11,8 @@
 //   mercado-<T>.json   Yahoo: precio, ATH, múltiplos, consenso, revisiones, insiders, institucionales, short, próxima fecha…
 //   pares-mercado.json mercado mínimo (precio, P/E TTM, P/E fwd NTM, EV/EBITDA, crecimiento esperado) de los pares que lista radar-manual.json (no son fichas)
 //   historia-<T>.json  SEC (+ Yahoo si la SEC no trae trimestres): serie trimestral, P/E TTM por trimestre, medias a 5/10/15 años
+//   precio-<T>.json    cierres diarios (ajustados por splits) desde 2010 o la salida a bolsa; sale del mismo `chart` que ya se baja (cero pedidos nuevos). No corre con --solo mercado
+//   tasa-10a.json      rendimiento del bono a 10 años de EE.UU. (^TNX, en %), últimos 10 años; un solo pedido nuevo por corrida completa (sin --tickers ni --solo mercado)
 // Reglas: un archivo bueno NUNCA se pisa con uno vacío o con error — si una fuente falla se conserva el anterior y se anota
 // `stale_since` (fecha de la primera falla) + `ultimo_error`. Un archivo solo se reescribe si su contenido cambió.
 // Pausas: SEC ≤10 pedidos/s (usa ~5/s); Yahoo un ticker a la vez, con reintentos y espera creciente.
@@ -61,21 +63,65 @@ const mercadoValido = m => !!m && m.precio && typeof m.precio.valor === 'number'
 const historiaValida = h => !!h && Array.isArray(h.trimestres) && h.trimestres.length > 0;
 
 // Escribe `nuevo` si es válido y cambió; si no hay `nuevo` conserva el archivo anterior marcándolo stale. → 'ok' | 'sin_cambios' | 'stale' | 'vacio'
-function guardar({ nombre, nuevo, valido, noPeor, error, hoy, leer, escribir, log }) {
+function guardar({ nombre, nuevo, valido, noPeor, error, hoy, leer, escribir, log, serializar = jsonEstable }) {
   let prev = null;
   try { const t = leer(nombre); prev = t ? JSON.parse(t) : null; } catch (_) { prev = null; }
   if (nuevo && valido(nuevo) && prev && valido(prev) && noPeor && !noPeor(prev, nuevo)) { nuevo = null; error = 'los datos nuevos tienen menos historia que los anteriores'; }
   if (nuevo && valido(nuevo)) {
     delete nuevo.stale_since; delete nuevo.ultimo_error;
     if (prev && sinGenerado(prev) === sinGenerado(nuevo)) return 'sin_cambios';
-    escribir(nombre, jsonEstable(nuevo));
+    escribir(nombre, serializar(nuevo));
     return 'ok';
   }
   if (!prev || !valido(prev)) { log(`${nombre}: sin datos y sin archivo previo (${error || 'vacío'})`); return 'vacio'; }
   const marcado = { ...prev, stale_since: prev.stale_since || hoy, ultimo_error: error || 'datos vacíos' };
-  if (JSON.stringify(marcado) !== JSON.stringify(prev)) escribir(nombre, jsonEstable(marcado));
+  if (JSON.stringify(marcado) !== JSON.stringify(prev)) escribir(nombre, serializar(marcado));
   log(`${nombre}: se conserva el anterior (stale desde ${marcado.stale_since}) — ${marcado.ultimo_error}`);
   return 'stale';
+}
+
+// ── Series de precios (precio-<T>.json) y tasa a 10 años (tasa-10a.json) ──
+const PRECIO_DESDE = '2010-01-01';
+const SIMBOLO_TASA = '^TNX';
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const redondear = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+const cierresValidos = o => !!o && Array.isArray(o.cierres) && o.cierres.length > 0;
+// Igual que jsonEstable pero con un par [fecha, valor] por línea en `cierres` (un día nuevo = una línea nueva en el diff de git).
+function jsonConCierres(o) {
+  const filas = Object.keys(o).map(k => k === 'cierres'
+    ? ' "cierres": [\n' + o.cierres.map(c => '  ' + JSON.stringify(c)).join(',\n') + '\n ]'
+    : ' ' + JSON.stringify(k) + ': ' + JSON.stringify(o[k]));
+  return '{\n' + filas.join(',\n') + '\n}\n';
+}
+// Un cierre por día (orden ascendente, sin duplicados, solo números > 0) desde `piso`.
+function cierresDesde(crudos, piso, decimales) {
+  const porFecha = new Map();
+  for (const p of crudos || []) if (p && FECHA_RE.test(p.fecha) && p.fecha >= piso && Number.isFinite(p.close) && p.close > 0) porFecha.set(p.fecha, redondear(p.close, decimales));
+  return [...porFecha.keys()].sort().map(f => [f, porFecha.get(f)]);
+}
+// hist = salida de yahoo.precios(t) (la misma que alimenta el ATH). mercado = lo recién parseado de mercado-<T>.json (o null). → { nuevo } | { error }
+function construirPrecio({ ticker, hist, mercado, cotizaDesde, hoy, moneda }) {
+  if (!hist || !hist.precios || !hist.precios.length) return { error: 'Yahoo sin precios' };
+  const piso = [PRECIO_DESDE, cotizaDesde].filter(x => typeof x === 'string' && FECHA_RE.test(x)).sort().pop();
+  const cierres = cierresDesde(hist.precios, piso, 4);
+  if (!cierres.length) return { error: 'sin cierres desde ' + piso };
+  const ult = cierres[cierres.length - 1], pm = mercado && mercado.precio;
+  // El último cierre tiene que ser el precio que publica mercado-<T>.json ese mismo día (0,5 %): si no, la serie y el precio no son de la misma foto.
+  if (pm && typeof pm.valor === 'number' && pm.valor > 0 && pm.fecha === ult[0] && Math.abs(ult[1] / pm.valor - 1) > 0.005) return { error: `el último cierre (${ult[1]}) no coincide con el precio de mercado (${pm.valor})` };
+  return { nuevo: { v: 1, ticker, generado: hoy, moneda: (mercado && mercado.moneda) || moneda || null, ajuste: 'splits', desde: cierres[0][0], cierres } };
+}
+// hist = yahoo.precios('^TNX'). Yahoo la da en % (4,2 = 4,2 %); si llegara ×10 se divide y se anota. Fuera de 0–20 % no es una tasa: se descarta.
+function construirTasa({ hist, hoy }) {
+  if (!hist || !hist.precios || !hist.precios.length) return { error: 'Yahoo sin datos de ' + SIMBOLO_TASA };
+  const piso = (Number(hoy.slice(0, 4)) - 10) + hoy.slice(4);
+  let cierres = cierresDesde(hist.precios, piso, 4);
+  if (!cierres.length) return { error: 'sin cierres de ' + SIMBOLO_TASA + ' en los últimos 10 años' };
+  let ult = cierres[cierres.length - 1][1], escala = null;
+  if (ult > 20 && ult / 10 <= 20) { escala = 10; cierres = cierres.map(([f, v]) => [f, redondear(v / 10, 4)]); ult = cierres[cierres.length - 1][1]; }
+  if (!(ult > 0 && ult <= 20)) return { error: `${SIMBOLO_TASA}: el último valor (${ult}) no parece un rendimiento en %` };
+  const nuevo = { v: 1, simbolo: SIMBOLO_TASA, generado: hoy, unidad: '%', desde: cierres[0][0], cierres };
+  if (escala) nuevo.escala_original = escala;
+  return { nuevo };
 }
 
 // Todo lo externo se inyecta: yahoo = crearClienteYahoo(...), fetchJson (SEC), leer/escribir (disco), hoy, pausas.
@@ -100,16 +146,23 @@ async function procesar({ config, tickers, solo, yahoo, fetchJson, leer, escribi
   for (const emp of empresas) {
     const t = emp.ticker;
     log(`== ${t}`);
-    let resumen = null, hist = null, errMercado = null, errHist = null;
+    let resumen = null, hist = null, errMercado = null, errHist = null, errPrecios = null, mercadoNuevo = null;
     if (hacerMercado) try { resumen = await yahoo.resumen(t); resumenes.set(t, resumen); } catch (e) { errMercado = 'Yahoo resumen: ' + msg(e); }
     await dormir(pausaYahooMs / 3);
-    try { hist = await yahoo.precios(t); } catch (e) { if (!errMercado) errMercado = 'Yahoo precios: ' + msg(e); hist = null; }
+    try { hist = await yahoo.precios(t); } catch (e) { errPrecios = 'Yahoo precios: ' + msg(e); if (!errMercado) errMercado = errPrecios; hist = null; }
 
     if (hacerMercado) {
       let nuevo = null;
       if (resumen) { try { nuevo = Yahoo.parsearMercado(resumen, hist, { hoy, financiera: !!emp.financiera }); nuevo.ticker = t; nuevo.generado = hoy; } catch (e) { errMercado = 'parseo: ' + msg(e); } }
+      mercadoNuevo = nuevo;
       // Sin precios históricos (chart caído) pero con resumen: se publica sin ATH/drawdown propios, usando el ATH del resumen si lo trae.
       res.mercado[t] = guardar({ nombre: `mercado-${t}.json`, nuevo, valido: mercadoValido, error: errMercado, hoy, leer, escribir, log });
+    }
+
+    if (hacerHistoria) {   // precio-<T>.json: la serie de cierres que ya se bajó para el ATH (sin pedidos nuevos a Yahoo)
+      let prevP = null; try { const tx = leer(`precio-${t}.json`); prevP = tx ? JSON.parse(tx) : null; } catch (_) { prevP = null; }
+      const p = construirPrecio({ ticker: t, hist, mercado: mercadoNuevo, cotizaDesde: emp.cotiza_desde || null, hoy, moneda: prevP && prevP.moneda });
+      (res.precio = res.precio || {})[t] = guardar({ nombre: `precio-${t}.json`, nuevo: p.nuevo, valido: cierresValidos, noPeor: (a, n) => n.cierres.length >= a.cierres.length - 2, error: errPrecios || p.error, hoy, leer, escribir, log, serializar: jsonConCierres });
     }
 
     if (hacerHistoria) {
@@ -145,7 +198,15 @@ async function procesar({ config, tickers, solo, yahoo, fetchJson, leer, escribi
     await dormir(pausaYahooMs);
   }
   if (hacerMercado && !tickers) { const p = await procesarPares({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }); if (p) res.pares = p; }
+  if (hacerHistoria && !tickers) res.tasa = await procesarTasa({ yahoo, leer, escribir, hoy, log });
   return res;
+}
+
+// tasa-10a.json: el rendimiento del bono a 10 años (^TNX) por el mismo `chart` que los precios. Si Yahoo falla se conserva el anterior (stale_since).
+async function procesarTasa({ yahoo, leer, escribir, hoy, log }) {
+  let r;
+  try { r = construirTasa({ hist: await yahoo.precios(SIMBOLO_TASA), hoy }); } catch (e) { r = { error: 'Yahoo ' + SIMBOLO_TASA + ': ' + msg(e) }; }
+  return guardar({ nombre: 'tasa-10a.json', nuevo: r.nuevo, valido: cierresValidos, noPeor: (a, n) => n.cierres.length >= a.cierres.length - 5, error: r.error, hoy, leer, escribir, log, serializar: jsonConCierres });
 }
 
 // pares-mercado.json: un solo archivo con el mercado mínimo de los tickers de pares de radar-manual.json (dos a cuatro comparables por empresa).
@@ -200,7 +261,7 @@ async function main(argv, env) {
   const r = await procesar({ config, tickers, solo, yahoo, fetchJson: crearFetchJson(ua || 'sin-user-agent'), leer, escribir, hoy, log: m => console.log(m) });
 
   const cuenta = o => Object.values(o).reduce((a, v) => (a[v] = (a[v] || 0) + 1, a), {});
-  console.log('Resumen mercado:', JSON.stringify(cuenta(r.mercado)), '· historia:', JSON.stringify(cuenta(r.historia)), r.pares ? '· pares: ' + r.pares : '');
+  console.log('Resumen mercado:', JSON.stringify(cuenta(r.mercado)), '· historia:', JSON.stringify(cuenta(r.historia)), r.pares ? '· pares: ' + r.pares : '', r.precio ? '· precio: ' + JSON.stringify(cuenta(r.precio)) : '', r.tasa ? '· tasa: ' + r.tasa : '');
   const malos = [...Object.entries(r.mercado), ...Object.entries(r.historia)].filter(([, v]) => v === 'stale' || v === 'vacio').length;
   if (malos) console.log(`::warning::${malos} archivo(s) sin actualizar (se conservó el anterior o no existe).`);
   const todos = [...Object.values(r.mercado), ...Object.values(r.historia)];   // los pares no cuentan: un par caído no tira la corrida
@@ -208,4 +269,4 @@ async function main(argv, env) {
 }
 
 if (require.main === module) main(process.argv.slice(2), process.env).catch(e => { console.error('::error::' + e.message); process.exit(1); });
-module.exports = { procesar, procesarPares, paresDe, guardar, crearFetchJson, mercadoValido, historiaValida, urlFacts, main };
+module.exports = { procesar, procesarPares, procesarTasa, paresDe, construirPrecio, construirTasa, jsonConCierres, guardar, crearFetchJson, mercadoValido, historiaValida, urlFacts, main };
