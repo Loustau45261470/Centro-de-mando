@@ -162,7 +162,7 @@ const DEFAULT_STATE = {
   registros: [],         // definiciones de registros (registros.js): [{ id, nombre, principal?, frecuencia, desde, hasta, dias, pausado, pausadoDesde, inicio, preguntas:[{id,texto,tipo,opciones}] }]
   registroRespuestas: [], // una por aviso respondido: [{ id, registroId, fecha, hora, slot, actividad, categoria, pensamiento, energia, valAct, valPen, extras:{} }]
   aprendizajes: [],      // «qué hago la próxima vez» de un 👎: [{ id, fecha, registroId, respuestaId, sobre, contexto, etiquetas:[], queHago, principioId }]
-  radar: { items: [] },    // pestaña Radar de Cartera (radar.js): modelo documentado arriba de ese archivo
+  radar: { items: [], reglas: {}, tesis: {}, siguiendo: {} },    // pestaña Radar de Cartera (radar.js): modelo documentado arriba de ese archivo; reglas/tesis/siguiendo = objetos por ticker (specs/radar-a-v3.md §2)
   achievementLog: {},  // { [achievementId]: 'YYYY-MM-DD' (unlock date) }
   quarterlyObjectives: {
     activePeriod: 't2-2026',
@@ -1603,6 +1603,10 @@ async function loadState() {
   // Merge defaults for any missing keys
   Object.keys(DEFAULT_STATE).forEach(k => {
     if (S[k] === undefined) S[k] = JSON.parse(JSON.stringify(DEFAULT_STATE[k]));
+  });
+  // radar: quien ya tenía { items: [] } recibe las subclaves nuevas (reglas/tesis/siguiendo) sin tocar lo existente
+  if (S.radar && typeof S.radar === 'object') Object.keys(DEFAULT_STATE.radar).forEach(k => {
+    if (S.radar[k] === undefined) S.radar[k] = JSON.parse(JSON.stringify(DEFAULT_STATE.radar[k]));
   });
   // Migrate habitTrackers from flat array (vida-only) to section-keyed object
   if (Array.isArray(S.habitTrackers)) {
