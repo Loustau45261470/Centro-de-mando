@@ -330,7 +330,7 @@ function _rgBorrador(reg, slot, resp) {
   const ex = {}; if (resp) (resp.extras || []).forEach(x => { ex[x.pid] = x.valor; });
   return { regId: reg.id, slot: slot || '', editId: resp ? resp.id : '', actividad: resp ? resp.actividad || '' : '', cats: resp ? rgCats(resp) : [], min: resp ? Object.assign({}, rgMinutosDe(resp)) : {},
     pensamiento: resp ? resp.pensamiento || '' : '', energia: resp ? resp.energia || null : null, valAct: resp ? resp.valAct || 0 : 0, valPen: resp ? resp.valPen || 0 : 0,
-    otra: '', extras: ex, apr: { actividad: lado('actividad'), pensamiento: lado('pensamiento') } };
+    otra: '', verTodas: false, extras: ex, apr: { actividad: lado('actividad'), pensamiento: lado('pensamiento') } };
 }
 function _rgTh(lado, val) {
   return '<div class="rg-th" role="group" aria-label="Valoración">'
@@ -362,7 +362,7 @@ function _rgAprHtml(lado) {
 const _rgTiene = id => !!_rgF && _rgF.cats.some(c => rgCatClave(c) === rgCatClave(id));
 // Propias a mostrar en el formulario: las ya usadas (sugeridas) + las elegidas ahora que todavía no están guardadas.
 function _rgPropiasForm() {
-  const l = rgCategoriasPropias(_rgResps()).slice(0, 8);
+  const l = rgCategoriasPropias(_rgResps()); if (!_rgF.verTodas) l.splice(8);   // 8 más usadas; «Ver todas» despliega el resto
   _rgF.cats.forEach(c => { if (RG_CATEGORIAS.some(x => x[0] === c)) return; const k = rgCatClave(c); if (!l.some(x => x.clave === k)) l.push({ clave: k, nombre: c }); });
   return l;
 }
@@ -423,10 +423,13 @@ function _rgFormHtml() {
   const tarde = !!f.slot && rgMin(rgAhoraStr()) - rgMin(f.slot) > RG_PENDIENTE_MIN;
   let h = '<div class="pr-nota">' + (f.editId ? 'Estás corrigiendo una respuesta.' : (tarde ? 'Completás lo de las ' + _rgEsc(f.slot.slice(11, 16)) + ' del ' + _rgEsc(_rgFechaLarga(f.slot.slice(0, 10))) + '.' : (f.slot ? 'Aviso de las ' + _rgEsc(f.slot.slice(11, 16)) + '.' : 'Respuesta a mano, ahora.'))) + ' Contestá lo que quieras: se guarda lo que completes.</div>';
   if (reg.principal) {
+    const propiasTodas = rgCategoriasPropias(_rgResps());   // todas las ya usadas: «Otra categoría» las sugiere para no duplicar
     h += _rgFichasHtml() + '<label class="pr-l" for="rg-act">¿Qué estuviste haciendo?</label><input id="rg-act" class="pr-in" maxlength="200" placeholder="Una línea" value="' + _rgEsc(f.actividad) + '" oninput="Registros.f(\'actividad\',this.value)">'
       + '<div class="fo-cats rg-cats">' + RG_CATEGORIAS.map(c => '<button type="button" class="fo-cat' + (_rgTiene(c[0]) ? ' on' : '') + '" data-cat="' + c[0] + '" onclick="Registros.cat(\'' + c[0] + '\')">' + _rgEsc(c[1]) + '</button>').join('')
-      + _rgPropiasForm().map(c => '<button type="button" class="fo-cat rg-cat-propia' + (_rgTiene(c.clave) ? ' on' : '') + '" data-propia="' + _rgEsc(c.clave) + '" data-n="' + _rgEsc(c.nombre) + '" onclick="Registros.catPropia(this.dataset.n)">' + _rgEsc(c.nombre) + '</button>').join('') + '</div>'
-      + '<div class="rg-cat-add"><input id="rg-cat-otra" class="pr-in rg-cat-otra" maxlength="' + RG_CAT_MAX + '" placeholder="Otra categoría… (escribila y tocá +)" aria-label="Otra categoría" value="' + _rgEsc(f.otra) + '" oninput="Registros.otra(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();Registros.agregarOtra();}">'
+      + _rgPropiasForm().map(c => '<button type="button" class="fo-cat rg-cat-propia' + (_rgTiene(c.clave) ? ' on' : '') + '" data-propia="' + _rgEsc(c.clave) + '" data-n="' + _rgEsc(c.nombre) + '" onclick="Registros.catPropia(this.dataset.n)">' + _rgEsc(c.nombre) + '</button>').join('')
+      + (propiasTodas.length > 8 ? '<button type="button" id="rg-cat-ver" class="fo-cat rg-cat-ver" aria-expanded="' + (f.verTodas ? 'true' : 'false') + '" onclick="Registros.verTodas()">' + (f.verTodas ? 'Ver menos' : 'Ver todas (' + propiasTodas.length + ')') + '</button>' : '') + '</div>'
+      + '<div class="rg-cat-add"><input id="rg-cat-otra" class="pr-in rg-cat-otra" maxlength="' + RG_CAT_MAX + '" placeholder="Otra categoría… (escribila y tocá +)" aria-label="Otra categoría" list="rg-cat-lista" value="' + _rgEsc(f.otra) + '" oninput="Registros.otra(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();Registros.agregarOtra();}">'
+      + '<datalist id="rg-cat-lista">' + propiasTodas.map(c => '<option value="' + _rgEsc(c.nombre) + '"></option>').join('') + '</datalist>'
       + '<button type="button" id="rg-cat-mas" class="pr-btn rg-cat-mas" aria-label="Agregar categoría" onclick="Registros.agregarOtra()">+</button></div>'
       + '<div class="pr-nota rg-cat-ayuda">Podés elegir varias (hasta ' + RG_CATS_MAX + ').</div>' + _rgMinHtml()
       + '<div class="rg-valor"><span>¿Salió bien?</span>' + _rgTh('actividad', f.valAct) + '</div>' + _rgAprHtml('actividad')
@@ -649,6 +652,7 @@ const Registros = {
   },
   catPropia(n) { if (_rgF) Registros._toggleCat(rgCategoriaCanon(n)); },
   otra(v) { if (_rgF) _rgF.otra = v; },
+  verTodas() { if (!_rgF) return; _rgF.verTodas = !_rgF.verTodas; _rgFormRender(); },
   // Minutos de una categoría (sin redibujar: no pierde el foco). Vacío o no numérico = sin dato.
   min(k, v) { if (!_rgF) return; const t = String(v == null ? '' : v).trim(); if (/^[0-9]{1,4}$/.test(t) && +t <= RG_MIN_MAX) _rgF.min[k] = +t; else delete _rgF.min[k]; },
   // Agrega lo escrito como una categoría elegida más (Enter o +). silencio=true: sin avisos (se usa al guardar).

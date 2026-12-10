@@ -259,6 +259,50 @@ test.describe('Registros', () => {
     await expect(page.locator('#fo-reparto')).toContainText('Estudio');
   });
 
+  test('categorías propias: con más de 8 aparece «Ver todas (N)», despliega todas y el campo sugiere las existentes', async ({ cmPage: page }) => {
+    test.setTimeout(120000);
+    const SHOTS = 'C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/rg-cats/';
+    await page.setViewportSize({ width: 390, height: 844 });
+    await a(page, 11, 2);
+    await irAVida(page);
+    await antiguar(page);
+    // 10 propias inventadas; la 1 es la más usada, la 10 la menos (el orden es uso y recencia).
+    await page.evaluate(() => {
+      for (let i = 1; i <= 10; i++) for (let j = 0; j < 11 - i; j++) S.registroRespuestas.push({ id: 'pc' + i + '_' + j, registroId: 'reg_principal', fecha: '2026-11-23', hora: '0' + (j % 9) + ':00', slot: '', actividad: '', categoria: 'Propia ' + i, categorias: ['Propia ' + i], pensamiento: '', energia: 3, valAct: 0, valPen: 0, extras: [] });
+    });
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp.show #rg-cat-otra')).toBeVisible();
+    const propias = page.locator('#ov-registro-resp .rg-cat-propia');
+    const mas = page.locator('#ov-registro-resp #rg-cat-ver');
+    await expect(propias).toHaveCount(8);
+    await expect(mas).toHaveText('Ver todas (10)');
+    await expect(propias.first()).toHaveText('Propia 1');
+    // El campo ya sugiere las 10 desde el principio.
+    await expect(page.locator('#rg-cat-otra')).toHaveAttribute('list', 'rg-cat-lista');
+    await expect(page.locator('#rg-cat-lista option')).toHaveCount(10);
+    expect(await page.locator('#rg-cat-lista option').evaluateAll((o) => o.map((x) => x.value))).toEqual(Array.from({ length: 10 }, (_, i) => 'Propia ' + (i + 1)));
+    // Desplegar: las 10, mismo orden, y el botón pasa a «Ver menos».
+    await mas.click();
+    await expect(propias).toHaveCount(10);
+    await expect(mas).toHaveText('Ver menos');
+    expect(await propias.allTextContents()).toEqual(Array.from({ length: 10 }, (_, i) => 'Propia ' + (i + 1)));
+    expect(await sinScrollH(page)).toBe(true);
+    expect(await page.evaluate(() => S.registroRespuestas.length)).toBe(55);   // nada se guardó ni se tocó
+    await page.screenshot({ path: SHOTS + 'form-390.png' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.screenshot({ path: SHOTS + 'form-1280.png' });
+    // Elegir una de las ocultas (la 10) y plegar: sigue visible por estar elegida.
+    await propias.nth(9).click();
+    await mas.click();
+    await expect(mas).toHaveText('Ver todas (10)');
+    await expect(propias).toHaveCount(9);
+    await expect(page.locator('#ov-registro-resp .rg-cat-propia.on')).toHaveText('Propia 10');
+    // Al volver a abrir el formulario el despliegue arranca plegado.
+    await page.evaluate(() => Registros.cerrarForm());
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp #rg-cat-ver')).toHaveText('Ver todas (10)');
+  });
+
   test('varias categorías: se eligen 2 fijas + 1 propia, se guarda, historial, filtros, resumen por tiempo, registro viejo y recarga', async ({ cmPage: page, consoleErrors }) => {
     test.setTimeout(120000);
     const SHOTS = 'C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/rg-multicat/';

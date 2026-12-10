@@ -883,6 +883,13 @@
       "desc": "La píldora «Ahora HH:MM» de la matriz de tareas quedaba trabada: el temporizador solo re-pintaba al cambiar de franja. _tlTick actualiza la hora cada 30 s.",
       "file": "app.js",
       "marker": "setInterval(_tlTick, 30000)"
+    },
+    {
+      "id": "registros-categorias-propias-ver-todas",
+      "fecha": "2026-12-10",
+      "desc": "Registros: el formulario mostraba solo las 8 categorías propias más usadas y el resto quedaba oculto (el usuario creaba duplicados). Ahora hay «Ver todas (N)» y el campo «Otra categoría» sugiere todas las existentes (datalist).",
+      "file": "registros.js",
+      "marker": "id=\"rg-cat-ver\""
     }
   ]
 }

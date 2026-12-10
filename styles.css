@@ -7914,6 +7914,7 @@ textarea.pr-in { resize: vertical; min-height: 60px; }
 .rg-ov-acc { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
 .rg-cat-otra { max-width: 260px; margin: -2px 0 10px; padding: 6px 10px; font-size: 13px; }
 .rg-cat-propia { border-style: dashed; }
+.rg-cat-ver { font-weight: 700; }
 .rg-cat-add { display: flex; gap: 6px; align-items: center; margin: -2px 0 6px; }
 .rg-cat-add .rg-cat-otra { flex: 1; min-width: 0; max-width: 260px; margin: 0; }
 .rg-cat-mas { min-width: 36px; padding: 6px 10px; font-size: 16px; line-height: 1; }
