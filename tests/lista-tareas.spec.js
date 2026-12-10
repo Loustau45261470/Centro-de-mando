@@ -3,6 +3,7 @@
 // se deriva de la prioridad al leer (alta -> ui, media -> ni, baja -> nn, otra cosa -> ni). Datos de ejemplo inventados.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { abrirCuadro, esMovil } = require('./support/matriz');
 
 const NOMBRES = ['Urgente-importante', 'Urgente-no importante', 'No urgente-importante', 'No urgente-no importante'];
 
@@ -21,7 +22,9 @@ async function armar(page, goals) {
   await expect(page.locator('#ov-planner')).toHaveClass(/show/);
   await expect(page.locator('#metas-hoy-card')).toBeVisible();
 }
-const enCat = (page, q) => page.locator(`#goalList .tl-q[data-q="${q}"] .goal-text-el`);
+const enCat = (page, q) => page.locator(`#goalList .tl-q[data-q="${q}"] .mrd-text`);
+// Matriz con reloj: los cuadros van por filas del 2x2 (importantes arriba) y el contador es «por hacer».
+const NOMBRES_MATRIZ = ['Urgente · importante', 'No urgente · importante', 'Urgente · no importante', 'No urgente · no importante'];
 const estado = (page, texto) => page.evaluate((t) => S.goals[getActiveDate()].find((g) => g.text === t), texto);
 
 test('1) el título nuevo está en la tarjeta de la sección, en Planificación y en los botones', async ({ cmPage, consoleErrors }) => {
@@ -41,12 +44,20 @@ test('2) las 4 categorías van en orden y cada una lleva su contador', async ({ 
     { text: 'A', priority: 'high', q: 'ui' }, { text: 'B', priority: 'high', q: 'ui', done: true },
     { text: 'C', priority: 'mid', q: 'ni' },
   ]);
-  await expect(cmPage.locator('#goalList .tl-q-name')).toHaveText(NOMBRES);
-  await expect(cmPage.locator('#goalList .tl-q')).toHaveCount(4);
-  await expect(cmPage.locator('#goalList .tl-q[data-q="ui"] .gs-count')).toHaveText('1/2');
-  await expect(cmPage.locator('#goalList .tl-q[data-q="un"] .gs-count')).toHaveText('0/0');
-  await expect(cmPage.locator('#goalList .tl-q[data-q="ni"] .gs-count')).toHaveText('0/1');
-  await expect(cmPage.locator('#goalList .tl-q[data-q="nn"] .gs-count')).toHaveText('0/0');
+  if (esMovil(cmPage)) await expect(cmPage.locator('#goalList .tl-tile')).toHaveCount(4);   // celu: 4 botones, un cuadro por vez
+  else {
+    await expect(cmPage.locator('#goalList .tl-q-name')).toHaveText(NOMBRES_MATRIZ);
+    await expect(cmPage.locator('#goalList .tl-q')).toHaveCount(4);
+  }
+  await abrirCuadro(cmPage, 'ui');   // celu: un cuadro por vez
+  await expect(cmPage.locator('#goalList .tl-q[data-q="ui"] .tl-cnt b')).toHaveText('1');   // A por hacer; B (hecha) va plegada
+  await expect(cmPage.locator('#goalList .tl-q[data-q="ui"] .tl-dfold')).toContainText('1 hecha');
+  await abrirCuadro(cmPage, 'un');   // celu: un cuadro por vez
+  await expect(cmPage.locator('#goalList .tl-q[data-q="un"] .tl-cnt b')).toHaveText('0');
+  await abrirCuadro(cmPage, 'ni');   // celu: un cuadro por vez
+  await expect(cmPage.locator('#goalList .tl-q[data-q="ni"] .tl-cnt b')).toHaveText('1');
+  await abrirCuadro(cmPage, 'nn');   // celu: un cuadro por vez
+  await expect(cmPage.locator('#goalList .tl-q[data-q="nn"] .tl-cnt b')).toHaveText('0');
   expect(consoleErrors).toEqual([]);
 });
 
@@ -59,9 +70,13 @@ test('3) las tareas viejas (sin q) caen según su prioridad, sin migrar S', asyn
     { text: 'Vieja sin prioridad' },
     { text: 'Vieja rara', priority: 'zzz' },
   ]);
+  await abrirCuadro(cmPage, 'ui');
   await expect(enCat(cmPage, 'ui')).toHaveText(['Vieja alta']);
+  await abrirCuadro(cmPage, 'un');
   await expect(enCat(cmPage, 'un')).toHaveCount(0);
+  await abrirCuadro(cmPage, 'ni');
   await expect(enCat(cmPage, 'ni')).toHaveText(['Vieja media', 'Vieja media larga', 'Vieja sin prioridad', 'Vieja rara']);
+  await abrirCuadro(cmPage, 'nn');
   await expect(enCat(cmPage, 'nn')).toHaveText(['Vieja baja']);
   // Derivar al leer no escribe nada: ninguna tarea ganó el campo q.
   expect(await cmPage.evaluate(() => S.goals[getActiveDate()].some((g) => 'q' in g))).toBe(false);
@@ -78,6 +93,7 @@ test('4) crear una tarea eligiendo "Urgente-no importante" la deja ahí con q:un
   await cmPage.selectOption('#newGoalQuad', 'un');
   await cmPage.click('#modal-add-goal button:has-text("Agregar")');
   await expect(cmPage.locator('#modal-add-goal')).not.toHaveClass(/open/);
+  await abrirCuadro(cmPage, 'un');
   await expect(enCat(cmPage, 'un')).toHaveText(['Pagar la luz']);
   expect((await estado(cmPage, 'Pagar la luz')).q).toBe('un');
 
@@ -85,10 +101,12 @@ test('4) crear una tarea eligiendo "Urgente-no importante" la deja ahí con q:un
   await cmPage.locator('#metas-hoy-card').getByRole('button', { name: '+ Tarea' }).click();
   await cmPage.fill('#newGoalText', 'Leer un rato');
   await cmPage.click('#modal-add-goal button:has-text("Agregar")');
+  await abrirCuadro(cmPage, 'ni');
   await expect(enCat(cmPage, 'ni')).toContainText(['Base', 'Leer un rato']);
   expect((await estado(cmPage, 'Leer un rato')).q).toBe('ni');
 
   // El "+" de una categoría abre el modal con esa categoría elegida.
+  await abrirCuadro(cmPage, 'nn');
   await cmPage.locator('#goalList .tl-q[data-q="nn"] .tl-q-add').click();
   await expect(cmPage.locator('#newGoalQuad')).toHaveValue('nn');
   await cmPage.fill('#newGoalText', 'Ordenar cables');
@@ -113,13 +131,13 @@ test('5) Plan Mañana crea con el mismo selector de categoría', async ({ cmPage
 test('6) cambiar una tarea de categoría la mueve y guarda q; las demás no se tocan', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, [{ text: 'Mover', priority: 'mid' }, { text: 'Quieta', priority: 'low' }]);
   await expect(enCat(cmPage, 'ni')).toHaveText(['Mover']);
-  const fila = cmPage.locator('#goalList .goal-item', { hasText: 'Mover' });
+  const fila = cmPage.locator('#goalList .mrd-item', { hasText: 'Mover' });
   await fila.locator('.goal-q-sel').selectOption('ui');
   await expect(enCat(cmPage, 'ui')).toHaveText(['Mover']);
   await expect(enCat(cmPage, 'ni')).toHaveCount(0);
   expect((await estado(cmPage, 'Mover')).q).toBe('ui');
   expect('q' in (await estado(cmPage, 'Quieta'))).toBe(false);
-  await expect(cmPage.locator('#goalList .tl-q[data-q="ui"] .gs-count')).toHaveText('0/1');
+  await expect(cmPage.locator('#goalList .tl-q[data-q="ui"] .tl-cnt b')).toHaveText('1');
   expect(consoleErrors).toEqual([]);
 });
 
@@ -130,12 +148,15 @@ test('7) marcar una tarea hecha suma al progreso del día, de cualquier categor�
   ]);
   await expect(cmPage.locator('#goalsDoneNum')).toHaveText('0');
   await expect(cmPage.locator('#goalsTotalNum')).toContainText('4');
-  await cmPage.locator('#goalList .goal-item', { hasText: 'T2' }).locator('.check-box').click();
+  await abrirCuadro(cmPage, 'un');
+  await cmPage.locator('#goalList .mrd-item', { hasText: 'T2' }).locator('.mrd-check').click();
   await expect(cmPage.locator('#goalsDoneNum')).toHaveText('1');
-  await cmPage.locator('#goalList .goal-item', { hasText: 'T4' }).locator('.check-box').click();
+  await abrirCuadro(cmPage, 'nn');
+  await cmPage.locator('#goalList .mrd-item', { hasText: 'T4' }).locator('.mrd-check').click();
   await expect(cmPage.locator('#goalsDoneNum')).toHaveText('2');
   await expect(cmPage.locator('#goalsTotalNum')).toContainText('4');
-  await expect(cmPage.locator('#goalList .tl-q[data-q="un"] .gs-count')).toHaveText('1/1');
+  await abrirCuadro(cmPage, 'un');
+  await expect(cmPage.locator('#goalList .tl-q[data-q="un"] .tl-cnt b')).toHaveText('0');   // T2 hecha: ya no queda nada por hacer en ese cuadro
   expect(await cmPage.evaluate(() => S.goals[getActiveDate()].filter((g) => g.done).length)).toBe(2);
   expect(consoleErrors).toEqual([]);
 });
@@ -147,21 +168,19 @@ test('8) en escritorio las categorías van en matriz 2x2; a 390 px, una debajo d
     { text: 'Dos', priority: 'mid', q: 'un' }, { text: 'Tres', priority: 'mid' }, { text: 'Cuatro', priority: 'low' },
   ]);
   const caja = async (q) => cmPage.locator(`#goalList .tl-q[data-q="${q}"]`).boundingBox();
+  // El overlay entra con una animación: se espera a que las cajas dejen de moverse (valor final, no un instante fijo).
+  await expect.poll(async () => { const [x, y] = [await caja('ui'), await caja('ni')]; return Math.abs(x.y - y.y); }).toBeLessThan(2);
   let [ui, un, ni, nn] = [await caja('ui'), await caja('un'), await caja('ni'), await caja('nn')];
-  expect(Math.abs(ui.y - un.y)).toBeLessThan(2);          // fila de arriba: ui | un
-  expect(un.x).toBeGreaterThan(ui.x + ui.width - 2);
-  expect(Math.abs(ni.y - nn.y)).toBeLessThan(2);          // fila de abajo: ni | nn
-  expect(ni.y).toBeGreaterThan(ui.y + ui.height - 2);
+  expect(Math.abs(ui.y - ni.y)).toBeLessThan(2);          // fila de arriba (importantes): ui | ni
+  expect(ni.x).toBeGreaterThan(ui.x + ui.width - 2);
+  expect(Math.abs(un.y - nn.y)).toBeLessThan(2);          // fila de abajo (no importantes): un | nn
+  expect(un.y).toBeGreaterThan(ui.y + ui.height - 2);
 
+  // A 390 px la matriz se achica a 4 botones con el número y se ve la lista de uno solo (el detalle está en tareas-matriz-overlay.spec.js).
   await cmPage.setViewportSize({ width: 390, height: 844 });
   await cmPage.evaluate(() => renderGoals());
-  [ui, un, ni, nn] = [await caja('ui'), await caja('un'), await caja('ni'), await caja('nn')];
-  expect(Math.abs(un.x - ui.x)).toBeLessThan(2);          // una sola columna
-  expect(Math.abs(ni.x - ui.x)).toBeLessThan(2);
-  expect(Math.abs(nn.x - ui.x)).toBeLessThan(2);
-  expect(un.y).toBeGreaterThan(ui.y + ui.height - 2);
-  expect(ni.y).toBeGreaterThan(un.y + un.height - 2);
-  expect(nn.y).toBeGreaterThan(ni.y + ni.height - 2);
+  await expect(cmPage.locator('#goalList .tl-tile')).toHaveCount(4);
+  await expect(cmPage.locator('#goalList .tl-q')).toHaveCount(1);
   const desborde = await cmPage.evaluate(() => {
     const raiz = document.documentElement;
     const lista = document.getElementById('goalList');
@@ -170,9 +189,9 @@ test('8) en escritorio las categorías van en matriz 2x2; a 390 px, una debajo d
   expect(desborde.pagina).toBeLessThanOrEqual(0);
   expect(desborde.lista).toBeLessThanOrEqual(0);
   // Casilla chica y a la derecha del texto, también acá.
-  const fila = cmPage.locator('#goalList .goal-item').first();
-  const cb = await fila.locator('.check-box').boundingBox();
-  const tx = await fila.locator('.goal-text-el').boundingBox();
+  const fila = cmPage.locator('#goalList .mrd-item').first();
+  const cb = await fila.locator('.mrd-check').boundingBox();
+  const tx = await fila.locator('.mrd-text').boundingBox();
   expect(cb.width).toBeLessThanOrEqual(18);
   expect(cb.x).toBeGreaterThan(tx.x + tx.width - 1);
   expect(consoleErrors).toEqual([]);
@@ -190,9 +209,13 @@ test('9) la tarjeta de la sección también agrupa por categoría', async ({ cmP
   });
   const t = cmPage.locator('#metas-readonly-card');
   // Matriz con reloj: títulos con «·» y orden por filas del 2x2 (importantes arriba, no importantes abajo); la hecha va plegada.
-  await expect(t.locator('.tl-q-name')).toHaveText(['Urgente · importante', 'No urgente · importante', 'Urgente · no importante', 'No urgente · no importante']);
+  if (esMovil(cmPage)) await expect(t.locator('.tl-tile')).toHaveCount(4);   // en el celu: 4 botones y un cuadro por vez
+  else await expect(t.locator('.tl-q-name')).toHaveText(['Urgente · importante', 'No urgente · importante', 'Urgente · no importante', 'No urgente · no importante']);
+  await abrirCuadro(cmPage, 'ui');
   await expect(t.locator('.tl-q[data-q="ui"] .mrd-text')).toHaveText(['Roja']);
+  await abrirCuadro(cmPage, 'un');
   await expect(t.locator('.tl-q[data-q="un"] .mrd-text')).toHaveText(['Azul']);
+  await abrirCuadro(cmPage, 'nn');
   await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveCount(0);
   await t.locator('.tl-q[data-q="nn"] .tl-dfold').click();
   await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveText(['Verde']);
@@ -210,6 +233,7 @@ test('10) en la tarjeta de la sección se puede editar el texto, cambiar de cate
     renderMetasReadonly();
   });
   const t = cmPage.locator('#metas-readonly-card');
+  await abrirCuadro(cmPage, 'un');
   // Cambiar de categoría con el selector ⇅
   await t.locator('.tl-q[data-q="un"] .goal-q-sel').selectOption('ni');
   await expect(t.locator('.tl-q[data-q="ni"] .mrd-text')).toHaveText(['p9']);
@@ -226,21 +250,23 @@ test('10) en la tarjeta de la sección se puede editar el texto, cambiar de cate
   await cmPage.keyboard.type('xx');
   await cmPage.keyboard.press('Escape');
   await expect(t.locator('.tl-q[data-q="ni"] .mrd-text')).toHaveText(['p9 editada']);
-  // Arrastrar a otra categoría (el mouse no tiene demora; en touch hay que mantener apretado)
-  const src = t.locator('.tl-q[data-q="ui"] .mrd-item .mrd-prio');
-  const dst = t.locator('.tl-q[data-q="nn"] .tl-q-list');
-  const a = await src.boundingBox(), b = await dst.boundingBox();
-  await cmPage.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await cmPage.mouse.down();
-  await cmPage.mouse.move(a.x + 20, a.y + 10, { steps: 5 });
-  await cmPage.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 60 });   // la card ocupa todo el ancho: el recorrido hasta la 4.ª categoría es largo
-  await cmPage.waitForTimeout(300);
-  await cmPage.mouse.up();
-  await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveText(['Otra']);
-  const otra = await estado(cmPage, 'Otra');
-  expect(otra.q).toBe('nn');
-  expect(otra.priority).toBe('low');
-  expect(await cmPage.evaluate(() => S.goals[getActiveDate()].length)).toBe(2);
+  if (!esMovil(cmPage)) {
+    // Arrastrar a otra categoría (solo escritorio: en el celu hay un cuadro por vez, se cambia con el ⇅ de arriba) (el mouse no tiene demora; en touch hay que mantener apretado)
+    const src = t.locator('.tl-q[data-q="ui"] .mrd-item .mrd-prio');
+    const dst = t.locator('.tl-q[data-q="nn"] .tl-q-list');
+    const a = await src.boundingBox(), b = await dst.boundingBox();
+    await cmPage.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await cmPage.mouse.down();
+    await cmPage.mouse.move(a.x + 20, a.y + 10, { steps: 5 });
+    await cmPage.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 60 });   // la card ocupa todo el ancho: el recorrido hasta la 4.ª categoría es largo
+    await cmPage.waitForTimeout(300);
+    await cmPage.mouse.up();
+    await expect(t.locator('.tl-q[data-q="nn"] .mrd-text')).toHaveText(['Otra']);
+    const otra = await estado(cmPage, 'Otra');
+    expect(otra.q).toBe('nn');
+    expect(otra.priority).toBe('low');
+    expect(await cmPage.evaluate(() => S.goals[getActiveDate()].length)).toBe(2);
+  }
   // El arrastre que termina fuera de la fila no abre Planificación
   expect(await cmPage.evaluate(() => !!document.getElementById('ov-planner')?.classList.contains('show'))).toBe(false);
   expect(consoleErrors).toEqual([]);

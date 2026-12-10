@@ -3,6 +3,7 @@
 // Datos inventados; el reloj se fija con page.clock.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { abrirCuadro, esMovil } = require('./support/matriz');
 
 async function irAVida(page) {
   await page.click('.nav-btn[data-tab="vida"]');
@@ -45,15 +46,18 @@ test('1) a las 11:10 elige Mañana sola, marca AHORA y oculta lo de la tarde y l
   expect(todo).not.toContain('Estudiar Yale');
   expect(todo).not.toContain('Informe macro');
   expect(todo).not.toContain('Entrenar BJJ');
-  // Las sin horario se ven en cualquier franja, bajo su subtítulo
-  await expect(textos(cmPage, 'un')).toHaveText(['Lavar auto']);
-  await expect(card(cmPage).locator('.tl-q[data-q="un"] .tl-sub')).toContainText(/sin horario/i);
   // Números grandes «N por hacer»
   await expect(card(cmPage).locator('.tl-q[data-q="ui"] .tl-cnt b')).toHaveText('2');
   await expect(card(cmPage).locator('.tl-q[data-q="ui"] .tl-cnt small')).toContainText(/por hacer/i);
-  // Ejes
-  await expect(card(cmPage).locator('.tl-axt')).toContainText('Urgente');
-  await expect(card(cmPage).locator('.tl-axl')).toContainText('Importante');
+  // Las sin horario se ven en cualquier franja, bajo su subtítulo
+  await abrirCuadro(cmPage, 'un');
+  await expect(textos(cmPage, 'un')).toHaveText(['Lavar auto']);
+  await expect(card(cmPage).locator('.tl-q[data-q="un"] .tl-sub')).toContainText(/sin horario/i);
+  // Ejes (solo en la matriz de escritorio; en el celu son 4 botones)
+  if (!esMovil(cmPage)) {
+    await expect(card(cmPage).locator('.tl-axt')).toContainText('Urgente');
+    await expect(card(cmPage).locator('.tl-axl')).toContainText('Importante');
+  }
   expect(consoleErrors).toEqual([]);
 });
 
@@ -118,6 +122,7 @@ test('4) la elección manual vuelve sola a la automática cuando cambia la franj
 
 test('5) marcar sube el contador de completadas; las hechas quedan plegadas al final', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, 11, 10, BASE);
+  await abrirCuadro(cmPage, 'un');
   await expect(card(cmPage).locator('.mrd-prog-num')).toHaveText('0');
   await expect(card(cmPage).locator('.mrd-prog-tot')).toHaveText('7');
   await card(cmPage).locator('.mrd-item', { hasText: 'Lavar auto' }).locator('.mrd-check').click();

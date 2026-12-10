@@ -4,6 +4,7 @@
 'use strict';
 const { test, expect } = require('./support/fixtures');
 const CMDeadlines = require('../deadlines.js');
+const { abrirCuadro, esMovil } = require('./support/matriz');
 
 async function irAVida(page) {
   await page.click('.nav-btn[data-tab="vida"]');
@@ -17,6 +18,7 @@ async function armar(page, goals) {
     _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin());   // «Todo el día»: no depende de la hora real
     renderMetasReadonly();
   }, goals);
+  await abrirCuadro(page, 'ni');   // en el celu solo se ve un cuadro: estas tareas son «No urgente · importante»
 }
 const estado = (page, texto) => page.evaluate((t) => S.goals[getActiveDate()].find((g) => g.text === t), texto);
 const fila = (page, texto) => page.locator('#metas-readonly-card .mrd-item', { hasText: texto });
@@ -119,14 +121,14 @@ test('6) una regla repetitiva propaga franja y obligatoria a las instancias', as
 
 test('7) también se edita desde la lista completa de Planificación', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, [{ text: 'Desde el overlay' }]);
-  await cmPage.evaluate(() => plannerOverlayOpen());
+  await cmPage.evaluate(() => { plannerOverlayOpen(); _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin()); renderGoals(); });   // «Todo el día»: la fila no depende de la hora real
   await expect(cmPage.locator('#metas-hoy-card')).toBeVisible();
-  await cmPage.locator('#goalList .goal-item', { hasText: 'Desde el overlay' }).locator('button.goal-hora').click();
+  await cmPage.locator('#goalList .mrd-item', { hasText: 'Desde el overlay' }).locator('button.goal-hora').first().click();
   await cmPage.click('#ghMode button[data-v="franja"]');
   await cmPage.click('#ghFranjaSeg button[data-v="n"]');
   await cmPage.check('#ghOblig');
   await cmPage.click('#modal-goal-hora button:has-text("Guardar")');
-  const chip = cmPage.locator('#goalList .goal-item', { hasText: 'Desde el overlay' }).locator('button.goal-hora');
+  const chip = cmPage.locator('#goalList .mrd-item', { hasText: 'Desde el overlay' }).locator('button.goal-hora').first();
   await expect(chip).toContainText('Noche');
   await expect(chip.locator('.goal-oblig')).toBeVisible();
   expect(consoleErrors).toEqual([]);

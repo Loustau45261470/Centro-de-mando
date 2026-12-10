@@ -4,6 +4,7 @@
 // Hoy = 2026-11-11 (miércoles); ayer = 2026-11-10.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { abrirCuadro, esMovil } = require('./support/matriz');
 
 const HOY = '2026-11-11', AYER = '2026-11-10';
 
@@ -21,7 +22,7 @@ async function fijarDia(page, hoy) {
   }, hoy);
 }
 // Deja S.goals con lo indicado ({ fecha: [tareas] }), pinta y devuelve la página lista en la sección Vida.
-async function armar(page, porFecha) {
+async function armar(page, porFecha, cuadro = 'ni') {
   await irAVida(page);
   await fijarDia(page, HOY);
   await page.evaluate((pf) => {
@@ -32,6 +33,7 @@ async function armar(page, porFecha) {
     ['ui', 'un', 'ni', 'nn'].forEach((q) => { _tl.abierto[q + ':antes'] = true; });
     renderMetasReadonly();
   }, porFecha);
+  await abrirCuadro(page, cuadro);   // en el celu solo se ve un cuadro (por defecto «No urgente · importante», donde caen estas tareas)
 }
 const goalsDe = (page, f) => page.evaluate((x) => (S.goals[x] || []).map((g) => ({ id: g.id, text: g.text, done: g.done, q: g.q })), f);
 const pend = (page) => page.locator('#pendientesCard');
@@ -39,8 +41,13 @@ const filas = (page) => page.locator('#pendientesCard .pend-item');
 const enLista = (page) => page.locator('#metas-readonly-card .mrd-text');
 
 test('1) una tarea no hecha de ayer aparece hoy (sin marca de fecha) y en Pendientes con los 3 botones', async ({ cmPage, consoleErrors }) => {
-  await armar(cmPage, { [AYER]: [{ text: 'Llamar al contador', q: 'ui', priority: 'high' }], [HOY]: [{ text: 'De hoy' }] });
-  await expect(enLista(cmPage)).toHaveText(['Llamar al contador', 'De hoy']);
+  await armar(cmPage, { [AYER]: [{ text: 'Llamar al contador', q: 'ui', priority: 'high' }], [HOY]: [{ text: 'De hoy' }] }, 'ui');
+  if (esMovil(cmPage)) {   // un cuadro por vez: se mira cada uno con su botón
+    await expect(enLista(cmPage)).toHaveText(['Llamar al contador']);
+    await abrirCuadro(cmPage, 'ni');
+    await expect(enLista(cmPage)).toHaveText(['De hoy']);
+    await abrirCuadro(cmPage, 'ui');
+  } else await expect(enLista(cmPage)).toHaveText(['Llamar al contador', 'De hoy']);
   await expect(cmPage.locator('#metas-readonly-card .tl-q[data-q="ui"] .mrd-text')).toHaveText(['Llamar al contador']);   // conserva su grupo
   await expect(pend(cmPage)).toBeVisible();
   await expect(filas(cmPage)).toHaveCount(1);
@@ -57,7 +64,7 @@ test('1) una tarea no hecha de ayer aparece hoy (sin marca de fecha) y en Pendie
 });
 
 test('2) Confirmar la deja en hoy (mismo id) y sale de Pendientes', async ({ cmPage, consoleErrors }) => {
-  await armar(cmPage, { [AYER]: [{ text: 'Confirmable', q: 'un', priority: 'mid' }] });
+  await armar(cmPage, { [AYER]: [{ text: 'Confirmable', q: 'un', priority: 'mid' }] }, 'un');
   await filas(cmPage).first().getByRole('button', { name: 'Confirmar' }).click();
   await expect(pend(cmPage)).toBeHidden();
   const hoy = await goalsDe(cmPage, HOY);
@@ -132,6 +139,7 @@ test('6) editar el texto y cambiar el grupo de una arrastrada se hace sobre la t
   expect((await goalsDe(cmPage, HOY)).map((g) => [g.text, g.q])).toEqual([['Vieja A', 'nn']]);
   expect((await goalsDe(cmPage, AYER)).map((g) => g.text)).toEqual(['Vieja B']);
 
+  await abrirCuadro(cmPage, 'ni');   // en el celu la matriz siguió a «Vieja A» a su cuadro nuevo; B sigue en «No urgente · importante»
   const textoB = cmPage.locator('#metas-readonly-card .mrd-item', { hasText: 'Vieja B' }).locator('.mrd-text');
   await textoB.click();
   await cmPage.keyboard.press('End');
@@ -221,10 +229,12 @@ test('12) desde Planificación: marcar la casilla de una arrastrada la deja hech
   await armar(cmPage, { [AYER]: [{ text: 'Desde el overlay' }] });
   await cmPage.evaluate(() => plannerOverlayOpen());
   await expect(cmPage.locator('#ov-planner')).toHaveClass(/show/);
-  await expect(cmPage.locator('#goalList .goal-text-el')).toHaveText(['Desde el overlay']);
+  // Las arrastradas van en la línea «quedaron de antes» (abierta por armar() para ver sus filas).
+  await cmPage.evaluate(() => renderGoals());   // Planificación también pinta la línea ya abierta
+  await expect(cmPage.locator('#goalList .mrd-text')).toHaveText(['Desde el overlay']);
   const texto = await cmPage.locator('#metas-hoy-card').innerText();
   expect(texto).not.toMatch(/viene del/i);
-  await cmPage.locator('#goalList .goal-item .check-box').click();
+  await cmPage.locator('#goalList .mrd-item .mrd-check').click();
   expect(await goalsDe(cmPage, HOY)).toEqual([{ id: AYER + '-0', text: 'Desde el overlay', done: true, q: undefined }]);
   expect(await goalsDe(cmPage, AYER)).toEqual([]);
   await expect(cmPage.locator('#pendientesPlan')).toBeHidden();

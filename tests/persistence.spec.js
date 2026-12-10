@@ -32,5 +32,5 @@ test('un cambio sobrevive a recargar la página', async ({ cmPage }) => {
   expect(survived, 'la meta creada antes del reload debe seguir en S.goals tras recargar').toBe(true);
 
   await cmPage.evaluate(() => window.plannerOverlayOpen());
-  await expect(cmPage.locator('.goal-item', { hasText: text })).toBeVisible();
+  await expect(cmPage.locator('#goalList .mrd-item', { hasText: text })).toBeVisible();
 });

@@ -38,9 +38,9 @@ test('crear, completar y borrar una meta de hoy', async ({ cmPage }) => {
   expect(created.done).toBe(false);
 
   // Completar (vía el checkbox renderizado para esta meta)
-  const goalItem = cmPage.locator('.goal-item', { hasText: text }).first();
+  const goalItem = cmPage.locator('#goalList .mrd-item', { hasText: text }).first();
   await expect(goalItem).toBeVisible();
-  await goalItem.locator('.check-box').click();
+  await goalItem.locator('.mrd-check').click();
 
   await expect
     .poll(async () =>

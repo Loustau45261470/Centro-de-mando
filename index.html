@@ -21,7 +21,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=410">
+<link rel="stylesheet" href="styles.css?v=411">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css">
 <link rel="stylesheet" href="overlay-core.css">
@@ -302,7 +302,7 @@
       </div>
       <div id="goalsBar" class="flex gap-8 mb-8" style="height:5px"></div>
       <div id="pendientesPlan" class="pend-block" hidden></div>
-      <div id="goalList"></div>
+      <div id="goalList" class="tl-host"></div>
       <div id="goalsEmpty" class="empty-state">Agrega tu primera tarea del día</div>
       <button class="push-btn" id="pushBtn" onclick="pushRemaining()" style="display:none">→ Empujar restantes a mañana</button>
     </div>
@@ -332,7 +332,7 @@
         <div class="card-title-acc"><button class="btn btn-ghost btn-sm" onclick="openAddGoalToday()">+ Tarea</button></div>
       </div>
       <div id="pendientesCard" class="pend-block" hidden></div>
-      <div id="metasReadonlyBody"></div>
+      <div id="metasReadonlyBody" class="tl-host"></div>
     </div>
 
     <!-- Reminders (debajo de la lista de tareas) -->
@@ -2216,7 +2216,7 @@
 <script src="deadlines.js?v=21"></script>
 <script src="motion.js?v=12"></script>
 <script src="descifrar.js?v=3"></script>
-<script src="app.js?v=278"></script>
+<script src="app.js?v=279"></script>
 <script src="datos-privados.js?v=2"></script>
 <script src="sync-diagnostico.js?v=2"></script>
 <script src="historial-versiones.js?v=4"></script>

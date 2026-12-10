@@ -4,6 +4,7 @@
 // 2026-11-08 es domingo; 09 lunes; 10 martes; 11 miércoles. Datos de ejemplo inventados.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { abrirCuadro, esMovil } = require('./support/matriz');
 
 async function irAVida(page) {
   await page.click('.nav-btn[data-tab="vida"]');
@@ -123,7 +124,7 @@ test('4) borrar la instancia de un día no borra la regla ni se regenera ese dí
   await crearRepetitiva(cmPage, 'Borrable de ejemplo', [1, 3], 'ni');
   await fijarDia(cmPage, '2026-11-09');
   await cmPage.evaluate(() => plannerOverlayOpen());
-  await expect(cmPage.locator('#goalList .goal-item')).toHaveCount(1);
+  await expect(cmPage.locator('#goalList .mrd-item')).toHaveCount(1);
   await cmPage.evaluate(() => deleteGoal('2026-11-09', 0));
   await cmPage.evaluate(() => { renderGoals(); renderGoals(); });
   expect(await delDia(cmPage, '2026-11-09')).toEqual([]);   // ese lunes no vuelve
@@ -162,6 +163,7 @@ test('6) una tarea común se vuelve repetitiva desde su ↻ (sin tocar el texto)
   await irAVida(cmPage);
   await fijarDia(cmPage, '2026-11-09');
   await cmPage.evaluate(() => { S.goals['2026-11-09'] = [{ id: 'c1', text: 'Común de ejemplo', done: false, priority: 'low', q: 'nn' }]; saveState(); renderGoals(); });
+  await abrirCuadro(cmPage, 'nn');
   await expect(cmPage.locator('#metas-readonly-card .goal-rep.on')).toHaveCount(0);
   await cmPage.locator('#metas-readonly-card .goal-rep').click();
   await expect(cmPage.locator('#goalRepStop')).toBeHidden();

@@ -57,7 +57,7 @@ const LISTAS = [
       S.goals[getActiveDate()] = [{ id: 'g1', text: 'Meta de ejemplo uno', done: false, priority: 'mid' }, { id: 'g2', text: 'Meta de ejemplo dos', done: false, priority: 'low' }];
       renderGoals(); plannerOverlayOpen();
     },
-    fila: '#plov-metas-host .goal-item', casilla: '.check-box', texto: '.goal-text-el',
+    fila: '#plov-metas-host .mrd-item', casilla: '.mrd-check', texto: '.mrd-text',
     estado: () => S.goals[getActiveDate()][0].done, click: true, captura: '#ov-planner',
   },
   {

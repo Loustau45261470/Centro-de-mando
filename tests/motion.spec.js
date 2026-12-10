@@ -126,7 +126,7 @@ test.describe('motion · con movimiento', () => {
     await cmPage.evaluate(() => {
       S.goals[getActiveDate()] = [
         { id: 'g1', text: 'Meta de ejemplo uno', done: false, priority: 'mid' },
-        { id: 'g2', text: 'Meta de ejemplo dos', done: false, priority: 'high', time: '15:00' },
+        { id: 'g2', text: 'Meta de ejemplo dos', done: false, priority: 'mid', q: 'ni', time: '15:00' },   // mismo cuadro que la uno: en el celu se ve un cuadro por vez
       ];
       _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin());   // sin depender de la hora real
       renderMetasReadonly();
