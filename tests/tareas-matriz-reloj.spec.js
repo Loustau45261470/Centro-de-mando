@@ -141,6 +141,16 @@ test('4) la elección manual vuelve sola a la automática cuando cambia la franj
   expect(consoleErrors).toEqual([]);
 });
 
+test('4b) la hora de «Ahora» avanza sola aunque no cambie la franja', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, 7, 26, BASE);
+  await expect(card(cmPage).locator('.tl-nowp')).toHaveText(/07:26/);
+  await cmPage.clock.setFixedTime(new Date(2026, 10, 24, 8, 23));
+  await cmPage.evaluate(() => _tlTick());   // lo mismo que hace el temporizador cada 30 s
+  await expect(card(cmPage).locator('.tl-nowp')).toHaveText(/08:23/);
+  await expect(card(cmPage).locator('.tl-sel button[data-f="m"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(consoleErrors).toEqual([]);
+});
+
 test('5) marcar sube el contador de completadas; las hechas quedan plegadas al final', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, 11, 10, BASE);
   await abrirCuadro(cmPage, 'un');

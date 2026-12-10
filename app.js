@@ -2480,6 +2480,14 @@ function _tlRender(body, full) {
   }
 }
 
+// Cada 30 s: si cambió la franja se re-pinta todo; si no, solo avanza la hora de la píldora «Ahora» (antes quedaba trabada).
+function _tlTick() {
+  if (!_tl.ahora) return;
+  const m = _tlAhoraMin();
+  if (_tlFranjaMin(m) !== _tl.ahora) { _tlRepintar(); return; }
+  const hh = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  document.querySelectorAll('.tl-nowp').forEach(e => { e.textContent = 'Ahora ' + hh + ' · ' + GOAL_FRANJAS[_tl.ahora]; });
+}
 function _tlRepintar() { renderMetasReadonly(); const gl = document.getElementById('goalList'); if (gl && gl._tlInit) _tlRender(gl, true); }
 // Clics de la matriz (delegados, una sola vez) + re-pintado al cambiar de franja o de ancho (celu/escritorio).
 function _tlInit(body) {
@@ -2506,7 +2514,7 @@ function _tlInit(body) {
     _tlRepintar();   // el selector de franja es uno solo: las dos vistas se re-pintan
   });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (body.clientWidth && body._tlMovil != null && _tlMovil(body) !== body._tlMovil) redo(); }).observe(body);
-  setInterval(() => { if (_tl.ahora && _tlFranjaMin(_tlAhoraMin()) !== _tl.ahora) _tlRepintar(); }, 30000);
+  setInterval(_tlTick, 30000);
 }
 // «Pasarlas a la franja actual»: lo que quedó de antes (en este cuadro) pasa a la franja vigente. Una hora vencida se quita (queda solo la franja);
 // una arrastrada de otro día primero pasa a hoy (como Confirmar), así cuenta en el progreso de hoy.
