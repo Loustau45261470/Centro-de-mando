@@ -7,9 +7,11 @@
 // Color por sentido del indicador: «bajar deuda» es verde y «subir la brecha contable» es rojo (CATALOGO[id].bueno). Barras: azul en general; ámbar si el indicador es de los que
 // conviene que bajen; un valor negativo es rojo, o verde si bajar es lo bueno (la deuda neta negativa es caja).
 // Maqueta: index-a-v3.html nChart/nBindTip/nCard/numerosRender 1736-1799 y CSS 611-660.
-// Ganchos para los tickets siguientes: `[data-nx]` (controles de la barra: «Elegir gráficas», V10), `.rda-nc-x` (botones de cada tarjeta: menú de tipo de gráfica y ampliar, V10),
-// `chart(serie, def, { type })` ya acepta el tipo ('bar' | 'line'; V10 suma los demás) y `[data-tbl]` (tabla de estados financieros, V11, debajo de la grilla).
-// Se monta con RadarFicha.registrarPanel('num', …). Segmentos y KPIs queda apagada hasta la tanda 2. Orden de carga: radar-hud.js → radar-numeros.js → radar-ficha.js → radar-numeros-ui.js.
+// V10: menú «···» por tarjeta (Barras / Línea / Área / Apiladas / Composición / Ocultar gráfica; Apiladas y Composición solo con varias series), «Elegir gráficas» (casillas chicas a la
+// derecha: muestran u ocultan la tarjeta en su lugar, sin repintar la grilla) y vista ampliada ⤢ (modal «n de N», respeta el tipo elegido, Copiar, Exportar, marca de agua; Esc cierra y ← → navegan).
+// Lo elegido se guarda en localStorage (rda-num-tipo, rda-num-ocultas): RadarEstado/S.radar no tienen dónde guardar preferencias de pantalla y no se toca S.
+// Gancho para V11: `[data-tbl]` (tabla de estados financieros, debajo de la grilla). Se monta con RadarFicha.registrarPanel('num', …). Segmentos y KPIs queda apagada hasta la tanda 2.
+// Orden de carga: radar-hud.js → radar-numeros.js → radar-ficha.js → radar-numeros-ui.js.
 (function () {
   'use strict';
   if (window.RadarNumerosUI || !window.RadarHUD || !window.RadarNumeros) return;
@@ -108,40 +110,73 @@
     try { return (FR[def.id] || (() => def.nombre + ': ' + fmt(S.unidad, st.ult, X) + '.'))(st.ult, st.vsAnt, vl, f); } catch (_) { return def.nombre + '.'; }
   }
 
-  // ── gráfico (MQ nChart 1743-1769): barras o línea, con el último período resaltado ──
-  // S = serie() · def = CATALOGO[id] · X = { esc, cur, type? }. Devuelve un <svg> con data-n/-w/-h/-pl/-pr para el tooltip.
-  const WW = 300, HH = 132, PL = 4, PR = 4, PT = 18, PB = 20;
+  // ── lo elegido en cada tarjeta (se guarda en este dispositivo, NO en S: es una preferencia de pantalla, como la pestaña elegida de la ficha) ──
+  // rda-num-tipo = { <id indicador>: 'bar'|'line'|'area'|'stack'|'comp'|'hide' } · rda-num-ocultas = { <id indicador>: true } (las que se sacan con «Elegir gráficas»).
+  const KT = 'rda-num-tipo', KO = 'rda-num-ocultas';
+  const TIPOS = [['bar', 'Barras', '▮▮'], ['line', 'Línea', '╱'], ['area', 'Área', '◢'], ['stack', 'Apiladas', '▤'], ['comp', 'Composición', '◔']];
+  const NOMBRE_TIPO = { bar: 'Barras', line: 'Línea', area: 'Área', stack: 'Apiladas', comp: 'Composición', hide: 'Oculta' };
+  const SOLO_VARIAS = 'Solo con varias series';
+  const leerLS = (k, ok) => { try { const o = JSON.parse(localStorage.getItem(k)); const r = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const id of Object.keys(o)) if (ok(o[id])) r[id] = o[id]; return r; } catch (_) { return {}; } };
+  const guardarLS = (k, o) => { try { localStorage.setItem(k, JSON.stringify(o)); } catch (_) { /* sin almacenamiento: queda en memoria */ } };
+  let _tipo = leerLS(KT, v => v === 'hide' || TIPOS.some(t => t[0] === v)), _off = leerLS(KO, v => v === true);
+  const defTipo = S => (S.vals.length > 1 || LINEA.has(S.unidad) ? 'line' : 'bar');
+  // Tipo que se dibuja: el elegido si se puede (apiladas y composición piden varias series), si no el de siempre.
+  const tipoDe = c => { const t = _tipo[c.id]; return t === 'hide' ? 'hide' : (t === 'stack' || t === 'comp') && c.S.vals.length < 2 ? defTipo(c.S) : t || defTipo(c.S); };
+
+  // ── gráfico (MQ nChart 1743-1769): barras, línea, área, apiladas o composición; el último período resaltado ──
+  // S = serie() · def = CATALOGO[id] · X = { esc, cur, type?, big?, w? }. big = vista ampliada (más alto, eje a la derecha, todo rotulado; w = ancho real en px).
+  // Devuelve un <svg> con data-n/-w/-h/-pl/-pr para el tooltip. La composición reparte el último período entre las subseries (no hay tooltip por barra: cada porción trae su <title>).
   function chart(S, def, X) {
+    const big = !!X.big, WW = X.w || 300, HH = big ? 320 : 132, PL = big ? 8 : 4, PR = big ? 52 : 4, PT = big ? 26 : 18, PB = big ? 26 : 20, fs = big ? 10.5 : 9;
     const n = S.labs.length, multi = S.vals.length > 1, bueno = def.bueno === -1 ? -1 : 1, id = H.uid(), all = S.vals.flat().filter(esNum);
     const aria = 'Gráfico de ' + def.nombre + (n ? ', de ' + S.labs[0] + ' a ' + S.labs[n - 1] : '');
     if (!all.length) return `<svg viewBox="0 0 ${WW} ${HH}" role="img" aria-label="${esc(aria)}: sin datos"><text x="${WW / 2}" y="${HH / 2}" text-anchor="middle" fill="#6F83A0" font-size="11">Sin datos en este período</text></svg>`;
-    const type = X.type || (multi || LINEA.has(S.unidad) ? 'line' : 'bar');
+    const type = X.type && X.type !== 'hide' ? X.type : defTipo(S), fm = (v, short) => fmt(S.unidad, v, { esc: X.esc, cur: X.cur, short });
+    if (type === 'comp') {
+      const last = S.vals.map(s => (esNum(s[n - 1]) ? Math.max(0, s[n - 1]) : 0)), tot = last.reduce((a, b) => a + b, 0);
+      if (!(tot > 0)) return `<svg viewBox="0 0 ${WW} ${HH}" role="img" aria-label="${esc(aria)}: sin datos"><text x="${WW / 2}" y="${HH / 2}" text-anchor="middle" fill="#6F83A0" font-size="11">Sin datos en el último período</text></svg>`;
+      const cx = WW / 2, cy = HH / 2, R = Math.min(WW, HH) / 2 - 14; let a0 = -Math.PI / 2, g = `<defs>${H.glowF(id, 1.8)}</defs>`;
+      last.forEach((v, i) => { const a1 = a0 + v / tot * Math.PI * 2; if (v > 0) g += `<path class="rda-cp" style="--i:${i}" d="${H.sector(cx, cy, R * 0.6, R, a0, a1 - 0.02)}" fill="${SCOL[i % 5]}" filter="url(#${id})"><title>${esc(S.names[i])}: ${nf(v / tot * 100, 1)}%</title></path>`; a0 = a1; });
+      g += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#EDF4FF" font-size="11" font-weight="700">${esc(S.labs[n - 1])}</text>`;
+      return `<svg viewBox="0 0 ${WW} ${HH}" role="img" aria-label="${esc(aria)}" data-comp="1">${g}</svg>`;
+    }
+    const stack = type === 'stack' && multi;
     let mn = Math.min(...all), mx = Math.max(...all);
-    if (type === 'bar') { mn = Math.min(0, mn); mx = Math.max(0, mx); } else { const p = (mx - mn) * 0.18 || 1; mn -= p; mx += p; }
+    if (stack) { mn = 0; mx = 0; for (let i = 0; i < n; i++) mx = Math.max(mx, S.vals.reduce((a, s) => a + (esNum(s[i]) ? Math.max(0, s[i]) : 0), 0)); }
+    else if (type === 'bar') { mn = Math.min(0, mn); mx = Math.max(0, mx); } else { const p = (mx - mn) * 0.18 || 1; mn -= p; mx += p; }
     const Y = v => PT + (HH - PT - PB) * (1 - (v - mn) / ((mx - mn) || 1));
-    const Xi = i => PL + (WW - PL - PR) * (i + 0.5) / n, bw = Math.min(16, (WW - PL - PR) / n * 0.62);
-    const todas = n <= 7;   // pocos períodos (anual): se rotulan todos; si no, uno por medio
-    const lb = (i, v, y, c, force) => (force || todas || i % 2 === (n - 1) % 2 ? `<text x="${f2(Xi(i))}" y="${f2(y)}" text-anchor="middle" fill="${i === n - 1 ? '#fff' : c || '#9CB3CC'}" font-size="9" font-weight="${i === n - 1 ? 800 : 600}">${esc(fmt(S.unidad, v, { esc: X.esc, cur: X.cur, short: true }))}</text>` : '');
-    let g = `<defs>${H.glowF(id, 1.8)}</defs>`;
+    const Xi = i => PL + (WW - PL - PR) * (i + 0.5) / n, bw = Math.min(big ? 34 : 16, (WW - PL - PR) / n * 0.62);
+    const todas = big || n <= 7;   // pocos períodos (anual) o vista ampliada: se rotulan todos; si no, uno por medio
+    const lb = (i, v, y, c, force) => (force || todas || i % 2 === (n - 1) % 2 ? `<text x="${f2(Xi(i))}" y="${f2(y)}" text-anchor="middle" fill="${i === n - 1 ? '#fff' : c || '#9CB3CC'}" font-size="${fs}" font-weight="${i === n - 1 ? 800 : 600}">${esc(fm(v, true))}</text>` : '');
+    let g = `<defs>${H.glowF(id, 1.8)}${S.vals.map((s, i) => `<linearGradient id="${id}a${i}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${multi ? SCOL[i % 5] : '#5EA8FF'}" stop-opacity=".34"/><stop offset="1" stop-color="${multi ? SCOL[i % 5] : '#5EA8FF'}" stop-opacity="0"/></linearGradient>`).join('')}</defs>`;
+    if (big) for (let i = 0; i < 4; i++) { const v = mn + (mx - mn) * (i + 0.5) / 4; g += `<line x1="${PL}" x2="${WW - PR}" y1="${f2(Y(v))}" y2="${f2(Y(v))}" stroke="rgba(100,155,220,.08)"/><text x="${WW - PR + 6}" y="${f2(Y(v) + 3)}" fill="#6F83A0" font-size="10">${esc(fm(v, true))}</text>`; }
     if (mn < 0 && mx > 0) g += `<line x1="${PL}" x2="${WW - PR}" y1="${f2(Y(0))}" y2="${f2(Y(0))}" stroke="rgba(255,255,255,.25)"/>`;
-    if (type === 'bar') {
-      const s = S.vals[0];
-      for (let i = 0; i < n; i++) {
-        const v = s[i]; if (!esNum(v)) continue;
-        const y = Y(Math.max(0, v)), h = Math.abs(Y(v) - Y(0)), neg = v < 0, last = i === n - 1;
-        const fill = neg ? (bueno < 0 ? '#10E07C' : '#FF3B30') : bueno < 0 ? (last ? '#FFD69A' : '#F5A623') : last ? '#9CF3FF' : '#3D6FE8';
-        g += `<rect class="rda-nb${neg ? ' rda-nb-neg' : ''}${last ? ' rda-nb-last' : ''}" style="--i:${i}" x="${f2(Xi(i) - bw / 2)}" y="${f2(y)}" width="${f2(bw)}" height="${f2(Math.max(1.5, h))}" rx="2.5" fill="${fill}" fill-opacity="${last ? 1 : 0.6}"${last ? ` filter="url(#${id})"` : ''}/>`
-          + lb(i, v, neg ? Y(v) + 11 : y - 4, neg ? (bueno < 0 ? '#7CE8B0' : '#FF9F94') : null);
-      }
+    if (stack) {
+      const acc = Array(n).fill(0);
+      S.vals.forEach((s, si) => { for (let i = 0; i < n; i++) { if (!esNum(s[i])) continue; const v = Math.max(0, s[i]), y1 = Y(acc[i] + v), y0 = Y(acc[i]); g += `<rect class="rda-nb${i === n - 1 ? ' rda-nb-last' : ''}" style="--i:${i}" x="${f2(Xi(i) - bw / 2)}" y="${f2(y1)}" width="${f2(bw)}" height="${f2(Math.max(1, y0 - y1 - 1.5))}" rx="2" fill="${SCOL[si % 5]}" fill-opacity="${i === n - 1 ? 1 : 0.72}"/>`; acc[i] += v; } });
+      for (let i = 0; i < n; i++) if (acc[i] > 0) g += lb(i, acc[i], Y(acc[i]) - 4);
+    } else if (type === 'bar') {
+      const ns = S.vals.length, bs = bw / ns;
+      S.vals.forEach((s, si) => {
+        for (let i = 0; i < n; i++) {
+          const v = s[i]; if (!esNum(v)) continue;
+          const y = Y(Math.max(0, v)), h = Math.abs(Y(v) - Y(0)), neg = v < 0, last = i === n - 1;
+          const fill = multi ? SCOL[si % 5] : neg ? (bueno < 0 ? '#10E07C' : '#FF3B30') : bueno < 0 ? (last ? '#FFD69A' : '#F5A623') : last ? '#9CF3FF' : '#3D6FE8';
+          g += `<rect class="rda-nb${neg ? ' rda-nb-neg' : ''}${last ? ' rda-nb-last' : ''}" style="--i:${i}" x="${f2(Xi(i) - bw / 2 + si * bs)}" y="${f2(y)}" width="${f2(Math.max(1.5, bs - (ns > 1 ? 1 : 0)))}" height="${f2(Math.max(1.5, h))}" rx="2.5" fill="${fill}" fill-opacity="${last ? 1 : multi ? 0.78 : 0.6}"${last && !multi ? ` filter="url(#${id})"` : ''}/>`
+            + (multi ? '' : lb(i, v, neg ? Y(v) + 11 : y - 4, neg ? (bueno < 0 ? '#7CE8B0' : '#FF9F94') : null));
+        }
+      });
     } else {
       S.vals.forEach((s, si) => {
-        const c = multi ? SCOL[si % 5] : '#5EA8FF'; let d = '', corte = true;
-        s.forEach((v, i) => { if (!esNum(v)) { corte = true; return; } d += (corte ? 'M' : 'L') + f2(Xi(i)) + ' ' + f2(Y(v)); corte = false; });
+        const c = multi ? SCOL[si % 5] : '#5EA8FF'; let d = '', corte = true, ini = -1, fin = -1;
+        s.forEach((v, i) => { if (!esNum(v)) { corte = true; return; } d += (corte ? 'M' : 'L') + f2(Xi(i)) + ' ' + f2(Y(v)); corte = false; if (ini < 0) ini = i; fin = i; });
+        if (d && type === 'area' && s.every((v, i) => esNum(v) || i < ini || i > fin)) g += `<path d="${d}L${f2(Xi(fin))} ${f2(HH - PB)}L${f2(Xi(ini))} ${f2(HH - PB)}Z" fill="url(#${id}a${si})" class="rda-area"/>`;
         if (d) g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="2" filter="url(#${id})" pathLength="1" class="rda-draw"/>`;
         s.forEach((v, i) => { if (!esNum(v)) return; g += `<circle cx="${f2(Xi(i))}" cy="${f2(Y(v))}" r="${i === n - 1 ? 3.6 : 2.2}" fill="${i === n - 1 ? '#fff' : c}"/>`; if (todas || (i + si) % 2 === (n - 1) % 2) g += lb(i, v, si % 2 ? Y(v) + 13 : Y(v) - 7, multi ? c : null, 1); });
       });
     }
-    for (let i = 0; i < n; i++) if (todas || i % 3 === (n - 1) % 3) g += `<text x="${f2(Xi(i))}" y="${HH - 5}" text-anchor="middle" fill="${i === n - 1 ? '#9CF3FF' : '#6F83A0'}" font-size="8.5">${esc(S.labs[i].replace('12M ', ''))}</text>`;
+    const ev = big ? 1 : 3;
+    for (let i = 0; i < n; i++) if (todas || i % ev === (n - 1) % ev) g += `<text x="${f2(Xi(i))}" y="${HH - 5}" text-anchor="middle" fill="${i === n - 1 ? '#9CF3FF' : '#6F83A0'}" font-size="${big ? 10 : 8.5}">${esc(S.labs[i].replace('12M ', ''))}</text>`;
     g += `<g class="rda-hov" style="display:none"><rect class="rda-band" y="${PT - 6}" width="${f2((WW - PL - PR) / n)}" height="${HH - PT - PB + 6}" fill="rgba(94,168,255,.12)" stroke="rgba(156,195,255,.3)"/><line class="rda-gl" x1="${PL}" x2="${WW - PR}" stroke="rgba(255,255,255,.45)" stroke-dasharray="2 3"/></g><rect class="rda-hit" x="${PL}" y="0" width="${WW - PL - PR}" height="${HH}" fill="transparent"/>`;
     return `<svg viewBox="0 0 ${WW} ${HH}" role="img" aria-label="${esc(aria)}" data-n="${n}" data-pl="${PL}" data-pr="${PR}" data-w="${WW}" data-h="${HH}">${g}</svg>`;
   }
@@ -172,20 +207,34 @@
     hit.addEventListener('pointerleave', () => { hv.style.display = 'none'; tip.style.display = 'none'; });
   }
 
+  // El gráfico de una tarjeta (o de la vista ampliada) con su tooltip: se dibuja y se engancha en el mismo paso.
+  function pintarGrafico(host, c, extra) {
+    const t = tipoDe(c), X = Object.assign({}, c.X, { type: t === 'hide' ? null : t }, extra || {});
+    host.dataset.tipo = t === 'hide' ? defTipo(c.S) : t;
+    host.innerHTML = chart(c.S, c.def, X) + '<div class="rda-tip"></div>';
+    bindTip(host, c.S, c.def, c.X);
+  }
+
   // ── tarjeta (MQ nCard 1784-1795) ──
   const EDGES = '<i class="rda-edge"></i><i class="rda-edge rda-b"></i>';
-  function cardHTML(k, def, S, X, cu) {
-    const nm = esc(def.nombre);
-    if (S.pend) return `<div class="rda-nc rda-nc-p" data-k="${k}" data-s="fl" style="--c:${cu.n}"><div class="rda-nc-h"><b>${nm}</b>${H.PEND}<span class="rda-nc-x"></span></div><p class="rda-nc-pend">${esc(S.pend)}</p>${EDGES}</div>`;
+  const mono = t => String(t || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
+  function menuHTML(c) {
+    const multi = c.S.vals.length > 1, ex = _tipo[c.id];
+    return `<div class="rda-ncm" role="menu" aria-label="Tipo de gráfica"><h6>Tipo de gráfica</h6>${TIPOS.map(([t, l, ic]) => { const off = (t === 'stack' || t === 'comp') && !multi; return `<button type="button" role="menuitem" data-ct="${t}" class="${ex === t ? 'rda-on' : ''}" aria-pressed="${ex === t}"${off ? ` disabled title="${SOLO_VARIAS}"` : ''}><span>${ic} ${l}${off ? `<small>${SOLO_VARIAS}</small>` : ''}</span></button>`; }).join('')}<h6></h6><button type="button" role="menuitem" data-ct="hide" class="${ex === 'hide' ? 'rda-on' : ''}" aria-pressed="${ex === 'hide'}"><span>⊘ Ocultar gráfica</span></button></div>`;
+  }
+  function cardHTML(c, cu) {
+    const { id, def, S, X } = c, nm = esc(def.nombre), off = _off[id] ? ' rda-nc-off' : '';
+    if (S.pend) return `<div class="rda-nc rda-nc-p${off}" data-k="${id}" data-s="fl" style="--c:${cu.n}"><div class="rda-nc-h"><b>${nm}</b>${H.PEND}<span class="rda-nc-x"></span></div><p class="rda-nc-pend">${esc(S.pend)}</p>${EDGES}</div>`;
     const st = RN.kStats(S, CAT), bueno = def.bueno === -1 ? -1 : 1, last = S.labs[S.labs.length - 1], multi = S.vals.length > 1;
     const i = cu.l.length; cu.l.push({ u: S.unidad, v: st.ult, X });
     const dir = /^[+−]/.test(st.txtDelta) ? st.sentido : 'fl', dtot = cdir(st.total, bueno), dcg = cdir(st.cagr, bueno);
     const totTxt = st.total === null ? 'sin dato comparable' : LINEA.has(S.unidad) ? (dif(S.unidad, st.total, 0)) : P(st.total);
     const legend = multi ? `<div class="rda-lgd">${S.names.map((x, j) => `<span><i class="rda-b" style="--l:${SCOL[j % 5]}"></i>${esc(x)}</span>`).join('')}</div>` : '';
-    return `<div class="rda-nc" data-k="${k}" data-s="${dir}" style="--c:${cu.n}"><div class="rda-nc-h"><b>${nm}</b><i class="rda-nc-led" title="${dir === 'up' ? 'Mejoró frente al año anterior' : dir === 'dn' ? 'Empeoró frente al año anterior' : 'Sin cambio o sin dato comparable'}"></i><span class="rda-nc-x"></span></div>
+    const t = tipoDe(c), hid = t === 'hide' ? ' rda-nc-nochart' : '';
+    return `<div class="rda-nc${off}${hid}" data-k="${id}" data-s="${dir}" style="--c:${cu.n}"><div class="rda-nc-h"><b>${nm}</b><i class="rda-nc-led" title="${dir === 'up' ? 'Mejoró frente al año anterior' : dir === 'dn' ? 'Empeoró frente al año anterior' : 'Sin cambio o sin dato comparable'}"></i><span class="rda-nc-x"><button type="button" class="rda-ib" data-menu aria-label="Tipo de gráfica" aria-haspopup="menu" aria-expanded="false">···</button><button type="button" class="rda-ib" data-exp aria-label="Ampliar">⤢</button></span></div>${menuHTML(c)}
       <div class="rda-nc-v"><span class="rda-nc-vn" data-cu="${i}">${esc(fmt(S.unidad, st.ult, X))}</span><small>${multi ? esc(S.names[0]) + ' · ' : ''}${esc(last)}</small></div>
       <div class="rda-nc-d"><span data-d="ant">vs año anterior <b class="${clsDe(dir)}">${esc(st.txtDelta)}</b></span>${st.cagr !== null ? `<span data-d="cagr">Crecimiento anual compuesto <b class="${clsDe(dcg)}">${P(st.cagr)}</b></span>` : ''}<span data-d="tot">Cambio total <b class="${clsDe(dtot)}">${esc(totTxt)}</b></span></div>
-      <div class="rda-ch rda-nch" style="margin-top:6px">${chart(S, def, X)}<div class="rda-tip"></div></div>${legend}
+      <div class="rda-ch rda-nch" style="margin-top:6px"></div>${legend}
       <p class="rda-nc-f">${esc(frase(def, S, st, X))}</p>${EDGES}</div>`;
   }
 
@@ -200,15 +249,94 @@
     requestAnimationFrame(step);
   }
 
+  // ── vista ampliada (MQ openModal 1800-1813): modal oscuro «n de N» con el gráfico grande, Copiar, Exportar y marca de agua ──
+  // Recorre solo las tarjetas visibles y con datos. Respeta el tipo elegido en la tarjeta. Esc cierra, ← → navegan, un clic afuera cierra.
+  let _mdl = null;   // { el, onKey, volver }
+  function cerrarModal(devolverFoco) {
+    if (!_mdl) return;
+    document.removeEventListener('keydown', _mdl.onKey, true);
+    const v = _mdl.volver; _mdl.el.remove(); _mdl = null;
+    if (devolverFoco && v && v.isConnected) try { v.focus({ preventScroll: true }); } catch (_) { /* sin foco */ }
+  }
+  const visibles = box => (box._cards || []).filter(c => !c.S.pend && !_off[c.id]);
+  function abrirModal(box, ctx, id, volver) {
+    const L = visibles(box); let i = L.findIndex(c => c.id === id); if (i < 0) { cerrarModal(true); return; }
+    const c = L[i], { S, def, X } = c, st = RN.kStats(S, CAT), bueno = def.bueno === -1 ? -1 : 1, emp = ctx.emp, multi = S.vals.length > 1;
+    const dir = /^[+−]/.test(st.txtDelta) ? st.sentido : 'fl', dtot = cdir(st.total, bueno), dcg = cdir(st.cagr, bueno);
+    const totTxt = st.total === null ? 'sin dato comparable' : LINEA.has(S.unidad) ? dif(S.unidad, st.total, 0) : P(st.total);
+    const perL = (PERS.find(p => p[0] === _per) || PERS[0])[1], rango = S.labs[0] + ' a ' + S.labs[S.labs.length - 1];
+    const t = tipoDe(c), tl = NOMBRE_TIPO[t === 'hide' ? defTipo(S) === 'line' ? 'line' : 'bar' : t];
+    const prev = _mdl && _mdl.volver; cerrarModal(false);
+    const host = box.closest('#rda') || document.body, el = document.createElement('div');
+    el.className = 'rda-mdl'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', def.nombre + ' · vista ampliada');
+    el.innerHTML = `<div class="rda-apw"><div class="rda-halo"></div><div class="rda-ap" style="--c2:var(--lux)"><div class="rda-mh"><span class="rda-row"><button type="button" class="rda-ib" data-mp aria-label="Anterior">‹</button><b data-mt>${esc(def.nombre)}</b><span data-mn>${i + 1} de ${L.length}</span><button type="button" class="rda-ib" data-ms aria-label="Siguiente">›</button></span>
+      <span class="rda-row"><span data-mper>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, ''])]], _per, { r: 1, pre: '▣ ' })}</span><button type="button" class="rda-btn" data-mcp>Copiar</button><button type="button" class="rda-btn rda-g" data-mex>Exportar</button><button type="button" class="rda-ib" data-mx aria-label="Cerrar">✕</button></span></div>
+      <div class="rda-row rda-mv"><span class="rda-lm">${esc(mono(emp.ticker))}</span><b class="rda-mvn">${esc(fmt(S.unidad, st.ult, X))}</b><span class="${clsDe(dir)} rda-mvd">${esc(st.txtDelta)} vs año anterior</span><span class="rda-hint">${esc(emp.nombre || emp.ticker)} · ${esc(S.labs[S.labs.length - 1])}</span></div>
+      <div class="rda-ch rda-mch" data-tipo="${t === 'hide' ? defTipo(S) : t}" style="margin-top:8px"></div>
+      <div class="rda-ft2"><span>Cambio total <b class="${clsDe(dtot)}">${esc(totTxt)}</b></span>${st.cagr !== null ? `<span>Crecimiento anual compuesto <b class="${clsDe(dcg)}">${P(st.cagr)}</b></span>` : ''}<span style="color:var(--tt)">${esc(perL)} · ${esc(rango)} · ${esc(unitLine(S.unidad, X))} · ${esc(tl)}</span></div>
+      ${multi ? `<div class="rda-lgd">${S.names.map((x, j) => `<span><i class="rda-b" style="--l:${SCOL[j % 5]}"></i>${esc(x)}</span>`).join('')}</div>` : ''}
+      <p class="rda-nc-f" style="color:var(--ts)">${esc(frase(def, S, st, X))}</p><span class="rda-wm">CENTRO DE MANDO · RADAR</span></div></div>`;
+    host.appendChild(el);
+    const ch = el.querySelector('.rda-mch');
+    pintarGrafico(ch, c, { big: true, w: Math.max(300, ch.clientWidth) });
+    const go = j => abrirModal(box, ctx, L[(j + L.length) % L.length].id, volver || prev);
+    el.querySelector('[data-mp]').onclick = () => go(i - 1);
+    el.querySelector('[data-ms]').onclick = () => go(i + 1);
+    el.querySelector('[data-mx]').onclick = () => cerrarModal(true);
+    el.addEventListener('click', ev => { if (ev.target === el) cerrarModal(true); });
+    H.ddInit(el.querySelector('[data-mper]'), k => { _per = k; pintar(box, ctx); abrirModal(box, ctx, id, volver || prev); });
+    el.querySelector('[data-mcp]').onclick = () => {
+      const d = S.unidad === 'B' || S.unidad === 'n' ? X.esc.d : 1, cab = ['Período'].concat(S.names.map(x => x + ' (' + unitLine(S.unidad, X) + ')'));
+      const txt = [cab].concat(S.labs.map((l, j) => [l].concat(S.vals.map(s => (esNum(s[j]) ? nf(s[j] / d, 2) : 'sin dato'))))).map(r => r.join('\t')).join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => H.toast('Datos copiados'), () => H.toast('No se pudo copiar'));
+    };
+    el.querySelector('[data-mex]').onclick = () => {
+      const sv = ch.querySelector('svg'); if (!sv) return;
+      const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit').forEach(x => x.remove()); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'JetBrains Mono, monospace');
+      const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
+      cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
+      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);
+      H.dlSVG(cl, c.id + '-' + emp.ticker);
+    };
+    const onKey = ev => {
+      if (ev.key === 'Escape') { if (el.querySelector('.rda-dd.rda-open')) { el.querySelector('.rda-dd.rda-open').classList.remove('rda-open'); } else cerrarModal(true); ev.stopPropagation(); ev.preventDefault(); }
+      else if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.target.closest('.rda-dd')) { ev.stopPropagation(); ev.preventDefault(); go(i + (ev.key === 'ArrowLeft' ? -1 : 1)); }
+      else if (ev.key === 'Tab') { const f = [...el.querySelectorAll('button:not([disabled])')].filter(b => b.offsetParent !== null); if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (!el.contains(document.activeElement)) { ev.preventDefault(); a.focus(); } else if (ev.shiftKey && document.activeElement === a) { ev.preventDefault(); z.focus(); } else if (!ev.shiftKey && document.activeElement === z) { ev.preventDefault(); a.focus(); } }
+    };
+    document.addEventListener('keydown', onKey, true);
+    _mdl = { el, onKey, volver: volver || prev };
+    H.fxBind(el);
+    el.querySelector('[data-mx]').focus({ preventScroll: true });
+  }
+
   // ── panel ──
+  function actualizarOcultas(box) {
+    const n = box.querySelectorAll('.rda-nc.rda-nc-off').length, t = box.querySelector('[data-offn]');
+    if (t) { t.textContent = n ? n + (n === 1 ? ' gráfica oculta' : ' gráficas ocultas') + ' con «Elegir gráficas».' : ''; t.hidden = !n; }
+  }
+  function cerrarMenus(salvo) { document.querySelectorAll('#rda .rda-ncm.rda-open').forEach(m => { if (m === salvo) return; m.classList.remove('rda-open'); const b = m.parentElement && m.parentElement.querySelector('[data-menu]'); if (b) b.setAttribute('aria-expanded', 'false'); }); }
+  function cerrarPick() { document.querySelectorAll('#rda .rda-pick.rda-open').forEach(p => { p.classList.remove('rda-open'); const b = document.querySelector('#rda [data-pickb]'); if (b) b.setAttribute('aria-expanded', 'false'); }); }
+  // Un clic afuera o Esc cierran el menú de tipo y «Elegir gráficas» (se registra una sola vez).
+  document.addEventListener('click', ev => {
+    if (!ev.target.closest || !ev.target.closest('.rda-ncm,[data-menu]')) cerrarMenus(null);
+    if (!ev.target.closest('.rda-pick,[data-pickb]')) cerrarPick();
+  });
+  // Esc cierra primero lo que esté abierto (captura + stopPropagation: si no, el Esc también cerraría la ventana de Cartera entera).
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || _mdl) return;
+    if (!document.querySelector('#rda .rda-ncm.rda-open,#rda .rda-pick.rda-open')) return;
+    cerrarMenus(null); cerrarPick(); ev.stopPropagation(); ev.preventDefault();
+  }, true);
+
   function pintar(box, ctx) {
+    cerrarMenus(null);
     const d = ctx.datos || {}, emp = ctx.emp, cur = monedaDe(ctx), sc = { emp, kpis: d.kpis, manual: d.manual, mercado: d.mercado }, hist = d.historia;
     const ser = (id, per) => RN.serie(hist, id, per, sc);
     // rango de cada periodicidad, tomado de las ventas (todas las empresas las tienen)
     const rango = per => { const s = ser('ven', per); return s.labs.length ? s.labs[0].replace('12M ', '') + ' a ' + s.labs[s.labs.length - 1].replace('12M ', '') : ''; };
     const sv = ser('ven', _per), vacio = !sv.labs.length;
-    const barra = `<div class="rda-nbar">${H.sw(NSUB, _sub, 1)}<span class="rda-row"><span class="rda-row" data-nx></span><span data-perdd>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, rango(p) || 'sin datos'])]], _per, { r: 1, pre: '▣ ' })}</span><span class="rda-hint">${esc(vacio ? '' : rango(_per))}</span></span></div>`;
-    let cuerpo = '';
+    const cards = [];
+    let cuerpo = '', pick = '';
     const cu = { l: [], n: 0 };
     if (vacio) {
       cuerpo = sv.pend === 'sin datos todavía'
@@ -217,37 +345,59 @@
     } else {
       const banco = ser('dn', 'q').na === true;
       const ids = Object.keys(CAT).filter(id => (CAT[id].sub.includes(_sub) || (banco && _sub === 'ese' && id === 'roe')) && !(CAT[id].solo && CAT[id].solo !== _per));
-      const cards = [];
       ids.forEach(id => {
         const S = ser(id, _per); if (S.na) return;
-        const all = S.vals.flat(), X = { esc: S.unidad === 'n' ? { d: 1e6, s: 'M', l: 'millones' } : escala(all), cur };
+        const X = { esc: S.unidad === 'n' ? { d: 1e6, s: 'M', l: 'millones' } : escala(S.vals.flat()), cur };
         S.per = _per; cu.n = cards.length;
-        cards.push(cardHTML(id, CAT[id], S, X, cu));
+        const c = { id, def: CAT[id], S, X }; cards.push(c);
+        c.html = cardHTML(c, cu);
       });
-      cuerpo = cards.length ? `<div class="rda-ng">${cards.join('')}</div>` : `<div class="rda-pn rda-aviso" style="--a:var(--tt)"><p class="rda-nt">No hay indicadores de este grupo para esta empresa.</p></div>`;
+      cuerpo = cards.length ? `<div class="rda-ng">${cards.map(c => c.html).join('')}</div><p class="rda-nt" data-offn hidden></p>` : `<div class="rda-pn rda-aviso" style="--a:var(--tt)"><p class="rda-nt">No hay indicadores de este grupo para esta empresa.</p></div>`;
+      if (cards.length) pick = `<button type="button" class="rda-btn" data-pickb aria-haspopup="true" aria-expanded="false">▦ Elegir gráficas</button><div class="rda-pick" role="group" aria-label="Gráficas que se muestran">${cards.map(c => `<label>${esc(c.def.nombre)}<input type="checkbox" data-pk="${c.id}"${_off[c.id] ? '' : ' checked'}></label>`).join('')}</div>`;
     }
-    box._lista = cu.l;
+    box._lista = cu.l; box._cards = cards;
+    const barra = `<div class="rda-nbar">${H.sw(NSUB, _sub, 1)}<span class="rda-row"><span class="rda-row" data-nx>${pick}</span><span data-perdd>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, rango(p) || 'sin datos'])]], _per, { r: 1, pre: '▣ ' })}</span><span class="rda-hint">${esc(vacio ? '' : rango(_per))}</span></span></div>`;
     box.innerHTML = barra + cuerpo + '<div data-tbl></div>';
     const nb = box.querySelector('.rda-nbar');
     H.swInit(nb.querySelector('.rda-sw'), k => { _sub = k; pintar(box, ctx); });
     H.ddInit(nb, k => { _per = k; pintar(box, ctx); });
-    if (!vacio) {
-      box.querySelectorAll('.rda-nc').forEach(c => {
-        const id = c.dataset.k, S = ser(id, _per); if (S.pend) return;
-        S.per = _per;
-        bindTip(c.querySelector('.rda-nch'), S, CAT[id], { esc: S.unidad === 'n' ? { d: 1e6, s: 'M', l: 'millones' } : escala(S.vals.flat()), cur });
-      });
+    // «Elegir gráficas»: las casillas muestran u ocultan la tarjeta en su lugar (sin volver a pintar nada: la grilla no salta) y se recuerdan.
+    const pb = nb.querySelector('[data-pickb]'), pk = nb.querySelector('.rda-pick');
+    if (pb) {
+      pb.addEventListener('click', ev => { ev.stopPropagation(); const ab = pk.classList.toggle('rda-open'); pb.setAttribute('aria-expanded', ab); });
+      pk.querySelectorAll('[data-pk]').forEach(ck => ck.addEventListener('change', () => {
+        const id = ck.dataset.pk, el = box.querySelector(`.rda-nc[data-k="${id}"]`);
+        if (ck.checked) delete _off[id]; else _off[id] = true;
+        guardarLS(KO, _off); if (el) el.classList.toggle('rda-nc-off', !ck.checked); actualizarOcultas(box);
+      }));
     }
+    box.querySelectorAll('.rda-nc').forEach(el => {
+      const c = cards.find(x => x.id === el.dataset.k); if (!c || c.S.pend) return;
+      const host = el.querySelector('.rda-nch'); pintarGrafico(host, c);
+      const menu = el.querySelector('.rda-ncm'), btn = el.querySelector('[data-menu]');
+      btn.addEventListener('click', ev => { ev.stopPropagation(); cerrarPick(); cerrarMenus(menu); const ab = menu.classList.toggle('rda-open'); btn.setAttribute('aria-expanded', ab); });
+      menu.querySelectorAll('[data-ct]').forEach(b => b.addEventListener('click', ev => {
+        ev.stopPropagation(); if (b.disabled) return;
+        const t = b.dataset.ct; if (_tipo[c.id] === t) delete _tipo[c.id]; else _tipo[c.id] = t;
+        guardarLS(KT, _tipo);
+        el.classList.toggle('rda-nc-nochart', tipoDe(c) === 'hide'); pintarGrafico(host, c);
+        menu.querySelectorAll('[data-ct]').forEach(x => { const on = _tipo[c.id] === x.dataset.ct; x.classList.toggle('rda-on', on); x.setAttribute('aria-pressed', on); });
+        menu.classList.remove('rda-open'); btn.setAttribute('aria-expanded', 'false'); btn.focus({ preventScroll: true });
+      }));
+      el.querySelector('[data-exp]').addEventListener('click', ev => { ev.stopPropagation(); cerrarMenus(null); abrirModal(box, ctx, c.id, ev.currentTarget); });
+    });
+    actualizarOcultas(box);
     H.fxBind(box);
     contar(box, box._lista || []);
   }
 
   function montar(host, ctx) {
     if (!ctx || !ctx.emp) return;
+    cerrarModal(false);
     host.innerHTML = '<div data-num></div>';
     pintar(host.querySelector('[data-num]'), ctx);
   }
 
-  window.RadarNumerosUI = { montar, chart, fmt, escala, NSUB, PERS };
+  window.RadarNumerosUI = { montar, chart, fmt, escala, NSUB, PERS, TIPOS };
   if (window.RadarFicha && window.RadarFicha.registrarPanel) window.RadarFicha.registrarPanel('num', montar);
 })();

@@ -1,4 +1,4 @@
-// Radar v3 · V9 · pestaña «Números»: sub-pestañas, periodicidad y tarjetas (radar-numeros-ui.js + radar-a.css), con el Worker mockeado (page.route)
+// Radar v3 · V9 y V10 · pestaña «Números»: sub-pestañas, periodicidad y tarjetas; V10: menú de tipo de gráfica, «Elegir gráficas» y vista ampliada (radar-numeros-ui.js + radar-a.css), con el Worker mockeado (page.route)
 // y los datos INVENTADOS de tests/fixtures/radar-a.js (KAEL, SOLM… ninguna es de la cartera real).
 // Los esperados salen de RadarNumeros (serie / kStats / CATALOGO) en Node con los mismos datos: la pantalla solo dibuja lo que esa API entrega.
 // Todavía no está en index.html/sw.js (lo hace INT-1): se inyecta con addScriptTag/addStyleTag antes de abrir la pestaña Radar.
@@ -335,6 +335,320 @@ test.describe('ficha v3 · Números: sub-pestañas y tarjetas (V9)', () => {
       await ctx.close();
       ({ ctx, m, nm } = await abrirMQ(390, 3400));
       await m.waitForTimeout(3800); await nm.screenshot({ path: path.join(SHOTS, 'v9-mq-390-reposo.png') });
+      await ctx.close();
+    }
+  });
+});
+
+// ═════════ V10 · tipo de gráfica, «Elegir gráficas» y vista ampliada ═════════
+const vis = (n) => n.locator('.rda-nc:not(.rda-nc-off)');
+const menu = (n, id) => card(n, id).locator('.rda-ncm');
+async function abrirMenu(n, id) { await card(n, id).locator('[data-menu]').click(); await expect(menu(n, id)).toBeVisible(); }
+async function elegirTipo(n, id, txt) { await abrirMenu(n, id); await menu(n, id).locator('button', { hasText: txt }).click(); await expect(menu(n, id)).toBeHidden(); }
+// Marca los nodos de las tarjetas: si después de una acción siguen marcadas, no se volvió a pintar la grilla (no hay salto ni se reinician las animaciones).
+const marcar = (n) => n.evaluate((el) => el.querySelectorAll('.rda-nc').forEach((c) => { c._marca = 1; }));
+const marcadas = (n) => n.evaluate((el) => [...el.querySelectorAll('.rda-nc')].filter((c) => c._marca).length);
+const pos = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), w: Math.round(r.width) }; });
+const modal = (page) => page.locator('#rda .rda-mdl');
+
+test.describe('ficha v3 · Números: tipo de gráfica, Elegir gráficas y vista ampliada (V10)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  test('menú «···»: Barras, Línea, Área, Apiladas, Composición y Ocultar; Apiladas y Composición apagadas con motivo si hay una sola serie', async ({ cmPage: page }) => {
+    const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await abrirMenu(n, 'ven');
+    const m = menu(n, 'ven');
+    await expect(m.locator('button')).toHaveText([/Barras/, /Línea/, /Área/, /Apiladas/, /Composición/, /Ocultar gráfica/]);
+    await expect(m.locator('button[data-ct="stack"]')).toBeDisabled();
+    await expect(m.locator('button[data-ct="comp"]')).toBeDisabled();
+    await expect(m.locator('button[data-ct="stack"]')).toContainText('Solo con varias series');
+    await expect(m.locator('button[data-ct="comp"]')).toHaveAttribute('title', 'Solo con varias series');
+    // un clic afuera y Esc lo cierran
+    await page.mouse.click(5, 5); await expect(m).toBeHidden();
+    await abrirMenu(n, 'ven'); await page.keyboard.press('Escape'); await expect(m).toBeHidden();
+    await expect(pane(page)).toBeVisible();   // el Esc cerró solo el menú, no la ventana de Cartera
+    // con varias series (ganancia por acción: ajustada y contable) sí se ofrecen
+    await sub(n, 'Resultados').click();
+    expect(serie('KAEL', 'eps', 'q').vals.length).toBe(2);
+    await abrirMenu(n, 'eps');
+    await expect(menu(n, 'eps').locator('button[data-ct="stack"]')).toBeEnabled();
+    await expect(menu(n, 'eps').locator('button[data-ct="comp"]')).toBeEnabled();
+    expect(errores).toEqual([]);
+  });
+
+  test('cada tipo dibuja lo suyo, se recuerda (rda-num-tipo) y elegirlo otra vez vuelve al de siempre; la grilla no se repinta', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await marcar(n);
+    const total = await n.locator('.rda-nc').count();
+    const sv = serie('KAEL', 'ven', 'q'), validos = sv.vals[0].filter((v) => v !== null).length, c = card(n, 'ven');
+    await expect(c.locator('svg rect.rda-nb')).toHaveCount(validos);
+    await elegirTipo(n, 'ven', 'Línea');
+    await expect(c.locator('.rda-nch')).toHaveAttribute('data-tipo', 'line');
+    await expect(c.locator('svg path.rda-draw')).toHaveCount(1); await expect(c.locator('svg rect.rda-nb')).toHaveCount(0);
+    await expect(c.locator('svg circle')).toHaveCount(validos);
+    await elegirTipo(n, 'ven', 'Área');
+    await expect(c.locator('.rda-nch')).toHaveAttribute('data-tipo', 'area');
+    await expect(c.locator('svg path.rda-area')).toHaveCount(1); await expect(c.locator('svg path.rda-draw')).toHaveCount(1);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rda-num-tipo')))).toEqual({ ven: 'area' });
+    // un porcentaje que va en línea pasa a barras
+    await elegirTipo(n, 'mb', 'Barras');
+    await expect(card(n, 'mb').locator('svg rect.rda-nb')).toHaveCount(serie('KAEL', 'mb', 'q').vals[0].filter((v) => v !== null).length);
+    // apiladas y composición (dos series)
+    await sub(n, 'Resultados').click();
+    const se = serie('KAEL', 'eps', 'q'), ce = card(n, 'eps');
+    await elegirTipo(n, 'eps', 'Apiladas');
+    await expect(ce.locator('svg rect.rda-nb')).toHaveCount(se.vals.flat().filter((v) => v !== null && v > 0).length);
+    await elegirTipo(n, 'eps', 'Composición');
+    await expect(ce.locator('svg path.rda-cp')).toHaveCount(2);
+    await expect(ce.locator('svg')).toContainText(se.labs[se.labs.length - 1]);
+    // elegir otra vez el mismo tipo → el de siempre (líneas para dos series)
+    await elegirTipo(n, 'eps', 'Composición');
+    await expect(ce.locator('.rda-nch')).toHaveAttribute('data-tipo', 'line');
+    await expect(ce.locator('svg path.rda-draw')).toHaveCount(2);
+    // el tipo elegido se conserva al cambiar de sub-pestaña y volver
+    await sub(n, 'Lo esencial').click();
+    await expect(card(n, 'ven').locator('.rda-nch')).toHaveAttribute('data-tipo', 'area');
+    expect(await n.locator('.rda-nc').count()).toBeGreaterThan(0); expect(total).toBeGreaterThan(0);
+  });
+
+  test('Ocultar gráfica: la tarjeta queda con su número y su frase, vuelve con el menú, y nada se repinta ni se corre de columna', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    const antes = await Promise.all(['ven', 'crec', 'mb', 'mop'].map((id) => pos(card(n, id))));
+    await marcar(n);
+    const total = await n.locator('.rda-nc').count();
+    await elegirTipo(n, 'crec', 'Ocultar gráfica');
+    await expect(card(n, 'crec').locator('.rda-nch')).toBeHidden();
+    await expect(card(n, 'crec').locator('.rda-nc-v')).toBeVisible();
+    await expect(card(n, 'crec').locator('.rda-nc-f')).toBeVisible();
+    expect(await marcadas(n)).toBe(total);
+    const despues = await Promise.all(['ven', 'crec', 'mb', 'mop'].map((id) => pos(card(n, id))));
+    expect(despues).toEqual(antes);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rda-num-tipo')))).toEqual({ crec: 'hide' });
+    await abrirMenu(n, 'crec');
+    await expect(menu(n, 'crec').locator('button[data-ct="hide"]')).toHaveClass(/rda-on/);
+    await menu(n, 'crec').locator('button[data-ct="hide"]').click();
+    await expect(card(n, 'crec').locator('.rda-nch svg')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('rda-num-tipo'))).toBe('{}');
+  });
+
+  test('«Elegir gráficas»: casillas chicas a la DERECHA, sacan y ponen la tarjeta en su lugar, se recuerdan y no repintan la grilla', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    const ids = idsDe('KAEL', 'ese');
+    await n.locator('[data-pickb]').click();
+    const pick = n.locator('.rda-pick');
+    await expect(pick).toBeVisible();
+    await expect(pick.locator('label')).toHaveText(ids.map((x) => RN.CATALOGO[x].nombre));
+    await expect(pick.locator('input:checked')).toHaveCount(ids.length);
+    // casilla chica y al final de la fila, a la derecha del texto
+    const fila = await pick.locator('label').first().evaluate((l) => { const lr = l.getBoundingClientRect(), ir = l.querySelector('input').getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(l.firstChild); const tr = r.getBoundingClientRect(); return { lr: lr.right, il: ir.left, ir: ir.right, w: ir.width, tr: tr.right }; });
+    expect(fila.w).toBeLessThanOrEqual(18);
+    expect(fila.il).toBeGreaterThan(fila.tr);
+    expect(fila.lr - fila.ir).toBeLessThanOrEqual(12);
+    await marcar(n);
+    const antes = await Promise.all(['ven', 'mop'].map((id) => pos(card(n, id))));
+    await pick.locator('label', { hasText: 'Margen bruto' }).locator('input').uncheck();
+    await expect(card(n, 'mb')).toBeHidden();
+    await expect(vis(n)).toHaveCount(ids.length - 1);
+    await expect(n.locator('[data-offn]')).toHaveText(/1 gráfica oculta/);
+    await expect(pick).toBeVisible();   // el selector sigue abierto: no se repintó la barra
+    expect(await marcadas(n)).toBe(ids.length);
+    expect(await pos(card(n, 'ven'))).toEqual(antes[0]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rda-num-ocultas')))).toEqual({ mb: true });
+    await pick.locator('label', { hasText: 'Margen bruto' }).locator('input').check();
+    await expect(card(n, 'mb')).toBeVisible();
+    await expect(n.locator('[data-offn]')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('rda-num-ocultas'))).toBe('{}');
+    // un clic afuera y Esc lo cierran
+    await page.mouse.click(5, 5); await expect(pick).toBeHidden();
+    await n.locator('[data-pickb]').click(); await expect(pick).toBeVisible(); await page.keyboard.press('Escape'); await expect(pick).toBeHidden();
+  });
+
+  test('lo elegido se recuerda entre visitas: tipo y gráficas ocultas se leen de rda-num-* al abrir el Radar', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.evaluate(() => { localStorage.setItem('rda-num-tipo', JSON.stringify({ ven: 'area', mb: 'hide', eps: 'zzz' })); localStorage.setItem('rda-num-ocultas', JSON.stringify({ mop: true })); });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await expect(card(n, 'ven').locator('svg path.rda-area')).toHaveCount(1);
+    await expect(card(n, 'mb').locator('.rda-nch')).toBeHidden();
+    await expect(card(n, 'mop')).toBeHidden();
+    await n.locator('[data-pickb]').click();
+    await expect(n.locator('.rda-pick label', { hasText: 'Margen operativo' }).locator('input')).not.toBeChecked();
+  });
+
+  test('vista ampliada: «n de N», respeta el tipo elegido, las flechas navegan, Esc cierra y el foco vuelve al botón; salta las gráficas ocultas', async ({ cmPage: page }) => {
+    const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    const ids = idsDe('KAEL', 'ese');
+    await elegirTipo(n, 'ven', 'Línea');
+    await n.locator('[data-pickb]').click();
+    await n.locator('.rda-pick label', { hasText: 'Crecimiento de ingresos a/a' }).locator('input').uncheck();
+    await page.mouse.click(5, 5);
+    const lista = ids.filter((x) => x !== 'crec'), N = lista.length;
+    await card(n, 'ven').locator('[data-exp]').click();
+    const m = modal(page);
+    await expect(m).toBeVisible();
+    await expect(m.locator('[data-mn]')).toHaveText('1 de ' + N);
+    await expect(m.locator('[data-mt]')).toHaveText(RN.CATALOGO.ven.nombre);
+    await expect(m.locator('.rda-mch')).toHaveAttribute('data-tipo', 'line');
+    const sv = serie('KAEL', 'ven', 'q'), k = RN.kStats(sv, RN.CATALOGO);
+    await expect(m.locator('.rda-mch svg path.rda-draw')).toHaveCount(1);
+    await expect(m.locator('.rda-mch svg rect.rda-nb')).toHaveCount(0);
+    await expect(m.locator('.rda-mvn')).toHaveText(miles(k.ult));
+    await expect(m.locator('.rda-wm')).toHaveText('CENTRO DE MANDO · RADAR');
+    await expect(m.getByRole('button', { name: 'Copiar' })).toBeVisible(); await expect(m.getByRole('button', { name: 'Exportar' })).toBeVisible();
+    // gráfico grande: rotula todos los períodos y el tooltip funciona
+    await expect(m.locator('.rda-mch svg')).toHaveAttribute('data-h', '320');
+    const b = await m.locator('.rda-mch svg').boundingBox();
+    await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.5);
+    await expect(m.locator('.rda-mch .rda-tip')).toBeVisible();
+    await page.mouse.move(5, 5);
+    // flechas: el siguiente salta «Crecimiento de ingresos a/a» (oculta)
+    await page.keyboard.press('ArrowRight');
+    await expect(m.locator('[data-mn]')).toHaveText('2 de ' + N);
+    await expect(m.locator('[data-mt]')).toHaveText(RN.CATALOGO[lista[1]].nombre);
+    await expect(m.locator('.rda-mch')).toHaveAttribute('data-tipo', RN.CATALOGO[lista[1]].unidad === '%' ? 'line' : 'bar');
+    await page.keyboard.press('ArrowLeft');
+    await expect(m.locator('[data-mn]')).toHaveText('1 de ' + N);
+    await page.keyboard.press('ArrowLeft');   // da la vuelta
+    await expect(m.locator('[data-mn]')).toHaveText(N + ' de ' + N);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    await expect(m).toHaveCount(0);
+    await expect(card(n, 'ven').locator('[data-exp]')).toBeFocused();
+    // el botón ✕ y un clic afuera también cierran
+    await card(n, 'ven').locator('[data-exp]').click(); await m.locator('[data-mx]').click(); await expect(m).toHaveCount(0);
+    await card(n, 'ven').locator('[data-exp]').click(); await m.click({ position: { x: 4, y: 300 } }); await expect(m).toHaveCount(0);
+    expect(errores).toEqual([]);
+  });
+
+  test('vista ampliada: Composición y Apiladas se respetan con varias series; Copiar y Exportar; la periodicidad se cambia adentro', async ({ cmPage: page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const se = serie('KAEL', 'eps', 'q');
+    await elegirTipo(n, 'eps', 'Composición');
+    await card(n, 'eps').locator('[data-exp]').click();
+    const m = modal(page);
+    await expect(m.locator('.rda-mch')).toHaveAttribute('data-tipo', 'comp');
+    await expect(m.locator('.rda-mch svg path.rda-cp')).toHaveCount(2);
+    await expect(m.locator('.rda-lgd span')).toHaveText(se.names);
+    await m.locator('[data-mx]').click();
+    await elegirTipo(n, 'eps', 'Apiladas');
+    await card(n, 'eps').locator('[data-exp]').click();
+    await expect(m.locator('.rda-mch')).toHaveAttribute('data-tipo', 'stack');
+    await expect(m.locator('.rda-mch svg rect.rda-nb')).toHaveCount(se.vals.flat().filter((v) => v !== null && v > 0).length);
+    // Copiar
+    await m.getByRole('button', { name: 'Copiar' }).click();
+    await expect(page.locator('#rda-toast')).toBeVisible();
+    const txt = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
+    if (txt !== null) { expect(txt.split('\n')[0]).toContain('Período'); expect(txt.split('\n').length).toBe(se.labs.length + 1); expect(txt).toContain(se.labs[0]); }
+    // Exportar
+    const [dl] = await Promise.all([page.waitForEvent('download'), m.getByRole('button', { name: 'Exportar' }).click()]);
+    expect(dl.suggestedFilename()).toBe('eps-KAEL.svg');
+    const svg = fs.readFileSync(await dl.path(), 'utf8');
+    expect(svg).toContain('CENTRO DE MANDO · RADAR'); expect(svg).not.toContain('rda-hit');
+    // periodicidad dentro de la ampliada
+    await m.locator('[data-mper] .rda-ddb').click();
+    await m.locator('[data-mper] .rda-ddm button', { hasText: 'Anual' }).click();
+    const sa = serie('KAEL', 'eps', 'a');
+    await expect(m.locator('.rda-mch')).toHaveAttribute('data-tipo', 'stack');
+    await expect(m.locator('.rda-mch svg')).toHaveAttribute('data-n', String(sa.labs.length));
+    await expect(n.locator('.rda-nbar [data-perdd] .rda-ddb')).toContainText('Anual');
+    await page.keyboard.press('Escape');
+    await expect(m).toHaveCount(0);
+  });
+
+  test('390: el menú, «Elegir gráficas» y la vista ampliada caben en la pantalla', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 1100 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    const c = card(n, 'ven'); await c.scrollIntoViewIfNeeded();
+    await abrirMenu(n, 'ven');
+    const mb = await menu(n, 'ven').boundingBox();
+    expect(mb.x).toBeGreaterThanOrEqual(0); expect(mb.x + mb.width).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await n.locator('[data-pickb]').scrollIntoViewIfNeeded(); await n.locator('[data-pickb]').click();
+    const pb = await n.locator('.rda-pick').boundingBox();
+    expect(pb.x).toBeGreaterThanOrEqual(0); expect(pb.x + pb.width).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await c.locator('[data-exp]').scrollIntoViewIfNeeded(); await c.locator('[data-exp]').click();
+    const m = modal(page);
+    await expect(m).toBeVisible();
+    const ap = await m.locator('.rda-ap').boundingBox();
+    expect(ap.x).toBeGreaterThanOrEqual(0); expect(ap.x + ap.width).toBeLessThanOrEqual(390);
+    expect(await m.locator('.rda-ap').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(m.locator('.rda-mch svg')).toBeVisible();
+    const sb = await m.locator('.rda-mch svg').boundingBox();
+    expect(sb.x + sb.width).toBeLessThanOrEqual(390);
+    for (const b of ['Copiar', 'Exportar']) { const r = await m.getByRole('button', { name: b }).boundingBox(); expect(r.x + r.width).toBeLessThanOrEqual(390); }
+  });
+
+  test('capturas V10 (con RADAR_SHOTS): menú abierto, Elegir gráficas, ampliada a 1280 y a 390 y una a mitad de animación, contra la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await abrir(page);
+    let n = await numeros(page, 'KAEL');
+    await page.waitForTimeout(3500);
+    await sub(n, 'Resultados').click(); await page.waitForTimeout(3000);
+    await abrirMenu(n, 'eps'); await foto(n, 'v10-app-1280-menu', 400);
+    await menu(n, 'eps').locator('button', { hasText: 'Composición' }).click();
+    await page.waitForTimeout(150); await foto(card(n, 'eps'), 'v10-app-1280-media-animacion-tipo', 10);
+    await page.waitForTimeout(1500);
+    await sub(n, 'Lo esencial').click(); await page.waitForTimeout(2500);
+    await n.locator('[data-pickb]').click(); await foto(n, 'v10-app-1280-elegir', 400);
+    await page.mouse.click(5, 5);
+    await elegirTipo(n, 'ven', 'Línea');
+    await card(n, 'ven').locator('[data-exp]').click(); await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(SHOTS, 'v10-app-1280-ampliada-media-animacion.png') });
+    await page.waitForTimeout(3000); await page.screenshot({ path: path.join(SHOTS, 'v10-app-1280-ampliada.png') });
+    const b = await modal(page).locator('.rda-mch svg').boundingBox(); await page.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.5); await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(SHOTS, 'v10-app-1280-ampliada-tooltip.png') });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await card(n, 'ven').locator('[data-exp]').scrollIntoViewIfNeeded(); await card(n, 'ven').locator('[data-exp]').click(); await page.waitForTimeout(3000);
+    await page.screenshot({ path: path.join(SHOTS, 'v10-app-390-ampliada.png') });
+    await page.keyboard.press('Escape');
+    await abrirMenu(n, 'ven'); await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(SHOTS, 'v10-app-390-menu.png') });
+    if (MQ) {
+      const abrirMQ = async (w, h) => {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h } }), m = await ctx.newPage();
+        await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+        await m.waitForSelector('#A .fh');
+        await m.locator('#A .it .sw button[data-k="num"]').click();
+        await m.locator('#A [data-num]').waitFor(); await m.waitForTimeout(3500);
+        return { ctx, m, nm: m.locator('#A [data-num]') };
+      };
+      let { ctx, m, nm } = await abrirMQ(1280, 1400);
+      await m.locator('#A [data-num] .nbar .sw button[data-k="res"]').click(); await m.waitForTimeout(3000);
+      await m.locator('#A [data-num] .nc[data-k="eps"] [data-menu]').click(); await m.waitForTimeout(300);
+      await nm.screenshot({ path: path.join(SHOTS, 'v10-mq-1280-menu.png') });
+      await m.locator('#A [data-num] .nc[data-k="eps"] [data-ct="comp"]').click({ force: true }); await m.waitForTimeout(150);
+      await m.locator('#A [data-num] .nc[data-k="eps"]').screenshot({ path: path.join(SHOTS, 'v10-mq-1280-media-animacion-tipo.png') });
+      await m.locator('#A [data-num] .nbar .sw button[data-k="ese"]').click(); await m.waitForTimeout(2500);
+      await m.locator('#A [data-num] [data-pickb]').click(); await m.waitForTimeout(300);
+      await nm.screenshot({ path: path.join(SHOTS, 'v10-mq-1280-elegir.png') });
+      await m.mouse.click(5, 5);
+      await m.locator('#A [data-num] .nc').first().locator('[data-exp]').click({ force: true }); await m.waitForTimeout(150);
+      await m.screenshot({ path: path.join(SHOTS, 'v10-mq-1280-ampliada-media-animacion.png') });
+      await m.waitForTimeout(3000); await m.screenshot({ path: path.join(SHOTS, 'v10-mq-1280-ampliada.png') });
+      await ctx.close();
+      ({ ctx, m, nm } = await abrirMQ(390, 900));
+      await m.locator('#A [data-num] .nc').first().locator('[data-exp]').scrollIntoViewIfNeeded(); await m.locator('#A [data-num] .nc').first().locator('[data-exp]').click(); await m.waitForTimeout(3000);
+      await m.screenshot({ path: path.join(SHOTS, 'v10-mq-390-ampliada.png') });
       await ctx.close();
     }
   });
