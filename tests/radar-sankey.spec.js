@@ -296,3 +296,264 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
     }
   });
 });
+
+// ═════════ V8 · versión vertical (celular), panel «n de N», la cuenta, «Ver en tabla» y «Cómo leer» ═════════
+const rotulos = (page) => page.evaluate(() => [...document.querySelectorAll('#cov-pane-radar [data-sk] svg text.rda-skt')].map((t) => { const b = t.getBoundingClientRect(); return { n: t.dataset.n, l: b.left, r: b.right, t: b.top, b: b.bottom }; }));
+const solapan = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 2 && b.t < a.b - 2;   // 2 px de aire vertical: la caja de un texto incluye su interlínea
+const hOtros = () => { const h = JSON.parse(JSON.stringify(D.historia('KAEL'))); for (const q of h.trimestres) if (q.fin.startsWith('2025')) q.utilidad_antes_impuestos = Math.round(q.utilidad_operativa * 1.04); return h; };
+const cuentaDe = (r) => {
+  const ap = r.flujos.filter((f) => f.k === 'ot' || f.k === 'taxf').reduce((a, f) => a + f.v, 0), net = netDe(r);
+  return `La cuenta de 2025: 100,0% ingresos${ap > 0.05 ? ` + ${nf(ap)}% otros aportes` : ''} − ${nf(100 + ap - net)}% gastos e impuestos = ${nf(net)}% ganancia final.`;
+};
+const ancho = (page) => page.evaluate(() => { const h = document.querySelector('#cov-pane-radar [data-sk] .rda-sk-sc'), sv = h.querySelector('svg'); return { scroll: h.scrollWidth - h.clientWidth, svg: sv.getBoundingClientRect().width, host: h.clientWidth, doc: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
+
+test.describe('ficha v3 · Sankey vertical y panel de detalle (V8)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  for (const [T, titulo, over] of [['KAEL', 'KAEL', null], ['SOLM', 'banco (SOLM)', null], ['KAEL', 'otros resultados a favor', 'otros']]) {
+    test(`390: ${titulo} va en vertical, sin scroll horizontal, con cada rótulo bajo su barra y nada pisado`, async ({ cmPage: page }) => {
+      await page.setViewportSize({ width: 390, height: 1700 });
+      const h = over === 'otros' ? hOtros() : null;
+      await abrir(page, h ? { archivos: { 'historia-KAEL.json': h } } : {});
+      const s = await sankey(page, T);
+      const r = flujo(T, 2025, h || undefined);
+      await expect(s.locator('svg.rda-sk')).toHaveClass(/rda-sk-v/);
+      await expect(s.locator('svg .rda-skl[data-i]')).toHaveCount(r.flujos.length);
+      await expect(s.locator('svg text.rda-skh2')).toHaveCount(r.banco ? 4 : 5);
+      const a = await ancho(page);
+      expect(a.scroll).toBeLessThanOrEqual(1); expect(a.doc).toBeLessThanOrEqual(1); expect(a.svg).toBeLessThanOrEqual(a.host + 1);
+      // mismo aire a los dos lados: ninguna barra llega a menos de 12 px del borde del contenedor
+      // (las barras entran con una animación: se mide cuando se asentaron)
+      await expect.poll(async () => {
+        const c = await s.locator('[data-skb]').evaluate((e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right }; });
+        return s.locator('svg rect.rda-skn').evaluateAll((rs, c) => rs.map((e) => { const b = e.getBoundingClientRect(); return { n: e.dataset.n, izq: b.left - c.l, der: c.r - b.right }; }).filter((q) => q.izq < 11.5 || q.der < 11.5).map((q) => `${q.n}: izq ${q.izq.toFixed(1)}, der ${q.der.toFixed(1)}`), c);
+      }, { message: 'ninguna barra a menos de 12 px del borde' }).toEqual([]);
+      // nodos: filas que bajan (una por columna); en una misma fila no se montan
+      const nodos = await s.locator('svg rect.rda-skn').evaluateAll((rs) => rs.map((e) => ({ n: e.dataset.n, x: +e.getAttribute('x'), y: +e.getAttribute('y'), w: +e.getAttribute('width'), h: +e.getAttribute('height') })));
+      expect(nodos.length).toBe(r.nodos.length + 1);
+      for (const n of nodos) { expect(n.h).toBe(10); expect(n.x).toBeGreaterThanOrEqual(0); }
+      for (const x of nodos) for (const y of nodos) if (x.n < y.n && x.y === y.y) expect(x.x + x.w <= y.x + 0.5 || y.x + y.w <= x.x + 0.5, `${x.n} y ${y.n} se montan`).toBe(true);
+      const sv = await s.locator('svg.rda-sk').boundingBox(), ls = await rotulos(page);
+      expect(ls.length).toBeGreaterThanOrEqual(r.nodos.length + 1);
+      for (const l of ls) { expect(l.l).toBeGreaterThanOrEqual(sv.x - 1); expect(l.r).toBeLessThanOrEqual(sv.x + sv.width + 1); }   // ninguno se sale
+      for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) expect(solapan(ls[i], ls[j]), `${ls[i].n} pisa a ${ls[j].n}`).toBe(false);
+      // cada rótulo va bajo su barra (el de la primera fila, sobre ella)
+      // (se mide cuando terminó la entrada: durante la animación las barras todavía se están acomodando)
+      await expect.poll(async () => {
+        const rect = await s.locator('svg rect.rda-skn').evaluateAll((rs) => Object.fromEntries(rs.map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.n, { t: b.top, b: b.bottom }]; })));
+        return (await rotulos(page)).filter((l) => !(l.b <= rect[l.n].t + 1 || l.t >= rect[l.n].b - 3)).map((l) => `${l.n}: rótulo ${l.t.toFixed(1)}-${l.b.toFixed(1)}, barra ${rect[l.n].t.toFixed(1)}-${rect[l.n].b.toFixed(1)}`);
+      }, { message: 'cada rótulo va sobre (primera fila) o bajo su barra' }).toEqual([]);
+      // lo del panel completo también cabe: tabla y cuenta sin desborde
+      await s.locator('[data-tabla] summary').click();
+      const tb = await s.locator('.rda-sktab').evaluate((t) => ({ t: t.scrollWidth, c: t.parentElement.clientWidth }));
+      expect(tb.t).toBeLessThanOrEqual(tb.c + 1);
+      expect((await ancho(page)).doc).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('si la ventana cruza los 640 px el gráfico cambia de forma (escritorio ⇄ vertical)', async ({ cmPage: page }) => {
+    await abrir(page);
+    const s = await sankey(page, 'KAEL');
+    await expect(s.locator('svg.rda-sk')).not.toHaveClass(/rda-sk-v/);
+    await page.setViewportSize({ width: 390, height: 1700 });
+    await expect(s.locator('svg.rda-sk')).toHaveClass(/rda-sk-v/);
+    expect((await ancho(page)).scroll).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(s.locator('svg.rda-sk')).not.toHaveClass(/rda-sk-v/);
+  });
+
+  test('tocar un flujo abre el panel «n de N»; las flechas recorren todos los flujos y cierran en el primero; Volver y Esc lo cierran', async ({ cmPage: page }) => {
+    await abrir(page);
+    const s = await sankey(page, 'KAEL');
+    const r = flujo('KAEL', 2025), N = r.flujos.length, i0 = r.flujos.findIndex((f) => f.k === 'gop'), f0 = r.flujos[i0];
+    await page.waitForTimeout(1300);
+    const pt = await medio(page, i0);
+    await page.mouse.move(pt.x, pt.y);
+    await expect(s.locator('.rda-sktip')).toContainText('Tocá para entenderla');
+    await page.mouse.click(pt.x, pt.y);
+    const pn = s.locator('.rda-skpn');
+    await expect(pn).toBeVisible();
+    await expect(s.locator('.rda-sktip')).toBeHidden();
+    await expect(pn.locator('[data-skn]')).toHaveText(`${i0 + 1} de ${N}`);
+    await expect(pn.locator('h5')).toHaveText(f0.nombre);
+    await expect(pn.locator('.rda-big')).toHaveText(nf(f0.v) + '%');
+    await expect(pn.locator('.rda-hint')).toContainText('de sus ingresos 2025 · ' + dinero(f0.usd));
+    await expect(pn.locator('.rda-hint')).toContainText(P(f0.g) + ' vs 2024');
+    // mini barras de los años disponibles (el último, encendido)
+    await expect(pn.locator('.rda-mb3 > div')).toHaveCount(r.anios.length);
+    await expect(pn.locator('.rda-mb3 small')).toHaveText(r.anios.map(String));
+    await expect(pn.locator('.rda-mb3 b')).toHaveText(f0.hist.map((v) => nf(v) + '%'));
+    await expect(pn.locator('.rda-mb3 > div').last()).toHaveClass(/rda-last/);
+    await expect(pn.locator('h6')).toHaveText(['Qué es', 'Por qué importa']);
+    await expect(pn).toContainText(f0.que);
+    await expect(pn).toContainText(f0.porQue);
+    await expect(pn).toContainText('Fuente: ' + r.fuente.split(' · ')[0]);
+    await expect(s.locator('svg .rda-skl.rda-on')).toHaveAttribute('data-k', 'gop');
+    // mover el mouse a otra cinta no cambia lo resaltado mientras el panel está abierto
+    const otro = await medio(page, 0); await page.mouse.move(otro.x, otro.y); await page.mouse.move(otro.x + 2, otro.y + 1);
+    await expect(s.locator('svg .rda-skl.rda-on')).toHaveAttribute('data-k', 'gop');
+    await expect(s.locator('.rda-sktip')).toBeHidden();   // con el panel abierto no flota el tooltip de otro flujo
+    await page.mouse.move(5, 5);
+    // › recorre todos, en orden, y vuelve al primero
+    const nombres = [];
+    for (let k = 0; k < N; k++) { const i = (i0 + k) % N; await expect(s.locator('.rda-sktip')).toBeHidden(); await expect(pn.locator('h5')).toHaveText(r.flujos[i].nombre); await expect(pn.locator('[data-skn]')).toHaveText(`${i + 1} de ${N}`); await expect(s.locator('svg .rda-skl.rda-on')).toHaveAttribute('data-k', r.flujos[i].k); nombres.push(r.flujos[i].nombre); await pn.locator('[data-sks]').click(); }
+    expect(new Set(nombres).size).toBe(N);
+    await expect(pn.locator('h5')).toHaveText(f0.nombre);
+    await pn.locator('[data-skp]').click();
+    await expect(pn.locator('h5')).toHaveText(r.flujos[(i0 - 1 + N) % N].nombre);
+    // formato: el panel sigue abierto; año: se cierra
+    await s.locator('[data-skc] .rda-sw').nth(1).locator('button', { hasText: 'Montos' }).click();
+    await expect(s.locator('.rda-skpn')).toBeVisible();
+    await s.locator('.rda-skpn [data-skx]').click();
+    await expect(s.locator('.rda-skpn')).toHaveCount(0);
+    await expect(s.locator('svg.rda-sk')).not.toHaveClass(/rda-skhov/);
+    await expect(s.locator('.rda-sktip')).toBeHidden();
+    // ya cerrado, el hover vuelve a funcionar normal
+    await s.locator(`svg .rda-skl[data-i="${i0}"]`).evaluate((e) => e.scrollIntoView({ block: 'center' }));   // la cinta tiene que estar a la vista para pasarle el mouse
+    const p2 = await medio(page, i0); await page.mouse.move(5, 5); await page.mouse.move(p2.x + 3, p2.y); await page.mouse.move(p2.x, p2.y);
+    await expect(s.locator('.rda-sktip')).toBeVisible();
+    await expect(s.locator('svg .rda-skl.rda-on')).toHaveAttribute('data-k', 'gop');
+    await page.mouse.move(5, 5);
+    // teclado: Enter abre, Esc cierra
+    await s.locator('svg .rda-skl[data-k="net"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(s.locator('.rda-skpn h5')).toHaveText(r.flujos.find((f) => f.k === 'net').nombre);
+    await page.keyboard.press('Escape');
+    await expect(s.locator('.rda-skpn')).toHaveCount(0);
+    await s.locator('svg .rda-skl[data-k="net"]').click({ force: true });
+    await expect(s.locator('.rda-skpn')).toBeVisible();
+    await s.locator('[data-skc] .rda-sw').first().locator('button', { hasText: '2024' }).click();
+    await expect(s.locator('.rda-skpn')).toHaveCount(0);
+  });
+
+  test('la cuenta con signos, «Ver en tabla» y «Cómo leer» salen de flujo()', async ({ cmPage: page }) => {
+    await abrir(page);
+    const s = await sankey(page, 'KAEL');
+    const r = flujo('KAEL', 2025);
+    await expect(s.locator('[data-cuenta]')).toHaveText(cuentaDe(r));
+    const t = s.locator('[data-tabla]');
+    await expect(t).not.toHaveAttribute('open', '');
+    await t.locator('summary').click();
+    await expect(t).toHaveAttribute('open', '');
+    await expect(t.locator('thead th')).toHaveText(['Flujo', '% ingresos', 'Monto', 'vs 2024']);
+    await expect(t.locator('tbody tr')).toHaveCount(r.flujos.length);
+    for (const f of r.flujos) {
+      const tr = t.locator(`tbody tr[data-k="${f.k}"]`);
+      await expect(tr.locator('td').nth(0)).toHaveText(f.nombre);
+      await expect(tr.locator('td').nth(1)).toHaveText(nf(f.v) + '%');
+      await expect(tr.locator('td').nth(2)).toHaveText(dinero(f.usd));
+      await expect(tr.locator('td').nth(3)).toHaveText(f.g == null ? '—' : P(f.g));
+    }
+    await expect(s.locator('[data-leer] summary')).toHaveText('Cómo leer este gráfico');
+    await s.locator('[data-leer] summary').click();
+    await expect(s.locator('[data-leer]')).toContainText('Se lee de izquierda a derecha');
+    await expect(s.locator('[data-leer]')).toContainText('El servicio');
+  });
+
+  test('la cuenta suma «otros aportes» cuando son a favor y no inventa «El servicio» en un banco', async ({ cmPage: page }) => {
+    const h = hOtros();
+    await abrir(page, { archivos: { 'historia-KAEL.json': h } });
+    let s = await sankey(page, 'KAEL');
+    const r = flujo('KAEL', 2025, h);
+    expect(r.flujos.some((f) => f.k === 'ot')).toBe(true);
+    await expect(s.locator('[data-cuenta]')).toHaveText(cuentaDe(r));
+    await expect(s.locator('[data-cuenta]')).toContainText('otros aportes');
+    s = await sankey(page, 'SOLM');
+    const rb = flujo('SOLM', 2025);
+    await expect(s.locator('[data-cuenta]')).toHaveText(cuentaDe(rb));
+    await s.locator('[data-leer] summary').click();
+    await expect(s.locator('[data-leer]')).not.toContainText('El servicio');
+  });
+
+  test('390: tocar un flujo abre el panel debajo del gráfico, sin desborde, y las flechas funcionan', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 1700 });
+    await abrir(page);
+    const s = await sankey(page, 'KAEL');
+    const r = flujo('KAEL', 2025), i = r.flujos.findIndex((f) => f.k === 'mb');
+    await page.waitForTimeout(1500);
+    const pt = await medio(page, i);
+    await page.mouse.move(pt.x, pt.y);
+    await expect(s.locator('.rda-sktip')).toBeVisible();
+    const tp = await s.locator('.rda-sktip').boundingBox(), w = await s.locator('.rda-skw').boundingBox();
+    expect(tp.x).toBeGreaterThanOrEqual(w.x - 1); expect(tp.x + tp.width).toBeLessThanOrEqual(w.x + w.width + 1);   // el tooltip entra en el ancho
+    await page.mouse.click(pt.x, pt.y);
+    const pn = s.locator('.rda-skpn');
+    await expect(pn).toBeVisible();
+    const pb = await pn.boundingBox(), sc = await s.locator('.rda-sk-sc').boundingBox();
+    expect(pb.y).toBeGreaterThanOrEqual(sc.y + sc.height - 1);                      // debajo del gráfico, no encima
+    expect(pb.x).toBeGreaterThanOrEqual(0); expect(pb.x + pb.width).toBeLessThanOrEqual(390.5);
+    expect((await ancho(page)).doc).toBeLessThanOrEqual(1);
+    await expect(pn.locator('h5')).toHaveText(r.flujos[i].nombre);
+    await pn.locator('[data-sks]').click();
+    await expect(pn.locator('h5')).toHaveText(r.flujos[i + 1].nombre);
+    expect((await ancho(page)).doc).toBeLessThanOrEqual(1);
+  });
+
+  test('movimiento reducido en vertical: sin partículas, sin entrada animada, sin recorrido punteado', async ({ cmPage: page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 1700 });
+    await abrir(page);
+    const s = await sankey(page, 'KAEL');
+    await expect(s.locator('svg.rda-sk-v')).toBeVisible();
+    await expect(s.locator('svg circle.rda-skp')).toHaveCount(0);
+    await expect(s.locator('svg .rda-skin-v').first()).toHaveCSS('animation-name', 'none');
+    await s.locator('svg .rda-skl[data-k="net"]').click({ force: true });
+    await expect(s.locator('.rda-skpn')).toBeVisible();
+    await expect(s.locator('.rda-skpn')).toHaveCSS('animation-name', 'none');
+  });
+
+  test('capturas V8 (con RADAR_SHOTS): 390 en reposo, con toque y con panel; 1280 con panel y con la tabla abierta; contra la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    const r = flujo('KAEL', 2025), iGop = r.flujos.findIndex((f) => f.k === 'gop'), iMb = r.flujos.findIndex((f) => f.k === 'mb');
+    await page.setViewportSize({ width: 390, height: 1900 });
+    await abrir(page);
+    let s = await sankey(page, 'KAEL');
+    await foto(s, 'v8-app-390-reposo', 3800);
+    let pt = await medio(page, iMb);
+    await page.mouse.move(pt.x, pt.y);
+    await foto(s, 'v8-app-390-toque', 600);
+    await page.mouse.click(pt.x, pt.y);
+    await foto(s, 'v8-app-390-panel', 700);
+    await page.mouse.move(5, 5);
+    await s.locator('.rda-skpn [data-skx]').click();
+    await s.locator('[data-tabla] summary').click();
+    await foto(s, 'v8-app-390-tabla', 400);
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await expect(s.locator('svg.rda-sk')).not.toHaveClass(/rda-sk-v/);
+    await s.scrollIntoViewIfNeeded(); await page.waitForTimeout(2800);
+    pt = await medio(page, iGop);
+    await page.mouse.move(pt.x, pt.y); await page.mouse.click(pt.x, pt.y);
+    await page.mouse.move(5, 5);
+    await foto(s, 'v8-app-1280-panel', 700);
+    await s.locator('.rda-skpn [data-skx]').click();
+    await s.locator('[data-tabla] summary').click();
+    await s.locator('[data-tabla]').scrollIntoViewIfNeeded();
+    await foto(s, 'v8-app-1280-tabla', 400);
+    if (MQ) {
+      const abrirMQ = async (w, h) => {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h } }), m = await ctx.newPage();
+        await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+        await m.waitForSelector('#A .fh');
+        const sk = m.locator('#A [data-sk]'); await sk.waitFor(); await sk.scrollIntoViewIfNeeded();
+        return { ctx, m, sk };
+      };
+      const punto = (m, nombre) => m.evaluate((nom) => { const p = [...document.querySelectorAll('#A [data-sk] .skl')].find((x) => x.getAttribute('aria-label').startsWith(nom)), c = p.nextElementSibling, q = c.getPointAtLength(c.getTotalLength() / 2), mm = c.getScreenCTM(); return { x: mm.a * q.x + mm.e, y: mm.d * q.y + mm.f }; }, nombre);
+      let { ctx, m, sk } = await abrirMQ(390, 1900);
+      await m.waitForTimeout(3800); await sk.screenshot({ path: path.join(SHOTS, 'v8-mq-390-reposo.png') });
+      let q = await punto(m, 'Ingresos → Beneficio bruto');
+      await m.mouse.move(q.x, q.y); await m.waitForTimeout(600); await sk.screenshot({ path: path.join(SHOTS, 'v8-mq-390-toque.png') });
+      await m.mouse.click(q.x, q.y); await m.waitForTimeout(700); await sk.screenshot({ path: path.join(SHOTS, 'v8-mq-390-panel.png') });
+      await ctx.close();
+      ({ ctx, m, sk } = await abrirMQ(1280, 1000));
+      await m.waitForTimeout(3000);
+      q = await punto(m, 'Beneficio bruto → Gastos de operación');
+      await m.mouse.move(q.x, q.y); await m.mouse.click(q.x, q.y); await m.mouse.move(5, 5); await m.waitForTimeout(700);
+      await sk.screenshot({ path: path.join(SHOTS, 'v8-mq-1280-panel.png') });
+      await m.locator('#A [data-sk] [data-skx]').click();
+      await m.locator('#A [data-sk] details.ac summary').first().click(); await m.waitForTimeout(400);
+      await m.locator('#A [data-sk] details.ac').first().scrollIntoViewIfNeeded();
+      await sk.screenshot({ path: path.join(SHOTS, 'v8-mq-1280-tabla.png') });
+      await ctx.close();
+    }
+  });
+});
