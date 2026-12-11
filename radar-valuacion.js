@@ -158,7 +158,88 @@
     return ordenado;
   }
 
-  const API = { ttmVigente, seriesMultiplos, BASE, ORDEN, APAGADOS_BANCO, PE_MAX };
+  // ── C2 · estadística de la serie, zona, precio implícito y valor justo ──
+  // Nombres de pantalla (MQ `MXD`, línea 1263) y ventanas (MQ `RGL`, línea 1265).
+  const NOMBRE = {
+    pe: 'P/E', pef: 'P/E adelantado', peg: 'PEG', ps: 'P/S', pebit: 'P/EBIT', pocf: 'P/OCF', pf: 'P/FCF', ev: 'EV/EBITDA', evs: 'EV/Ventas',
+    ey: 'Rendimiento de las ganancias', fy: 'Rendimiento de la caja libre',
+  };
+  const VENTANA_ROTULO = { '1A': '1 año', '3A': '3 años', '5A': '5 años', '10A': '10 años', max: 'todo el historial' };
+  const ANIOS = { '1A': 1, '3A': 3, '5A': 5, '10A': 10, max: Infinity };
+  const MIN_DIARIO = 60, MIN_TRIMESTRAL = 8;   // menos que esto no alcanza para una banda habitual
+  const ESCENARIO = { bajo: 'Pesimista', prom: 'Base', alto: 'Optimista' };
+
+  // hoy − N años como fecha ISO (29-feb → 28-feb: solo se usa para comparar fechas como texto).
+  const restarAnios = (f, n) => (Number(f.slice(0, 4)) - n) + (f.slice(4) === '-02-29' ? '-02-28' : f.slice(4));
+  const esFecha = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f);
+
+  /**
+   * Banda habitual de una serie sobre el LOGARITMO (simétrica en proporción): media geométrica ± 1 desvío de ln(múltiplo). Misma fórmula que MQ `st3` (1290).
+   * Ventana POR FECHA (§3.3): los puntos con fecha > hoy − N años (diaria y trimestral por igual); `max` = todos. Las series tienen huecos (días n/s, sin TTM),
+   * así que contar puntos haría que «1 año» cubra más de un año. `hoy` por defecto = fecha del último punto de la serie.
+   * `short` = true si el primer punto de la serie es posterior a hoy − N años + 30 días (el asterisco «cotiza desde…»); `desde` = primera fecha de la serie.
+   * `below` = % de puntos de la ventana con valor MAYOR que `serie.now` (null si `now` es null: no se compara contra nada).
+   */
+  function stats(serie, ventana, hoy) {
+    if (!serie) return { vacio: true, motivo: 'sin serie' };
+    if (serie.na || serie.pend) return { vacio: true, motivo: serie.na || serie.pend };
+    const anios = ANIOS[ventana];
+    if (anios == null) return { vacio: true, motivo: 'ventana inválida' };
+    const trim = serie.frecuencia === 'trimestral', unidad = trim ? 'trimestres' : 'días';
+    const todo = (Array.isArray(serie.s) ? serie.s : []).filter(p => Array.isArray(p) && esNum(p[1]) && p[1] > 0);
+    const L = todo.length;
+    if (L < (trim ? MIN_TRIMESTRAL : MIN_DIARIO)) return { vacio: true, motivo: 'Hay ' + L + ' ' + unidad + ' de datos' };
+    const fin = esFecha(hoy) ? hoy : todo[L - 1][0];
+    const corte = anios === Infinity ? null : restarAnios(fin, anios);
+    const q = corte == null ? todo : todo.filter(p => p[0] > corte), n = q.length;
+    if (!n) return { vacio: true, motivo: 'Sin datos en la ventana de ' + VENTANA_ROTULO[ventana] };
+    const ln = q.map(p => Math.log(p[1])), mu = ln.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(ln.reduce((a, b) => a + (b - mu) ** 2, 0) / n);
+    let imin = 0, imax = 0; q.forEach((p, i) => { if (p[1] < q[imin][1]) imin = i; if (p[1] > q[imax][1]) imax = i; });
+    return {
+      mean: Math.exp(mu), sd, lo: Math.exp(mu - sd), hi: Math.exp(mu + sd),
+      min: q[imin][1], max: q[imax][1], fmin: q[imin][0], fmax: q[imax][0],
+      n, below: esNum(serie.now) ? q.filter(p => p[1] > serie.now).length / n * 100 : null,
+      short: corte != null && todo[0][0] > iso(ms(corte) + 30 * MS_DIA), desde: todo[0][0], unidad, ventana, hay: 'Hay ' + L + ' ' + unidad + ' de datos', puntos: q,
+    };
+  }
+
+  /** Dónde está `v` frente a la banda (MQ `zoneOf`, 1841): en rendimientos se invierte (más alto = más barato). Sin `v` → todo null + `motivo`. */
+  function zona(serie, S, v) {
+    const sin = motivo => ({ texto: null, color: null, clave: null, motivo });
+    if (!esNum(v)) return sin((serie && serie.nowMotivo) || 'sin dato');
+    if (!S || S.vacio || !esNum(S.lo) || !esNum(S.hi)) return sin((S && S.motivo) || 'sin estadística');
+    const bajo = v < S.lo, alto = v > S.hi;
+    if (serie && serie.inv) return bajo ? { texto: 'Caro frente a lo habitual', color: 'danger', clave: 'r' } : alto ? { texto: 'Barato frente a lo habitual', color: 'ok', clave: 'g' } : { texto: 'Dentro de su rango habitual', color: 'warn', clave: 'w' };
+    return bajo ? { texto: 'Bajo lo habitual', color: 'ok', clave: 'g' } : alto ? { texto: 'Sobre lo habitual', color: 'danger', clave: 'r' } : { texto: 'Dentro de su rango habitual', color: 'warn', clave: 'w' };
+  }
+
+  /**
+   * Precio al que la acción valdría si el múltiplo estuviera en `nivel` (MQ `implied`, 1840). Rendimientos: precio × now ÷ nivel.
+   * ev/evs: se pasa por el valor de empresa con la deuda neta: ((precio × acc + deudaNeta) × nivel ÷ now − deudaNeta) ÷ acc. Banco / sin `now` / resultado ≤ 0 → null.
+   */
+  function precioImplicito(serie, nivel, { precio, acc, deudaNeta } = {}) {
+    if (!serie || serie.na || serie.pend || !esNum(serie.now) || serie.now <= 0 || !esNum(nivel) || nivel <= 0 || !esNum(precio) || precio <= 0) return null;
+    let r;
+    if (serie.k === 'ev' || serie.k === 'evs') {
+      if (!esNum(acc) || acc <= 0 || !esNum(deudaNeta)) return null;
+      r = ((precio * acc + deudaNeta) * nivel / serie.now - deudaNeta) / acc;
+    } else r = serie.inv ? precio * serie.now / nivel : precio * nivel / serie.now;
+    return esNum(r) && r > 0 ? r : null;
+  }
+
+  /** Valor justo de la regla del usuario (`S.radar.reglas[T]`): el nivel de la banda del múltiplo elegido, llevado a precio. Se recalcula siempre. `ctx.hoy` = último cierre del precio (ancla de la ventana por fecha). */
+  function valorJusto(regla, series, ctx) {
+    if (!regla || !series) return null;
+    const serie = series[regla.mult], S = stats(serie, regla.ventana, ctx && ctx.hoy);
+    if (S.vacio) return null;
+    const nivel = { bajo: S.lo, prom: S.mean, alto: S.hi }[regla.tramo];
+    const valor = precioImplicito(serie, nivel, ctx || {});
+    if (valor == null) return null;
+    return { valor, distancia: ctx.precio / valor - 1, rotulo: NOMBRE[regla.mult] + ' · promedio ' + VENTANA_ROTULO[regla.ventana], escenario: ESCENARIO[regla.tramo] };
+  }
+
+  const API = { ttmVigente, seriesMultiplos, stats, zona, precioImplicito, valorJusto, BASE, ORDEN, APAGADOS_BANCO, PE_MAX, NOMBRE, VENTANA_ROTULO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RadarValuacion = API;
 })(typeof window !== 'undefined' ? window : globalThis);
