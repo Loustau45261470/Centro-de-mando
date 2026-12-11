@@ -359,3 +359,23 @@
 #rda .rda-aviso p{margin:0}
 #rda .rda-estado{margin:8px 2px 0;font:500 10.5px var(--mono);letter-spacing:.02em;color:var(--tt);display:flex;flex-wrap:wrap;gap:4px 16px}
 #rda .rda-estado b{color:var(--ts);font-weight:600}
+
+/* ═════ V2 · Datos clave: lo propio de cada instrumento (los marcos .rda-kx* vienen de V0) ═════ */
+/* aguja del medidor del BPA esperado: barre desde el extremo izquierdo hasta su valor (sin movimiento, queda en su valor) */
+#rda .rda-ndl{transform:rotate(var(--r,0deg));animation:rda-needle 1.5s cubic-bezier(.2,1.25,.35,1) .35s both}
+@keyframes rda-needle{from{transform:rotate(-90deg)}}
+/* bloques LED del BPA estimado: el contorno de trazos late despacio, como un pronóstico que todavía no cerró */
+#rda .rda-led.rda-ex{animation:rda-ledIn .5s cubic-bezier(.2,.9,.3,1) both,rda-ledPulse 2.4s ease-in-out infinite;animation-delay:calc(var(--d0,0ms) + var(--i)*var(--di,14ms)),2s}
+#rda .rda-led.rda-ex.rda-off{animation:rda-ledIn .5s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(var(--d0,0ms) + var(--i)*var(--di,14ms))}
+/* rótulo «aproximado» del BPA (ganancia ÷ acciones) y fecha estimada */
+#rda .rda-kx-t .rda-aprox{color:var(--warn-in);text-shadow:0 0 8px color-mix(in srgb,var(--warn) 60%,transparent);letter-spacing:.1em}
+#rda .rda-kx-s .rda-est{color:var(--warn-in)}
+#rda .rda-kx-s .rda-late{color:var(--warn-in);text-shadow:0 0 8px color-mix(in srgb,var(--warn) 55%,transparent)}
+#rda .rda-kx-s .rda-tag{margin-right:4px}
+/* «+ Agendar» / «✓ Agendado» / «la fecha cambió · reagendar» */
+#rda .rda-kx .rda-bell{transition:background .2s,box-shadow .2s}
+#rda .rda-kx .rda-bell:not(.rda-on):hover{background:rgba(29,185,84,.2);box-shadow:0 0 14px -4px var(--vj)}
+#rda .rda-kx .rda-bell.rda-chg{border-color:rgba(245,166,35,.6);background:rgba(245,166,35,.12);color:var(--warn-in);box-shadow:0 0 14px -6px var(--warn);animation:rda-ledPulse 2.2s ease-in-out infinite}
+#rda .rda-kx .rda-bell:focus-visible{outline:2px solid var(--cy-in);outline-offset:2px}
+#rda .rda-kxg .rda-kx-vis{max-width:100%}
+@media(max-width:560px){#rda .rda-kx{min-height:112px}}

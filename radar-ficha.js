@@ -6,6 +6,7 @@
 // index-a-v3.html (renderA 2017-2031, vjHTML/headHTML 1460-1478, CSS 105-153). Con prefers-reduced-motion nada se mueve (lo apaga radar-a.css).
 // Los paneles de cada pestaña los registran los tickets siguientes con registrarPanel(); mientras no haya uno, «Resumen» muestra los indicadores
 // de siempre (con su fuente y su «reportar») que le pasa radar.js en ctx.legacy y las otras dos muestran un aviso.
+// V2: Datos clave (4 instrumentos) en el hueco .rda-kxw[data-dx] de la cabecera; «+ Agendar» → RadarEstado.agendar.
 // Estado del usuario: «Siguiendo» → RadarEstado.toggleSiguiendo (S.radar.siguiendo). Datos: RadarValuacion (valorJusto, datosClave).
 // Si falta RadarHUD, RadarValuacion o RadarEstado este archivo no define nada y radar.js sigue con la ficha anterior.
 (function () {
@@ -23,7 +24,10 @@
   const mono = t => String(t || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
   const norm = t => (window.RadarCalc && window.RadarCalc.normalizarTicker ? window.RadarCalc.normalizarTicker(t) : String(t || '').toUpperCase().replace(/\./g, '-'));
 
-  let _tab = 'res';              // pestaña elegida: se conserva al cambiar de empresa y al volver a pintar
+  const TAB_KEY = 'rda-tab';     // la pestaña elegida se guarda en localStorage (NO en S: es una preferencia de este dispositivo)
+  const leerTab = () => { try { const t = localStorage.getItem(TAB_KEY); return TABS.some(x => x[0] === t) ? t : 'res'; } catch (_) { return 'res'; } };
+  const guardarTab = t => { try { localStorage.setItem(TAB_KEY, t); } catch (_) { /* sin almacenamiento: queda solo en memoria */ } };
+  let _tab = leerTab();          // pestaña elegida: se conserva al cambiar de empresa, al volver a pintar y al recargar
   let _io = null;                // observador de la barra fija
   const _paneles = {};           // tab → fn(host, ctx)
   let _cs = null;                // caché de las series de múltiplos (son miles de puntos: no se recalculan en cada pintada)
@@ -125,6 +129,114 @@
     return `<div class="rda-fr" role="toolbar" aria-label="Empresas para explorar">${(empresas || []).map(e => `<button type="button" data-t="${H.esc(e.ticker)}" class="${e.ticker === sel ? 'rda-on' : ''}" aria-pressed="${e.ticker === sel}" title="${H.esc(e.nombre)}"><span class="rda-lm">${H.esc(mono(e.ticker))}</span><span><b>${H.esc(e.ticker)}</b><small>${H.esc(e.nombre)}</small></span>${p[e.ticker] != null ? '<span class="rda-dot" title="En tu cartera"></span>' : ''}</button>`).join('')}</div>`;
   }
 
+  // ── Datos clave · panel de instrumentos (V2) ──
+  // Cuatro instrumentos con la luz y el movimiento de la dona de Cartera (holo-anillos.js): línea de capitalización que se dibuja,
+  // bloques LED del BPA que se encienden en secuencia, aguja que barre el medidor del BPA esperado y dial que cuenta los días.
+  // Los números salen de RadarValuacion.datosClave (no se calcula nada acá); maqueta: index-a-v3.html datosV1 1201-1235, datosRender 1479-1484.
+  const usd = v => (v < 0 ? '−' : '') + H.U(Math.abs(v));
+  const mesAnio = iso => { const m = /^(\d{4})-(\d{2})/.exec(iso || ''); return m ? H.MES[+m[2] - 1] + ' ' + m[1].slice(2) : ''; };
+  const dif = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5);
+  const capTxt = v => (v >= 1e9 ? [H.U(v / 1e9, v / 1e9 >= 100 ? 0 : 1), 'mil M'] : v >= 1e6 ? [H.U(v / 1e6, 0), 'M'] : [H.U(v, 0), '']);
+  const W = 132, HH = 84;
+  const card = (k, t, v, sub, vis, id, extra) => `<div class="rda-kx" data-kx="${id}" role="group" aria-label="${H.esc(t.replace(/<[^>]*>/g, ''))}" style="--k:${k}"><div class="rda-kx-txt"><span class="rda-kx-t">${t}</span><span class="rda-kx-v">${v}</span>${extra || ''}<span class="rda-kx-s">${sub}</span></div><div class="rda-kx-vis"${id === 'res' ? ' style="width:92px;height:92px"' : ''}>${vis}</div><span class="rda-ec"></span></div>`;
+
+  // 1 · capitalización: línea de luz del último año
+  function instCap(dc) {
+    const c = dc.cap, k = '#22D3EE';
+    if (c.hoy == null) return card(k, 'Capitalización', 'Sin dato', H.esc(c.motivo || 'sin dato'), '', 'cap');
+    const st = Math.ceil(c.serie.length / 60), cs = c.serie.filter((_, i) => i % st === 0 || i === c.serie.length - 1).map(p => p[1]), n = cs.length;
+    const mn = Math.min(...cs), mx = Math.max(...cs), X_ = i => 4 + (W - 12) * i / ((n - 1) || 1), Y = v => 8 + (HH - 20) * (1 - (v - mn) / ((mx - mn) || 1));
+    let dp = ''; cs.forEach((v, i) => { dp += (i ? 'L' : 'M') + H.f2(X_(i)) + ' ' + H.f2(Y(v)); });
+    const id = H.uid(), t = capTxt(c.hoy);
+    const vis = n < 2 ? '' : `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id + 'f', 2.2)}<linearGradient id="${id}a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#22D3EE" stop-opacity=".35"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></linearGradient><linearGradient id="${id}s" x1="0" x2="1"><stop offset="0" stop-color="#2F80ED"/><stop offset="1" stop-color="#7DF3FF"/></linearGradient></defs>` +
+      [0, 1, 2, 3].map(j => `<line x1="0" x2="${W}" y1="${8 + j * (HH - 20) / 3}" y2="${8 + j * (HH - 20) / 3}" stroke="rgba(34,211,238,.09)"/>`).join('') +
+      `<path d="${dp}L${H.f2(X_(n - 1))} ${HH - 12}L${H.f2(X_(0))} ${HH - 12}Z" fill="url(#${id}a)"/><path d="${dp}" fill="none" stroke="url(#${id}s)" stroke-width="2" stroke-linejoin="round" filter="url(#${id}f)" pathLength="1" class="rda-draw"/>` +
+      (H.RM ? '' : `<path d="${dp}" fill="none" stroke="#E6FDFF" stroke-width="2.4" stroke-linecap="round" pathLength="1" class="rda-pulse-run"/>`) +
+      `<text x="0" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">${mesAnio(c.desde || c.serie[0][0])}</text><text x="${W}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">hoy</text></svg>` +
+      `<span class="rda-tipd" style="left:${H.f2(X_(n - 1) / W * 100)}%;top:${H.f2(Y(cs[n - 1]) / HH * 100)}%"></span>`;
+    const ch = c.var1a != null ? c.var1a * 100 : null, largo = c.desde && c.fecha ? dif(c.desde, c.fecha) >= 350 : true;
+    const var1 = ch != null ? ` · <span class="${cls(ch)}">${H.P(ch)} ${largo ? 'en 1 año' : 'desde ' + fechaCorta(c.desde)}</span>` : '';
+    const al = c.atrasado ? `<span class="rda-late">precio atrasado · cierre del ${fecha(c.fecha)}</span>` : 'al ' + fecha(c.fecha);
+    return card(k, 'Capitalización', t[0] + (t[1] ? `<small>${t[1]}</small>` : ''), al + var1, vis, 'cap');
+  }
+
+  // 2 · BPA contable: 8 trimestres en bloques LED + el estimado
+  function instBpa(dc, historia) {
+    const b = dc.bpa, est = dc.bpaEst, k = '#3BA4FF';
+    if (!b.ult || b.ult.v == null) return card(k, 'BPA último', 'Sin dato', H.esc(b.motivo || 'sin trimestres presentados'), '', 'bpa');
+    // trimestres cuyo BPA es aproximado (ganancia ÷ acciones): lo marca el job con eps_aproximado:true cuando la empresa no publica el diluido
+    const aprox = new Set(trimestres(historia).filter(q => q.eps_aproximado === true).map(q => q.fin));
+    const hs = b.hist, hayAprox = hs.some(h => aprox.has(h.fin)), hayEst = esNum(est.v);
+    const emx = Math.max(...hs.map(h => (esNum(h.v) ? Math.abs(h.v) : 0)), hayEst ? Math.abs(est.v) : 0) || 1, bw = 11, gp = 4, NB = 11, id = H.uid();
+    const items = hs.map((h, i) => ({ v: h.v, ex: false, last: i === hs.length - 1, ap: aprox.has(h.fin), t: h.trimestre }));
+    if (hayEst) items.push({ v: est.v, ex: true, last: false, ap: false, t: est.trimestre });
+    let br = '';
+    items.forEach((it, i) => {
+      const x = 2 + i * (bw + gp), kk = esNum(it.v) ? Math.max(1, Math.round(Math.abs(it.v) / emx * NB)) : 0, neg = esNum(it.v) && it.v < 0;
+      const fill = it.ex ? 'none' : it.ap ? '#F5A623' : neg ? '#FF3B30' : it.last ? '#7DF3FF' : '#2F80ED';
+      for (let j = 0; j < NB; j++) {
+        const y = HH - 16 - (j + 1) * 5.6, on = j < kk; if (!on && !it.ex) continue;
+        br += `<rect class="rda-led${on ? '' : ' rda-off'}${it.ex ? ' rda-ex' : ''}" style="--i:${i * 3 + j}" x="${x}" y="${H.f2(y)}" width="${bw}" height="4" rx="1" fill="${fill}"` +
+          (it.ex ? ' stroke="#1DB954" stroke-width="1" stroke-dasharray="2 1.5"' : '') + (on && !it.last && !it.ex ? ` fill-opacity="${H.f2(.45 + .07 * i)}"` : '') + '/>';
+      }
+    });
+    const xf = 2 + (items.length - 1) * (bw + gp) + bw;
+    const vis = `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id, 1.8)}</defs><g filter="url(#${id})">${br}</g><text x="2" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">${H.esc(hs[0].trimestre)}</text><text x="${xf}" y="${HH}" fill="${hayEst ? '#1DB954' : '#6F83A0'}" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">${H.esc(items[items.length - 1].t)}${hayEst ? ' e' : ''}</text></svg>`;
+    const rot = `BPA último · ${H.esc(b.ult.trimestre)}` + (hayAprox ? ' · <span class="rda-aprox">aproximado</span>' : '');
+    const sub = hayAprox ? 'contable · ganancia ÷ acciones' : 'contable · últimos ' + hs.length + ' trimestres';
+    return card(k, rot, usd(b.ult.v), sub, vis, 'bpa');
+  }
+
+  // 3 · BPA estimado: medidor semicircular −30 % … +30 % (la aguja barre hasta su valor)
+  function medidor(vs) {
+    const hay = vs != null, gv = hay ? H.clamp(vs, -30, 30) : 0, N3 = 30, cx = W / 2, cy = HH - 14, R = 58, iv = Math.round((gv + 30) / 60 * N3), id = H.uid(), pos = gv >= 0;
+    const gc = !hay ? '#8BA5C0' : pos ? '#1DB954' : '#FF3B30', deg = H.f2(gv / 30 * 90);
+    return `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id, 2)}<filter id="${id}n" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${HH}"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#${id})">` +
+      H.ledArc(cx, cy, R - 12, R, N3, i => { const on = hay && (pos ? (i >= 15 && i < iv) : (i < 15 && i >= iv)); return [on ? gc : '#8BA5C0', on]; }, { a0: Math.PI, span: Math.PI, gap: .3, ord: i => Math.abs(i - 15) }) + '</g>' +
+      `<g class="rda-ndl" style="--r:${deg}deg;transform-origin:${cx}px ${cy}px" filter="url(#${id}n)"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - (R - 16)}" stroke="#fff" stroke-width="2" stroke-linecap="round"/></g><circle cx="${cx}" cy="${cy}" r="3.5" fill="#fff"/>` +
+      `<text x="${cx - R}" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">−30%</text><text x="${cx + R}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">+30%</text></svg>`;
+  }
+  function instEst(dc) {
+    const e = dc.bpaEst;
+    if (!esNum(e.v)) return card('#8BA5C0', 'BPA estimado', '—', `${H.PEND} <span>${H.esc(e.pend || 'sin estimado')}</span>`, medidor(null), 'est');
+    const vs = esNum(e.vsAnioAnterior) ? e.vsAnioAnterior * 100 : null;
+    const col = vs == null ? '#8BA5C0' : vs >= 0 ? '#1DB954' : '#FF3B30';
+    const base = e.base && e.base.trimestre ? ' vs ' + H.esc(e.base.trimestre) : '';
+    const sub = 'consenso · ' + (vs != null ? `<span class="${cls(vs)}">${H.P(vs)}</span>${base}` : H.esc(e.vsMotivo || 'sin dato comparable')) + (e.analistas ? ` · ${e.analistas} analistas` : '');
+    return card(col, `BPA estimado · ${H.esc(e.trimestre)}`, usd(e.v), sub, medidor(vs), 'est');
+  }
+
+  // 4 · próximos resultados: dial de días + «+ Agendar»
+  const etiquetaAgenda = est => (est === 'chg' ? 'la fecha cambió · reagendar' : est === 'ok' ? '✓ Agendado' : '+ Agendar');
+  const estadoAgenda = (T, fechaIso) => { const a = E.agendado(T, fechaIso); return !a ? 'no' : a.cambio ? 'chg' : 'ok'; };
+  function instRes(dc, emp) {
+    const r = dc.resultados, k = '#00E5A0';
+    if (r.sinFecha) return card(k, 'Próximos resultados', 'Sin fecha', 'sin fecha anunciada', H.holoDial(92, 0, k, '<b>—</b><small>DÍAS</small>', { n: 30 }), 'res');
+    const d = r.dias, est = estadoAgenda(emp.ticker, r.fecha);
+    const falta = d === 0 ? '<span style="color:var(--vj-in)">hoy</span>' : d <= 14 ? '<span style="color:var(--vj-in)">muy pronto</span>' : `faltan ${d} días`;
+    const sub = `${falta} · <span class="${r.estimada ? 'rda-est' : ''}">${r.estimada ? 'fecha estimada' : 'fecha confirmada'}</span>`;
+    const boton = `<div class="rda-cal"><button type="button" class="rda-bell${est === 'ok' ? ' rda-on' : est === 'chg' ? ' rda-chg' : ''}" data-bell="${H.esc(emp.ticker)}" data-f="${r.fecha}" aria-pressed="${est === 'ok'}">${etiquetaAgenda(est)}</button></div>`;
+    return card(k, 'Próximos resultados', H.fds(new Date(+r.fecha.slice(0, 4), +r.fecha.slice(5, 7) - 1, +r.fecha.slice(8, 10))), sub, H.holoDial(92, 1 - d / 90, k, `<b>${d}</b><small>DÍAS</small>`, { n: 30 }), 'res', boton);
+  }
+
+  function pintarDatosClave(dx, emp, datos, hoy) {
+    const d = datos || {};
+    let dc;
+    try { dc = V.datosClave({ precio: d.precio, historia: d.historia, mercado: d.mercado, emp, hoy: hoy || hoyLocal() }); } catch (_) { dc = null; }
+    if (!dc) { dx.innerHTML = '<div class="rda-kxh"><span>Datos clave</span></div><p class="rda-nt">No se pudieron calcular los datos clave de esta empresa.</p>'; return; }
+    dx.innerHTML = '<div class="rda-kxh"><span>Datos clave · <b>panel de instrumentos</b></span><span>BPA = ganancia por acción</span></div>' +
+      `<div class="rda-kxg">${instCap(dc)}${instBpa(dc, d.historia)}${instEst(dc)}${instRes(dc, emp)}</div>`;
+    const b = dx.querySelector('[data-bell]');
+    if (b) b.addEventListener('click', () => {
+      const T = b.dataset.bell, f = b.dataset.f;
+      if (estadoAgenda(T, f) === 'ok') { E.desagendar(T); H.toast('Sacaste los resultados de ' + (emp.nombre || T) + ' de tus recordatorios'); }
+      else { E.agendar(T, f, emp.nombre || T); H.toast('Resultados agendados: ' + fecha(f)); }
+      const nuevo = estadoAgenda(T, f);
+      b.textContent = etiquetaAgenda(nuevo); b.classList.toggle('rda-on', nuevo === 'ok'); b.classList.toggle('rda-chg', nuevo === 'chg'); b.setAttribute('aria-pressed', nuevo === 'ok');
+    });
+    H.fxBind(dx);
+  }
+
   // ── paneles de las pestañas ──
   function panelPorDefecto(tab, host, ctx) {
     if (tab === 'res') { host.innerHTML = ctx.legacy ? ctx.legacy() : ''; return; }
@@ -156,10 +268,12 @@
     const m = modelo({ emp, datos: ctx.datos, hoy: ctx.hoy, pesoCartera: ctx.pesoCartera, siguiendo: E.siguiendo(emp.ticker) });
     host.innerHTML = barraHTML(m) + cabeceraHTML(m) +
       `<div class="rda-it">${H.sw(TABS, _tab)}<span class="rda-src">Cada número con su fuente: tocalo</span></div><div data-pane></div>`;
+    const dx = host.querySelector('[data-dx]');
+    if (dx) pintarDatosClave(dx, emp, ctx.datos, ctx.hoy);
     const live = host.closest('#rda') && host.closest('#rda').querySelector('.rda-hd .rda-live');
     if (live) live.textContent = m.precio ? 'MERCADO ' + fechaCorta(m.precio.fecha).toUpperCase() : 'SIN PRECIO';
     const pctx = Object.assign({ modelo: m, T: emp.ticker }, ctx);
-    H.swInit(host.querySelector('.rda-it .rda-sw'), k => { _tab = k; pintarPanel(host, pctx); });
+    H.swInit(host.querySelector('.rda-it .rda-sw'), k => { _tab = k; guardarTab(k); pintarPanel(host, pctx); });
     pintarPanel(host, pctx);
     H.fxBind(host.querySelector('.rda-fh')); H.fxBind(host.querySelector('.rda-it'));
     host.querySelectorAll('[data-fol]').forEach(b => b.addEventListener('click', () => {
@@ -181,6 +295,6 @@
     render, limpiar, franjaHTML, pesos, modelo, TABS,
     registrarPanel: (tab, fn) => { _paneles[tab] = fn; },
     tab: () => _tab,
-    elegirTab: t => { if (TABS.some(x => x[0] === t)) _tab = t; },
+    elegirTab: t => { if (TABS.some(x => x[0] === t)) { _tab = t; guardarTab(t); } },
   };
 })();

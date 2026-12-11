@@ -5,7 +5,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { test, expect } = require('./support/fixtures');
+const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
 const D = require('./fixtures/radar-a.js');
 const VAL = require('../radar-valuacion.js');
 
@@ -63,6 +63,7 @@ const desborde = (page) => page.evaluate(() => {
   const fuera = [...p.querySelectorAll('#rda *')].filter((e) => {
     if (e.closest('.rda-fr') || e.closest('.rd-tabla-wrap') || e.closest('.rda-sw') || e.closest('.rd-k-f')) return false;   // se desplazan por dentro
     if (e.closest('.rda-fhs') && !e.closest('.rda-fhs.rda-show')) return false;
+    if (e.classList.contains('rda-edge')) return false;                                     // brillo que recorre el borde: lo recorta el overflow:hidden de su tarjeta
     const r = e.getBoundingClientRect();
     return r.width > 0 && (r.right > w + 1 || r.left < -1);
   }).map((e) => (typeof e.className === 'string' && e.className) || e.tagName).slice(0, 6);
@@ -316,6 +317,264 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
       await m.screenshot({ path: path.join(SHOTS, 'v1-mq-390.png') });
       await m.evaluate(() => { document.querySelector('#A .fh').scrollIntoView(); window.scrollBy(0, 400); }); await m.waitForTimeout(700);
       await m.screenshot({ path: path.join(SHOTS, 'v1-mq-390-barra-fija.png') });
+      await ctx.close();
+    }
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// V2 · Datos clave (panel de instrumentos): capitalización, BPA en bloques LED, medidor del BPA esperado y dial de días con «+ Agendar».
+// Los números esperados salen de RadarValuacion.datosClave en Node con los mismos datos inventados (no se recalculan a mano).
+// «Hoy» de la ficha = la fecha local del navegador; por eso las fechas de resultados se arman relativas a hoy (no dependen del calendario).
+// ════════════════════════════════════════════════════════════════════════
+const f2d = (n) => String(n).padStart(2, '0');
+const isoLocal = (d) => d.getFullYear() + '-' + f2d(d.getMonth() + 1) + '-' + f2d(d.getDate());
+const enDias = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoLocal(d); };
+const nf = (v, d) => v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + nf(Math.abs(v), 1) + '%';
+const mercadoCon = (T, fn) => { const m = D.mercado(T); fn(m); return { ['mercado-' + T + '.json']: m }; };
+const resultadosEn = (T, fecha, estimada = true) => mercadoCon(T, (m) => { m.proximos_resultados.valor = { fecha, estimada }; });
+const kx = (page, id) => pane(page).locator(`#rda .rda-kxw .rda-kx[data-kx="${id}"]`);
+const esperadoDC = (T, over = {}) => {
+  const h = over.historia || D.historia(T), m = over.mercado || D.mercado(T), emp = D.config().empresas.find((e) => e.ticker === T);
+  return VAL.datosClave({ precio: over.precio || D.precio(T), historia: h, mercado: m, emp, hoy: isoLocal(new Date()) });
+};
+const bellDe = (page) => kx(page, 'res').locator('button[data-bell]');
+const recordatorios = (page, T) => page.evaluate((t) => (S.reminders.finanzas || []).filter((r) => String(r.id).startsWith('rd-res-' + t + '-')).map((r) => ({ id: r.id, title: r.title, datetime: r.datetime })), T);
+const quieto = (page) => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 20000 });
+async function recargar(page, o) { await quieto(page); await page.reload(); await waitForBoot(page); await completeLoginOverlay(page); return abrir(page, o); }
+
+test.describe('ficha v3 · datos clave (V2)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  test('cuatro instrumentos con los números de datosClave: capitalización, BPA último, BPA estimado y días a resultados', async ({ cmPage: page }) => {
+    const prox = enDias(30);
+    await abrir(page, { archivos: resultadosEn('KAEL', prox) });
+    await elegir(page, 'KAEL');
+    const dc = esperadoDC('KAEL', { mercado: Object.values(resultadosEn('KAEL', prox))[0] });
+    await expect(pane(page).locator('#rda .rda-kxw .rda-kx')).toHaveCount(4);
+    // capitalización
+    const cap = kx(page, 'cap'), mM = dc.cap.hoy / 1e9;
+    await expect(cap.locator('.rda-kx-t')).toHaveText('Capitalización');
+    await expect(cap.locator('.rda-kx-v')).toHaveText('US$ ' + nf(mM, mM >= 100 ? 0 : 1) + 'mil M');
+    await expect(cap.locator('.rda-kx-s')).toContainText('al 8 dic 2026');
+    await expect(cap.locator('.rda-kx-s')).toContainText(pct(dc.cap.var1a * 100) + ' en 1 año');
+    // BPA último: 8 trimestres contables + el estimado, en bloques LED
+    const bpa = kx(page, 'bpa');
+    await expect(bpa.locator('.rda-kx-t')).toHaveText('BPA último · ' + dc.bpa.ult.trimestre);
+    await expect(bpa.locator('.rda-kx-v')).toHaveText(us(dc.bpa.ult.v));
+    await expect(bpa.locator('.rda-kx-s')).toContainText('contable');
+    await expect(bpa.locator('.rda-kx-t')).not.toContainText('aproximado');
+    expect(dc.bpa.hist).toHaveLength(8);
+    await expect(bpa.locator('svg rect.rda-led.rda-ex').first()).toBeAttached();            // el estimado: bloques con borde de trazos
+    const cols = await bpa.locator('svg rect.rda-led:not(.rda-ex)').evaluateAll((rs) => new Set(rs.map((r) => r.getAttribute('x'))).size);
+    expect(cols).toBe(8);                                                                    // una columna por trimestre presentado
+    // BPA estimado: valor, % vs el mismo trimestre del año anterior y medidor
+    const est = kx(page, 'est');
+    await expect(est.locator('.rda-kx-t')).toHaveText('BPA estimado · ' + dc.bpaEst.trimestre);
+    await expect(est.locator('.rda-kx-v')).toHaveText(us(dc.bpaEst.v));
+    await expect(est.locator('.rda-kx-s')).toContainText('consenso · ' + pct(dc.bpaEst.vsAnioAnterior * 100) + ' vs ' + dc.bpaEst.base.trimestre);
+    await expect(est.locator('svg .rda-ndl')).toBeAttached();
+    expect(await est.locator('svg path.rda-led:not(.rda-off)').count()).toBeGreaterThan(0);
+    // próximos resultados
+    const res = kx(page, 'res');
+    expect(dc.resultados.dias).toBe(30);
+    await expect(res.locator('.rda-dial-c b')).toHaveText('30');
+    await expect(res.locator('.rda-kx-s')).toContainText('faltan 30 días');
+    await expect(res.locator('.rda-kx-s')).toContainText('fecha estimada');
+    await expect(res.locator('.rda-kx-v')).toContainText(prox.slice(8, 10).replace(/^0/, ''));
+  });
+
+  test('cada instrumento tiene su luz: esquinas HUD, línea que se dibuja, LED en secuencia, aguja y dial que gira', async ({ cmPage: page }) => {
+    await abrir(page);
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'cap').locator('svg path.rda-draw')).toBeAttached();
+    await expect(kx(page, 'cap').locator('.rda-tipd')).toBeAttached();
+    await expect(kx(page, 'bpa').locator('svg rect.rda-led').first()).toBeAttached();
+    await expect(kx(page, 'res').locator('.rda-dial .rda-spin').first()).toBeAttached();
+    for (const id of ['cap', 'bpa', 'est', 'res']) {
+      await expect(kx(page, id).locator('.rda-ec')).toBeAttached();                          // esquina inferior; la superior es ::before
+      await expect(kx(page, id).locator('i.rda-edge').first()).toBeAttached();               // brillo que recorre el borde (fxBind)
+    }
+    await expect.poll(() => page.evaluate(() => [...new Set(document.querySelectorAll('#rda .rda-kxw').length ? document.getElementById('rda').getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect.target.closest('.rda-kxw')).map((a) => a.animationName) : [])].sort()))
+      .toEqual(expect.arrayContaining(['rda-draw', 'rda-ledIn', 'rda-needle', 'rda-spin']));
+  });
+
+  test('movimiento reducido: los instrumentos quedan quietos pero completos (línea trazada, aguja en su valor)', async ({ cmPage: page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await abrir(page);
+    await elegir(page, 'KAEL');
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => ({
+      corriendo: document.getElementById('rda').getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect.target.closest('.rda-kxw')).length,
+      trazo: getComputedStyle(document.querySelector('#rda .rda-kx[data-kx="cap"] path.rda-draw')).strokeDashoffset,
+      aguja: getComputedStyle(document.querySelector('#rda .rda-kx[data-kx="est"] .rda-ndl')).transform,
+      pulso: document.querySelectorAll('#rda .rda-kx[data-kx="cap"] .rda-pulse-run').length,
+      agujaVisible: (() => { const l = document.querySelector('#rda .rda-kx[data-kx="est"] .rda-ndl line'), f = l && getComputedStyle(l.parentNode).filter; const el = document.querySelector((f.match(/#[^")]+/) || ['#x'])[0]); return !!el && el.getAttribute('filterUnits') === 'userSpaceOnUse'; })(),
+    }));
+    expect(r.corriendo).toBe(0);
+    expect(parseFloat(r.trazo)).toBe(0);
+    expect(r.aguja).not.toBe('none');
+    expect(r.agujaVisible).toBe(true);                                                       // el filtro de la aguja es en unidades de usuario: con la caja de una línea vertical (ancho 0) la aguja no se dibujaba
+    expect(r.pulso).toBe(0);
+  });
+
+  test('«+ Agendar» crea el recordatorio (aparece en CMDeadlines), no se duplica y vuelve a «+ Agendar» al desagendar', async ({ cmPage: page }) => {
+    const prox = enDias(30);
+    await abrir(page, { archivos: resultadosEn('KAEL', prox) });
+    await elegir(page, 'KAEL');
+    await expect(bellDe(page)).toHaveText('+ Agendar');
+    expect(await recordatorios(page, 'KAEL')).toEqual([]);
+    await bellDe(page).click();
+    await expect(bellDe(page)).toHaveText('✓ Agendado');
+    await expect(bellDe(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(await recordatorios(page, 'KAEL')).toEqual([{ id: 'rd-res-KAEL-' + prox, title: 'Resultados de Kael Pagos', datetime: prox + 'T09:00' }]);
+    const ids = await page.evaluate(() => CMDeadlines.collect(S, { now: Date.now(), tz: '-03:00' }).map((x) => x.id).filter((i) => String(i).startsWith('rd-res-')));
+    expect(ids).toEqual(['rd-res-KAEL-' + prox]);
+    await elegir(page, 'NOVA'); await elegir(page, 'KAEL');                                 // al volver a pintar sigue encendido y sin duplicar
+    await expect(bellDe(page)).toHaveText('✓ Agendado');
+    expect(await recordatorios(page, 'KAEL')).toHaveLength(1);
+    await bellDe(page).click();
+    await expect(bellDe(page)).toHaveText('+ Agendar');
+    expect(await recordatorios(page, 'KAEL')).toEqual([]);
+  });
+
+  test('recarga real: «✓ Agendado» sigue encendido (recordatorio en S.reminders.finanzas)', async ({ cmPage: page }) => {
+    const o = { archivos: resultadosEn('KAEL', enDias(30)) };
+    await abrir(page, o);
+    await elegir(page, 'KAEL');
+    await bellDe(page).click();
+    await expect(bellDe(page)).toHaveText('✓ Agendado');
+    await recargar(page, o);
+    await elegir(page, 'KAEL');
+    await expect(bellDe(page)).toHaveText('✓ Agendado');
+    expect((await recordatorios(page, 'KAEL')).map((r) => r.id)).toEqual(['rd-res-KAEL-' + enDias(30)]);
+  });
+
+  test('si la fecha de resultados cambió dice «la fecha cambió · reagendar» y reagendar deja un solo recordatorio con la fecha nueva', async ({ cmPage: page }) => {
+    const vieja = enDias(25), nueva = enDias(32);
+    await abrir(page, { archivos: resultadosEn('KAEL', nueva) });
+    await page.evaluate((f) => RadarEstado.agendar('KAEL', f, 'Kael Pagos'), vieja);
+    await elegir(page, 'KAEL');
+    await expect(bellDe(page)).toHaveText('la fecha cambió · reagendar');
+    await expect(bellDe(page)).not.toHaveAttribute('aria-pressed', 'true');
+    await bellDe(page).click();
+    await expect(bellDe(page)).toHaveText('✓ Agendado');
+    expect((await recordatorios(page, 'KAEL')).map((r) => r.id)).toEqual(['rd-res-KAEL-' + nueva]);
+  });
+
+  test('fecha estimada se rotula «estimada»; confirmada, «confirmada»', async ({ cmPage: page }) => {
+    await abrir(page, { archivos: Object.assign(resultadosEn('KAEL', enDias(40), true), resultadosEn('NOVA', enDias(40), false)) });
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'res').locator('.rda-kx-s .rda-est')).toHaveText('fecha estimada');
+    await elegir(page, 'NOVA');
+    await expect(kx(page, 'res').locator('.rda-kx-s')).toContainText('fecha confirmada');
+    await expect(kx(page, 'res').locator('.rda-kx-s .rda-est')).toHaveCount(0);
+  });
+
+  test('sin fecha anunciada (la fecha ya pasó o no existe): lo dice y no ofrece agendar', async ({ cmPage: page }) => {
+    await abrir(page, { archivos: Object.assign(resultadosEn('KAEL', enDias(-3)), mercadoCon('NOVA', (m) => { delete m.proximos_resultados; })) });
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'res').locator('.rda-kx-s')).toHaveText('sin fecha anunciada');
+    await expect(kx(page, 'res').locator('button')).toHaveCount(0);
+    await elegir(page, 'NOVA');
+    await expect(kx(page, 'res').locator('.rda-kx-s')).toHaveText('sin fecha anunciada');
+    await expect(kx(page, 'res').locator('button')).toHaveCount(0);
+  });
+
+  test('sin estimado de analistas: BPA estimado muestra «FUENTE PENDIENTE» y el medidor queda apagado', async ({ cmPage: page }) => {
+    await abrir(page, { archivos: mercadoCon('KAEL', (m) => { m.estimaciones.valor.trimestre_actual = null; }) });
+    await elegir(page, 'KAEL');
+    const est = kx(page, 'est');
+    await expect(est.locator('.rda-kx-s')).toContainText('FUENTE PENDIENTE');
+    await expect(est.locator('.rda-kx-v')).toHaveText('—');
+    expect(await est.locator('svg path.rda-led:not(.rda-off)').count()).toBe(0);
+    await expect(kx(page, 'bpa').locator('.rda-kx-v')).toHaveText(us(esperadoDC('KAEL').bpa.ult.v));   // lo contable sigue
+  });
+
+  test('BPA aproximado: si un trimestre trae eps_aproximado el rótulo del instrumento dice «aproximado» (ganancia ÷ acciones)', async ({ cmPage: page }) => {
+    const h = D.historia('KAEL'); h.trimestres[h.trimestres.length - 2].eps_aproximado = true;
+    await abrir(page, { archivos: { 'historia-KAEL.json': h } });
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'bpa').locator('.rda-kx-t .rda-aprox')).toHaveText('aproximado');
+    await expect(kx(page, 'bpa').locator('.rda-kx-s')).toContainText('ganancia ÷ acciones');
+    await expect(kx(page, 'bpa').locator('svg rect[fill="#F5A623"]').first()).toBeAttached();   // el trimestre aproximado va en ámbar
+    await elegir(page, 'NOVA');                                                                  // otra empresa sin el flag: nada de «aproximado»
+    await expect(kx(page, 'bpa').locator('.rda-kx-t')).not.toContainText('aproximado');
+  });
+
+  test('precio atrasado: la capitalización lo marca con la fecha del dato', async ({ cmPage: page }) => {
+    const p = D.precio('KAEL'), cierres = p.cierres.slice(0, -2);
+    await abrir(page, { archivos: { 'precio-KAEL.json': Object.assign({}, p, { cierres }) } });
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'cap').locator('.rda-kx-s .rda-late')).toHaveText('precio atrasado · cierre del 4 dic 2026');
+    await elegir(page, 'NOVA');
+    await expect(kx(page, 'cap').locator('.rda-kx-s .rda-late')).toHaveCount(0);
+  });
+
+  test('sin serie de precios: capitalización dice «Sin dato» y el resto de los instrumentos sigue', async ({ cmPage: page }) => {
+    await abrir(page, { archivos: { 'precio-KAEL.json': undefined } });
+    await elegir(page, 'KAEL');
+    await expect(kx(page, 'cap').locator('.rda-kx-v')).toHaveText('Sin dato');
+    await expect(kx(page, 'bpa').locator('.rda-kx-v')).toHaveText(us(esperadoDC('KAEL').bpa.ult.v));
+  });
+
+  test('la pestaña elegida se guarda en localStorage («rda-tab»), no en S, y sobrevive a una recarga real', async ({ cmPage: page }) => {
+    await abrir(page);
+    await elegir(page, 'KAEL');
+    await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Números' }).click();
+    expect(await page.evaluate(() => localStorage.getItem('rda-tab'))).toBe('num');
+    expect(await page.evaluate(() => JSON.stringify(S).includes('rda-tab'))).toBe(false);
+    await recargar(page);
+    await elegir(page, 'KAEL');
+    await expect(pane(page).locator('.rda-it .rda-sw button.rda-on')).toHaveText('Números');
+    await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Resumen' }).click();
+    expect(await page.evaluate(() => localStorage.getItem('rda-tab'))).toBe('res');
+  });
+
+  test('un valor guardado inválido en «rda-tab» cae en Resumen (no rompe)', async ({ cmPage: page }) => {
+    await page.evaluate(() => localStorage.setItem('rda-tab', 'cualquier-cosa'));
+    await abrir(page);
+    await elegir(page, 'KAEL');
+    await expect(pane(page).locator('.rda-it .rda-sw button.rda-on')).toHaveText('Resumen');
+  });
+
+  test('390: los cuatro instrumentos van en una columna, sin desborde y con el botón de agendar al alcance', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await abrir(page, { archivos: resultadosEn('KAEL', enDias(30)) });
+    await elegir(page, 'KAEL');
+    const cajas = await pane(page).locator('#rda .rda-kxw .rda-kx').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), w: Math.round(r.width) }; }));
+    expect(cajas).toHaveLength(4);
+    expect(new Set(cajas.map((c) => c.x)).size).toBe(1);                                      // una sola columna
+    const d = await desborde(page);
+    expect(d.doc).toBeLessThanOrEqual(0); expect(d.cuerpo).toBeLessThanOrEqual(0); expect(d.fuera).toEqual([]);
+    const b = await bellDe(page).boundingBox();
+    expect(b.height).toBeGreaterThanOrEqual(28);
+  });
+
+  test('capturas de los datos clave (1280 y 390) para compararlas con la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await abrir(page, { archivos: resultadosEn('KAEL', enDias(47)) });
+    await emp(page, 'KAEL').click();
+    await expect(pane(page).locator('.rda-kxw .rda-kx')).toHaveCount(4);
+    await foto(pane(page).locator('.rda-kxw'), 'v2-app-1280-media-animacion', 60);          // a mitad de animación: línea a medio trazar, LED entrando, aguja barriendo
+    await foto(pane(page).locator('.rda-kxw'), 'v2-app-1280', 2200);
+    await foto(page.locator('#ov-cartera'), 'v2-app-1280-completa', 100);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { document.querySelector('#ov-cartera .cm-ov-body').scrollTop = 0; });
+    await foto(pane(page).locator('.rda-kxw'), 'v2-app-390', 1800);
+    await foto(page.locator('#ov-cartera'), 'v2-app-390-completa', 100);
+    if (MQ) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), m = await ctx.newPage();
+      await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+      await m.waitForSelector('#A [data-dx] .kx');
+      await m.screenshot({ path: path.join(SHOTS, 'v2-mq-1280-media-animacion.png'), clip: undefined });
+      await m.locator('#A [data-dx]').screenshot({ path: path.join(SHOTS, 'v2-mq-1280-media-animacion-solo.png') });
+      await m.waitForTimeout(2200);
+      await m.locator('#A [data-dx]').screenshot({ path: path.join(SHOTS, 'v2-mq-1280.png') });
+      await m.setViewportSize({ width: 390, height: 844 }); await m.waitForTimeout(1500);
+      await m.locator('#A [data-dx]').screenshot({ path: path.join(SHOTS, 'v2-mq-390.png') });
       await ctx.close();
     }
   });
