@@ -1,14 +1,16 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
 // RADAR — SERIES DE «NÚMEROS» (cálculo PURO: sin DOM, sin red, sin `S`). Lo carga el navegador (window.RadarNumeros) y los tests de Node.
-// specs/radar-a-v3.md §4 y §5. Este archivo trae Resultados y Flujo de caja (ticket C5a); Balance, Ratios, «Lo esencial» y el Sankey se agregan en otros tickets
+// specs/radar-a-v3.md §4 y §5. Este archivo trae Resultados y Flujo de caja (C5a), Balance, Ratios y «Lo esencial» (C5b); el Sankey se agrega en otro ticket
 // sobre el mismo catálogo (CATALOGO) y las mismas firmas.
 //   serie(historia, id, per, ctx) → { id, labs, vals[subserie][período], meta[{t,c,fin}], names, unidad, fuente, per, pend?, na?, desde? }
 //   kStats(serieVista, catalogo)  → { ult, vsAnt, cagr, total, txtDelta, sentido }
+//   esencial(historia, ctx)       → [{ id, nombre, unidad, barras[5], rot[5], ult, frase, pend? }]   5 ventanas de 12 meses (n−16, −12, −8, −4, n); barras[4] = último valor de serie(…,'ttm')
 // Reglas que no se negocian (las mismas de radar-vista.js): un faltante es null, nunca un cero; nada se estima ni se interpola; una razón en 12 meses o anual es
 // SUMA del numerador ÷ SUMA del denominador (nunca el promedio de las razones trimestrales); un período con algún trimestre sin dato en lo que suma es null.
-// Unidades de salida: montos y acciones en la unidad CRUDA de la fuente (el formato «miles de millones» / «millones» lo aplica la vista); `%` en puntos (12,3 = 12,3%);
-// `x` en veces; `u` moneda por acción. Los ejercicios son años calendario (la historia no trae el cierre fiscal): el año en curso incompleto no entra.
+// Una razón con denominador ≤ 0 (o faltante) es «n/s» = null, nunca un porcentaje sin sentido. Unidades de salida: montos y acciones en la unidad CRUDA de la fuente
+// (el formato «miles de millones» / «millones» lo aplica la vista); `%` en puntos (12,3 = 12,3%); `x` en veces; `d` en días; `u` moneda por acción.
+// Los años son AÑOS CALENDARIO (1T–4T): la historia (historia.js) no trae el cierre fiscal de la empresa. El año en curso incompleto no entra.
 // ════════════════════════════════════════════════════════════════════════
 (function (root) {
   const esNum = v => typeof v === 'number' && isFinite(v);
@@ -28,13 +30,13 @@
   function periodos(per, minQ, maxQ) {
     const P = [];
     if (per === 'q') {
-      for (let qn = minQ; qn <= maxQ; qn++) P.push({ qs: [qn], lab: rotuloQ(qn), t: `Trimestre ${triDe(qn)} del año fiscal ${anioDe(qn)}`, fin: finDe(qn) });
+      for (let qn = minQ; qn <= maxQ; qn++) P.push({ qs: [qn], lab: rotuloQ(qn), t: `Trimestre ${triDe(qn)} del año calendario ${anioDe(qn)}`, fin: finDe(qn) });
     } else if (per === 'ttm') {
       for (let qn = minQ + 3; qn <= maxQ; qn++) P.push({ qs: [qn - 3, qn - 2, qn - 1, qn], lab: '12M ' + rotuloQ(qn), t: '12 meses al ' + rotuloQ(qn), fin: finDe(qn) });
     } else {
       for (let y = anioDe(minQ); y <= anioDe(maxQ); y++) {
-        if (y * 4 < minQ || y * 4 + 3 > maxQ) continue;   // solo ejercicios con sus 4 trimestres dentro de la historia
-        P.push({ qs: [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3], lab: String(y), t: 'Ejercicio ' + y, fin: finDe(y * 4 + 3) });
+        if (y * 4 < minQ || y * 4 + 3 > maxQ) continue;   // solo años con sus 4 trimestres dentro de la historia
+        P.push({ qs: [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3], lab: String(y), t: 'Año calendario ' + y, fin: finDe(y * 4 + 3) });
       }
     }
     return P;
@@ -44,10 +46,10 @@
   const dato = (fn, qn, X) => { const v = fn(X.fila(qn), qn, X); return esNum(v) ? v : null; };
   const S = fn => (qs, X) => { let t = 0; for (const qn of qs) { const v = dato(fn, qn, X); if (v === null) return null; t += v; } return t; };   // suma del flujo
   const L = fn => (qs, X) => dato(fn, qs[qs.length - 1], X);                                                                                    // último saldo
-  // Razón de sumas. k = escala (100 → puntos), menos1 = razón − 1, denPos = el denominador debe ser > 0 (si no, n/s = null).
+  // Razón de sumas. k = escala (100 → puntos), menos1 = razón − 1. El denominador debe ser > 0: con 0, negativo o faltante es n/s = null.
   const R = (num, den, o = {}) => (qs, X) => {
     const n = S(num)(qs, X), d = S(den)(qs, X);
-    if (n === null || d === null || (o.denPos ? d <= 0 : d === 0)) return null;
+    if (n === null || d === null || d <= 0) return null;
     return (n / d - (o.menos1 ? 1 : 0)) * (o.k === undefined ? 100 : o.k);
   };
   // Crecimiento contra el mismo período del año anterior (−4 trimestres): base ≤ 0 o faltante → null.
@@ -62,7 +64,47 @@
   const epsAj = (f, qn, X) => (f ? X.kpi(qn, 'eps_ajustado') : null);
   const crecMcKpi = (f, qn, X) => (f ? X.kpi(qn, 'crecimiento_de_ingresos_a_moneda_constante') : null);
 
-  // ── Catálogo (§5, solo Resultados y Flujo de caja). calc: (qs, X) → valor del período. multi: subseries. ──
+  // ── Balance y Ratios (§4.5): las MISMAS fórmulas de radar-vista.js (roicInfo, cicloInfo, rotación, cobertura, deuda neta / EBITDA), en puntos/veces/días ──
+  // Todo se mide sobre la ventana de 12 meses que TERMINA en el último trimestre del período (trimestral: los 4 que terminan ahí; 12 meses y anual: el propio período).
+  const W = qs => { const e = qs[qs.length - 1]; return [e - 3, e - 2, e - 1, e]; };
+  const T4 = fn => (qs, X) => S(fn)(W(qs), X);                                  // suma de los 12 meses
+  const prom = fn => (qs, X) => { const e = qs[qs.length - 1], a = dato(fn, e, X), b = dato(fn, e - 4, X); return a === null || b === null ? null : (a + b) / 2; };   // saldo promedio (hoy y hace un año)
+  const capInv = f => (f ? (esNum(f.capital_invertido) ? f.capital_invertido : esNum(f.deuda) && esNum(f.patrimonio) ? f.deuda + f.patrimonio : null) : null);
+  const deudaN = f => (f && esNum(f.deuda) && esNum(f.caja) ? f.deuda - f.caja : null);
+  const ebitdaQ = f => (f && esNum(f.utilidad_operativa) && esNum(f.da) ? f.utilidad_operativa + f.da : null);
+  const ultDato = (fn, qs, X) => dato(fn, qs[qs.length - 1], X);
+  // ROIC = NOPAT 12 meses ÷ capital invertido promedio; NOPAT = EBIT 12 meses × (1 − tasa efectiva); tasa = impuestos ÷ utilidad antes de impuestos (0%–50%, si no n/s).
+  const roicV = (qs, X) => {
+    const w = W(qs), ebit = S(g('utilidad_operativa'))(w, X), imp = S(g('impuestos'))(w, X), aai = S(g('utilidad_antes_impuestos'))(w, X);
+    if (ebit === null || imp === null || aai === null || aai <= 0) return null;
+    const t = imp / aai; if (t < 0 || t > 0.5) return null;
+    const cap = prom(capInv)(qs, X); if (cap === null || cap <= 0) return null;
+    return ebit * (1 - t) / cap * 100;
+  };
+  // Ciclo de conversión de caja = DSO + DIO − DPO (saldo del trimestre ÷ flujo de 12 meses × 365); sin inventario: DSO − DPO.
+  const cccV = (qs, X) => {
+    const w = W(qs), ing12 = S(ing)(w, X), cv = S(costo)(w, X), r = X.fila(qs[qs.length - 1]);
+    if (ing12 === null || ing12 <= 0 || cv === null || cv <= 0 || !r || !esNum(r.cxc) || !esNum(r.cxp)) return null;
+    const dso = r.cxc / ing12 * 365, dpo = r.cxp / cv * 365, dio = esNum(r.inventario) ? r.inventario / cv * 365 : 0;
+    return dso + dio - dpo;
+  };
+  const cociente = (num, den) => (num === null || den === null || den <= 0 ? null : num / den);   // denominador ≤ 0 o faltante → n/s
+  const dneV = (qs, X) => { const d = ultDato(deudaN, qs, X), e = T4(ebitdaQ)(qs, X); return d === null ? null : cociente(d, e); };
+  const cobV = (qs, X) => cociente(T4(g('utilidad_operativa'))(qs, X), T4(g('intereses'))(qs, X));
+  const roeV = (qs, X) => { const n = T4(g('utilidad_neta'))(qs, X), p = prom(g('patrimonio'))(qs, X), r = cociente(n, p); return r === null ? null : r * 100; };
+  const rotV = (qs, X) => cociente(T4(ing)(qs, X), prom(g('activos_totales'))(qs, X));
+  // Margen incremental = Δ resultado operativo ÷ Δ ingresos contra el mismo período del año anterior; Δ ingresos ≤ 0 → n/s.
+  const mincV = (qs, X) => {
+    const o = S(g('utilidad_operativa')), i = S(ing), q4 = qs.map(q => q - 4);
+    const a = o(qs, X), b = o(q4, X), c = i(qs, X), d = i(q4, X);
+    if (a === null || b === null || c === null || d === null) return null;
+    const r = cociente(a - b, c - d); return r === null ? null : r * 100;
+  };
+  // Gastos operativos = ingresos − costo de ventas − resultado operativo (banco: ingresos − resultado operativo).
+  const gastosOp = (f, qn, X) => (f && esNum(f.ingresos) && esNum(f.utilidad_operativa) ? (X.banco ? f.ingresos - f.utilidad_operativa : esNum(f.costo_ventas) ? f.ingresos - f.costo_ventas - f.utilidad_operativa : null) : null);
+  const waccV = (qs, X) => X.wacc;
+
+  // ── Catálogo (§5). calc: (qs, X) → valor del período. multi: subseries. ──
   // solo: 'q' → solo existe por trimestre · banco: 'na' → no aplica a bancos · kpi: id del comunicado que exige (sin él, pendiente) · fuenteExtra: se agrega a la fuente.
   const DEFS = [
     { id: 'ven', nombre: 'Ventas', unidad: 'B', sub: ['ese', 'res'], agr: 's', bueno: 1, calc: S(ing) },
@@ -78,20 +120,37 @@
     { id: 'eps', nombre: 'Ganancia por acción: contable vs ajustada', unidad: 'u', sub: ['res'], agr: 's', bueno: 1, fuenteExtra: 'comunicados de resultados (EPS ajustada)',
       multi: [{ nombre: 'Ajustada', calc: S(epsAj), kpi: 'eps_ajustado' }, { nombre: 'Contable (GAAP)', calc: S(g('eps_diluido')) }] },
     { id: 'gap', nombre: 'Brecha contable vs ajustada', unidad: '%', sub: ['res'], agr: 'r', bueno: -1, kpi: 'eps_ajustado', pendKpi: 'sin EPS ajustado en los comunicados', fuenteExtra: 'comunicados de resultados',
-      calc: R(epsAj, g('eps_diluido'), { menos1: true, denPos: true }) },
+      calc: R(epsAj, g('eps_diluido'), { menos1: true }) },
     { id: 'sbc', nombre: 'Pago en acciones (% de ingresos)', unidad: '%', sub: ['res', 'cf'], agr: 'r', bueno: -1, calc: R(g('sbc'), ing) },
     { id: 'ocf', nombre: 'Flujo operativo', unidad: 'B', sub: ['cf'], agr: 's', bueno: 1, calc: S(g('cfo')) },
     { id: 'capex', nombre: 'Inversión en activos (capex)', unidad: 'B', sub: ['cf'], agr: 's', bueno: 1, calc: S(f => (f && esNum(f.capex) ? 0 - f.capex : null)) },   // negativo: sale plata
     { id: 'fcf', nombre: 'Caja libre (FCF)', unidad: 'B', sub: ['ese', 'cf'], agr: 's', bueno: 1, calc: S(fcf) },
     { id: 'capocf', nombre: 'Capex / flujo operativo', unidad: '%', sub: ['cf'], agr: 'r', bueno: -1, calc: R(g('capex'), g('cfo')) },
     { id: 'capv', nombre: 'Capex / ingresos', unidad: '%', sub: ['cf'], agr: 'r', bueno: -1, calc: R(g('capex'), ing) },
-    { id: 'fcfni', nombre: 'Caja libre / utilidad neta', unidad: 'x', sub: ['cf'], agr: 'r', bueno: 1, calc: R(fcf, g('utilidad_neta'), { denPos: true, k: 1 }) },
+    { id: 'fcfni', nombre: 'Caja libre / utilidad neta', unidad: 'x', sub: ['cf'], agr: 'r', bueno: 1, calc: R(fcf, g('utilidad_neta'), { k: 1 }) },
     { id: 'fcfsbc', nombre: 'Caja libre neta de pago en acciones', unidad: 'B', sub: ['cf'], agr: 's', bueno: 1, calc: S(f => (f && esNum(fcf(f)) && esNum(f.sbc) ? fcf(f) - f.sbc : null)) },
     { id: 'dnac', nombre: 'Depreciación vs capex', unidad: 'B', sub: ['cf'], agr: 's', bueno: 1,
       multi: [{ nombre: 'Capex', calc: S(g('capex')) }, { nombre: 'Depreciación', calc: S(g('da')) }] },
     { id: 'rec', nombre: 'Recompras de acciones', unidad: 'B', sub: ['cf', 'cap'], agr: 's', bueno: 1, calc: S(g('recompras')) },
     { id: 'div', nombre: 'Dividendos pagados', unidad: 'B', sub: ['cf', 'cap'], agr: 's', bueno: 1, calc: S(g('dividendos')) },
     { id: 'acc', nombre: 'Acciones (promedio diluido)', unidad: 'n', sub: ['cf', 'cap'], agr: 'l', bueno: -1, fuenteExtra: 'promedio diluido del trimestre', calc: L(g('acciones_diluidas')) },
+    // ── Balance (saldos al cierre del período; razones sobre los 12 meses que terminan ahí) ──
+    { id: 'act', nombre: 'Activos totales', unidad: 'B', sub: ['bal'], agr: 'l', bueno: 1, calc: L(g('activos_totales')) },
+    { id: 'pat', nombre: 'Patrimonio', unidad: 'B', sub: ['bal'], agr: 'l', bueno: 1, calc: L(g('patrimonio')) },
+    { id: 'dn', nombre: 'Deuda neta', unidad: 'B', sub: ['ese', 'bal'], agr: 'l', bueno: -1, banco: 'na', calc: L(deudaN) },   // negativo = caja neta
+    { id: 'dne', nombre: 'Deuda neta / EBITDA', unidad: 'x', sub: ['ese', 'bal', 'rat'], agr: 'l', bueno: -1, banco: 'na', calc: dneV },
+    { id: 'cob', nombre: 'Cobertura de intereses', unidad: 'x', sub: ['bal'], agr: 'r', bueno: 1, banco: 'na', calc: cobV },
+    { id: 'liq', nombre: 'Liquidez (caja + inversiones de corto plazo)', unidad: 'B', sub: ['bal'], agr: 'l', bueno: 1, calc: L(g('caja')) },
+    // ── Ratios ──
+    { id: 'roe', nombre: 'Retorno sobre el patrimonio (ROE)', unidad: '%', sub: ['rat'], agr: 'r', bueno: 1, calc: roeV },
+    { id: 'roic', nombre: 'Retorno sobre el capital (ROIC)', unidad: '%', sub: ['ese', 'rat'], agr: 'r', bueno: 1, banco: 'na', calc: roicV },
+    { id: 'roicw', nombre: 'ROIC vs costo del capital (WACC)', unidad: '%', sub: ['rat'], agr: 'r', bueno: 1, banco: 'na', req: 'wacc', pendReq: 'sin WACC cargado en radar-manual.json',
+      multi: [{ nombre: 'ROIC', calc: roicV }, { nombre: 'WACC', calc: waccV }] },
+    { id: 'minc', nombre: 'Margen incremental', unidad: '%', sub: ['rat'], agr: 'r', bueno: 1, calc: mincV },
+    { id: 'apal', nombre: 'Gastos vs ingresos (crecimiento a/a)', unidad: '%', sub: ['rat'], agr: 'r', bueno: 1,
+      multi: [{ nombre: 'Ingresos', calc: Y(ing) }, { nombre: 'Gastos operativos', calc: Y(gastosOp) }] },
+    { id: 'rot', nombre: 'Rotación de activos', unidad: 'x', sub: ['rat'], agr: 'r', bueno: 1, calc: rotV },
+    { id: 'ccc', nombre: 'Ciclo de conversión de caja', unidad: 'd', sub: ['rat'], agr: 'r', bueno: -1, banco: 'na', calc: cccV },
   ];
   const CATALOGO = {};
   DEFS.forEach(d => { CATALOGO[d.id] = { id: d.id, nombre: d.nombre, unidad: d.unidad, sub: d.sub.slice(), agr: d.agr, bueno: d.bueno, banco: d.banco || null, solo: d.solo || null }; });
@@ -123,25 +182,42 @@
     return Object.assign({ id, labs: [], vals: (names.length ? names : [0]).map(() => []), meta: [], names, unidad: def ? def.unidad : null, fuente: '', per, pend }, extra || {});
   }
 
-  function serie(historia, id, per, ctx) {
+  // Banco: lo dice la config; sin config se reconoce porque ninguna fila trae costo de ventas.
+  const esBanco = (filas, ctx) => (ctx.emp && typeof ctx.emp.financiera === 'boolean' ? ctx.emp.financiera : ![...filas.values()].some(f => esNum(f.costo_ventas)));
+  // WACC de la empresa (constante, cargado a mano): radar-manual.json → empresas[T].wacc.valor (fracción) → puntos. Sin él, null.
+  function waccDe(ctx) {
+    const m = ctx.manual && ctx.manual.empresas && ctx.emp ? ctx.manual.empresas[ctx.emp.ticker] : null, w = m && m.wacc;
+    return w && esNum(w.valor) ? { v: w.valor * 100, fecha: typeof w.fecha_dato === 'string' && ISO.test(w.fecha_dato) ? w.fecha_dato : null } : null;
+  }
+
+  // Todo lo que serie() y esencial() comparten: definición, trimestres, contexto de cálculo. Devuelve { out } (serie vacía con su motivo) o { def, X, minQ, maxQ, hayKpi }.
+  function preparar(historia, id, per, ctx) {
     ctx = ctx || {};
     const def = DEFS.find(d => d.id === id);
-    if (!def) return vacia(id, per, null, 'indicador no disponible todavía');
-    if (!OBJETIVO[per]) return vacia(id, per, def, 'periodicidad no válida (q, a o ttm)');
+    if (!def) return { out: vacia(id, per, null, 'indicador no disponible todavía') };
+    if (!OBJETIVO[per]) return { out: vacia(id, per, def, 'periodicidad no válida (q, a o ttm)') };
     const filas = trimestresDe(historia);
-    if (!filas.size) return vacia(id, per, def, 'sin datos todavía');
+    if (!filas.size) return { out: vacia(id, per, def, 'sin datos todavía') };
     const qns = [...filas.keys()], minQ = Math.min(...qns), maxQ = Math.max(...qns);
-    // Banco: lo dice la config; sin config se reconoce porque ninguna fila trae costo de ventas.
-    const banco = ctx.emp && typeof ctx.emp.financiera === 'boolean' ? ctx.emp.financiera : ![...filas.values()].some(f => esNum(f.costo_ventas));
-    if (def.banco === 'na' && banco) return vacia(id, per, def, 'no aplica a bancos', { na: true });
-    if (def.solo && def.solo !== per) return vacia(id, per, def, 'solo se mide por trimestre');
+    const banco = esBanco(filas, ctx);
+    if (def.banco === 'na' && banco) return { out: vacia(id, per, def, 'no aplica a bancos', { na: true }) };
+    if (def.solo && def.solo !== per) return { out: vacia(id, per, def, 'solo se mide por trimestre') };
     const kq = kpisPorQ(ctx.kpis);
     const hayKpi = k => [...kq.values()].some(o => esNum(o[k]));
-    if (def.kpi && !hayKpi(def.kpi)) return vacia(id, per, def, def.pendKpi);
-    const X = { fila: qn => filas.get(qn) || null, kpi: (qn, k) => (kq.get(qn) && esNum(kq.get(qn)[k]) ? kq.get(qn)[k] : null) };
+    if (def.kpi && !hayKpi(def.kpi)) return { out: vacia(id, per, def, def.pendKpi) };
+    const wacc = waccDe(ctx);
+    if (def.req === 'wacc' && !wacc) return { out: vacia(id, per, def, def.pendReq) };
+    const X = { fila: qn => filas.get(qn) || null, kpi: (qn, k) => (kq.get(qn) && esNum(kq.get(qn)[k]) ? kq.get(qn)[k] : null), banco, wacc: wacc ? wacc.v : null };
+    return { def, X, minQ, maxQ, hayKpi, wacc };
+  }
+
+  function serie(historia, id, per, ctx) {
+    const p0 = preparar(historia, id, per, ctx);
+    if (p0.out) return p0.out;
+    const { def, X, minQ, maxQ, hayKpi } = p0;
 
     const todos = periodos(per, minQ, maxQ);
-    if (!todos.length) return vacia(id, per, def, per === 'a' ? 'sin un ejercicio completo todavía' : 'menos de 12 meses de datos');
+    if (!todos.length) return vacia(id, per, def, per === 'a' ? 'sin un año calendario completo todavía' : 'menos de 12 meses de datos');
     const P = todos.slice(-OBJETIVO[per]);
     // Subseries: multi = varias; «sin ajustada → solo contable».
     const subs = (def.multi ? def.multi.filter(m => !m.kpi || hayKpi(m.kpi)) : [{ nombre: def.nombre, calc: def.calc }]);
@@ -149,14 +225,14 @@
     const fuenteBase = FUENTES[historia && historia.fuente_trimestres] || 'Estados trimestrales de la empresa';
     const out = {
       id, labs: P.map(p => p.lab), vals, meta: P.map(p => ({ t: p.t, c: fechaLarga(p.fin), fin: p.fin })), names: subs.map(s => s.nombre),
-      unidad: def.unidad, fuente: fuenteBase + (def.fuenteExtra ? ' · ' + def.fuenteExtra : ''), per,
+      unidad: def.unidad, fuente: fuenteBase + (def.fuenteExtra ? ' · ' + def.fuenteExtra : '') + (p0.wacc && def.multi && def.id === 'roicw' ? ' · WACC: estimación propia' + (p0.wacc.fecha ? ' del ' + fechaLarga(p0.wacc.fecha) : '') : ''), per,
     };
     if (P.length < OBJETIVO[per]) out.desde = P[0].lab;
     return out;
   }
 
   // ── kStats (MQ kStats/dTxt/dCls, 1731-1735) ──
-  const ABSOLUTAS = new Set(['%', 'x', 'pp']);   // delta en puntos / veces; el resto, en % relativo
+  const ABSOLUTAS = new Set(['%', 'x', 'pp', 'd']);   // delta en puntos / veces / días; el resto, en % relativo
   function perDe(sv) { if (sv.per) return sv.per; const l = sv.labs && sv.labs[0] || ''; return /^12M/.test(l) ? 'ttm' : /^\d{4}$/.test(l) ? 'a' : 'q'; }
   const signoTxt = (x, d) => { const r = Math.round(Math.abs(x) * Math.pow(10, d)) / Math.pow(10, d), s = r === 0 ? '' : x > 0 ? '+' : '−'; return s + Math.abs(x).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }); };
   const SIN_COMPARABLE = 'sin dato comparable';
@@ -175,12 +251,57 @@
     const vsAnt = delta(v, pv), total = i0 >= 0 && i0 < n - 1 ? delta(v, v0) : null;
     const anios = (n - 1 - i0) / (per === 'a' ? 1 : 4);
     const cagr = !abs && v !== null && v0 !== null && v0 > 0 && v > 0 && anios > 0 ? (Math.pow(v / v0, 1 / anios) - 1) * 100 : null;
-    const txtDelta = vsAnt === null ? SIN_COMPARABLE : abs ? signoTxt(vsAnt, unidad === 'x' ? 2 : 1) + (unidad === 'x' ? 'x' : ' pts') : signoTxt(vsAnt, 1) + '%';
+    const txtDelta = vsAnt === null ? SIN_COMPARABLE : abs ? signoTxt(vsAnt, unidad === 'x' ? 2 : unidad === 'd' ? 0 : 1) + (unidad === 'x' ? 'x' : unidad === 'd' ? ' días' : ' pts') : signoTxt(vsAnt, 1) + '%';
     const sentido = vsAnt === null ? 'fl' : vsAnt * bueno > 0 ? 'up' : vsAnt * bueno < 0 ? 'dn' : 'fl';
     return { ult: v, vsAnt, cagr, total, txtDelta, sentido };
   }
 
-  const API = { serie, kStats, CATALOGO };
+  // ── «Lo esencial» (§4.3): por indicador, 5 ventanas de 12 meses cerradas (n−16, −12, −8, −4, n trimestres; n = el último con dato). Misma fórmula que serie(…,'ttm'),
+  //    pero sin el tope de 10 ventanas: barras[4] es SIEMPRE el último valor de serie(historia, id, 'ttm', ctx). El número grande = barras[4]. ──
+  const ESENCIAL = { emp: ['crec', 'mb', 'mop', 'mfcf', 'dne', 'peg', 'roic'], banco: ['crec', 'roe', 'efi', 'mn', 'peg'] };   // «efi» (KPI propio del banco) todavía sin fuente: se omite
+  const n1 = v => Math.abs(v).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const SIN_DATO = 'sin dato comparable';
+  const FRASES = {
+    crec: v => 'Las ventas ' + (v < 0 ? 'cayeron ' : 'crecieron ') + n1(v) + '% frente a los 12 meses anteriores.',
+    mb: v => 'De cada 100 que vende, le quedan ' + n1(v) + ' después de los costos directos.',
+    mop: v => 'De cada 100, quedan ' + n1(v) + ' después de todos los gastos del negocio.',
+    mn: v => 'De cada 100, ' + n1(v) + ' terminan como ganancia final.',
+    mfcf: v => 'De cada 100 que vende, ' + n1(v) + ' quedan como caja libre.',
+    dne: v => (v < 0 ? 'Tiene más caja que deuda.' : 'Tardaría ' + n1(v) + ' años de EBITDA en pagar su deuda.'),
+    peg: v => 'El P/E dividido el crecimiento esperado: ' + (v < 1 ? 'barato' : v < 2 ? 'razonable' : 'caro') + ' para lo que crece.',
+    roic: v => 'Gana ' + n1(v) + ' por cada 100 invertidos en el negocio, después de impuestos.',
+    roe: v => 'Gana ' + n1(v) + ' por cada 100 de capital de los accionistas.',
+  };
+  // PEG de hoy = P/E adelantado ÷ (crecimiento esperado del EPS a 2 años × 100); crecimiento ≤ 0 → n/s. No hay historia: solo la última barra.
+  function pegHoy(ctx) {
+    const m = ctx.mercado, pef = m && m.pe_forward_ntm && m.pe_forward_ntm.valor, cg = m && m.eps_cagr_2a && m.eps_cagr_2a.valor;
+    return esNum(pef) && esNum(cg) && pef > 0 && cg > 0 ? pef / (cg * 100) : null;
+  }
+  function esencial(historia, c) {
+    const ctx = c && (c.emp || c.kpis || c.mercado || c.manual) ? c : { emp: c || null };   // acepta el ctx de serie() o directamente la empresa de la config
+    const filas = trimestresDe(historia);
+    if (!filas.size) return [];
+    const qns = [...filas.keys()], maxQ = Math.max(...qns), fines = [-16, -12, -8, -4, 0].map(d => maxQ + d);
+    if (maxQ - Math.min(...qns) < 3) return [];   // menos de 12 meses de datos: no hay ninguna ventana cerrada
+    const rot = fines.map(e => '12M ' + rotuloQ(e)), out = [];
+    for (const id of ESENCIAL[esBanco(filas, ctx) ? 'banco' : 'emp']) {
+      if (id === 'peg') {
+        const v = pegHoy(ctx);
+        if (v !== null) out.push({ id, nombre: 'PEG', unidad: 'x', barras: [null, null, null, null, v], rot, ult: v, frase: FRASES.peg(v), pend: 'la historia del PEG necesita consenso histórico' });
+        continue;
+      }
+      const p = preparar(historia, id, 'ttm', ctx);
+      if (p.out) continue;   // no aplica / sin fuente: se omite (MQ filtra por los disponibles)
+      const calc = p.def.multi ? p.def.multi[0].calc : p.def.calc;
+      const barras = fines.map(e => { const v = calc([e - 3, e - 2, e - 1, e], p.X); return esNum(v) ? v : null; });
+      if (barras.every(v => v === null)) continue;
+      const u = barras[4];
+      out.push({ id, nombre: p.def.nombre, unidad: p.def.unidad, barras, rot, ult: u, frase: u === null ? SIN_DATO : FRASES[id](u) });
+    }
+    return out;
+  }
+
+  const API = { serie, kStats, esencial, CATALOGO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RadarNumeros = API;
 })(typeof window !== 'undefined' ? window : globalThis);
