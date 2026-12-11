@@ -1,10 +1,11 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
 // RADAR — SERIES DE «NÚMEROS» (cálculo PURO: sin DOM, sin red, sin `S`). Lo carga el navegador (window.RadarNumeros) y los tests de Node.
-// specs/radar-a-v3.md §4 y §5. Este archivo trae Resultados y Flujo de caja (C5a), Balance, Ratios y «Lo esencial» (C5b); el Sankey se agrega en otro ticket
+// specs/radar-a-v3.md §4 y §5. Este archivo trae Resultados y Flujo de caja (C5a), Balance, Ratios y «Lo esencial» (C5b) y el Sankey «Ingresos y gastos» (C4)
 // sobre el mismo catálogo (CATALOGO) y las mismas firmas.
 //   serie(historia, id, per, ctx) → { id, labs, vals[subserie][período], meta[{t,c,fin}], names, unidad, fuente, per, pend?, na?, desde? }
 //   kStats(serieVista, catalogo)  → { ult, vsAnt, cagr, total, txtDelta, sentido }
+//   flujo(historia, anio|'ttm', ctx) → { anios[3], total, banco, nodos, flujos[{s,t,v,usd,pusd,g,gTxt,hist[3],k,nombre,que,porQue}], segmentos:null, fuente, rotulo, pend?, desde? }
 //   esencial(historia, ctx)       → [{ id, nombre, unidad, barras[5], rot[5], ult, frase, pend? }]   5 ventanas de 12 meses (n−16, −12, −8, −4, n); barras[4] = último valor de serie(…,'ttm')
 // Reglas que no se negocian (las mismas de radar-vista.js): un faltante es null, nunca un cero; nada se estima ni se interpola; una razón en 12 meses o anual es
 // SUMA del numerador ÷ SUMA del denominador (nunca el promedio de las razones trimestrales); un período con algún trimestre sin dato en lo que suma es null.
@@ -301,7 +302,85 @@
     return out;
   }
 
-  const API = { serie, kStats, esencial, CATALOGO };
+  // ── «Ingresos y gastos» (§4.4, MQ skData/skFlows 1423-1429 y 1595-1606): de lo que cobra a lo que queda ──
+  //    Las partes suman SIEMPRE los ingresos (cada nodo recibe lo que entrega). «Otros resultados» con signo: positivo = aporte (otr → ai), negativo = costo (otrn, sale del beneficio bruto
+  //    —del ingreso en un banco— y baja lo que llega a «antes de impuestos»). Impuestos a favor (negativos) = aporte (taxf → net). Una ganancia ≤ 0 en un tramo no se dibuja: pend.
+  //    Banco: sin costo de lo vendido ni beneficio bruto (ing → gop, ing → ai). Los montos están en la unidad cruda de la fuente; `v` y `hist` en % de los ingresos de su propio período.
+  const NODOS = { ing: 'Ingresos', cos: 'Costo de lo vendido', bru: 'Beneficio bruto', gop: 'Gastos de operación', otr: 'Otros resultados', otrn: 'Otros resultados (costo)', ai: 'Antes de impuestos', tax: 'Impuestos', net: 'Beneficio neto' };
+  const ORDEN = ['ing', 'cos', 'bru', 'gop', 'otr', 'otrn', 'ai', 'tax', 'net'];
+  const pos = x => (esNum(x) && x > 0 ? x : null);
+  // Importes de un período (qs = trimestres). Un campo que falta en algún trimestre es null y arrastra a lo que depende de él (nada se estima).
+  const dif = (a, b) => (esNum(a) && esNum(b) ? a - b : null);
+  const menor = (a, b) => (esNum(a) && esNum(b) ? Math.min(a, b) : null);
+  function importes(qs, X) {
+    const get = c => S(g(c))(qs, X);
+    const ing = get('ingresos'), ebit = get('utilidad_operativa'), ai = get('utilidad_antes_impuestos'), tax = get('impuestos'), cos = X.banco ? 0 : get('costo_ventas');
+    const bru = dif(ing, cos);
+    return { ing, cos, bru, ebit, gop: dif(X.banco ? ing : bru, ebit), otros: dif(ai, ebit), ai, tax, net: dif(ai, tax) };
+  }
+  // Definición de cada flujo: k, origen, destino, monto (> 0 o null), nombre, qué es y por qué importa (v = % de ingresos, vp = % del año anterior o null, r = importes, gv = % vs año anterior o null).
+  const cmp = (v, vp, sube, baja, igual) => (vp === null ? '' : Math.abs(v - vp) < 0.05 ? igual : v > vp ? sube : baja);
+  function defsFlujo(b) {
+    const bru = b ? 'ing' : 'bru';
+    return [
+      { k: 'mb', s: 'ing', t: 'bru', nb: 1, m: r => pos(r.bru), nombre: 'Ingresos → Beneficio bruto', que: 'Lo que queda de cada venta después de pagar lo que cuesta producirla o prestarla.',
+        porQue: (v, vp) => 'Margen bruto de ' + n1(v) + '%' + (vp === null ? '' : ' (' + cmp(v, vp, 'sube ' + n1(v - vp) + ' pts', 'baja ' + n1(vp - v) + ' pts', 'sin cambios') + ' frente al año anterior)') + '. Un margen bruto alto deja espacio para invertir y aguantar la competencia.' },
+      { k: 'cost', s: 'ing', t: 'cos', nb: 1, m: r => pos(r.cos), nombre: 'Ingresos → Costo de lo vendido', que: 'Lo que gasta en producir o prestar lo que vende: materiales, procesamiento, envíos.',
+        porQue: (v, vp) => 'Se lleva ' + n1(v) + ' de cada 100 que cobra.' + cmp(v, vp, ' Subió: conviene ver si es pasajero.', ' Bajó: el negocio se vuelve más eficiente.', ' Sin cambios frente al año anterior.') },
+      { k: 'ot', s: 'otr', t: 'ai', m: r => pos(r.otros), nombre: 'Otros resultados → Antes de impuestos', que: 'Intereses que cobra por su caja, resultados de inversiones y otros ingresos que no vienen del negocio principal.',
+        porQue: v => 'Suma ' + n1(v) + ' de cada 100. No es recurrente: conviene no contar con él al valuar.' },
+      { k: 'mo', s: bru, t: 'ai', m: r => pos(menor(r.ebit, r.ai)), nombre: (b ? 'Ingresos' : 'Beneficio bruto') + ' → Antes de impuestos', que: 'Lo que queda ' + (b ? 'de los ingresos' : 'del beneficio bruto') + ' después de pagar los gastos de operación' + ' (y, si los otros resultados son negativos, después de ellos).',
+        porQue: (v, vp, gv, r) => (r.otros < 0 ? 'Del resultado operativo (' + n1(r.ebit / r.ing * 100) + ' de cada 100) llegan ' + n1(v) + ' una vez descontados los otros resultados negativos.'
+          : 'Margen operativo de ' + n1(v) + '%' + (vp === null ? '' : ': ' + cmp(v, vp, 'mejoró ' + n1(v - vp) + ' pts', 'empeoró ' + n1(vp - v) + ' pts', 'sin cambios') + ' frente al año anterior') + '.') + ' Es la mejor medida de cuánto gana el negocio en sí.' },
+      { k: 'otn', s: bru, t: 'otrn', m: r => pos(dif(0, r.otros)), nombre: (b ? 'Ingresos' : 'Beneficio bruto') + ' → Otros resultados (costo)', que: 'Resultados fuera del negocio principal que restan: por ejemplo, intereses que paga por su deuda.',
+        porQue: v => 'Resta ' + n1(v) + ' de cada 100 de lo que cobra y baja la ganancia antes de impuestos.' },
+      { k: 'gop', s: bru, t: 'gop', m: r => pos(r.gop), nombre: (b ? 'Ingresos' : 'Beneficio bruto') + ' → Gastos de operación', que: 'Sueldos, tecnología, marketing y administración: lo que cuesta mantener y hacer crecer el negocio.',
+        porQue: (v, vp) => 'Se lleva ' + n1(v) + ' de cada 100.' + cmp(v, vp, ' Crecen más que las ventas.', ' Crecen menos que las ventas.', ' Sin cambios frente al año anterior.') },
+      { k: 'net', s: 'ai', t: 'net', m: r => pos(menor(r.net, r.ai)), nombre: 'Antes de impuestos → Beneficio neto', que: 'La ganancia final, la que es de los accionistas después de pagar todo.',
+        porQue: (v, vp, gv) => 'De cada 100 que cobra, ' + n1(v) + ' terminan como ganancia' + (gv === null ? '' : '; en montos ' + (gv < 0 ? 'cayó ' : 'creció ') + n1(gv) + '% frente al año anterior') + '.' },
+      { k: 'tax', s: 'ai', t: 'tax', m: r => pos(r.tax), nombre: 'Antes de impuestos → Impuestos', que: 'Impuestos a las ganancias del período.',
+        porQue: (v, vp, gv, r) => 'Tasa efectiva de ' + n1(r.tax / r.ai * 100) + '% sobre la ganancia antes de impuestos.' },
+      { k: 'taxf', s: 'tax', t: 'net', m: r => pos(dif(0, r.tax)), nombre: 'Impuestos a favor → Beneficio neto', que: 'Impuestos a favor del período: en lugar de pagar, le suman a la ganancia.',
+        porQue: v => 'Suma ' + n1(v) + ' de cada 100 que cobra a la ganancia final.' },
+    ].filter(d => !(b && d.nb));
+  }
+  function flujo(historia, anio, ctx) {
+    const vacio = (pend, ex) => Object.assign({ anios: [], total: null, banco: false, nodos: [], flujos: [], segmentos: null, fuente: '', pend }, ex || {});
+    const p = preparar(historia, 'ven', 'ttm', ctx);
+    if (p.out) return vacio(p.out.pend);
+    const { X, minQ, maxQ } = p, banco = !!X.banco;
+    const anios = periodos('a', minQ, maxQ).map(pp => anioDe(pp.qs[0])).slice(-3);   // los 3 últimos AÑOS CALENDARIO completos; el año en curso no entra
+    const ex = { anios, banco };
+    if (anios.length < 3 && anios.length) ex.desde = String(anios[0]);
+    const ttm = anio === 'ttm', y = ttm ? null : Math.trunc(+anio);
+    if (!ttm && !(isFinite(y) && y * 4 >= minQ && y * 4 + 3 <= maxQ)) return vacio('año incompleto o fuera de la historia', ex);
+    if (ttm && maxQ - minQ < 3) return vacio('menos de 12 meses de datos', ex);
+    const ven = qe => [qe - 3, qe - 2, qe - 1, qe], anioQ = yy => [yy * 4, yy * 4 + 1, yy * 4 + 2, yy * 4 + 3];
+    const qs = ttm ? ven(maxQ) : anioQ(y), rotulo = ttm ? '12 meses al ' + rotuloQ(maxQ) + ' (año calendario móvil)' : 'Año calendario ' + y;
+    const histQs = ttm ? [maxQ - 8, maxQ - 4, maxQ].map(ven) : anios.map(anioQ);   // 12 meses: las tres ventanas anuales que terminan en n−8, n−4, n
+    const fuenteBase = (FUENTES[historia && historia.fuente_trimestres] || 'Estados trimestrales de la empresa') + ' · año calendario (1T–4T), no ejercicio fiscal';
+    const R = importes(qs, X);
+    if (['ing', 'cos', 'ebit', 'ai', 'tax'].some(c => R[c] === null)) return vacio('sin los datos completos de los 4 trimestres', Object.assign(ex, { fuente: fuenteBase, rotulo }));
+    const defs = defsFlujo(banco), req = banco ? ['gop', 'mo', 'net'] : ['mb', 'cost', 'gop', 'mo', 'net'];
+    if (!(R.ing > 0) || req.some(k => defs.find(d => d.k === k).m(R) === null))
+      return vacio('el período cierra en pérdida (o sin costo de ventas informado): no hay un flujo de ganancias que mostrar', Object.assign(ex, { total: R.ing, fuente: fuenteBase, rotulo }));
+    const P = importes(qs.map(q => q - 4), X), H = histQs.map(h => importes(h, X));
+    const pct = (r, d) => { const m = r && r.ing > 0 ? d.m(r) : null; return m === null ? null : m / r.ing * 100; };
+    const flujos = [];
+    for (const d of defs) {
+      const usd = d.m(R); if (usd === null) continue;
+      const pusd = P ? d.m(P) : null, v = usd / R.ing * 100, vp = pct(P, d);
+      const gg = pusd === null ? null : (usd / pusd - 1) * 100;   // base 0, negativa o faltante → null («sin dato comparable»)
+      flujos.push({ s: d.s, t: d.t, v, usd, pusd, g: gg, gTxt: gg === null ? SIN_DATO : signoTxt(gg, 1) + '%', hist: H.map(r => pct(r, d)), k: d.k, nombre: d.nombre, que: d.que, porQue: d.porQue(v, vp, gg, R) });
+    }
+    const usados = new Set(); flujos.forEach(f => { usados.add(f.s); usados.add(f.t); });
+    const nodos = ORDEN.filter(id => usados.has(id)).map(id => ({ id, nombre: NODOS[id] }));
+    const inf = S(g('utilidad_neta'))(qs, X);   // la fuente informa su propia utilidad neta: si no cierra con la calculada (±0,5% de los ingresos), se anota
+    const fuente = fuenteBase + (inf !== null && Math.abs(inf - R.net) > 0.005 * R.ing ? ' · ojo: la utilidad neta informada no coincide con la calculada (antes de impuestos menos impuestos)' : '');
+    return Object.assign(ex, { total: R.ing, nodos, flujos, segmentos: null, fuente, rotulo });
+  }
+
+  const API = { serie, kStats, esencial, flujo, CATALOGO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RadarNumeros = API;
 })(typeof window !== 'undefined' ? window : globalThis);
