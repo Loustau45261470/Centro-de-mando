@@ -64,7 +64,7 @@ test.describe('Tendencias por sección', () => {
 
     await ir(page, 'finanzas');
     await expect(page.locator('#tend-finanzas')).toBeVisible();
-    await expect(page.locator('#tend-finanzas .tend-row')).toHaveCount(3);   // patrimonio, gasto diario y balance del mes (sin hábitos de finanzas)
+    await expect(page.locator('#tend-finanzas .tend-row')).toHaveCount(5);   // patrimonio, balance del mes, ingreso, gasto diario y rendimiento de cartera (sin hábitos de finanzas)
     expect(await estado(page, 'finanzas').then((e) => e.filas)).toBeGreaterThanOrEqual(2);   // el balance no tiene línea el día 1 del mes
     await page.locator('#tend-finanzas').scrollIntoViewIfNeeded();
     await page.waitForTimeout(2600);

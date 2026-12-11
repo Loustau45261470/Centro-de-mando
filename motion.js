@@ -106,7 +106,7 @@ const CMMotion = (() => {
 
   // ── 1c. Tarjetas «Tendencias» por sección (HUD D5, fiel a la maqueta) ────
   // Una tarjeta en cada sección, con la MISMA función de dibujo y animación y distintas series (TEND_CFG):
-  //   Finanzas: Patrimonio, Gasto diario, Balance del mes y Hábitos de finanzas · Conocimiento: Horas de estudio y Hábitos de estudio
+  //   Finanzas: Patrimonio, Balance del mes, Ingreso, Gasto diario, Rendimiento de cartera y Hábitos de finanzas · Conocimiento: Horas de estudio y Hábitos de estudio
   //   · Vida: % de hábitos de Vida cumplidos por día (30 días) · IA: Hábitos de IA
   //   · Salud: % de hábitos de salud por día (30 días), entrenamientos por semana (8 semanas), Energía y Sueño (30 días).
   //   Estas tarjetas reemplazaron a las tiras de 4 KPIs chicos de cada sección: lo que la tira mostraba y la tarjeta no, vive ahora acá
@@ -116,6 +116,8 @@ const CMMotion = (() => {
   // patrimonio = registros diarios (S.nwHistory, solo los del cálculo actual c:1);
   // gasto = movimientos por día con la misma regla que Reportes (_repGastos: neto de reintegros, sin cuotas de tarjeta del día 1);
   // estudio = minutos del Pomodoro (S.pomodoroHistory);
+  // ingreso = ingresos de los 30 días acumulados día a día (misma regla que Reportes: _repEsIngreso);
+  // rendimiento de cartera = serie diaria de IOL (Rendimiento.serieIol, en pesos), 30 días, sin tocar aportes/retiros;
   // balance del mes = ingresos − gastos hasta hoy (JARVIS_INTEL.monthBalanceTrend → _monthlyFin), comparado con el mes anterior hasta el mismo día;
   //   energía y sueño = registro diario del bienestar (_wbVal), promedio de los 30 días con registro;
   //   hábitos = habitHeatDay (mismo criterio que el mapa de calor: un día sin hábitos programados no tiene punto, no es 0 %);
@@ -187,7 +189,71 @@ const CMMotion = (() => {
     const gas = tendPorDia(x, { k: 'gas', lbl: 'Gasto diario', col: '#F43F5E', fmt: tPesos, dl: null, sinDatos: 'No hay gastos registrados en los últimos 30 días',
       desc: 'Lo que gastaste por día, promedio desde tu primer gasto registrado; cada punto es el promedio de esa semana. Descuenta reintegros y no incluye las cuotas de tarjeta del día 1.' },
       gDia, gPrim, () => _repGastos(gd, { desde: pDesde, hasta: pHasta }, true).total, tPesos, n => n <= 0);
-    return [pat, gas, tendBalance(x)].concat(tendHabOpc(x, 'habf', 'Hábitos de finanzas', '#F59E0B', 'finanzas'));
+    // Orden pensado para la cuadrícula 2×3: Patrimonio | Balance · Ingreso | Gasto · Rendimiento | Hábitos (ingreso y gasto, lado a lado).
+    return [pat, tendBalance(x), tendIngreso(x, gd), gas, tendRend(x)].concat(tendHabOpc(x, 'habf', 'Hábitos de finanzas', '#F59E0B', 'finanzas'));
+  }
+  // Ingreso: lo ingresado en los 30 días, con la misma regla de Reportes (_repEsIngreso: en pesos, sin reintegros ni ventas de cartera).
+  // Llega en pocos días grandes → no es un promedio por día (sería una línea casi plana): cada punto es el ACUMULADO hasta ese día y el número es el
+  // total, como el Balance del mes. Se compara contra los 30 días previos solo si ya había registros antes de ese tramo (si no, compararía contra días sin anotar).
+  function tendIngreso(x, gd) {
+    const { dias, pDesde, pHasta } = x, porDia = {};
+    let prim = null;
+    gd.transactions.forEach(t => {
+      if (!t || !t.date || !(_repEsIngreso(t) || _repEsGasto(t))) return;
+      if (!prim || t.date < prim) prim = t.date;
+      if (_repEsIngreso(t)) porDia[t.date] = (porDia[t.date] || 0) + (+t.amount || 0);
+    });
+    const o = { k: 'ing', lbl: 'Ingreso', col: '#A3E635', fmt: tPesos, dl: null, pts: [], val: '—', prevTxt: 'sin datos de los 30 días previos',
+      desc: 'Lo que ingresó en los últimos 30 días (sueldos, cobros; sin reintegros ni ventas de cartera). Cada punto es lo acumulado hasta ese día; el número es el total.' };
+    let acu = 0; o.pts = dias.map(d => { acu += porDia[d] || 0; return { d, v: acu, tip: tFecha(d) + ' · ' + tPesos(acu) }; });
+    if (!(acu > 0)) { o.pts = []; o.vacio = 'No hay ingresos registrados en los últimos 30 días'; return o; }
+    o.val = tPesos(acu);
+    let ant = 0; for (const d in porDia) if (d >= pDesde && d <= pHasta) ant += porDia[d];
+    if (prim && prim <= pDesde) { const dn = acu - ant; o.dl = { n: dn, txt: tPesos(Math.abs(dn)).replace('-', ''), sub: 'vs 30 días previos', bueno: dn >= 0 }; }
+    return o;
+  }
+  // Rendimiento de cartera de los últimos 30 días, EN PESOS, desde la serie diaria de IOL (rendimiento-iol.json: [fecha, rendimiento acumulado ponderado
+  // por tiempo desde el 1/1], así que los aportes y retiros no lo mueven). Cada punto: (1+r_día)/(1+r_inicio)−1, con r_inicio = el punto de hace 30 días.
+  // El archivo lo lee Rendimiento.serieIol() (rendimiento.js, una sola lectura compartida); acá solo se guarda el resultado. Si no llegó, la fila lo dice:
+  // ni 0 % ni rellenos. Al llegar la serie se repinta la tarjeta UNA vez (sin animar); la lectura se renueva como mucho cada 10 min (1 min si falló).
+  let _tendRend = null;   // { t, cargando, serie }
+  function tendRendPedir() {
+    const R = window.Rendimiento, e = _tendRend, ahora = Date.now();
+    if (!R || !R.serieIol) return;
+    if (e && (e.cargando || ahora - e.t < (e.serie ? 600000 : 60000))) return;
+    const ent = _tendRend = { t: ahora, cargando: true, serie: e ? e.serie : null };
+    R.serieIol().then(s => {
+      const cambio = !ent.listo || (s && s !== ent.serie);
+      ent.cargando = false; ent.listo = true; ent.t = Date.now(); if (s) ent.serie = s;
+      const p = document.getElementById('tab-finanzas');
+      if (cambio && p && p.classList.contains('active')) renderTendencias('finanzas', false);
+    });
+  }
+  const tRet = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmtNum(Math.abs(v), 2) + '%';
+  function tendRend(x) {
+    const { R, hoy, desde } = x;
+    const o = { k: 'ren', lbl: 'Rendimiento de cartera', col: '#A78BFA', fmt: tRet, dl: null, pts: [], val: '—', prevTxt: 'sin datos de los 30 días previos',
+      desc: 'Lo que rindió tu cartera en pesos en los últimos 30 días, con la serie diaria de IOL (no lo mueven los aportes ni los retiros). Cada punto es lo ganado desde el inicio del período.' };
+    tendRendPedir();
+    const e = _tendRend, ars = e && e.serie && e.serie.ARS;
+    if (!ars) { o.vacio = (e && e.cargando) ? 'Cargando la serie de IOL…' : 'Todavía no llegó la serie de IOL'; return o; }
+    const s = ars.puntos.filter(p => Array.isArray(p) && /^\d{4}-\d{2}-\d{2}$/.test(p[0]) && p[0] <= hoy && isFinite(+p[1]) && p[1] !== null).map(p => [p[0], +p[1]]).sort((a, b) => a[0].localeCompare(b[0]));
+    // último punto hasta una fecha, solo si está a menos de 5 días de ella (un hueco mayor no es «el valor de ese día»)
+    const en = f => { let r = null; for (const p of s) if (p[0] <= f) r = p; return r && R.repDiasEntre(r[0], f) <= 5 ? r : null; };
+    const fin = s[s.length - 1], p0 = en(R.repSumarDias(hoy, -TEND_N));
+    if (!fin) { o.vacio = 'Todavía no llegó la serie de IOL'; return o; }
+    if (R.repDiasEntre(fin[0], hoy) > 6) { o.vacio = 'La serie de IOL no está al día (último dato: ' + tFecha(fin[0]) + ')'; return o; }
+    if (!p0 || !(1 + p0[1] > 0)) { o.vacio = 'La serie de IOL todavía no cubre los últimos 30 días'; return o; }
+    const rel = (a, b) => ((1 + a) / (1 + b) - 1) * 100;
+    o.pts = s.filter(p => p[0] >= desde).map(p => { const v = rel(p[1], p0[1]); return { d: p[0], v, tip: tFecha(p[0]) + ' · ' + tRet(v) + ' en pesos' }; });
+    o.val = tRet(rel(fin[1], p0[1]));
+    if (o.pts.length < 2) o.vacio = 'Con dos días de serie se dibuja la tendencia';
+    const p60 = en(R.repSumarDias(hoy, -2 * TEND_N));
+    if (p60 && 1 + p60[1] > 0) {
+      const dn = rel(fin[1], p0[1]) - rel(p0[1], p60[1]);
+      o.dl = { n: Math.round(dn * 10) / 10, txt: fmtNum(Math.abs(dn), 1) + ' puntos', sub: 'vs 30 días previos', bueno: dn >= 0 };
+    }
+    return o;
   }
   // Balance del mes: ingresos − gastos de lo que va del mes. Cada punto = el balance acumulado de ese día; la comparación es contra el
   // mes anterior hasta el mismo día (un mes entero contra uno a medias no es comparable).

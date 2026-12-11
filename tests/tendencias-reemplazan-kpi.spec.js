@@ -47,10 +47,10 @@ test.describe('Tendencias reemplazan a las tiras de KPIs', () => {
     // ninguna tira de KPIs en toda la app
     expect(await page.evaluate(() => document.querySelectorAll('.kpi-strip, [id^="kpi-"]').length), 'sin tiras de KPIs').toBe(0);
 
-    // ── Finanzas: Patrimonio · Gasto diario · Balance del mes · Hábitos de finanzas
+    // ── Finanzas: Patrimonio · Balance del mes · Ingreso · Gasto diario · Rendimiento de cartera · Hábitos de finanzas
     await ir(page, 'finanzas');
-    expect(await claves(page, 'finanzas')).toEqual(['pat', 'gas', 'bal', 'habf']);
-    await expect(page.locator('#tend-finanzas .tend-rows')).toHaveAttribute('data-n', '4');
+    expect(await claves(page, 'finanzas')).toEqual(['pat', 'bal', 'ing', 'gas', 'ren', 'habf']);
+    await expect(page.locator('#tend-finanzas .tend-rows')).toHaveAttribute('data-n', '6');
     const bal = fila(page, 'finanzas', 'bal');
     await expect(bal.locator('.tend-lbl')).toHaveText('Balance del mes');
     await expect(bal.locator('.tend-val')).toHaveText(esp.esperaVal);
@@ -111,7 +111,7 @@ test.describe('Tendencias reemplazan a las tiras de KPIs', () => {
     await expect(page.locator('#tend-ia')).toBeHidden();
     await page.evaluate(() => { S.habitTrackers.finanzas = []; });
     await ir(page, 'vida'); await ir(page, 'finanzas');
-    expect(await claves(page, 'finanzas'), 'sin hábitos de finanzas la fila no aparece').toEqual(['pat', 'gas', 'bal']);
+    expect(await claves(page, 'finanzas'), 'sin hábitos de finanzas la fila no aparece').toEqual(['pat', 'bal', 'ing', 'gas', 'ren']);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -120,7 +120,7 @@ test.describe('Tendencias reemplazan a las tiras de KPIs', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.waitForTimeout(2800);
     await sembrar(page);
-    for (const [tab, n] of [['finanzas', 4], ['salud', 4], ['conocimiento', 2]]) {
+    for (const [tab, n] of [['finanzas', 6], ['salud', 4], ['conocimiento', 2]]) {
       await ir(page, tab);
       await page.locator(`#tend-${tab}`).scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
@@ -161,7 +161,7 @@ test.describe('Tendencias reemplazan a las tiras de KPIs', () => {
     await page.waitForTimeout(2800);
     await page.evaluate(() => { S.transactions = []; S.cardCharges = []; S.sleepLog = {}; S.nwHistory = []; S.habitTrackers = { vida: [], finanzas: [], salud: [], conocimiento: [], ia: [] }; });
     await ir(page, 'finanzas');
-    expect(await claves(page, 'finanzas'), 'sin hábitos no hay fila de hábitos').toEqual(['pat', 'gas', 'bal']);
+    expect(await claves(page, 'finanzas'), 'sin hábitos no hay fila de hábitos').toEqual(['pat', 'bal', 'ing', 'gas', 'ren']);
     await expect(fila(page, 'finanzas', 'bal').locator('.tend-vacio')).toHaveText('No hay movimientos registrados este mes');
     await expect(fila(page, 'finanzas', 'bal').locator('.tend-val')).toHaveText('—');
     await ir(page, 'salud');

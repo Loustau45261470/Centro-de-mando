@@ -75,6 +75,18 @@ const Rendimiento = (() => {
     return (out.ARS || out.MEP) && fechaOk(out.desde) ? out : null;
   }
 
+  // Lectura ÚNICA de la serie de IOL (rendimiento-iol.json), compartida con la tarjeta «Tendencias» de Finanzas (motion.js): una sola llamada
+  // al Worker, con copia por 30 min. La pestaña Rendimiento fuerza una lectura nueva (forzar) y deja la copia al día. Nunca rechaza: null si no llegó
+  // o no tiene la forma esperada (un fallo no se guarda, así el próximo pedido lo reintenta).
+  let _iol = null;   // { t, p: Promise<serie|null> }
+  function leerIol(forzar) {
+    if (!forzar && _iol && Date.now() - _iol.t < 30 * 60 * 1000) return _iol.p;
+    const p = CMDatos.carteraDetalle(ARCHIVO_IOL).then(r => validarIol(r && r.data)).catch(() => null);
+    const ent = _iol = { t: Date.now(), p };
+    p.then(v => { if (!v && _iol === ent) _iol = null; });
+    return p;
+  }
+
   async function traer() {
     const r = await CMDatos.carteraDetalle(ARCHIVO_BASE);
     if (r.status === 404) throw errTipado('base', 'No encuentro rendimiento-base.json en el repositorio privado de datos.');
@@ -92,7 +104,7 @@ const Rendimiento = (() => {
       wk('/cartera'),
       items ? wk('/rendimiento/cierres?fecha=' + f + '&s=' + items) : Promise.resolve({ cierres: {} }),
       wk('/rendimiento/mercado?desde=' + fMercado),
-      CMDatos.carteraDetalle(ARCHIVO_IOL),
+      leerIol(true),
     ]);
     for (const x of [ops, cartera]) if (x.status === 'rejected') throw x.reason;
     if (!cartera.value || !Array.isArray(cartera.value.tenencias)) throw errTipado('formato', 'La cartera en vivo llegó con un formato inesperado.');
@@ -103,7 +115,7 @@ const Rendimiento = (() => {
       base, ops: ops.value, cartera: cartera.value,
       cierres: cierres.status === 'fulfilled' ? (cierres.value.cierres || {}) : {},
       mercado: mercado.status === 'fulfilled' ? mercado.value : null,
-      iol: iolR.status === 'fulfilled' && iolR.value ? validarIol(iolR.value.data) : null,
+      iol: iolR.status === 'fulfilled' ? iolR.value : null,
       errores, cargadoEn: new Date(),
     };
   }
@@ -365,6 +377,6 @@ const Rendimiento = (() => {
     return cargar();
   }
 
-  return { renderInto };
+  return { renderInto, serieIol: () => leerIol(false) };
 })();
 window.Rendimiento = Rendimiento;
