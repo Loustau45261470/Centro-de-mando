@@ -242,7 +242,7 @@
   // Nada se calcula acá: series, bandas, zona y percentil salen de RadarValuacion (seriesMultiplos, stats, zona). Maqueta: index-a-v3.html valRender 1843-1865,
   // CSS 202-293 y 661-703 (portados a radar-a.css). Referencia de movimiento: patrimonio-trazo.js (el trazo se dibuja y una luz lo recorre) y holo-anillos.js
   // (halo, esquinas que titilan, bloques de luz). Con prefers-reduced-motion todo queda quieto y encendido (lo apaga radar-a.css; acá solo se omite la luz que recorre).
-  // V4-V6 agregan debajo de este panel (historia, sector/rivales, rendimiento y valor justo): valRender() es el punto de extensión.
+  // V4 (Su historia) ya está debajo; V5-V6 agregan debajo (sector/rivales, rendimiento y valor justo): valRender() es el punto de extensión.
   const MULT_GRUPOS = [['Resultados', ['pe', 'pef', 'peg', 'ps', 'pebit']], ['Flujo de caja', ['pocf', 'pf']], ['Múltiplos de mercado', ['ev', 'evs']], ['% sobre valor de mercado', ['ey', 'fy']]];
   const MULT_DESC = {
     pe: 'Precio / ganancia de los últimos 12 meses', pef: 'Precio / ganancia esperada para los próximos 12 meses', peg: 'P/E adelantado dividido el crecimiento esperado',
@@ -335,6 +335,133 @@
     return `<div class="rda-av" data-av="${rk}" style="--k:${col}"><small>Promedio ${rot}${S.short ? ' *' : ''}</small><div class="rda-v rda-kx-v">${FM(k, S.mean)}</div><div class="rda-d" style="color:${cc}">${dif}</div><div class="rda-p">${frase}</div>${hay ? miniGrafico(k, M, S, col, rk) : ''}</div>`;
   }
 
+  // ── Valuación B (V4): «Su historia» ──
+  // El múltiplo elegido en el selector de arriba (_vm) dibujado día por día, con su banda habitual (promedio ± 1 desvío) de la ventana elegida. Nada se calcula acá:
+  // series, estadística por fecha y zona salen de RadarValuacion (seriesMultiplos, stats, zona). Maqueta: index-a-v3.html histRender/histChart 1866-1916.
+  // Luz y movimiento: patrimonio-trazo.js (el trazo se dibuja al entrar y una luz lo recorre; con prefers-reduced-motion queda entero y quieto) y el tooltip de
+  // tenencias-graficos.js (con el mouse sigue al puntero; en el celular un toque lo fija y se cierra tocando afuera).
+  const VENT_H = [['1A', '1A'], ['3A', '3A'], ['5A', '5A'], ['10A', '10A'], ['max', 'Máx']];
+  let _vh = '5A';                // ventana elegida: se conserva al cambiar de empresa o de múltiplo mientras haya datos para ella
+  let _tipH = null;              // gráfico con el cartel abierto por un toque (se cierra al tocar afuera)
+  const t_ = s => Date.parse(s + 'T00:00:00Z');
+  const periodo = rk => (rk === 'max' ? 'todo su historial' : rk === '1A' ? 'el último año' : 'los últimos ' + V.VENTANA_ROTULO[rk]);
+  const mesTick = t => { const d = new Date(t); return H.MES[d.getUTCMonth()] + ' ' + String(d.getUTCFullYear()).slice(2); };
+  const mesAnioIso = s => H.MES[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+  document.addEventListener('pointerdown', ev => { if (_tipH && !_tipH.host.contains(ev.target)) { _tipH.hide(); _tipH = null; } });
+
+  // Ventanas: las que piden más años de los que hay quedan apagadas y dicen cuántos hay.
+  function ventanasH(M, hoy) {
+    const an = M.s && M.s.length ? (t_(hoy) - t_(M.s[0][0])) / (365.25 * 864e5) : 0;
+    return VENT_H.map(([rk, rot]) => { const S = V.stats(M, rk, hoy); return [rk, rot, (rk === 'max' ? S.vacio : S.vacio || S.short) ? `Hay ${H.nf(an, 1)} años de datos` : null]; });
+  }
+  // Huecos: días con cierre pero sin múltiplo (n/s). `pos` = posición de cada fecha en la serie de cierres: si dos puntos seguidos de la ventana no son vecinos, entre ellos hubo días sin número.
+  function huecosH(M, q, pos) {
+    const gap = new Array(q.length).fill(false); let dias = 0, g = 0;
+    if (M.frecuencia === 'trimestral' || !pos) return { gap, dias, g };
+    for (let i = 1; i < q.length; i++) { const a = pos.get(q[i - 1][0]), b = pos.get(q[i][0]); if (a != null && b != null && b - a > 1) { gap[i] = true; g++; dias += b - a - 1; } }
+    return { gap, dias, g };
+  }
+
+  function histChart(host, M, k, S, o) {
+    host.innerHTML = ''; host.classList.add('rda-ch', 'rda-scan');
+    const q = S.puntos, n = q.length, tt = q.map(p => t_(p[0])), t0 = tt[0], t1 = tt[n - 1], hay = esNum(M.now), lab = V.NOMBRE[k];
+    const W = Math.max(280, host.clientWidth), HH = 240, mob = W < 520, pl = 6, pr = mob ? 46 : 54, pt = 22, pb = 24, RM = H.RM;
+    let y0 = Math.min(S.min, S.lo, hay ? M.now : Infinity), y1 = Math.max(S.max, S.hi, hay ? M.now : -Infinity); const pd = (y1 - y0) * .1 || 1; y0 -= pd; y1 += pd;
+    const X = t => pl + (W - pl - pr) * (t - t0) / ((t1 - t0) || 1), Y = v => pt + (HH - pt - pb) * (1 - (v - y0) / (y1 - y0)), id = H.uid(), f2 = H.f2;
+    const hu = o.hu, imin = q.findIndex(p => p[0] === S.fmin), imax = q.findIndex(p => p[0] === S.fmax);
+    // puntos que se dibujan: uno cada tanto, siempre los extremos, el último y los bordes de cada hueco; los días sin número nunca se unen
+    const paso = Math.max(1, Math.floor(n / (mob ? 260 : 520))), pick = new Array(n).fill(false);
+    for (let i = 0; i < n; i += paso) pick[i] = true;
+    [0, n - 1, imin, imax].forEach(i => { if (i >= 0) pick[i] = true; });
+    hu.gap.forEach((gp, i) => { if (gp) { pick[i] = true; pick[i - 1] = true; } });
+    let d = '', prev = -1;
+    for (let i = 0; i < n; i++) { if (!pick[i]) continue; d += (prev < 0 || hu.gap[i] ? 'M' : 'L') + f2(X(tt[i])) + ' ' + f2(Y(q[i][1])); prev = i; }
+    const hiC = M.inv ? '#10E07C' : '#FF7A6E', loC = M.inv ? '#FF7A6E' : '#10E07C', yH = Y(S.hi), yL = Y(S.lo), PW = W - pl - pr;
+    const colTop = M.inv ? '16,224,124' : '255,59,48', colBot = M.inv ? '255,59,48' : '16,224,124';
+    let g = `<defs>${H.glowF(id + 'f', 2.4)}<filter id="${id}b" x="-5%" y="-300%" width="110%" height="700%"><feGaussianBlur stdDeviation="1.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>` +
+      `<clipPath id="${id}h"><rect x="0" y="0" width="${W}" height="${f2(yH)}"/></clipPath><clipPath id="${id}m"><rect x="0" y="${f2(yH)}" width="${W}" height="${f2(yL - yH)}"/></clipPath><clipPath id="${id}l"><rect x="0" y="${f2(yL)}" width="${W}" height="${HH}"/></clipPath>` +
+      `<linearGradient id="${id}t" x1="0" x2="1"><stop offset="0" stop-color="#9CF3FF" stop-opacity="0"/><stop offset="1" stop-color="#9CF3FF" stop-opacity=".22"/></linearGradient>` +
+      `<linearGradient id="${id}ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="rgb(${colTop})" stop-opacity=".05"/><stop offset="1" stop-color="rgb(${colTop})" stop-opacity=".2"/></linearGradient>` +
+      `<linearGradient id="${id}gb" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="rgb(${colBot})" stop-opacity=".2"/><stop offset="1" stop-color="rgb(${colBot})" stop-opacity=".05"/></linearGradient></defs>` +
+      `<rect data-fondo width="${W}" height="${HH}" fill="none"/>`;
+    // bandas: por encima de lo habitual, lo habitual (azul) y por debajo; los bordes de la banda brillan
+    g += `<rect data-banda="alta" x="${pl}" y="${pt}" width="${PW}" height="${f2(Math.max(0, yH - pt))}" fill="url(#${id}ga)"/><rect data-banda="habitual" x="${pl}" y="${f2(yH)}" width="${PW}" height="${f2(yL - yH)}" fill="rgba(94,168,255,.1)"/><rect data-banda="baja" x="${pl}" y="${f2(yL)}" width="${PW}" height="${f2(Math.max(0, HH - pb - yL))}" fill="url(#${id}gb)"/>`;
+    [S.hi, S.lo].forEach(v => { g += `<line x1="${pl}" x2="${W - pr}" y1="${f2(Y(v))}" y2="${f2(Y(v))}" stroke="rgba(156,195,255,.55)" stroke-width="1" filter="url(#${id}b)"/>`; });
+    for (let i = 0; i < 4; i++) { const v = y0 + (y1 - y0) * (i + .5) / 4; g += `<text x="${W - pr + 6}" y="${f2(Y(v) + 3.5)}" fill="#6F83A0" font-size="10" font-family="JetBrains Mono">${FM(k, v)}</text>`; }
+    const xt = mob ? 3 : 5; for (let i = 0; i < xt; i++) { const t = t0 + (t1 - t0) * (i + .5) / xt; g += `<text x="${f2(X(t))}" y="${HH - 6}" fill="#6F83A0" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${mesTick(t)}</text>`; }
+    // huecos (días sin número): una marca ámbar sobre el eje, para que se vea que ahí no se dibujó nada
+    hu.gap.forEach((gp, i) => { if (gp) g += `<rect data-hueco x="${f2(X(tt[i - 1]))}" y="${HH - pb - 3}" width="${f2(Math.max(2, X(tt[i]) - X(tt[i - 1])))}" height="3" rx="1.5" fill="#F5A623" fill-opacity=".7"/>`; });
+    // promedio: raya punteada con su rótulo y una rayita firme en el borde derecho
+    const ym = Y(S.mean);
+    g += `<line data-promedio x1="${pl}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-opacity=".7" stroke-dasharray="2 4"/><line x1="${W - pr - 9}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" filter="url(#${id}b)"/><text data-promedio x="${pl + 4}" y="${f2(ym - 5)}" fill="#EDF4FF" font-size="10" font-family="JetBrains Mono">promedio ${FM(k, S.mean)}</text>`;
+    // línea: un tramo por zona (arriba / dentro / debajo de lo habitual), cada uno con su color y su brillo
+    [[hiC, 'h'], ['#9CC3FF', 'm'], [loC, 'l']].forEach(([c, z]) => { g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" clip-path="url(#${id}${z})" filter="url(#${id}f)" pathLength="1" class="rda-draw"/>`; });
+    if (!RM) {
+      g += `<path d="${d}" fill="none" stroke="#E6FDFF" stroke-width="2.4" stroke-linecap="round" pathLength="1" class="rda-pulse-run"/>`;
+      g += `<circle r="3.6" fill="#fff" filter="url(#${id}f)"><animateMotion dur="1.5s" fill="freeze" calcMode="spline" keyTimes="0;1" keyPoints="0;1" keySplines=".3 .7 .2 1" path="${d}"/></circle>`;
+    }
+    // mínimo y máximo: punto blanco que late y su rótulo (con el mes)
+    const ex = (i, tx, top, tag) => { if (i < 0) return ''; const x = X(tt[i]), y = Y(q[i][1]); return `<circle class="rda-buy" cx="${f2(x)}" cy="${f2(y)}" r="5" fill="none" stroke="#fff"/><circle cx="${f2(x)}" cy="${f2(y)}" r="3.5" fill="#fff" style="filter:drop-shadow(0 0 5px #fff)"/><text data-ext="${tag}" x="${f2(H.clamp(x, 72, W - pr - 72))}" y="${f2(top ? y - 10 : y + 17)}" fill="#EDF4FF" font-size="10" font-weight="700" text-anchor="middle" font-family="JetBrains Mono" style="paint-order:stroke;stroke:#03070D;stroke-width:3px">${tx}</text>`; };
+    g += ex(imax, 'Máximo ' + FM(k, S.max) + ' · ' + mesAnioIso(S.fmax), true, 'max') + ex(imin, 'Mínimo ' + FM(k, S.min) + ' · ' + mesAnioIso(S.fmin), false, 'min');
+    // hoy: punto que late y píldora con el número, dentro del gráfico
+    if (hay) {
+      const lx = X(t1), ly = Y(M.now), pw = 56, py = ly - 24 < 2 ? ly + 8 : ly - 24;
+      g += `<circle class="rda-buy" cx="${f2(lx)}" cy="${f2(ly)}" r="6" fill="none" stroke="#fff"/><circle cx="${f2(lx)}" cy="${f2(ly)}" r="4" fill="#fff"/><g data-pildora transform="translate(${f2(lx - pw - 8)},${f2(py)})"><rect width="${pw}" height="18" rx="5" fill="#9CF3FF" style="filter:drop-shadow(0 0 8px #22D3EE)"/><text x="${pw / 2}" y="12.5" text-anchor="middle" fill="#04121C" font-size="10" font-weight="800" font-family="JetBrains Mono">${FM(k, M.now)}</text></g>`;
+    }
+    g += `<g class="rda-hov" style="display:none"><rect class="rda-trl" y="${pt}" width="60" height="${HH - pt - pb}" fill="url(#${id}t)"/><line y1="${pt}" y2="${HH - pb}" stroke="rgba(255,255,255,.55)" stroke-dasharray="3 3"/><circle r="5" fill="#020508" stroke="#fff" stroke-width="2"/></g><rect class="rda-hit" x="${pl}" y="0" width="${PW}" height="${HH}" fill="transparent"/>`;
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${HH}" font-family="JetBrains Mono, monospace" role="img" aria-label="${H.esc(lab)} en el tiempo: línea por zona, banda habitual y promedio">${g}</svg><div class="rda-tip" role="status"></div>`;
+    const sv = host.querySelector('svg'), hv = sv.querySelector('.rda-hov'), tip = host.querySelector('.rda-tip'), hit = sv.querySelector('.rda-hit');
+    const cerca = t => { let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (tt[m] < t) a = m; else b = m; } return Math.abs(tt[a] - t) <= Math.abs(tt[b] - t) ? a : b; };
+    const ocultar = () => { hv.style.display = 'none'; tip.style.display = 'none'; };
+    const mover = ev => {
+      const r = sv.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width, i = cerca(t0 + (x - pl) / PW * (t1 - t0)), v = q[i][1], px = X(tt[i]), py = Y(v), pq = o.precioEn(q[i][0]);
+      hv.style.display = ''; hv.querySelector('line').setAttribute('x1', px); hv.querySelector('line').setAttribute('x2', px);
+      hv.querySelector('circle').setAttribute('cx', px); hv.querySelector('circle').setAttribute('cy', py); hv.querySelector('.rda-trl').setAttribute('x', px - 60);
+      const zz = V.zona(M, S, v).texto || '';
+      tip.innerHTML = `<small>${fecha(q[i][0])} · ${H.esc(lab)}</small><b>${FM(k, v)}</b>${pq != null ? `<small>Precio ${H.U(pq)}</small>` : ''}${zz ? `<small>${zz}</small>` : ''}`;
+      tip.style.display = 'block'; const tw = tip.offsetWidth;
+      tip.style.left = H.clamp(px * r.width / W - tw / 2, 0, Math.max(0, r.width - tw)) + 'px'; tip.style.top = Math.max(0, py * r.height / HH - tip.offsetHeight - 14) + 'px';
+    };
+    hit.addEventListener('pointermove', mover);
+    hit.addEventListener('pointerdown', ev => { mover(ev); if (ev.pointerType !== 'mouse') _tipH = { host, hide: ocultar }; });
+    hit.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') ocultar(); });   // con el dedo el cartel queda hasta tocar afuera
+  }
+
+  function histBody(body, o) {
+    const { M, k, hoy, nombre } = o, lab = V.NOMBRE[k], rks = ventanasH(M, hoy), off = rk => (rks.find(x => x[0] === rk) || [])[2];
+    const cab = (tit, der) => `<div class="rda-pt"><span>Su historia · <em>${tit}</em></span>${der || ''}</div>`;
+    const sinGraf = txt => { body.innerHTML = cab(`el ${H.esc(lab)} de ${H.esc(nombre)}`) + txt; };
+    if (M.pend) { sinGraf(`<p class="rda-nt">${H.PEND} <span>${H.esc(M.pend)}</span></p><p class="rda-nt">Sin historia no hay gráfico: no se dibuja nada inventado. Cuando la fuente la tenga, aparece sola acá.</p>`); return; }
+    if (M.na) { sinGraf(`<p class="rda-nt">${H.esc(enPalabras(M.na, M))}. Por eso no hay historia para dibujar.</p>`); return; }
+    const Sm = V.stats(M, 'max', hoy);
+    if (Sm.vacio) { sinGraf(`<p class="rda-nt">Todavía no alcanza para dibujar su historia: ${H.esc(Sm.motivo.replace(/^Hay /, 'hay '))}.</p>`); return; }
+    const rk = off(_vh) ? 'max' : _vh, S = V.stats(M, rk, hoy), z = V.zona(M, S, M.now), hay = esNum(M.now);
+    const bajo = S.below != null && S.below >= 50, pc = S.below == null ? null : H.nf(bajo ? S.below : 100 - S.below, 0);
+    const hl = hay && pc != null ? `El ${H.esc(lab)} de hoy es <em class="${z.clave ? 'rda-' + z.clave : ''}">${bajo ? 'más bajo' : 'más alto'} que en el ${pc}% de los ${S.unidad}</em> de ${periodo(rk)}.`
+      : `Hoy el ${H.esc(lab)} no tiene número (${H.esc(enPalabras(M.nowMotivo, M).toLowerCase())}); esto es lo que mostró en ${periodo(rk)}.`;
+    const hu = huecosH(M, S.puntos, o.pos);
+    const vsProm = hay ? `<b class="${cls(M.inv ? M.now - S.mean : S.mean - M.now)}">${H.P((M.now / S.mean - 1) * 100)}</b>` : '<b>—</b>';
+    const nsTxt = M.ns > 0 ? `<p class="rda-nt" data-ns>En todo el historial hay ${H.nf(M.ns, 0)} días en los que el ${H.esc(lab)} no se puede calcular con sentido (por ejemplo, porque no había ${H.esc(M.base || 'ganancia')} positiva): se marcan «no significativo» y no se dibujan. La línea queda cortada, con un hueco, y no se inventa ningún valor en el medio${hu.dias ? ` (${H.nf(hu.dias, 0)} caen en esta ventana)` : ''}.</p>` : '';
+    const rango = `${fecha(S.puntos[0][0])} a ${fecha(S.puntos[S.n - 1][0])}`;
+    const pie = k === 'pef' ? H.srcl('estimaciones de analistas de la fuente semanal, una foto por trimestre', rango) : H.srcl('precio de cierre de cada día + resultados de cada trimestre, desde que se presentó', rango);
+    body.innerHTML = cab(`el ${H.esc(lab)} en ${V.VENTANA_ROTULO[rk]}`, `<span class="rda-row"><span data-hrk>${H.sw(rks, rk, 1)}</span><button type="button" class="rda-btn" data-hexp>Exportar SVG</button></span>`) +
+      `<h4 class="rda-hl">${hl}</h4>` +
+      `<p class="rda-nt" style="margin:0">Lo habitual está entre ${FM(k, S.lo)} y ${FM(k, S.hi)} (el promedio, más y menos un desvío, medido en proporción).</p>` +
+      `<div class="rda-s3"><div><small>Frente a su promedio</small>${vsProm}<i>promedio ${FM(k, S.mean)}</i></div><div><small>Mínimo y máximo del período</small><b>${FM(k, S.min)} a ${FM(k, S.max)}</b><i>${fecha(S.fmin)} · ${fecha(S.fmax)}</i></div><div><small>Observaciones</small><b>${H.nf(S.n, 0)}</b><i>${S.unidad} con dato</i></div></div>` +
+      `<div class="rda-mt" data-hch></div>` +
+      `<div class="rda-lgd"><span><i class="rda-b" style="--l:rgba(${M.inv ? '16,224,124' : '255,59,48'},.55)"></i>${M.inv ? 'Sobre lo habitual (barato)' : 'Sobre lo habitual (caro)'}</span><span><i class="rda-b" style="--l:rgba(94,168,255,.45)"></i>Rango habitual</span><span><i class="rda-b" style="--l:rgba(${M.inv ? '255,59,48' : '16,224,124'},.55)"></i>${M.inv ? 'Bajo lo habitual (caro)' : 'Bajo lo habitual (barato)'}</span><span><i style="--l:#fff"></i>Promedio</span><span style="color:var(--tt)">${M.frecuencia === 'trimestral' ? 'Cada punto es una foto trimestral.' : 'Cada punto es el cierre del día.'}</span></div>` +
+      nsTxt +
+      `<details class="rda-ac"><summary>Cómo se calcula</summary><div>Para cada día de ${periodo(rk)} (${H.nf(S.n, 0)} ${S.unidad}) tomamos el ${H.esc(lab)} con el precio de cierre de cada día y con los últimos resultados que ya estaban publicados ese día, sin mirar el futuro. Con esos valores sacamos el <b>promedio</b> y el <b>rango habitual</b>: el promedio, más y menos un desvío. Lo medimos en proporción (pasar de 20x a 25x pesa lo mismo que bajar de 25x a 20x), así un pico aislado no deforma la banda. La línea cambia de color según dónde esté: arriba, dentro o debajo de lo habitual. Los días en que el múltiplo no tiene sentido no se dibujan: queda un hueco.</div></details>` + pie;
+    H.swInit(body.querySelector('[data-hrk] .rda-sw'), kk => { _vh = kk; histBody(body, o); H.fxBind(body); });
+    histChart(body.querySelector('[data-hch]'), M, k, S, { hu, precioEn: o.precioEn });
+    body.querySelector('[data-hexp]').onclick = () => {
+      const svg = body.querySelector('[data-hch] svg').cloneNode(true), fondo = svg.querySelector('[data-fondo]'), hov = svg.querySelector('.rda-hov');
+      if (fondo) fondo.setAttribute('fill', '#03070D');
+      if (hov) hov.remove();
+      H.dlSVG(svg, 'historia-' + k + '-' + o.T);
+    };
+  }
+
   function valRender(box, ctx) {
     const emp = ctx.emp, T = emp.ticker, nombre = emp.nombre || T, d = ctx.datos || {};
     const cierres = d.precio && Array.isArray(d.precio.cierres) ? d.precio.cierres.filter(p => Array.isArray(p) && esNum(p[1])) : [];
@@ -364,7 +491,11 @@
       : k === 'peg' ? H.srcl('P/E adelantado de la fuente semanal ÷ crecimiento esperado de los analistas', `${H.PEND} <span>historia del PEG: necesita consenso histórico</span>`)
         : H.srcl('precio de cierre de cada día + resultados de cada trimestre, desde que se presentó', 'calculado día por día, sin mirar el futuro');
     box.innerHTML = `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hoy"><div class="rda-pt"><span>Valuación · <em>¿Cuánto pagás por ${H.esc(nombre)}?</em></span><span class="rda-row" data-vdd>${H.ddHTML(grupos, k, { r: 1, pre: 'Múltiplo · ' })}${H.info(`<b>${H.esc(lab)}</b>: ${H.esc(MULT_DESC[k])}.<br>El P/E común (12 meses pasados) es el principal porque sale de ganancias ya publicadas; el adelantado depende de estimaciones de analistas.`)}</span></div>` +
-      `<div class="rda-vh3">${hoyHTML(k, M, S5, z)}<div><div class="rda-av3">${stats3.map(x => tarjetaHTML(k, M, x.rk, x.col, x.S)).join('')}</div>${nota}</div></div>${pie}</div>`;
+      `<div class="rda-vh3">${hoyHTML(k, M, S5, z)}<div><div class="rda-av3">${stats3.map(x => tarjetaHTML(k, M, x.rk, x.col, x.S)).join('')}</div>${nota}</div></div>${pie}</div>` +
+      `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hist"><div data-hbody></div></div>`;
+    const pos = new Map(cierres.map((p, i) => [p[0], i]));
+    const precioEn = f => { let a = 0, b = cierres.length - 1; if (f < cierres[0][0]) return null; while (b - a > 1) { const m = (a + b) >> 1; if (cierres[m][0] <= f) a = m; else b = m; } return cierres[b][0] <= f ? cierres[b][1] : cierres[a][1]; };
+    histBody(box.querySelector('[data-hbody]'), { M, k, hoy, nombre, pos, precioEn, T });
     H.ddInit(box.querySelector('[data-vdd]'), kk => { _vm = kk; valRender(box, ctx); });
     H.fxBind(box);
   }

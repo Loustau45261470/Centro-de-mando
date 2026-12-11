@@ -544,3 +544,12 @@
 @media(max-width:560px){#rda [data-vdd]{width:100%;flex-wrap:nowrap}#rda [data-vdd] .rda-dd{flex:1 1 auto}#rda [data-vdd] .rda-ddb{width:100%;justify-content:space-between}
  #rda [data-vdd] .rda-dd .rda-ddm,#rda [data-vdd] .rda-dd.rda-r .rda-ddm{left:0;right:0;min-width:0;width:auto}}
 @media (prefers-reduced-motion:reduce){#rda .rda-av::after{display:none}}
+/* V4 · Valuación B «Su historia» (gráfico de la historia del múltiplo; el resto de las clases ya está arriba) */
+#rda .rda-mt{margin-top:12px}
+#rda .rda-hit{cursor:crosshair}
+#rda .rda-hov{pointer-events:none}
+#rda [data-hch] .rda-tip{white-space:normal;max-width:min(240px,92%)}
+#rda [data-hch] .rda-tip small{display:block}
+#rda [data-hch] .rda-trl{pointer-events:none}
+#rda [data-hrk] .rda-sw{max-width:100%}
+@media(max-width:560px){#rda [data-hbody] .rda-s3{gap:6px}#rda [data-hbody] .rda-s3 b{font-size:12.5px;overflow-wrap:anywhere}#rda [data-hbody] .rda-s3 small{font-size:8.5px;letter-spacing:.06em}}
