@@ -31,6 +31,7 @@
   let _tab = leerTab();          // pestaña elegida: se conserva al cambiar de empresa, al volver a pintar y al recargar
   let _io = null;                // observador de la barra fija
   const _paneles = {};           // tab → fn(host, ctx)
+  const _extras = {};            // tab → [fn(host, ctx)]: bloques que se suman DEBAJO del panel de la pestaña (V7: Sankey en Resumen, hasta que V12 lo ubique en su panel)
   let _cs = null;                // caché de las series de múltiplos (son miles de puntos: no se recalculan en cada pintada)
 
   // ── cartera: peso de cada símbolo sobre lo valorizado de todas las tenencias ──
@@ -772,6 +773,7 @@
     const fn = _paneles[_tab];
     p.innerHTML = '';
     if (fn) fn(p, ctx); else panelPorDefecto(_tab, p, ctx);
+    (_extras[_tab] || []).forEach(ex => { const d = document.createElement('div'); d.className = 'rda-g rda-mt'; d.setAttribute('data-extra', _tab); p.appendChild(d); try { ex(d, ctx); } catch (_) { d.remove(); } });
     H.fxBind(p);
   }
 
@@ -819,6 +821,7 @@
   window.RadarFicha = {
     render, limpiar, franjaHTML, pesos, modelo, TABS,
     registrarPanel: (tab, fn) => { _paneles[tab] = fn; },
+    registrarExtra: (tab, fn) => { const l = _extras[tab] || (_extras[tab] = []); if (!l.includes(fn)) l.push(fn); },
     tab: () => _tab,
     elegirTab: t => { if (TABS.some(x => x[0] === t)) { _tab = t; guardarTab(t); } },
   };

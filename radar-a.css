@@ -626,3 +626,42 @@
 #rda .rda-ipx{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px}
 #rda .rda-ipx .rda-nt{margin:0;flex:1 1 260px}
 #rda .rda-btn[hidden]{display:none}
+
+/* ═════════ V7 · «Ingresos y gastos» (Sankey) — maqueta 485-537. Referencias de luz: holo-anillos.js (bloques que se encienden, halo que respira) y tenencias-graficos.js (barras con degradé y resplandor) ═════════ */
+#rda .rda-skw{position:relative}
+#rda .rda-sk-sc{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#22324a transparent;padding-bottom:4px}
+#rda .rda-sk-sc svg{display:block;overflow:visible}
+#rda .rda-skh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+#rda .rda-sk text{font-family:var(--sans);fill:#EDF4FF}
+#rda .rda-sk .rda-fl-v,#rda .rda-sk .rda-skh2{font-family:var(--mono);font-weight:800}
+#rda .rda-sk .rda-skh2{fill:#6F83A0;font-size:10px;letter-spacing:1.6px;font-weight:600}
+#rda .rda-sk .rda-skmut{fill:var(--tt);font:500 10.5px var(--mono)}
+#rda .rda-skl{transition:opacity .35s,fill-opacity .35s;cursor:pointer;outline:none}
+#rda .rda-skl:focus-visible{stroke:var(--cy-in);stroke-width:2}
+#rda .rda-skph,#rda .rda-skp{pointer-events:none;cursor:default}
+#rda .rda-sk.rda-skhov .rda-skl:not(.rda-on){opacity:.12}
+#rda .rda-sk.rda-skhov .rda-skn:not(.rda-on){opacity:.3}
+#rda .rda-sk.rda-skhov .rda-skt:not(.rda-on){opacity:.35}
+#rda .rda-skn,#rda .rda-skt{transition:opacity .35s}
+#rda .rda-skl.rda-on{fill-opacity:.82}
+#rda .rda-skc{fill:none;stroke:#fff;stroke-width:1.6;stroke-dasharray:5 6;opacity:0;pointer-events:none;transition:opacity .25s}
+#rda .rda-skl.rda-on+.rda-skc{opacity:.95;animation:rda-dashmv 1s linear infinite}
+@keyframes rda-dashmv{to{stroke-dashoffset:-22}}
+#rda .rda-skin{animation:rda-skIn .9s cubic-bezier(.3,.7,.2,1) both;animation-delay:var(--d,0s)}
+@keyframes rda-skIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+#rda .rda-skn-r{animation:rda-ledIn .5s ease-out both;animation-delay:var(--d,0s)}
+#rda .rda-sknet{animation:rda-netGlow 2.6s ease-in-out infinite}
+@keyframes rda-netGlow{50%{filter:drop-shadow(0 0 12px #1DB954) drop-shadow(0 0 3px #B7F5CE)}}
+#rda .rda-sktip{position:absolute;z-index:8;pointer-events:none;width:250px;background:rgba(3,8,15,.97);border:1px solid var(--bdh);border-radius:9px;padding:10px 12px;box-shadow:0 0 30px -8px var(--cy-hi);display:none}
+#rda .rda-sktip h6{margin:0;font:600 11px var(--mono);color:var(--ts);letter-spacing:.02em}
+#rda .rda-sktip b{display:block;font:800 24px/1.1 var(--mono);color:#fff;margin-top:4px;text-shadow:0 0 14px rgba(94,168,255,.6)}
+#rda .rda-sktip b small{display:inline;font:500 11px var(--mono);color:var(--ts);margin-left:6px;text-shadow:none}
+#rda .rda-sktip .rda-row{margin-top:6px;font:600 11px var(--mono)}
+#rda .rda-sktip p{margin:6px 0 0;font-size:12px;color:var(--ts);line-height:1.4}
+#rda .rda-chip{display:inline-flex;align-items:center;gap:4px;font:700 10.5px var(--mono);border-radius:99px;padding:1px 8px;white-space:nowrap}
+#rda .rda-chip.rda-up{color:var(--ok-in);background:rgba(16,224,124,.12);border:1px solid rgba(16,224,124,.4)}
+#rda .rda-chip.rda-dn{color:#FF9F94;background:rgba(255,59,48,.12);border:1px solid rgba(255,59,48,.45)}
+#rda .rda-chip.rda-fl{color:var(--ts);background:rgba(255,255,255,.05);border:1px solid var(--bd)}
+/* quieto con movimiento reducido: sin partículas ni recorrido punteado (las animaciones ya las apaga la regla general de arriba) */
+@media (prefers-reduced-motion:reduce){#rda .rda-skp,#rda .rda-skc{display:none}#rda .rda-sknet{filter:drop-shadow(0 0 8px #1DB954)}}
+#rda [data-sk] .rda-hl em{display:inline}   /* «.rda-g» es la grilla de la ficha: acá solo es el verde del titular */
