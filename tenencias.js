@@ -196,7 +196,7 @@ const Tenencias = (() => {
     const v = num(t.valorizado), peso = v != null && totalVal ? v / totalVal * 100 : null;
     const leds = Math.max(peso ? 1 : 0, Math.round((v ?? 0) / (_mayorVal || 1) * 10));   // LED relativo a la mayor posición; el número es el % real
     return `<div class="ten-row-wrap">
-      <div class="ten-row ${abierto ? 'ten-row-active' : ''} ${rowMoodCls(t)}" data-simbolo="${esc(t.simbolo)}" style="--g:${famColor(t.tipo)}" tabindex="0" role="button" aria-expanded="${abierto}">
+      <div class="ten-row ${abierto ? 'ten-row-active' : ''} ${rowMoodCls(t)}" data-simbolo="${esc(t.simbolo)}" style="--g:${colorHex(t.simbolo)}" tabindex="0" role="button" aria-expanded="${abierto}">
         <div class="ten-row-main">
           <span class="mono bold ten-sim"><s class="ten-sim-dot"></s>${esc(t.simbolo)}</span>
           <span class="ten-tipo">${esc(t.tipo)}</span>
@@ -304,10 +304,11 @@ const Tenencias = (() => {
 
   // Comparador de barras: una barra por posición con valorizado > 0.
   function barrasItems(d) {
+    _colMapa = coloresCartera(d);
     const tot = num((d.totales || {}).valorizado) || (d.tenencias || []).reduce((a, t) => a + (num(t && t.valorizado) ?? 0), 0);
     return (d.tenencias || []).filter(t => t && (num(t.valorizado) ?? 0) > 0).map(t => {
       const conPpc = num(t.ppc) != null, r = conPpc ? num(t.rendimientoPct) : null, g = conPpc ? num(t.rendimientoMonto) : null, dm = diaMonto(t), v = num(t.valorizado);
-      return { id: String(t.simbolo), color: famColor(t.tipo),
+      return { id: String(t.simbolo), color: colorHex(t.simbolo),
         v: { rendimiento: r, ganancia: g, dia: num(t.variacionDiariaPct), semana: num(t.variacionPct), peso: tot ? v / tot * 100 : null },
         det: { rendimiento: conPpc ? `${TenGraf.kf(num(t.ppc))}→${TenGraf.kf(num(t.precio) ?? 0)}` : 'sin precio de compra', ganancia: r == null ? 'sin precio de compra' : pct(r, 1),
           dia: dm == null ? '' : (dm > 0 ? '+' : '') + TenGraf.corto(dm), semana: t.variacionPct == null ? 'sin dato aún' : TenGraf.corto(v), peso: TenGraf.corto(v) } };
@@ -316,8 +317,7 @@ const Tenencias = (() => {
 
   // ── Gráfico "Cartera actual": dona "reactor" (holo-anillos.js, mismo holograma que Patrimonio). ──
   // El ancho de cada porción es su peso; la corona de afuera es su ganancia o pérdida contra lo que costó (verde/roja,
-  // alto proporcional al %). Colores por familia de tipo de activo (todo lo cian es CEDEAR) en lugar de una paleta arco iris.
-  const DONA_FAMILIA = { CEDEARS: '#3DE8FF', ACCIONES: '#10E07C', BONOS: '#A78BFA', OTRO: '#FF6AD5' };
+  // alto proporcional al %). Cada empresa lleva su propio color (ver «Color por empresa»); el tipo de activo va en la ficha.
   const DONA_RGB_OTROS = [128, 146, 170];
   const DONA_UMBRAL_OTROS = 2;   // % por debajo del cual una posición se agrupa en "Otros"
   const DONA_UMBRAL_ETIQUETA = .05;   // solo las de 5 % o más llevan etiqueta con línea guía (las demás: al tocar y en la leyenda)
@@ -327,7 +327,81 @@ const Tenencias = (() => {
   ];
   const DONA_MODOS = [{ id: 'peso', lbl: 'Peso' }, { id: 'resultado', lbl: 'Resultado' }];
   const familia = tipo => { const n = normTipo(tipo); return n === 'CEDEARS' || n === 'ACCIONES' ? n : GRUPOS[1].match(tipo) ? 'BONOS' : 'OTRO'; };
-  const famColor = tipo => DONA_FAMILIA[familia(tipo)];
+  // ── Color por empresa ──
+  // Cada empresa o ETF conocido lleva su color de marca; el resto sale de una paleta de 16 matices bien separados
+  // (estable: mismo símbolo, mismo color). El tipo de activo (CEDEAR / Acción / Bono) es un dato de la ficha, no el color.
+  const COLOR_MARCA = {
+    // tecnología
+    MSFT: '#00A4EF', GOOGL: '#4285F4', GOOG: '#4285F4', AMZN: '#FF9900', META: '#0866FF', NVDA: '#76B900', TSLA: '#E31937', NFLX: '#E50914',
+    ADBE: '#FA0F00', ORCL: '#C74634', CRM: '#00A1E0', INTC: '#0071C5', AMD: '#ED1C24', QCOM: '#3253DC', AVGO: '#CC092F', CSCO: '#049FD9',
+    IBM: '#1F70C1', MU: '#1E3A9E', TSM: '#D2232A', ASML: '#009AD8', SHOP: '#95BF47', SPOT: '#1DB954', ABNB: '#FF5A5F', SNOW: '#29B5E8',
+    ZM: '#2D8CFF', DIS: '#113CCF', BABA: '#FF6A00', JD: '#E1251B', BIDU: '#2932E1', PBR: '#00A859', VALE: '#007E7A', TM: '#EB0A1E',
+    // consumo, salud, industria, energía
+    NKE: '#F36B21', SBUX: '#00704A', KO: '#F40009', PEP: '#005CB9', MCD: '#FFC72C', WMT: '#0071CE', COST: '#E31837', HD: '#F96302',
+    TGT: '#CC0000', PG: '#003DA5', JNJ: '#D51900', PFE: '#0093D0', MRK: '#00857C', LLY: '#D52B1E', XOM: '#ED1B2D', CVX: '#0054A4',
+    BA: '#1D439C', CAT: '#FFCD11', GE: '#3B73B9', F: '#0F5AD1', GM: '#0170CE', T: '#00A8E0', VZ: '#CD040B',
+    // pagos y finanzas
+    MELI: '#FFE600', NU: '#8A05BE', V: '#3B8BFF', MA: '#EB001B', PYPL: '#009CDE', AXP: '#006FCF', JPM: '#117ACA', BAC: '#E31837',
+    C: '#056DAE', WFC: '#D71E28', GS: '#6F9FD8', MS: '#0073CF', COIN: '#0052FF', MSTR: '#D9232E',
+    // Argentina (ADRs y acciones locales)
+    YPF: '#0A5AA8', GGAL: '#F37021', BMA: '#1A3E8F', BBAR: '#1464A5', SUPV: '#E2231A', PAM: '#00A859', TEO: '#0066B3', CRESY: '#F7931E',
+    GLOB: '#BFD730', DESP: '#E01E5A', LOMA: '#8BC53F', VIST: '#00A9CE', TXAR: '#00B4D8', ALUA: '#9AA7B5', TGSU2: '#4C9F70', EDN: '#004A8F',
+    // ETFs
+    SPY: '#2DD4BF', QQQ: '#E040A0', DIA: '#7B8CDE', EEM: '#A41E36', IWM: '#1E88E5', VOO: '#96151D', GLD: '#D4AF37', BITO: '#F7931A', IBIT: '#F7931A',
+    ARKK: '#2563EB', XLE: '#E8590C', XLF: '#1D6FA5', XLK: '#7C4DFF', XLV: '#12A594', XLU: '#EAB308', XLI: '#7A8B99', XLP: '#E5484D', XLY: '#F76B15', XLB: '#8E6D4F'
+  };
+  const COLOR_PALETA = ['#D5565D', '#00B596', '#BE5BAC', '#6FAA36', '#8771DE', '#C08E00', '#008CDF', '#E5703D', '#00A0AC', '#E16797', '#00A159', '#B876DD', '#8D8D00', '#6B90F9', '#C66D00', '#00AADD'];
+  const COLOR_SEP = 14;   // distancia mínima (OKLab ×100) entre dos posiciones de la cartera; debajo de eso se separan
+  const _lin = c => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+  const _gam = c => 255 * (c <= .0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - .055);
+  function _lab(rgb) {
+    const [r, g, b] = rgb.map(v => _lin(v / 255));
+    const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+    return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+  }
+  function _rgb(L, a, b) {
+    const l = Math.pow(L + .3963377774 * a + .2158037573 * b, 3), m = Math.pow(L - .1055613458 * a - .0638541728 * b, 3), s = Math.pow(L - .0894841775 * a - 1.291485548 * b, 3);
+    return [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s]
+      .map(v => Math.round(Math.min(255, Math.max(0, _gam(Math.min(1, Math.max(0, v)))))));
+  }
+  const _hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+  const _dE = (x, y) => { const p = _lab(x), q = _lab(y); return 100 * Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+  // Luminosidad en OKLab: los colores de marca oscuros se suben lo justo (brillan en el holograma) y los muy claros se bajan un poco.
+  function _brillo(rgb, dL) {
+    const [L, a, b] = _lab(rgb), C = Math.hypot(a, b), h = Math.atan2(b, a), L2 = Math.min(.9, Math.max(.5, L + (dL || 0)));
+    return _rgb(L2, C * Math.cos(h), C * Math.sin(h));
+  }
+  const _hashSim = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
+  const _normSim = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Un color por símbolo para TODA la cartera (de mayor a menor posición): dona, leyenda, barras y filas usan el mismo.
+  // Si el color de marca queda muy parecido a uno ya asignado se separa en luminosidad; si no alcanza, o no hay marca, sale de la paleta.
+  let _colCache = { firma: '', mapa: new Map() };
+  function coloresCartera(d) {
+    const pos = ((d && d.tenencias) || []).filter(t => t && (num(t.valorizado) ?? 0) > 0).sort((a, b) => num(b.valorizado) - num(a.valorizado));
+    const firma = pos.map(t => t.simbolo + ':' + t.valorizado).join('|');
+    if (firma === _colCache.firma) return _colCache.mapa;
+    const mapa = new Map(), usados = [];
+    const lejos = c => usados.reduce((m, u) => Math.min(m, _dE(c, u)), 1e9);
+    const asignar = (sim, cand) => {
+      let c = cand.find(x => lejos(x) >= COLOR_SEP);
+      if (!c && cand.length > 4) c = cand.reduce((mejor, x) => lejos(x) > lejos(mejor) ? x : mejor, cand[0]);   // sin lugar: el más alejado
+      if (c) { mapa.set(sim, c); usados.push(c); }
+    };
+    const unicos = pos.map(t => String(t.simbolo)).filter((s, i, a) => a.indexOf(s) === i);
+    const marca = s => COLOR_MARCA[_normSim(s)] ? _brillo(_hex(COLOR_MARCA[_normSim(s)])) : null;
+    // 1º las marcas (de mayor a menor posición): su color, o ese mismo matiz más claro / más oscuro si choca con otra marca
+    unicos.forEach(s => { const m = marca(s); if (m) asignar(s, [m, _brillo(m, .12), _brillo(m, -.12), _brillo(m, .22)]); });
+    // 2º el resto (sin marca, o con la marca ya ocupada): paleta desde el corrimiento de su hash, saltando lo que choca
+    unicos.filter(s => !mapa.has(s)).forEach(s => {
+      const h0 = _hashSim(_normSim(s));
+      asignar(s, COLOR_PALETA.map((_, k) => _brillo(_hex(COLOR_PALETA[(h0 + k) % COLOR_PALETA.length]))));
+    });
+    _colCache = { firma, mapa };
+    return mapa;
+  }
+  const rgbHex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+  let _colMapa = new Map();   // símbolo → [r,g,b] de la cartera que se está pintando (lo fija cada render)
+  const colorHex = sim => rgbHex(_colMapa.get(String(sim)) || DONA_RGB_OTROS);
   const famLbl = { CEDEARS: 'CEDEAR', ACCIONES: 'Acción', BONOS: 'Bono / letra', OTRO: 'Otro' };
   // Costo y ganancia de una posición: costo = valorizado − ganancia en $. Sin precio de compra no hay costo: null (nunca 0 %).
   function costoDe(t) {
@@ -346,13 +420,13 @@ const Tenencias = (() => {
       .sort((a, b) => b.v - a.v);
     const total = pos.reduce((a, p) => a + p.v, 0);
     if (!total) return { total: 0, items: [] };
-    const items = [], otros = [], k = {};
+    const items = [], otros = [], cm = coloresCartera(d);
+    _colMapa = cm;
     for (const p of pos) {
       const pc = (p.v / total) * 100;
       if (pc < DONA_UMBRAL_OTROS) { otros.push(p); continue; }
-      k[p.fam] = k[p.fam] || 0;
       items.push({ simbolo: p.simbolo, v: p.v, pct: pc, t: p.t, fam: p.fam, res: p.c ? p.c.gan / p.c.costo * 100 : null, gan: p.c ? p.c.gan : null,
-        rgb: HoloAnillos.tono(DONA_FAMILIA[p.fam], k[p.fam]++) });
+        rgb: cm.get(p.simbolo) || DONA_RGB_OTROS });
     }
     if (otros.length) {
       const v = otros.reduce((a, p) => a + p.v, 0), cs = otros.filter(p => p.c), costo = cs.reduce((a, p) => a + p.c.costo, 0), gan = cs.reduce((a, p) => a + p.c.gan, 0);
@@ -427,7 +501,7 @@ const Tenencias = (() => {
 
   // Ficha de la porción elegida (tocar o pasar el mouse). Sin elegir: una línea de ayuda.
   function fichaHtml(it, total) {
-    if (!it) return '<div class="ten-dona-hint">Tocá o pasá el mouse por una porción para ver su ficha.</div>';
+    if (!it) return '<div class="ten-dona-hint"><i class="ten-hint-ico" aria-hidden="true"></i><span>Tocá o pasá el mouse por una porción<br>para ver su ficha.</span></div>';
     const peso = `<div><small>Peso</small><b class="mono">${it.pct.toFixed(1)}%</b><i class="mono">${money(it.v, 0)}</i></div>`;
     const gan = it.res == null
       ? '<div><small>Ganancia</small><b class="mono text-ter">—</b><i>sin precio de compra</i></div>'
@@ -515,6 +589,7 @@ const Tenencias = (() => {
 
   function tabla(d) {
     const todas = (d.tenencias || []);
+    _colMapa = coloresCartera(d);
     const totalVal = num((d.totales || {}).valorizado);
     _mayorVal = Math.max(0, ...todas.map(t => num(t && t.valorizado) ?? 0));
     _mayorRend = Math.max(0, ...todas.filter(t => t && num(t.ppc) != null && num(t.rendimientoPct) != null).map(t => Math.abs(num(t.rendimientoPct))));

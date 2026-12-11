@@ -405,16 +405,18 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
   .tend-rows { grid-template-columns: 1fr; }
   .tend-row + .tend-row { border-left: 0; border-top: 1px solid rgba(100, 155, 220, .14); }
 }
-/* 4 métricas = cuadrícula 2×2 sin huecos (de 761 px de tarjeta para arriba); más angosto, una columna como las demás */
+/* 4 a 7 métricas = cuadrícula de 2 columnas sin huecos (2×2, 2×3…) (de 761 px de tarjeta para arriba); más angosto, una columna como las demás */
 @container (min-width: 761px) {
-  .tend-rows[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tend-rows[data-n="4"] .tend-row { border-left: 0; border-top: 0; }
-  .tend-rows[data-n="4"] .tend-row:nth-child(2n) { border-left: 1px solid rgba(100, 155, 220, .14); }
-  .tend-rows[data-n="4"] .tend-row:nth-child(n+3) { border-top: 1px solid rgba(100, 155, 220, .14); }
+  .tend-rows:is([data-n="4"], [data-n="5"], [data-n="6"], [data-n="7"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tend-rows:is([data-n="4"], [data-n="5"], [data-n="6"], [data-n="7"]) .tend-row { border-left: 0; border-top: 0; }
+  .tend-rows:is([data-n="4"], [data-n="5"], [data-n="6"], [data-n="7"]) .tend-row:nth-child(2n) { border-left: 1px solid rgba(100, 155, 220, .14); }
+  .tend-rows:is([data-n="4"], [data-n="5"], [data-n="6"], [data-n="7"]) .tend-row:nth-child(n+3) { border-top: 1px solid rgba(100, 155, 220, .14); }
+  .tend-rows:is([data-n="5"], [data-n="7"]) .tend-row:last-child { grid-column: 1 / -1; }   /* con 5 o 7 la última ocupa las dos columnas: sin hueco */
 }
 @media (max-width: 430px) {
   .tend-row { min-height: 86px; padding: 12px 12px 12px 14px; }
   .tend-val { font-size: 20px; }
+  .tend-lbl { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }   /* «Rendimiento de cartera» no entra en una línea: baja a dos en vez de cortarse */
   .tend-graf, .tend-vacio { height: 60px; }
 }
 /* ── KPI strip compacto (por sección) ── */
@@ -6233,9 +6235,17 @@ input:focus, select:focus, textarea:focus {
 .ten-dona-chart.sel .ten-dona-centro-num { color: var(--cc); text-shadow: 0 0 15px var(--cc); }
 .ten-dona-lado { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* ficha de la porción elegida: tarjeta HUD con esquina del color de la posición */
-.ten-dona-ficha { --a: #7DD3FC; position: relative; border: 1px solid color-mix(in srgb, var(--a) 40%, transparent); border-radius: 8px; padding: 11px 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--a) 9%, transparent), transparent 70%), rgba(0,0,0,.2); transition: border-color .3s; }
+/* alto FIJO: la línea de ayuda y la ficha completa ocupan el mismo espacio, así pasar el mouse por la dona no cambia la altura de la columna
+   (si cambiara, el navegador corregiría el scroll del overlay y la dona se correría bajo el mouse: bucle). La ficha de "Otros" scrollea por dentro. */
+.ten-dona-ficha { --a: #7DD3FC; position: relative; box-sizing: border-box; height: 232px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; border: 1px solid color-mix(in srgb, var(--a) 40%, transparent); border-radius: 8px; padding: 11px 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--a) 9%, transparent), transparent 70%), rgba(0,0,0,.2); transition: border-color .3s; }
 .ten-dona-ficha::before { content: ""; position: absolute; top: 4px; left: 4px; width: 8px; height: 8px; border: 2px solid var(--a); border-right: 0; border-bottom: 0; border-radius: 2px 0 0 0; }
-.ten-dona-hint { font-size: var(--fs-12); color: var(--ts); padding-left: 8px; }
+.ten-dona-hint { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; font-size: var(--fs-12); color: var(--ts); padding: 0 10px; }
+.ten-hint-ico { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--a) 55%, transparent); box-shadow: 0 0 16px -2px var(--a), inset 0 0 12px -4px var(--a); flex: none; }
+.ten-hint-ico::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--a) 70%, transparent); animation: tenHintGira 9s linear infinite; }
+.ten-hint-ico::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--a); box-shadow: 0 0 12px var(--a); animation: tenHintLate 1.8s ease-in-out infinite; }
+@keyframes tenHintGira { to { transform: rotate(360deg); } }
+@keyframes tenHintLate { 0%, 100% { transform: scale(.7); opacity: .6; } 50% { transform: scale(1.15); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ten-hint-ico::before, .ten-hint-ico::after { animation: none; } }
 .ten-ficha-h { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; padding-left: 6px; }
 .ten-ficha-h b { font-size: 21px; font-weight: 800; line-height: 1.1; color: var(--a); text-shadow: 0 0 14px var(--a); }
 .ten-ficha-h span { font-size: var(--fs-12-5); color: var(--ts); overflow-wrap: anywhere; }
