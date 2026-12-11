@@ -77,7 +77,7 @@ test.describe('Registros', () => {
     await expect(page.locator('#rg-pen')).toBeVisible();
     expect(await page.evaluate(() => document.getElementById('rg-act') !== document.getElementById('rg-pen'))).toBe(true);
     await expect(page.locator('#ov-registro-resp .rg-th-b')).toHaveCount(4);
-    await expect(page.locator('#ov-registro-resp .fo-cat')).toHaveCount(7);
+    await expect(page.locator('#ov-registro-resp .fo-cat')).toHaveCount(8);   // 7 fijas + «Unir…»
     await page.fill('#rg-act', 'Redes sociales en el celular');
     await page.locator('#ov-registro-resp [data-cat="pantalla"]').click();
     await page.locator('#ov-registro-resp .rg-th-b[data-th="actividad"][data-v="-1"]').click();
@@ -473,5 +473,246 @@ test.describe('Registros · completar horarios vacíos', () => {
     await page.evaluate(() => Registros.abrirOcurrencia(S.registros[0].id, '2026-11-23T11:00'));      // forzado: no abre
     await expect(page.locator('#ov-registro-resp.show')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
+  });
+});
+
+// Unir categorías (2026-12-10): juntar duplicadas en todas las respuestas, con confirmación, Deshacer, fijas ocultas y recarga real.
+// Datos inventados; no toca nada fuera de registroRespuestas y registros.
+test.describe('Registros · unir categorías', () => {
+  test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'chromium-desktop', 'una sola vez alcanza: el viewport se fija adentro'); });
+  const SHOTS = 'C:/Users/Tobias/AppData/Local/Temp/claude/5d52610f902b8d2c/0ee1a2f9-6695-4db7-81d3-bffab298c7c8/scratchpad/rg-unir/';
+  const mk = (id, cats, extra) => Object.assign({ id, registroId: 'reg_principal', fecha: '2026-11-23', hora: '09:00', slot: '', actividad: 'Prueba ' + id, categoria: cats[0], categorias: cats, pensamiento: '', energia: null, valAct: 0, valPen: 0, extras: [] }, extra || {});
+  const sembrar = (page) => page.evaluate((rs) => { S.registroRespuestas = rs; saveState(); }, [
+    mk('a1', ['Rezar']), mk('a2', ['Oración']), mk('a3', ['Meditar', 'gym']), mk('a4', ['Rezar', 'Oración']),
+    mk('a5', ['social', 'gym']), mk('a6', ['Hijas']), mk('a7', ['Gatas', 'Hijas']),
+    mk('a8', ['Planificación']), mk('a9', ['Planificación', 'estudio']), mk('b1', ['planificacion', 'Planeación']),
+    mk('b2', ['Rezar', 'Oración', 'gym'], { minutos: { rezar: 10, oracion: 20, gym: 5 } }),
+    { id: 'old', registroId: 'reg_principal', fecha: '2026-11-23', hora: '10:00', slot: '', actividad: 'viejo', categoria: 'Meditar', pensamiento: '', energia: null, valAct: 0, valPen: 0, extras: [] },
+  ]);
+  const abrir = async (page) => {
+    await a(page, 11, 2); await irAVida(page); await antiguar(page); await sembrar(page);
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp.show #rg-cat-otra')).toBeVisible();
+    await page.click('#rg-unir-abrir');
+    await expect(page.locator('#rg-unir')).toBeVisible();
+  };
+  const marcar = async (page, ...ks) => { for (const k of ks) await page.locator('.rg-unir-ck[data-k="' + k + '"]').check(); };
+  const unir = async (page, nombre) => {
+    await page.fill('#rg-unir-nombre', nombre);
+    await page.click('#rg-unir-pedir');
+    await expect(page.locator('#rg-unir-res')).toContainText('Vas a pasar');
+  };
+  const cats = (page) => page.evaluate(() => Object.fromEntries(S.registroRespuestas.map((r) => [r.id, r.categorias])));
+  const resto = (page) => page.evaluate(() => { const o = JSON.parse(JSON.stringify(S)); delete o.registroRespuestas; delete o.registros; return JSON.stringify(o); });
+
+  test('une 2 propias en una existente: confirma, migra todo sin repetir, deshace exacto y sobrevive a la recarga', async ({ cmPage: page, consoleErrors }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await abrir(page);
+    const respAntes = await page.evaluate(() => JSON.stringify(S.registroRespuestas)), regsAntes = await page.evaluate(() => JSON.stringify(S.registros)), restoAntes = await resto(page);
+    await page.locator('#rg-unir').scrollIntoViewIfNeeded();
+    await marcar(page, 'rezar', 'meditar');
+    await page.fill('#rg-unir-nombre', 'oración');
+    await expect(page.locator('#rg-unir-res')).toContainText('Vas a pasar 5 respuestas de [Rezar, Meditar] a [Oración].');
+    await page.locator('.rg-unir-f.on').first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: SHOTS + 'panel-390.png' });
+    await page.click('#rg-unir-pedir');
+    await expect(page.locator('#rg-unir-res')).toContainText('Después podés deshacerlo');
+    await page.screenshot({ path: SHOTS + 'confirmar-390.png' });
+    await page.click('#rg-unir-ok');
+    const c = await cats(page);
+    expect(c.a1).toEqual(['Oración']);
+    expect(c.a3).toEqual(['Oración', 'gym']);
+    expect(c.a4).toEqual(['Oración']);   // tenía las dos: queda una sola
+    expect(c.a2).toEqual(['Oración']);
+    expect(c.b2).toEqual(['Oración', 'gym']);
+    expect(await page.evaluate(() => S.registroRespuestas.find((r) => r.id === 'b2').minutos)).toEqual({ oracion: 30, gym: 5 });
+    const old = await page.evaluate(() => S.registroRespuestas.find((r) => r.id === 'old'));
+    expect(old.categorias).toEqual(['Oración']); expect(old.categoria).toBe('Oración');
+    expect(await page.evaluate(() => S.registroRespuestas.every((r) => r.categoria === r.categorias[0]))).toBe(true);
+    expect(await resto(page)).toBe(restoAntes);
+    await expect(page.locator('#rg-unir')).toHaveCount(0);
+    // Aviso con Deshacer: restaura exactamente.
+    const deshacer = page.locator('#toast .rg-unir-undo');
+    await expect(deshacer).toBeVisible();
+    await page.screenshot({ path: SHOTS + 'aviso-390.png' });
+    await deshacer.click();
+    expect(await page.evaluate(() => JSON.stringify(S.registroRespuestas))).toBe(respAntes);
+    expect(await page.evaluate(() => JSON.stringify(S.registros))).toBe(regsAntes);
+    expect(await resto(page)).toBe(restoAntes);
+    // Otra vez y recarga real.
+    await page.click('#rg-unir-abrir');
+    await marcar(page, 'rezar', 'meditar'); await unir(page, 'Oración'); await page.click('#rg-unir-ok');
+    const luego = await cats(page);
+    await page.evaluate(() => saveState());
+    await page.reload(); await waitForBoot(page); await completeLoginOverlay(page);
+    expect(await cats(page)).toEqual(luego);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('con un nombre nuevo: Hijas + Gatas -> «Hijas y gatas», conserva el orden de la primera aparición', async ({ cmPage: page }) => {
+    await abrir(page);
+    await marcar(page, 'hijas', 'gatas'); await unir(page, 'Hijas y gatas');
+    await expect(page.locator('#rg-unir-res')).toContainText('Vas a pasar 2 respuestas de [Hijas, Gatas] a [Hijas y gatas].');
+    await page.click('#rg-unir-ok');
+    const c = await cats(page);
+    expect(c.a6).toEqual(['Hijas y gatas']); expect(c.a7).toEqual(['Hijas y gatas']);
+    await expect(page.locator('#ov-registro-resp .rg-cat-propia[data-propia="hijas y gatas"]')).toHaveCount(1);
+    await expect(page.locator('#ov-registro-resp .rg-cat-propia[data-propia="hijas"]')).toHaveCount(0);
+  });
+
+  test('variantes de mayúsculas y tildes se unen y usan la forma ya existente', async ({ cmPage: page }) => {
+    await abrir(page);
+    await expect(page.locator('.rg-unir-f', { hasText: 'Planificación' })).toHaveCount(1);   // planificacion y Planificación son una sola fila
+    await marcar(page, 'planificacion', 'planeacion'); await unir(page, 'PLANIFICACIÓN');
+    await page.click('#rg-unir-ok');
+    const c = await cats(page);
+    expect(c.a8).toEqual(['Planificación']); expect(c.a9).toEqual(['Planificación', 'estudio']); expect(c.b1).toEqual(['Planificación']);
+  });
+
+  test('una fija absorbida por una propia se oculta, sus respuestas migran, se puede mostrar de nuevo y Deshacer la vuelve', async ({ cmPage: page }) => {
+    await abrir(page);
+    const chip = page.locator('#ov-registro-resp .fo-cat[data-cat="social"]');
+    await expect(chip).toHaveCount(1);
+    await marcar(page, 'social', 'hijas'); await unir(page, 'Hijas');
+    await expect(page.locator('#rg-unir-res')).toContainText('a [Hijas].');
+    await page.click('#rg-unir-ok');
+    expect((await cats(page)).a5).toEqual(['Hijas', 'gym']);
+    expect(await page.evaluate(() => S.registros.find((r) => r.id === 'reg_principal').catOcultas)).toEqual(['social']);
+    await expect(chip).toHaveCount(0);
+    await expect(page.locator('#ov-registro-resp .fo-cat[data-cat="gym"]')).toHaveCount(1);
+    // Se puede volver a mostrar.
+    await page.click('#rg-unir-abrir');
+    await page.click('#rg-unir-mostrar');
+    await expect(chip).toHaveCount(1);
+    expect(await page.evaluate(() => 'catOcultas' in S.registros.find((r) => r.id === 'reg_principal'))).toBe(false);
+    // Deshacer devuelve las respuestas; la fija ya está visible (se había mostrado a mano antes).
+    await page.locator('#toast .rg-unir-undo').click().catch(() => {});
+    expect((await cats(page)).a5).toEqual(['social', 'gym']);
+    expect(await page.evaluate(() => 'catOcultas' in S.registros.find((r) => r.id === 'reg_principal'))).toBe(false);
+  });
+
+  test('Deshacer devuelve también la fija oculta', async ({ cmPage: page }) => {
+    await abrir(page);
+    await marcar(page, 'social', 'hijas'); await unir(page, 'Hijas'); await page.click('#rg-unir-ok');
+    await expect(page.locator('#ov-registro-resp .fo-cat[data-cat="social"]')).toHaveCount(0);
+    await page.locator('#toast .rg-unir-undo').click();
+    await expect(page.locator('#ov-registro-resp .fo-cat[data-cat="social"]')).toHaveCount(1);
+    expect(await page.evaluate(() => 'catOcultas' in S.registros.find((r) => r.id === 'reg_principal'))).toBe(false);
+    expect((await cats(page)).a5).toEqual(['social', 'gym']);
+  });
+
+  test('pide 2 o más y un nombre; sin eso no deja unir. Panel a 1280', async ({ cmPage: page }) => {
+    await abrir(page);
+    await expect(page.locator('#rg-unir-pedir')).toBeDisabled();
+    await marcar(page, 'rezar');
+    await page.fill('#rg-unir-nombre', 'Oración');
+    await expect(page.locator('#rg-unir-pedir')).toBeDisabled();
+    await marcar(page, 'meditar');
+    await expect(page.locator('#rg-unir-pedir')).toBeEnabled();
+    await page.fill('#rg-unir-nombre', '');
+    await expect(page.locator('#rg-unir-pedir')).toBeDisabled();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await marcar(page, 'rezar', 'meditar');
+    await page.fill('#rg-unir-nombre', 'Oración');
+    await page.locator('#rg-unir').scrollIntoViewIfNeeded();
+    await page.locator('.rg-unir-f.on').first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: SHOTS + 'panel-1280.png' });
+    expect(await page.evaluate(() => S.registroRespuestas.filter((r) => (r.categorias || [r.categoria]).includes('Meditar')).length)).toBe(2);   // nada cambió
+  });
+  test('¿En qué estuviste pensando? no tiene tope de 300: se guarda completo, sobrevive a la recarga y se ve entero sin scroll interno', async ({ cmPage: page, consoleErrors }) => {
+    test.setTimeout(120000);
+    const largo = Array.from({ length: 60 }, (_, i) => 'idea' + String(i).padStart(2, '0') + ' sobre algo').join(', ').slice(0, 600);
+    expect(largo.length).toBe(600);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await a(page, 11, 2); await irAVida(page); await antiguar(page);
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp.show #rg-pen')).toBeVisible();
+    expect(await page.locator('#rg-pen').getAttribute('maxlength')).toBeNull();
+    await page.fill('#rg-act', 'Prueba de texto largo'); await page.fill('#rg-pen', largo);
+    await page.click('#rg-guardar');
+    const guardado = await page.evaluate(() => S.registroRespuestas.filter((r) => r.actividad === 'Prueba de texto largo').map((r) => r.pensamiento));
+    expect(guardado).toEqual([largo]);
+    await page.evaluate(() => saveState());
+    await page.reload(); await waitForBoot(page); await completeLoginOverlay(page);
+    for (const [w, h] of [[390, 844], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(() => { Registros.cerrarForm(); const r = S.registroRespuestas.find((x) => x.actividad === 'Prueba de texto largo'); Registros.editarRespuesta(r.id); });
+      const pen = page.locator('#ov-registro-resp.show #rg-pen');
+      await expect(pen).toHaveValue(largo);
+      await expect.poll(() => pen.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(3);   // sin scroll interno
+      await pen.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: SHOTS + 'pensando-' + w + '.png' });
+      expect(await sinScrollH(page)).toBe(true);
+    }
+    expect(consoleErrors).toEqual([]);
+  });
+  test('una ficha «Según tu día» no vuelve a sumar una fija oculta', async ({ cmPage: page }) => {
+    test.setTimeout(120000);
+    await abrir(page);
+    await page.evaluate(() => { S.pomodoroHistory = [{ ts: new Date(2026, 10, 24, 10, 50).getTime(), minutes: 25, materia: 'Materia de prueba' }]; });
+    await page.evaluate(() => { Registros.cerrarForm(); Registros.responder('reg_principal'); });
+    const ficha = page.locator('#ov-registro-resp .rg-ficha-pom');
+    await expect(ficha).toHaveCount(1);
+    await ficha.click();   // control: visible, la ficha sí suma estudio
+    expect(await page.evaluate(() => _rgF.cats)).toContain('estudio');
+    await page.evaluate(() => { Registros.cerrarForm(); Registros.responder('reg_principal'); });
+    await page.click('#rg-unir-abrir'); await marcar(page, 'estudio', 'rezar'); await unir(page, 'Rezar'); await page.click('#rg-unir-ok');
+    expect(await page.evaluate(() => S.registros.find((r) => r.id === 'reg_principal').catOcultas)).toEqual(['estudio']);
+    await page.evaluate(() => { Registros.cerrarForm(); Registros.responder('reg_principal'); });
+    await expect(page.locator('#ov-registro-resp .rg-ficha-pom')).toHaveCount(1);
+    await page.locator('#ov-registro-resp .rg-ficha-pom').click();
+    expect(await page.evaluate(() => _rgF.cats)).not.toContain('estudio');
+    await expect(page.locator('#ov-registro-resp .fo-cat[data-cat="estudio"]')).toHaveCount(0);
+    expect(await page.evaluate(() => _rgF.actividad)).toContain('Materia de prueba');   // el resto de la ficha sí se aplica
+  });
+  test('la unión no cambia el total de minutos de una respuesta que queda con una sola categoría', async ({ cmPage: page }) => {
+    test.setTimeout(120000);
+    await a(page, 11, 2); await irAVida(page); await antiguar(page);
+    await page.evaluate((rs) => { S.registroRespuestas = rs; saveState(); }, [
+      mk('m1', ['Rezar', 'Oración'], { intervalo: 60, minutos: { rezar: 10, oracion: 20 } }),
+      mk('m2', ['Rezar', 'Oración', 'social'], { intervalo: 60, minutos: { rezar: 10, oracion: 20, social: 5 } }),
+      mk('m3', ['Rezar', 'Oración'], { intervalo: 60 }),
+      mk('m4', ['Rezar', 'Oración'], { intervalo: 60, minutos: { rezar: 30, oracion: 40 } }),
+      mk('m5', ['Rezar', 'Oración'], { intervalo: 60, minutos: { rezar: 10 } }),
+    ]);
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp.show #rg-cat-otra')).toBeVisible();
+    await page.click('#rg-unir-abrir'); await marcar(page, 'rezar', 'oracion', 'social'); await unir(page, 'Oración'); await page.click('#rg-unir-ok');
+    const r = await page.evaluate(() => Object.fromEntries(S.registroRespuestas.map((x) => [x.id, { cats: x.categorias, min: x.minutos, total: _rgTotalPesos(x) }])));
+    expect(r.m1).toEqual({ cats: ['Oración'], min: { oracion: 30 }, total: 30 });
+    expect(r.m2).toEqual({ cats: ['Oración'], min: { oracion: 35 }, total: 35 });
+    expect(r.m3).toEqual({ cats: ['Oración'], min: undefined, total: 60 });   // sin minutos cargados: no tenían la clave y queda el intervalo
+    expect(r.m4.min).toEqual({}); expect(r.m4.total).toBe(60);   // suma 70 >= 60
+    expect(r.m5.min).toEqual({}); expect(r.m5.total).toBe(60);   // había una categoría sin minutos: el total era el intervalo
+    // Deshacer devuelve los minutos originales.
+    await page.locator('#toast .rg-unir-undo').click();
+    expect(await page.evaluate(() => S.registroRespuestas.find((x) => x.id === 'm1').minutos)).toEqual({ rezar: 10, oracion: 20 });
+  });
+  test('con otras categorías que quedan, cada una conserva su peso: A:10 + B y C sin minutos -> X 35 y C 25; sin minutos -> X 40 y C 20', async ({ cmPage: page }) => {
+    test.setTimeout(120000);
+    await a(page, 11, 2); await irAVida(page); await antiguar(page);
+    await page.evaluate((rs) => { S.registroRespuestas = rs; saveState(); }, [
+      mk('p1', ['Alfa', 'Beta', 'Gamma'], { intervalo: 60, minutos: { alfa: 10 } }),
+      mk('p2', ['Alfa', 'Beta', 'Gamma'], { intervalo: 60 }),
+      mk('p3', ['Alfa', 'Gamma'], { intervalo: 60, minutos: { alfa: 10 } }),   // un solo origen: renombre, no materializa
+      mk('p4', ['Alfa', 'Beta', 'Gamma'], { intervalo: 60, minutos: { alfa: 10, beta: 20, gamma: 5 } }),
+    ]);
+    const pesos = () => page.evaluate(() => Object.fromEntries(S.registroRespuestas.map((x) => [x.id, Object.fromEntries(rgPesosResp(x).map((p) => [p.cn, Math.round(p.min)]))])));
+    const antes = await pesos(); const dump = await page.evaluate(() => JSON.stringify(S.registroRespuestas));
+    expect(antes.p1).toEqual({ Alfa: 10, Beta: 25, Gamma: 25 });
+    await page.evaluate(() => Registros.responder('reg_principal'));
+    await expect(page.locator('#ov-registro-resp.show #rg-cat-otra')).toBeVisible();
+    await page.click('#rg-unir-abrir'); await marcar(page, 'alfa', 'beta'); await unir(page, 'Equis'); await page.click('#rg-unir-ok');
+    const d = await pesos();
+    expect(d.p1).toEqual({ Equis: 35, Gamma: 25 });
+    expect(d.p2).toEqual({ Equis: 40, Gamma: 20 });
+    expect(d.p4).toEqual({ Equis: 30, Gamma: 5 });
+    expect(d.p3).toEqual({ Equis: 10, Gamma: 50 });   // solo Alfa estaba: se renombra, el reparto no se toca
+    expect(await page.evaluate(() => S.registroRespuestas.find((x) => x.id === 'p3').minutos)).toEqual({ equis: 10 });
+    expect(await page.evaluate(() => S.registroRespuestas.find((x) => x.id === 'p1').minutos)).toEqual({ equis: 35 });
+    await page.locator('#toast .rg-unir-undo').click();
+    expect(await page.evaluate(() => JSON.stringify(S.registroRespuestas))).toBe(dump);
+    expect(await pesos()).toEqual(antes);
   });
 });

@@ -366,6 +366,91 @@ function _rgPropiasForm() {
   _rgF.cats.forEach(c => { if (RG_CATEGORIAS.some(x => x[0] === c)) return; const k = rgCatClave(c); if (!l.some(x => x.clave === k)) l.push({ clave: k, nombre: c }); });
   return l;
 }
+// ── Unir categorías (2026-12-10): varias categorías pasan a una sola en TODAS las respuestas. Las fijas que quedan de origen se ocultan
+// del formulario (reg_principal.catOcultas = ids); no se borra nada y «Deshacer» devuelve los arrays tal cual estaban. ──
+const _rgOcultas = () => { const r = _rgReg(RG_PRINCIPAL_ID); return r && Array.isArray(r.catOcultas) ? r.catOcultas.filter(id => RG_CATEGORIAS.some(x => x[0] === id)) : []; };
+const _rgFijasVisibles = () => { const o = _rgOcultas(); return RG_CATEGORIAS.filter(c => !o.includes(c[0]) || _rgTiene(c[0])); };
+// Nombre final escrito → id si es una fija; si ya existe una propia con esa clave (mayúsculas/tildes), se usa su forma; si no, el texto limpio.
+function rgUnirFinal(txt, propias) {
+  const c = rgCategoriaCanon(txt); if (!c) return '';
+  if (RG_CATEGORIAS.some(x => x[0] === c)) return c;
+  const k = rgCatClave(c), p = (propias || []).find(x => x.clave === k); return p ? p.nombre : c;
+}
+// sel = claves (rgCatClave del canon) marcadas; la clave del nombre final nunca cuenta como origen.
+function rgUnirPlan(resps, sel, final) {
+  const fk = rgCatClave(final), orig = new Set(sel.filter(k => k !== fk));
+  return { orig, fk, tocadas: (Array.isArray(resps) ? resps : []).filter(r => r && rgCats(r).some(c => orig.has(rgCatClave(c)))) };
+}
+// Cambia cada origen por el final, sin repetir y conservando el orden de la primera aparición.
+function rgUnirCats(cats, orig, final) {
+  const vistos = new Set(), out = [];
+  const fk = rgCatClave(final);
+  (cats || []).forEach(c => { const k0 = rgCatClave(c), x = (orig.has(k0) || k0 === fk) ? final : c, k = rgCatClave(x); if (vistos.has(k)) return; vistos.add(k); out.push(x); });
+  return out;
+}
+// tot = minutos totales de la respuesta ANTES de unir (rgPesosResp), iv = su intervalo. La unión no cambia el total: con una sola categoría
+// y total < intervalo se guarda {final: total} (sin eso rgPesosResp le daría el intervalo entero); si no hay minutos o llegan al intervalo, queda vacío.
+const _rgTotalPesos = e => rgPesosResp(e).reduce((t, x) => t + x.min, 0);
+// pes = rgPesosResp ANTES de unir. Con 2 o más categorías que colapsan en la final y otras que quedan, la final lleva la suma de los pesos de sus partes
+// (así cada categoría conserva su peso y el resto de las que no tienen minutos no cambia); con un solo origen (renombre) solo se pasan las claves.
+function rgUnirMin(m, orig, fk, nCats, tot, iv, pes) {
+  const nm = {};
+  if (nCats < 2) { const t = Math.round(tot); if (t > 0 && t < iv) nm[fk] = Math.min(RG_MIN_MAX, t); return nm; }
+  const colapsan = (pes || []).filter(x => { const k = rgCatClave(x.cn); return orig.has(k) || k === fk; });
+  Object.keys(m || {}).forEach(k => {
+    const v = m[k], n = Number(v); if (v === '' || v == null || typeof v === 'boolean' || !Number.isInteger(n) || n < 0) return;
+    if (colapsan.length >= 2 && (orig.has(k) || k === fk)) return;   // se reemplaza por la suma de pesos
+    const kk = orig.has(k) ? fk : k; nm[kk] = Math.min(RG_MIN_MAX, (nm[kk] || 0) + n);
+  });
+  if (colapsan.length >= 2) nm[fk] = Math.min(RG_MIN_MAX, Math.round(colapsan.reduce((t, x) => t + x.min, 0)));
+  return nm;
+}
+const _rgColapsan = (e, orig, fk) => rgPesosResp(e).filter(x => { const k = rgCatClave(x.cn); return orig.has(k) || k === fk; }).length;
+let _rgUnirUndo = null;
+function _rgUnirItems() {
+  const cnt = {}; _rgResps().forEach(r => rgCats(r).forEach(c => { const k = rgCatClave(c); cnt[k] = (cnt[k] || 0) + 1; }));
+  return _rgFijasVisibles().map(c => ({ k: rgCatClave(c[0]), nombre: c[1], n: cnt[rgCatClave(c[0])] || 0, fija: c[0] }))
+    .concat(rgCategoriasPropias(_rgResps()).map(c => ({ k: c.clave, nombre: c.nombre, n: cnt[c.clave] || 0, fija: '' })));
+}
+function _rgUnirEstado() {
+  const u = _rgF && _rgF.unir; if (!u) return null;
+  const items = _rgUnirItems(), final = rgUnirFinal(u.nombre, rgCategoriasPropias(_rgResps()));
+  const sel = u.sel.filter(k => items.some(i => i.k === k)), ok = sel.length >= 2 && !!final;
+  const p = ok ? rgUnirPlan(_rgResps(), sel, final) : null;
+  const nombres = p ? items.filter(i => p.orig.has(i.k)).map(i => i.nombre) : [];
+  return { u, items, final, sel, ok, plan: p, nombres, n: p ? p.tocadas.length : 0 };
+}
+function _rgUnirResumenTxt(e) {
+  if (!e.ok) return 'Marcá 2 o más categorías y escribí el nombre con el que quedan.';
+  return 'Vas a pasar ' + e.n + (e.n === 1 ? ' respuesta' : ' respuestas') + ' de [' + e.nombres.join(', ') + '] a [' + rgCategoriaNombre(e.final) + '].';
+}
+function _rgUnirHtml() {
+  const e = _rgUnirEstado(); if (!e) return '';
+  const oc = _rgOcultas();
+  return '<div class="rg-unir" id="rg-unir" role="group" aria-label="Unir categorías"><i class="rg-unir-scan" aria-hidden="true"></i>'
+    + '<div class="rg-unir-t">Unir categorías <span class="rg-unir-led" aria-hidden="true"></span></div>'
+    + '<div class="pr-nota">Marcá las que son lo mismo y elegí con qué nombre quedan. Se cambia en todas tus respuestas.</div>'
+    + '<div class="rg-unir-l">' + e.items.map(i => '<label class="rg-unir-f' + (e.sel.includes(i.k) ? ' on' : '') + '"><span class="rg-unir-n">' + _rgEsc(i.nombre) + '</span><span class="rg-unir-c">' + i.n + '</span>'
+      + '<input type="checkbox" class="rg-unir-ck" data-k="' + _rgEsc(i.k) + '" aria-label="Unir ' + _rgEsc(i.nombre) + '"' + (e.sel.includes(i.k) ? ' checked' : '') + ' onchange="Registros.unirSel(this.dataset.k)"></label>').join('') + '</div>'
+    + '<label class="pr-l" for="rg-unir-nombre">Nombre final</label>'
+    + '<input id="rg-unir-nombre" class="pr-in rg-unir-nombre" maxlength="' + RG_CAT_MAX + '" list="rg-unir-lista" placeholder="Escribilo o elegí una existente" value="' + _rgEsc(e.u.nombre) + '" oninput="Registros.unirNombre(this.value)">'
+    + '<datalist id="rg-unir-lista">' + e.items.map(i => '<option value="' + _rgEsc(i.nombre) + '"></option>').join('') + '</datalist>'
+    + (e.u.paso === 2 && e.ok
+      ? '<div class="rg-unir-conf" id="rg-unir-res" role="alert">' + _rgEsc(_rgUnirResumenTxt(e)) + ' Después podés deshacerlo.</div>'
+        + '<div class="rg-unir-bt"><button type="button" class="pr-btn" onclick="Registros.unirVolver()">Volver</button><button type="button" class="pr-btn pr-btn-p" id="rg-unir-ok" onclick="Registros.unirConfirmar()">Sí, unir</button></div>'
+      : '<div class="pr-nota rg-unir-res" id="rg-unir-res" aria-live="polite">' + _rgEsc(_rgUnirResumenTxt(e)) + '</div>'
+        + '<div class="rg-unir-bt"><button type="button" class="pr-btn" onclick="Registros.unirCerrar()">Cancelar</button><button type="button" class="pr-btn pr-btn-p" id="rg-unir-pedir"' + (e.ok ? '' : ' disabled') + ' onclick="Registros.unirPedir()">Unir…</button></div>')
+    + (oc.length ? '<div class="rg-unir-oc"><span>Fijas ocultas: ' + _rgEsc(oc.map(rgCategoriaNombre).join(', ')) + '</span><button type="button" class="pr-btn" id="rg-unir-mostrar" onclick="Registros.unirMostrar()">Mostrar categorías fijas ocultas</button></div>' : '')
+    + '</div>';
+}
+// Aviso con «Deshacer» (el aviso común no trae botón).
+function _rgToastDeshacer(msg) {
+  if (typeof showToast === 'function') showToast(msg, 9000);
+  const box = document.getElementById('toast'), el = box && Array.from(box.querySelectorAll('.ts')).pop(); if (!el) return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'rg-unir-undo'; b.textContent = 'Deshacer';
+  b.addEventListener('click', ev => { ev.stopPropagation(); Registros.unirDeshacer(); if (typeof _toastCerrar === 'function') _toastCerrar(el); else el.remove(); });
+  el.insertBefore(b, el.querySelector('.tb'));
+}
 // Con 2 o más categorías: cuántos minutos fue cada una (opcional). Lo que no se completa se reparte en partes iguales.
 function _rgMinHtml() {
   const f = _rgF; if (!f || f.cats.length < 2) return '';
@@ -425,15 +510,17 @@ function _rgFormHtml() {
   if (reg.principal) {
     const propiasTodas = rgCategoriasPropias(_rgResps());   // todas las ya usadas: «Otra categoría» las sugiere para no duplicar
     h += _rgFichasHtml() + '<label class="pr-l" for="rg-act">¿Qué estuviste haciendo?</label><input id="rg-act" class="pr-in" maxlength="200" placeholder="Una línea" value="' + _rgEsc(f.actividad) + '" oninput="Registros.f(\'actividad\',this.value)">'
-      + '<div class="fo-cats rg-cats">' + RG_CATEGORIAS.map(c => '<button type="button" class="fo-cat' + (_rgTiene(c[0]) ? ' on' : '') + '" data-cat="' + c[0] + '" onclick="Registros.cat(\'' + c[0] + '\')">' + _rgEsc(c[1]) + '</button>').join('')
+      + '<div class="fo-cats rg-cats">' + _rgFijasVisibles().map(c => '<button type="button" class="fo-cat' + (_rgTiene(c[0]) ? ' on' : '') + '" data-cat="' + c[0] + '" onclick="Registros.cat(\'' + c[0] + '\')">' + _rgEsc(c[1]) + '</button>').join('')
       + _rgPropiasForm().map(c => '<button type="button" class="fo-cat rg-cat-propia' + (_rgTiene(c.clave) ? ' on' : '') + '" data-propia="' + _rgEsc(c.clave) + '" data-n="' + _rgEsc(c.nombre) + '" onclick="Registros.catPropia(this.dataset.n)">' + _rgEsc(c.nombre) + '</button>').join('')
-      + (propiasTodas.length > 8 ? '<button type="button" id="rg-cat-ver" class="fo-cat rg-cat-ver" aria-expanded="' + (f.verTodas ? 'true' : 'false') + '" onclick="Registros.verTodas()">' + (f.verTodas ? 'Ver menos' : 'Ver todas (' + propiasTodas.length + ')') + '</button>' : '') + '</div>'
+      + (propiasTodas.length > 8 ? '<button type="button" id="rg-cat-ver" class="fo-cat rg-cat-ver" aria-expanded="' + (f.verTodas ? 'true' : 'false') + '" onclick="Registros.verTodas()">' + (f.verTodas ? 'Ver menos' : 'Ver todas (' + propiasTodas.length + ')') + '</button>' : '')
+      + '<button type="button" id="rg-unir-abrir" class="fo-cat rg-cat-ver rg-unir-abrir" aria-expanded="' + (f.unir ? 'true' : 'false') + '" onclick="Registros.unirAbrir()">' + (f.unir ? 'Cerrar unir' : 'Unir…') + '</button></div>'
+      + _rgUnirHtml()
       + '<div class="rg-cat-add"><input id="rg-cat-otra" class="pr-in rg-cat-otra" maxlength="' + RG_CAT_MAX + '" placeholder="Otra categoría… (escribila y tocá +)" aria-label="Otra categoría" list="rg-cat-lista" value="' + _rgEsc(f.otra) + '" oninput="Registros.otra(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();Registros.agregarOtra();}">'
       + '<datalist id="rg-cat-lista">' + propiasTodas.map(c => '<option value="' + _rgEsc(c.nombre) + '"></option>').join('') + '</datalist>'
       + '<button type="button" id="rg-cat-mas" class="pr-btn rg-cat-mas" aria-label="Agregar categoría" onclick="Registros.agregarOtra()">+</button></div>'
       + '<div class="pr-nota rg-cat-ayuda">Podés elegir varias (hasta ' + RG_CATS_MAX + ').</div>' + _rgMinHtml()
       + '<div class="rg-valor"><span>¿Salió bien?</span>' + _rgTh('actividad', f.valAct) + '</div>' + _rgAprHtml('actividad')
-      + '<label class="pr-l" for="rg-pen">¿En qué estuviste pensando?</label><textarea id="rg-pen" class="pr-in" rows="2" maxlength="300" placeholder="Lo que te daba vueltas" oninput="Registros.f(\'pensamiento\',this.value)">' + _rgEsc(f.pensamiento) + '</textarea>'
+      + '<label class="pr-l" for="rg-pen">¿En qué estuviste pensando?</label><textarea id="rg-pen" class="pr-in rg-pen-t" rows="4" placeholder="Lo que te daba vueltas" oninput="Registros.f(\'pensamiento\',this.value);_rgAutoAlto(this)">' + _rgEsc(f.pensamiento) + '</textarea>'
       + '<div class="rg-valor"><span>¿Fue un buen pensamiento?</span>' + _rgTh('pensamiento', f.valPen) + '</div>' + _rgAprHtml('pensamiento')
       + '<label class="pr-l">Energía ' + (tarde ? 'en ese momento' : 'ahora') + ' (1 = agotado, 5 = con pila)</label><div class="fo-escala" id="rg-en">' + [1, 2, 3, 4, 5].map(i => '<button type="button" class="fo-n' + (f.energia === i ? ' on' : '') + '" data-en="' + i + '" onclick="Registros.en(' + i + ')">' + i + '</button>').join('') + '</div>';
   }
@@ -449,10 +536,13 @@ function _rgFormHtml() {
 // Opciones de una pregunta: lista o texto con comas, tal cual se escribieron (sin pasar a minúsculas).
 function rgEtiquetasOpc(v) { const a = Array.isArray(v) ? v : String(v || '').split(','); return Array.from(new Set(a.map(x => String(x).trim()).filter(Boolean))); }
 
+// El campo de pensamiento crece solo con el texto (sin tope de caracteres); el tope de alto es CSS (50vh) y recién ahí hay scroll.
+function _rgAutoAlto(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight > 0) el.style.height = el.scrollHeight + 2 + 'px'; }
 function _rgFormRender() {
   const host = document.getElementById('rg-form-host'); if (!host || !_rgF) return;
   const panel = host.closest('.cm-panel'), top = panel ? panel.scrollTop : 0;
   host.innerHTML = _rgFormHtml(); if (panel) panel.scrollTop = top;
+  const pen = document.getElementById('rg-pen'); _rgAutoAlto(pen); if (pen) requestAnimationFrame(() => _rgAutoAlto(pen));   // 2.ª pasada: el overlay recién se muestra después del primer render
 }
 function _rgAbrirOv(id, eyebrow, titulo, hostId) {
   if (typeof CMOverlay === 'undefined') return null;
@@ -578,7 +668,7 @@ function _rgHRender() {
     + '<div class="pr-cat"><span>Del</span><input class="pr-in fo-hs rg-fecha" id="rg-h-desde" type="date" value="' + d + '" onchange="Registros.h(\'desde\',this.value)"><span>al</span><input class="pr-in fo-hs rg-fecha" id="rg-h-hasta" type="date" value="' + h + '" onchange="Registros.h(\'hasta\',this.value)"></div>'
     + '<div class="rg-filtros"><select id="rg-h-val" class="pr-in" aria-label="Valoración" onchange="Registros.h(\'val\',this.value)">' + sel('val', [['', 'Todas las valoraciones'], ['up', '👍 Salió bien'], ['down', '👎 Salió mal']]) + '</select>'
     + '<select id="rg-h-sobre" class="pr-in" aria-label="Actividad o pensamiento" onchange="Registros.h(\'sobre\',this.value)">' + sel('sobre', [['', 'Actividad y pensamiento'], ['actividad', 'Solo actividad'], ['pensamiento', 'Solo pensamiento']]) + '</select>'
-    + '<select id="rg-h-cat" class="pr-in" aria-label="Categoría" onchange="Registros.h(\'categoria\',this.value)">' + sel('categoria', [['', 'Todas las categorías']].concat(RG_CATEGORIAS, rgCategoriasPropias(_rgResps()).map(c => [c.clave, c.nombre]))) + '</select>'
+    + '<select id="rg-h-cat" class="pr-in" aria-label="Categoría" onchange="Registros.h(\'categoria\',this.value)">' + sel('categoria', [['', 'Todas las categorías']].concat(_rgFijasVisibles(),rgCategoriasPropias(_rgResps()).map(c => [c.clave, c.nombre]))) + '</select>'
     + '<select id="rg-h-reg" class="pr-in" aria-label="Registro" onchange="Registros.h(\'registroId\',this.value)">' + sel('registroId', [['', 'Todos los registros']].concat(rgOrdenados(_rgRegs().filter(r => r && r.id)).map(r => [r.id, r.nombre]))) + '</select>'
     + '<input id="rg-h-texto" class="pr-in" type="search" placeholder="Buscar texto" aria-label="Buscar texto" value="' + _rgEsc(_rgH.texto) + '" oninput="Registros.h(\'texto\',this.value)"></div>'
     + '<div id="rg-h-res"></div>';
@@ -634,7 +724,7 @@ const Registros = {
       }
     } else {
       const ap = { seg: c.act, cat: false, min: 0 }, a = f.actividad.trim();
-      if (k && !_rgTiene(c.cat)) {
+      if (k && !_rgTiene(c.cat) && !_rgOcultas().includes(c.cat)) {   // una fija oculta (unida en otra) no vuelve por una ficha
         if (f.cats.length >= RG_CATS_MAX) _rgToast('Máximo ' + RG_CATS_MAX + ' categorías'); else { f.cats.push(c.cat); ap.cat = true; }
       }
       if (k && _rgTiene(c.cat) && c.min > 0) { ap.min = Math.min(c.min, Math.max(0, RG_MIN_MAX - (f.min[k] || 0))); if (ap.min) f.min[k] = (f.min[k] || 0) + ap.min; }
@@ -653,6 +743,55 @@ const Registros = {
   catPropia(n) { if (_rgF) Registros._toggleCat(rgCategoriaCanon(n)); },
   otra(v) { if (_rgF) _rgF.otra = v; },
   verTodas() { if (!_rgF) return; _rgF.verTodas = !_rgF.verTodas; _rgFormRender(); },
+  // Unir categorías (ver bloque «Unir categorías» arriba). Un solo saveState por unión / deshacer / mostrar.
+  unirAbrir() { if (!_rgF) return; _rgF.unir = _rgF.unir ? null : { sel: [], nombre: '', paso: 1 }; _rgFormRender(); if (_rgF.unir) { const p = document.getElementById('rg-unir'); if (p && p.scrollIntoView) p.scrollIntoView({ block: 'nearest' }); } },
+  unirCerrar() { if (!_rgF) return; _rgF.unir = null; _rgFormRender(); },
+  unirSel(k) { const u = _rgF && _rgF.unir; if (!u) return; const i = u.sel.indexOf(k); if (i >= 0) u.sel.splice(i, 1); else u.sel.push(k); u.paso = 1; _rgFormRender(); },
+  unirNombre(v) {
+    const u = _rgF && _rgF.unir; if (!u) return; u.nombre = v; u.paso = 1;
+    const e = _rgUnirEstado(), r = document.getElementById('rg-unir-res'), b = document.getElementById('rg-unir-pedir');
+    if (r) r.textContent = _rgUnirResumenTxt(e); if (b) b.disabled = !e.ok;
+  },
+  unirPedir() { const e = _rgUnirEstado(); if (!e || !e.ok) return; e.u.paso = 2; _rgFormRender(); },
+  unirVolver() { const u = _rgF && _rgF.unir; if (!u) return; u.paso = 1; _rgFormRender(); },
+  unirConfirmar() {
+    const e = _rgUnirEstado(); if (!e || !e.ok) return;
+    const f = _rgF, final = e.final, { orig, fk, tocadas } = e.plan, reg = _rgReg(RG_PRINCIPAL_ID);
+    const undo = { resps: tocadas.map(r => ({ id: r.id, hc: 'categoria' in r, categoria: r.categoria, hcs: 'categorias' in r, categorias: r.categorias, hm: 'minutos' in r, minutos: r.minutos })),
+      hoc: !!reg && 'catOcultas' in reg, oc: reg ? reg.catOcultas : undefined, cats: f.cats, min: f.min, f };
+    tocadas.forEach(r => {
+      const nuevas = rgUnirCats(rgCats(r), orig, final), pes = rgPesosResp(r), tot = pes.reduce((t, x) => t + x.min, 0), iv = r.intervalo > 0 ? r.intervalo : 60, nc = _rgColapsan(r, orig, fk);
+      r.categorias = nuevas; r.categoria = nuevas[0] || '';
+      if ('minutos' in r || (nc >= 2 && nuevas.length >= 2)) r.minutos = rgUnirMin(r.minutos, orig, fk, nuevas.length, tot, iv, pes);
+    });
+    if (reg) {   // las fijas que eran origen se ocultan; si el final es una fija, vuelve a verse
+      const fijas = RG_CATEGORIAS.filter(c => orig.has(rgCatClave(c[0]))).map(c => c[0]);
+      reg.catOcultas = _rgOcultas().concat(fijas).filter((id, i, a) => a.indexOf(id) === i && id !== final);
+    }
+    const ivF = reg ? rgIntervaloMin(reg) : 60, borr = { categorias: f.cats, minutos: f.min, intervalo: ivF }, pesF = rgPesosResp(borr), totF = pesF.reduce((t, x) => t + x.min, 0);
+    f.cats = rgUnirCats(f.cats, orig, final); f.min = rgUnirMin(f.min, orig, fk, f.cats.length, totF, ivF, pesF);
+    f.unir = null; _rgUnirUndo = undo;
+    _rgSave(); _rgFormRender(); try { rgRenderCard(); _rgHResultados(); } catch (x) {}
+    _rgToastDeshacer('Unidas en «' + rgCategoriaNombre(final) + '» (' + tocadas.length + (tocadas.length === 1 ? ' respuesta' : ' respuestas') + ')');
+  },
+  unirDeshacer() {
+    const u = _rgUnirUndo; if (!u) return; _rgUnirUndo = null;
+    const resps = _rgResps();
+    u.resps.forEach(s => {
+      const r = resps.find(x => x && x.id === s.id); if (!r) return;
+      if (s.hc) r.categoria = s.categoria; else delete r.categoria;
+      if (s.hcs) r.categorias = s.categorias; else delete r.categorias;
+      if (s.hm) r.minutos = s.minutos; else delete r.minutos;
+    });
+    const reg = _rgReg(RG_PRINCIPAL_ID); if (reg) { if (u.hoc) reg.catOcultas = u.oc; else delete reg.catOcultas; }
+    if (_rgF && _rgF === u.f) { _rgF.cats = u.cats; _rgF.min = u.min; }
+    _rgSave(); if (_rgF) _rgFormRender(); try { rgRenderCard(); _rgHResultados(); } catch (x) {}
+    _rgToast('Unión deshecha');
+  },
+  unirMostrar() {
+    const reg = _rgReg(RG_PRINCIPAL_ID); if (!reg || !_rgOcultas().length) return;
+    delete reg.catOcultas; _rgSave(); if (_rgF) _rgFormRender(); _rgToast('Categorías fijas visibles de nuevo');
+  },
   // Minutos de una categoría (sin redibujar: no pierde el foco). Vacío o no numérico = sin dato.
   min(k, v) { if (!_rgF) return; const t = String(v == null ? '' : v).trim(); if (/^[0-9]{1,4}$/.test(t) && +t <= RG_MIN_MAX) _rgF.min[k] = +t; else delete _rgF.min[k]; },
   // Agrega lo escrito como una categoría elegida más (Enter o +). silencio=true: sin avisos (se usa al guardar).

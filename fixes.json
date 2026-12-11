@@ -890,6 +890,13 @@
       "desc": "Registros: el formulario mostraba solo las 8 categorías propias más usadas y el resto quedaba oculto (el usuario creaba duplicados). Ahora hay «Ver todas (N)» y el campo «Otra categoría» sugiere todas las existentes (datalist).",
       "file": "registros.js",
       "marker": "id=\"rg-cat-ver\""
+    },
+    {
+      "id": "registros-unir-categorias",
+      "fecha": "2026-12-10",
+      "desc": "Registros: botón «Unir…» en el formulario para juntar categorías duplicadas (propias y fijas) en todas las respuestas, con confirmación y Deshacer; las fijas de origen se ocultan en reg_principal.catOcultas.",
+      "file": "registros.js",
+      "marker": "function rgUnirPlan("
     }
   ]
 }
