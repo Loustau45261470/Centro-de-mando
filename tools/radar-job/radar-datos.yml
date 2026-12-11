@@ -1,9 +1,9 @@
 # ════════════════════════════════════════════════════════════════════════════════
 # Radar v2 — datos de mercado (Yahoo) e historia trimestral (SEC) de las empresas listadas en radar-config.json.
-# Escribe mercado-<TICKER>.json, historia-<TICKER>.json, precio-<TICKER>.json (serie de cierres) y tasa-10a.json (bono a 10 años) en la raíz del repo de datos.
+# Escribe mercado-<TICKER>.json, historia-<TICKER>.json, precio-<TICKER>.json (serie de cierres), tasa-10a.json (bono a 10 años), pares-mercado.json y sector-mercado.json en la raíz del repo de datos.
 #
 # ESTE ARCHIVO SE COPIA AL REPO PRIVADO  Loustau45261470/centro-de-mando-datos  en  .github/workflows/radar-datos.yml
-# junto con tools/radar-job/{radar-datos.js,yahoo.js,historia.js,package.json} y radar-calc.js (raíz). Reemplaza a radar-fundamentals.yml.
+# junto con tools/radar-job/{radar-datos.js,yahoo.js,historia.js,sector.js,package.json} y radar-calc.js (raíz). Reemplaza a radar-fundamentals.yml.
 # Qué empresas se procesan lo dice radar-config.json (repo privado): este archivo y el código no listan ningún ticker.
 #
 # Cuándo corre: lunes a viernes 11:00 UTC (antes de la apertura de EE.UU.) y a mano (Actions → radar-datos → Run workflow;
@@ -72,6 +72,7 @@ jobs:
           [ -f pares-mercado.json ] && git add pares-mercado.json
           ls precio-*.json > /dev/null 2>&1 && git add precio-*.json
           [ -f tasa-10a.json ] && git add tasa-10a.json
+          [ -f sector-mercado.json ] && git add sector-mercado.json
           if git diff --cached --quiet; then echo "Sin cambios."; exit 0; fi
           git commit -m "datos: mercado e historia del radar"
           for i in 1 2 3; do

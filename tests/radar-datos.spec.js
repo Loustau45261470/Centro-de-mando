@@ -439,7 +439,9 @@ test.describe('radar v2 (R7): P/E forward de los próximos 12 meses (NTM)', () =
   });
   test('mercado mínimo de un par: precio, P/E TTM, P/E fwd NTM, EV/EBITDA y crecimiento esperado; sin ficha ni historia', () => {
     const p = Yahoo.parsearPar(resumenAcme(), { hoy: HOY });
-    expect(Object.keys(p).sort()).toEqual(['crecimiento_eps_1a', 'crecimiento_eps_2a', 'ev_ebitda', 'moneda', 'moneda_financiera', 'nombre', 'pe_forward_ntm', 'pe_ttm', 'precio'].sort());
+    // Las de R7 + las que agregó D3 (specs/radar-a-v3.md §1.3)
+    expect(Object.keys(p).sort()).toEqual(['crecimiento_eps_1a', 'crecimiento_eps_2a', 'ev_ebitda', 'moneda', 'moneda_financiera', 'nombre', 'pe_forward_ntm', 'pe_ttm', 'precio',
+      'ps', 'pocf', 'pebit', 'ev_ventas', 'peg', 'pf', 'crec_ingresos', 'margen_bruto', 'margen_operativo', 'financiera'].sort());
     expect(p.precio.valor).toBe(120); expect(p.pe_ttm.valor).toBe(24); expect(p.ev_ebitda.valor).toBe(14); expect(p.pe_forward_ntm.valor).toBeGreaterThan(0);
     expect(p.crecimiento_eps_1a.valor).toBeCloseTo(7.2 / 6 - 1, 5);
   });

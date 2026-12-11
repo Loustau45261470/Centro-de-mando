@@ -10,6 +10,7 @@
 // Salida en --datos (por empresa de radar-config.json):
 //   mercado-<T>.json   Yahoo: precio, ATH, múltiplos, consenso, revisiones, insiders, institucionales, short, próxima fecha…
 //   pares-mercado.json mercado mínimo (precio, P/E TTM, P/E fwd NTM, EV/EBITDA, crecimiento esperado) de los pares que lista radar-manual.json (no son fichas)
+//   sector-mercado.json mediana y cuartiles de los múltiplos de cada sector APROBADO de radar-manual.json (D4); reutiliza los resúmenes ya pedidos y solo suma los miembros que faltan
 //   historia-<T>.json  SEC (+ Yahoo si la SEC no trae trimestres): serie trimestral, P/E TTM por trimestre, medias a 5/10/15 años
 //   precio-<T>.json    cierres diarios (ajustados por splits) desde 2010 o la salida a bolsa; sale del mismo `chart` que ya se baja (cero pedidos nuevos). No corre con --solo mercado
 //   tasa-10a.json      rendimiento del bono a 10 años de EE.UU. (^TNX, en %), últimos 10 años; un solo pedido nuevo por corrida completa (sin --tickers ni --solo mercado)
@@ -22,6 +23,7 @@ const path = require('path');
 const Calc = require('../../radar-calc.js');
 const Yahoo = require('./yahoo.js');
 const Historia = require('./historia.js');
+const Sector = require('./sector.js');
 
 const URL_TICKERS = 'https://www.sec.gov/files/company_tickers.json';
 const urlFacts = cik => `https://data.sec.gov/api/xbrl/companyfacts/CIK${String(cik).padStart(10, '0')}.json`;
@@ -197,7 +199,10 @@ async function procesar({ config, tickers, solo, yahoo, fetchJson, leer, escribi
     log(`  mercado: ${res.mercado[t] || '-'} · historia: ${res.historia[t] || '-'}`);
     await dormir(pausaYahooMs);
   }
-  if (hacerMercado && !tickers) { const p = await procesarPares({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }); if (p) res.pares = p; }
+  if (hacerMercado && !tickers) {
+    const p = await procesarPares({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }); if (p) res.pares = p;
+    const s = await procesarSector({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }); if (s) res.sector = s;
+  }
   if (hacerHistoria && !tickers) res.tasa = await procesarTasa({ yahoo, leer, escribir, hoy, log });
   return res;
 }
@@ -217,24 +222,64 @@ function paresDe(manual) {
   for (const k of Object.keys(emps)) for (const p of (emps[k] && Array.isArray(emps[k].pares) ? emps[k].pares : [])) { const t = Calc.normalizarTicker(p); if (t) set.add(t); }
   return [...set].sort();
 }
+function leerManual(leer) {
+  try { const t = leer('radar-manual.json'); return t ? JSON.parse(t) : null; } catch (_) { return null; }
+}
+// Tickers que son bancos/financieras: los de radar-config.json con `financiera` + `financieras_pares` de radar-manual.json (ausente → solo los de la config).
+function financierasDe(config, manual) {
+  const s = new Set(((config && config.empresas) || []).filter(e => e.financiera).map(e => Calc.normalizarTicker(e.ticker)));
+  for (const t of (manual && Array.isArray(manual.financieras_pares) ? manual.financieras_pares : [])) { const n = Calc.normalizarTicker(t); if (n) s.add(n); }
+  return s;
+}
 async function procesarPares({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }) {
-  let manual = null;
-  try { const t = leer('radar-manual.json'); manual = t ? JSON.parse(t) : null; } catch (_) { manual = null; }
+  const manual = leerManual(leer);
   const lista = paresDe(manual);
   if (!lista.length) return null;
   let prev = null;
   try { const t = leer('pares-mercado.json'); prev = t ? JSON.parse(t) : null; } catch (_) { prev = null; }
-  const financieras = new Set(((config && config.empresas) || []).filter(e => e.financiera).map(e => Calc.normalizarTicker(e.ticker)));
+  const financieras = financierasDe(config, manual);
   const empresas = {}; let errores = 0;
   for (const t of lista) {
     let resumen = resumenes.get(t) || null;
-    if (!resumen) { try { resumen = await yahoo.resumen(t); await dormir(pausaYahooMs); } catch (e) { log(`  par ${t}: ${msg(e)}`); } }
+    if (!resumen) { try { resumen = await yahoo.resumen(t); await dormir(pausaYahooMs); } catch (e) { log(`  par ${t}: ${msg(e)}`); } resumenes.set(t, resumen); }   // se guarda (también el null) para que el sector no lo pida de nuevo
     let par = null;
     if (resumen) { try { par = Yahoo.parsearPar(resumen, { hoy, financiera: financieras.has(t) }); } catch (e) { log(`  par ${t}: parseo ${msg(e)}`); } }
     if (par && par.precio && typeof par.precio.valor === 'number') empresas[t] = par;
     else { errores++; const ant = prev && prev.empresas && prev.empresas[t]; if (ant) empresas[t] = { ...ant, stale_since: ant.stale_since || hoy }; }
   }
   return guardar({ nombre: 'pares-mercado.json', nuevo: { v: 1, generado: hoy, empresas }, valido: p => !!p && !!p.empresas && Object.keys(p.empresas).length > 0, error: errores ? `${errores} par(es) sin datos` : 'sin datos de pares', hoy, leer, escribir, log });
+}
+
+// sector-mercado.json (D4): estadística de los múltiplos de los sectores APROBADOS de radar-manual.json. Reutiliza los resúmenes ya pedidos (empresas y pares);
+// solo pide los miembros que faltan, con la misma pausa. Sin `sectores` aprobados no escribe nada. Si ningún miembro responde se conserva el archivo anterior (stale_since).
+async function procesarSector({ config, resumenes, yahoo, leer, escribir, hoy, log, pausaYahooMs }) {
+  const manual = leerManual(leer);
+  const sectores = Sector.sectoresAprobados(manual);
+  if (!sectores.length) return null;
+  const financieras = financierasDe(config, manual);
+  const datos = new Map();
+  for (const t of Sector.tickersDe(sectores)) {
+    let resumen = null;
+    if (resumenes.has(t)) resumen = resumenes.get(t);
+    else { try { resumen = await yahoo.resumen(t); } catch (e) { log(`  sector ${t}: ${msg(e)}`); } resumenes.set(t, resumen); await dormir(pausaYahooMs); }
+    let m = null;
+    if (resumen) { try { m = Sector.miembroDe(resumen, { hoy, financiera: financieras.has(t) }); } catch (e) { log(`  sector ${t}: parseo ${msg(e)}`); } }
+    datos.set(t, m);
+  }
+  let prev = null;
+  try { const t = leer('sector-mercado.json'); prev = t ? JSON.parse(t) : null; } catch (_) { prev = null; }
+  const r = Sector.construirSectorMercado({ manual, datos, prev, hoy });
+  const sinMiembros = !r.frescos;
+  return guardar({ nombre: 'sector-mercado.json', nuevo: sinMiembros ? null : r.nuevo, valido: Sector.sectorValido, error: sinMiembros ? 'ningún miembro de los sectores respondió' : null, hoy, leer, escribir, log });
+}
+
+// `malos` = archivos sin actualizar de CUALQUIER fuente (mercado, historia, precio, tasa, sector): solo alimenta el ::warning::.
+// `todosMalos` (lo que tira «Ninguna fuente respondió») se decide SOLO con mercado + historia, como antes de D4: precio, tasa, sector y pares nunca cambian el código de salida.
+function contarResultados(r) {
+  const malo = v => v === 'stale' || v === 'vacio';
+  const nucleo = [...Object.values(r.mercado), ...Object.values(r.historia)];
+  const otros = [...Object.values(r.precio || {}), ...(r.tasa ? [r.tasa] : []), ...(r.sector ? [r.sector] : [])];
+  return { malos: [...nucleo, ...otros].filter(malo).length, todosMalos: nucleo.length > 0 && nucleo.every(malo) };
 }
 
 async function main(argv, env) {
@@ -261,12 +306,11 @@ async function main(argv, env) {
   const r = await procesar({ config, tickers, solo, yahoo, fetchJson: crearFetchJson(ua || 'sin-user-agent'), leer, escribir, hoy, log: m => console.log(m) });
 
   const cuenta = o => Object.values(o).reduce((a, v) => (a[v] = (a[v] || 0) + 1, a), {});
-  console.log('Resumen mercado:', JSON.stringify(cuenta(r.mercado)), '· historia:', JSON.stringify(cuenta(r.historia)), r.pares ? '· pares: ' + r.pares : '', r.precio ? '· precio: ' + JSON.stringify(cuenta(r.precio)) : '', r.tasa ? '· tasa: ' + r.tasa : '');
-  const malos = [...Object.entries(r.mercado), ...Object.entries(r.historia)].filter(([, v]) => v === 'stale' || v === 'vacio').length;
+  console.log('Resumen mercado:', JSON.stringify(cuenta(r.mercado)), '· historia:', JSON.stringify(cuenta(r.historia)), r.pares ? '· pares: ' + r.pares : '', r.precio ? '· precio: ' + JSON.stringify(cuenta(r.precio)) : '', r.tasa ? '· tasa: ' + r.tasa : '', r.sector ? '· sector: ' + r.sector : '');
+  const { malos, todosMalos } = contarResultados(r);
   if (malos) console.log(`::warning::${malos} archivo(s) sin actualizar (se conservó el anterior o no existe).`);
-  const todos = [...Object.values(r.mercado), ...Object.values(r.historia)];   // los pares no cuentan: un par caído no tira la corrida
-  if (todos.length && todos.every(v => v === 'stale' || v === 'vacio')) throw new Error('Ninguna fuente respondió: no se actualizó nada.');
+  if (todosMalos) throw new Error('Ninguna fuente respondió: no se actualizó nada.');
 }
 
 if (require.main === module) main(process.argv.slice(2), process.env).catch(e => { console.error('::error::' + e.message); process.exit(1); });
-module.exports = { procesar, procesarPares, procesarTasa, paresDe, construirPrecio, construirTasa, jsonConCierres, guardar, crearFetchJson, mercadoValido, historiaValida, urlFacts, main };
+module.exports = { procesar, procesarPares, procesarSector, procesarTasa, paresDe, financierasDe, contarResultados, construirPrecio, construirTasa, jsonConCierres, guardar, crearFetchJson, mercadoValido, historiaValida, urlFacts, main };
