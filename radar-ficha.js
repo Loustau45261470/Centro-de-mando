@@ -6,6 +6,7 @@
 // index-a-v3.html (renderA 2017-2031, vjHTML/headHTML 1460-1478, CSS 105-153). Con prefers-reduced-motion nada se mueve (lo apaga radar-a.css).
 // Los paneles de cada pestaña los registran los tickets siguientes con registrarPanel(); mientras no haya uno, «Resumen» muestra los indicadores
 // de siempre (con su fuente y su «reportar») que le pasa radar.js en ctx.legacy y las otras dos muestran un aviso.
+// V3: Valuación (selector de múltiplo, «Hoy pagás», promedios 1/3/5 años) se registra al final con registrarPanel('val').
 // V2: Datos clave (4 instrumentos) en el hueco .rda-kxw[data-dx] de la cabecera; «+ Agendar» → RadarEstado.agendar.
 // Estado del usuario: «Siguiendo» → RadarEstado.toggleSiguiendo (S.radar.siguiendo). Datos: RadarValuacion (valorJusto, datosClave).
 // Si falta RadarHUD, RadarValuacion o RadarEstado este archivo no define nada y radar.js sigue con la ficha anterior.
@@ -237,6 +238,141 @@
     H.fxBind(dx);
   }
 
+  // ── Valuación A (V3): selector de múltiplo, «Hoy pagás» con su zona y promedios de 1, 3 y 5 años ──
+  // Nada se calcula acá: series, bandas, zona y percentil salen de RadarValuacion (seriesMultiplos, stats, zona). Maqueta: index-a-v3.html valRender 1843-1865,
+  // CSS 202-293 y 661-703 (portados a radar-a.css). Referencia de movimiento: patrimonio-trazo.js (el trazo se dibuja y una luz lo recorre) y holo-anillos.js
+  // (halo, esquinas que titilan, bloques de luz). Con prefers-reduced-motion todo queda quieto y encendido (lo apaga radar-a.css; acá solo se omite la luz que recorre).
+  // V4-V6 agregan debajo de este panel (historia, sector/rivales, rendimiento y valor justo): valRender() es el punto de extensión.
+  const MULT_GRUPOS = [['Resultados', ['pe', 'pef', 'peg', 'ps', 'pebit']], ['Flujo de caja', ['pocf', 'pf']], ['Múltiplos de mercado', ['ev', 'evs']], ['% sobre valor de mercado', ['ey', 'fy']]];
+  const MULT_DESC = {
+    pe: 'Precio / ganancia de los últimos 12 meses', pef: 'Precio / ganancia esperada para los próximos 12 meses', peg: 'P/E adelantado dividido el crecimiento esperado',
+    ps: 'Precio / ventas de los últimos 12 meses', pebit: 'Precio / ganancia operativa', pocf: 'Precio / flujo operativo', pf: 'Precio / caja libre',
+    ev: 'Valor de empresa / EBITDA', evs: 'Valor de empresa / ventas',
+    ey: 'Ganancia de 12 meses / valor en bolsa (la inversa del P/E)', fy: 'Caja libre de 12 meses / valor en bolsa (la inversa del P/FCF)',
+  };
+  const VENT3 = [['1A', '#5EA8FF'], ['3A', '#3BA4FF'], ['5A', '#22D3EE']];   // colores de las tarjetas (MQ 1851)
+  const isY = k => k === 'ey' || k === 'fy';
+  const FM = (k, v) => (!esNum(v) ? '—' : isY(k) ? H.nf(v, 1) + '%' : H.nf(v, 1) + 'x');
+  const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+  let _vm = 'pe';   // múltiplo elegido: P/E (12 meses) es el inicial; se conserva al cambiar de empresa mientras esa empresa lo permita
+
+  // Motivos de las series (los escribe radar-valuacion.js en lenguaje de código) → palabras simples para la pantalla.
+  function enPalabras(m, M) {
+    if (!m) return 'Falta algún dato para calcularlo hoy';
+    let r;
+    if ((r = /^no comparable: ganancias en (\S+), precio en (\S+)$/.exec(m))) return `No se puede comparar: las ganancias están en ${r[1]} y el precio en ${r[2]}`;
+    if (m === 'n/s') return `No significativo hoy: no hay ${(M && M.base) || 'ganancia'} positiva para dividir`;
+    if (/^no significativo \(n\/s\)/.test(m)) return `No significativo: en todo el período no hubo ${(M && M.base) || 'ganancia'} positiva`;
+    const T = {
+      'faltan 4 trimestres seguidos': 'Todavía no hay 4 trimestres seguidos presentados para calcularlo', 'sin dato': 'Falta algún dato para calcularlo hoy',
+      'sin precio': 'Todavía no llegó el precio', 'crecimiento esperado ≤ 0': 'El crecimiento esperado es cero o negativo',
+      'sin P/E adelantado de la fuente semanal': 'Todavía no hay P/E adelantado de la fuente', 'sin datos suficientes': 'Todavía no hay datos suficientes',
+    };
+    return T[m] || cap1(m);
+  }
+  // Opción apagada del selector: con su motivo. El PEG se puede ver aunque no tenga historia (hoy sí tiene número).
+  const apagado = M => (!M ? 'Sin datos' : M.na ? enPalabras(M.na, M) : M.pend && !esNum(M.now) ? enPalabras(M.pend, M) : null);
+
+  // Marcador de zona: tres tramos (por debajo de la banda / dentro / por encima) en escala logarítmica, con HOY y PROM. En rendimientos los colores van al revés.
+  function semHTML(k, M, S) {
+    const L = Math.log, lo = Math.min(S.min, M.now), hi = Math.max(S.max, M.now);
+    const w = [Math.max(.07, (L(S.lo) - L(lo)) / ((L(hi) - L(lo)) || 1)), Math.max(.12, (L(S.hi) - L(S.lo)) / ((L(hi) - L(lo)) || 1)), Math.max(.07, (L(hi) - L(S.hi)) / ((L(hi) - L(lo)) || 1))];
+    const t = w[0] + w[1] + w[2], p1 = w[0] / t, p2 = (w[0] + w[1]) / t, b = [L(lo), L(S.lo), L(S.hi), L(hi)], pw = [0, p1, p2, 1];
+    const pos = v => { const x = L(v); for (let i = 0; i < 3; i++) if (x <= b[i + 1] || i === 2) return pw[i] + (pw[i + 1] - pw[i]) * H.clamp((x - b[i]) / ((b[i + 1] - b[i]) || 1), 0, 1); return 0; };
+    const lado = p => (p < .16 ? ' rda-l' : p > .84 ? ' rda-r' : '');
+    const ph = pos(M.now), pm = pos(S.mean);
+    return `<div class="rda-sem${isY(k) ? ' rda-inv' : ''}" style="--g1:${H.f2(w[0] / t)}fr;--g2:${H.f2(w[1] / t)}fr;--g3:${H.f2(w[2] / t)}fr" role="img" aria-label="Hoy ${FM(k, M.now)}; banda habitual de ${FM(k, S.lo)} a ${FM(k, S.hi)}; promedio ${FM(k, S.mean)}"><i></i><i></i><i></i>` +
+      `<s class="${lado(pm).trim()}" style="left:${H.f2(pm * 100)}%" data-v="${FM(k, S.mean)}"></s><q class="${lado(ph).trim()}" style="left:${H.f2(H.clamp(ph * 100, 1.5, 98.5))}%" data-v="${FM(k, M.now)}"></q></div>` +
+      `<div class="rda-seml"><span>mín. ${FM(k, S.min)} · ${fechaCorta(S.fmin)}</span><span>máx. ${FM(k, S.max)} · ${fechaCorta(S.fmax)}</span><span>banda habitual ${FM(k, S.lo)} – ${FM(k, S.hi)}</span></div>`;
+  }
+
+  // «Hoy pagás» / «Hoy rinde»: el número de hoy (cuenta hasta su valor), su zona frente a lo habitual (5 años) y la frase con la base en palabras.
+  function hoyHTML(k, M, S5, z) {
+    const y = isY(k), a = 'var(--cy-hi)', ey = y ? 'Hoy rinde' : 'Hoy pagás';
+    if (!esNum(M.now)) {
+      const mot = enPalabras(M.nowMotivo || M.na || M.pend, M);
+      return `<div class="rda-hoy rda-hoy-sn" style="--a:${a}" data-hoy="sin"><small>${ey}</small><b>${M.nowMotivo === 'n/s' ? 'No significativo' : 'Sin número hoy'}</b><p>${H.esc(mot)}.</p><p class="rda-nt">Cuando vuelva a haber dato, aparece solo acá.</p></div>`;
+    }
+    const col = z.color ? `var(--${z.color})` : 'var(--tt)';
+    const frase = y ? `Por cada US$ 100 que pagás por la acción, la empresa ${k === 'ey' ? 'ganó' : 'generó de caja libre'} <b>US$ ${H.nf(M.now, 1)}</b> en 12 meses.`
+      : k === 'peg' ? `Pagás <b>${H.nf(M.now, 1)}</b> veces el P/E adelantado por cada punto de crecimiento esperado: ${M.now < 1 ? 'barato para lo que crece' : M.now < 2 ? 'razonable para lo que crece' : 'caro para lo que crece'}.`
+        : `Por cada US$ 1 de ${H.esc(M.base)}, pagás <b>US$ ${H.nf(M.now, 1)}</b>.`;
+    const zona = z.texto
+      ? `<span class="rda-tag" data-zona="${z.clave}" style="--a:${col}">${z.texto}</span>${semHTML(k, M, S5)}`
+      : `<span class="rda-tag" data-zona="sin" style="--a:var(--tt)">Sin zona todavía</span><p class="rda-nt">No hay historia suficiente para decir si es caro o barato: ${H.esc((z.motivo || '').replace(/^Hay /, 'hay '))}.</p>`;
+    const nota = S5 && !S5.vacio ? `<p class="rda-nt">Relación con lo habitual medida sobre 5 años${S5.short ? ' (desde que cotiza)' : ''}.</p>` : '';
+    return `<div class="rda-hoy" style="--a:${a}" data-hoy="${z.clave || 'sin'}"><small>${ey}</small><b>${FM(k, M.now)}</b>${zona}<p>${frase}</p>${nota}</div>`;
+  }
+
+  // Línea de la ventana con su banda, el promedio y una luz que la recorre; el punto de hoy va aparte (HTML) para que no se deforme con el ancho.
+  function miniGrafico(k, M, S, col, rk) {
+    const q = S.puntos || [], st = Math.max(1, Math.floor(q.length / 60)), sp = q.filter((_, i) => i % st === 0 || i === q.length - 1).map(p => p[1]);
+    if (sp.length < 2) return '';
+    const Wc = 200, Hc = 46, mn = Math.min(...sp, S.lo, M.now), mx = Math.max(...sp, S.hi, M.now), xx = i => i / (sp.length - 1) * Wc, yy = v => 4 + (Hc - 8) * (1 - (v - mn) / ((mx - mn) || 1));
+    let d = ''; sp.forEach((v, i) => { d += (i ? 'L' : 'M') + H.f2(xx(i)) + ' ' + H.f2(yy(v)); });
+    const id = H.uid(), yh = yy(M.now);
+    return `<div class="rda-avs" role="img" aria-label="Evolución en ${V.VENTANA_ROTULO[rk]} con su banda habitual y el promedio"><svg viewBox="0 0 ${Wc} ${Hc}" preserveAspectRatio="none" aria-hidden="true"><defs>${H.glowF(id + 'f', 1.6)}<linearGradient id="${id}a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".3"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` +
+      `<rect x="0" y="${H.f2(yy(S.hi))}" width="${Wc}" height="${H.f2(yy(S.lo) - yy(S.hi))}" fill="rgba(94,168,255,.12)" stroke="rgba(94,168,255,.28)" stroke-width=".6" class="rda-fadein"/>` +
+      `<line x1="0" x2="${Wc}" y1="${H.f2(yy(S.mean))}" y2="${H.f2(yy(S.mean))}" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>` +
+      `<path d="${d}L${Wc} ${Hc}L0 ${Hc}Z" fill="url(#${id}a)" class="rda-fadein"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6" filter="url(#${id}f)" pathLength="1" class="rda-draw"/>` +
+      (H.RM ? '' : `<path d="${d}" fill="none" stroke="#E6FDFF" stroke-width="1.8" stroke-linecap="round" pathLength="1" class="rda-pulse-run"/>`) +
+      `</svg><span class="rda-tipd" style="left:100%;top:${H.f2(yh / Hc * 100)}%"></span></div>`;
+  }
+
+  // Tarjeta «Promedio N años»: promedio, diferencia de hoy, frase del percentil y mini gráfico. Sin estadística → su motivo en palabras (y PEND solo si la fuente falta de verdad).
+  function tarjetaHTML(k, M, rk, col, S) {
+    const rot = V.VENTANA_ROTULO[rk];
+    if (S.vacio) {
+      const pend = M.pend ? `${H.PEND} <span>${H.esc(M.pend)}</span>` : H.esc(`${S.motivo}: todavía no alcanza para este promedio`);
+      return `<div class="rda-av" data-av="${rk}" data-vacio="1" style="--k:${col}"><small>Promedio ${rot}</small><div class="rda-v rda-kx-v">—</div><div class="rda-d" style="color:var(--tt)">sin promedio</div><div class="rda-p">${pend}</div></div>`;
+    }
+    const y = isY(k), hay = esNum(M.now), d = hay ? (M.now / S.mean - 1) * 100 : null, dx = hay ? M.now - S.mean : null;
+    const barato = hay ? (y ? d > 0 : d < 0) : null, cc = !hay ? 'var(--tt)' : Math.abs(d) < 3 ? 'var(--warn)' : barato ? 'var(--ok)' : 'var(--danger)';
+    const dif = hay ? `${H.P(d)} <span>· ${dx >= 0 ? '+' : '−'}${H.nf(Math.abs(dx), y ? 2 : 1)}${y ? ' pts' : 'x'} hoy vs promedio</span>` : 'hoy sin número para comparar';
+    const bajo = hay && S.below != null ? S.below >= 50 : null, pct = bajo == null ? null : H.nf(bajo ? S.below : 100 - S.below, 0);
+    const frase = !hay ? H.esc(enPalabras(M.nowMotivo, M)) : `Hoy ${y ? 'rinde' : 'pagás'} ${Math.abs(d) < 3 ? 'casi lo mismo que' : barato ? (y ? 'más que' : 'menos que') : (y ? 'menos que' : 'más que')} su promedio` +
+      (pct != null ? ` · más ${bajo ? 'bajo' : 'alto'} que el ${pct}% de los ${S.unidad}` : '');
+    return `<div class="rda-av" data-av="${rk}" style="--k:${col}"><small>Promedio ${rot}${S.short ? ' *' : ''}</small><div class="rda-v rda-kx-v">${FM(k, S.mean)}</div><div class="rda-d" style="color:${cc}">${dif}</div><div class="rda-p">${frase}</div>${hay ? miniGrafico(k, M, S, col, rk) : ''}</div>`;
+  }
+
+  function valRender(box, ctx) {
+    const emp = ctx.emp, T = emp.ticker, nombre = emp.nombre || T, d = ctx.datos || {};
+    const cierres = d.precio && Array.isArray(d.precio.cierres) ? d.precio.cierres.filter(p => Array.isArray(p) && esNum(p[1])) : [];
+    if (!cierres.length) {
+      box.innerHTML = `<div class="rda-pn rda-aviso" style="--a:var(--warn)"><div class="rda-pt"><span>Valuación · <em>¿Cuánto pagás por ${H.esc(nombre)}?</em></span></div><p class="rda-nt">Todavía no llegó la serie de precios de ${H.esc(nombre)}: sin ella no se puede calcular cuánto pagás por lo que gana.</p></div>`;
+      H.fxBind(box); return;
+    }
+    const series = seriesDe(d, emp), hoy = cierres[cierres.length - 1][0];
+    if (!series) {
+      box.innerHTML = `<div class="rda-pn rda-aviso" style="--a:var(--danger)" role="alert"><div class="rda-pt"><span>Valuación</span></div><p class="rda-nt">No se pudieron calcular los múltiplos de ${H.esc(nombre)}.</p></div>`;
+      H.fxBind(box); return;
+    }
+    if (apagado(series[_vm]) && !apagado(series.pe)) _vm = 'pe';
+    else if (apagado(series[_vm])) { const k0 = V.ORDEN.find(k => !apagado(series[k])); if (k0) _vm = k0; }
+    const k = _vm, M = series[k], lab = V.NOMBRE[k];
+    const S5 = V.stats(M, '5A', hoy), z = V.zona(M, S5, M.now);
+    const grupos = MULT_GRUPOS.map(([g, ks]) => [g, ks.map(kk => [kk, V.NOMBRE[kk], MULT_DESC[kk], apagado(series[kk])])]);
+    const stats3 = VENT3.map(([rk, col]) => ({ rk, col, S: V.stats(M, rk, hoy) }));
+    const corto = stats3.filter(x => !x.S.vacio && x.S.short);
+    let nota = '';
+    if (corto.length) {
+      const S0 = corto[corto.length - 1].S, anios = (Date.parse(hoy) - Date.parse(S0.desde)) / (365.25 * 864e5), nfa = H.nf(anios, 1);
+      const desde = emp.cotiza_desde ? `${H.esc(nombre)} cotiza desde ${fecha(emp.cotiza_desde)}` : `De ${H.esc(nombre)} hay datos desde ${fecha(S0.desde)}`;
+      nota = `<p class="rda-nt" data-nota-corta>* ${desde}: el promedio usa todo lo que hay (${nfa} años) y se indica con asterisco.</p>`;
+    }
+    const pie = k === 'pef' ? H.srcl('estimaciones de analistas de la fuente semanal, una foto por trimestre', `${H.PEND} <span>historia diaria del P/E adelantado</span>`)
+      : k === 'peg' ? H.srcl('P/E adelantado de la fuente semanal ÷ crecimiento esperado de los analistas', `${H.PEND} <span>historia del PEG: necesita consenso histórico</span>`)
+        : H.srcl('precio de cierre de cada día + resultados de cada trimestre, desde que se presentó', 'calculado día por día, sin mirar el futuro');
+    box.innerHTML = `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hoy"><div class="rda-pt"><span>Valuación · <em>¿Cuánto pagás por ${H.esc(nombre)}?</em></span><span class="rda-row" data-vdd>${H.ddHTML(grupos, k, { r: 1, pre: 'Múltiplo · ' })}${H.info(`<b>${H.esc(lab)}</b>: ${H.esc(MULT_DESC[k])}.<br>El P/E común (12 meses pasados) es el principal porque sale de ganancias ya publicadas; el adelantado depende de estimaciones de analistas.`)}</span></div>` +
+      `<div class="rda-vh3">${hoyHTML(k, M, S5, z)}<div><div class="rda-av3">${stats3.map(x => tarjetaHTML(k, M, x.rk, x.col, x.S)).join('')}</div>${nota}</div></div>${pie}</div>`;
+    H.ddInit(box.querySelector('[data-vdd]'), kk => { _vm = kk; valRender(box, ctx); });
+    H.fxBind(box);
+  }
+  function pintarValuacion(host, ctx) {
+    host.innerHTML = '<div class="rda-g" data-val></div>';
+    valRender(host.querySelector('[data-val]'), ctx);
+  }
+
   // ── paneles de las pestañas ──
   function panelPorDefecto(tab, host, ctx) {
     if (tab === 'res') { host.innerHTML = ctx.legacy ? ctx.legacy() : ''; return; }
@@ -297,4 +433,5 @@
     tab: () => _tab,
     elegirTab: t => { if (TABS.some(x => x[0] === t)) { _tab = t; guardarTab(t); } },
   };
+  window.RadarFicha.registrarPanel('val', pintarValuacion);   // V3: pestaña Valuación (V4-V6 siguen debajo, dentro de valRender)
 })();

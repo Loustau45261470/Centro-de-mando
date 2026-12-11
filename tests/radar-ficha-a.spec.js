@@ -159,7 +159,7 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
     await c.locator('.rda-it .rda-sw button', { hasText: 'Valuación' }).click();
     await expect(c.locator('.rda-it .rda-sw button.rda-on')).toHaveText('Valuación');
     await expect(c.locator('[data-pane] .rd-sec')).toHaveCount(0);
-    await expect(c.locator('[data-pane]')).toContainText('Próximamente');
+    await expect(c.locator('[data-pane] [data-val]')).toBeVisible();
     await elegir(page, 'NOVA');                                                           // la pestaña se recuerda al cambiar de empresa
     await expect(c.locator('.rda-it .rda-sw button.rda-on')).toHaveText('Valuación');
     await expect(c.locator('.rda-fh h2')).toHaveText('Nova Cloud');
