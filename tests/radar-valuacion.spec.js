@@ -557,3 +557,309 @@ test.describe('valorJusto', () => {
     for (const s of Object.values(series)) for (const c of ['k', 's', 'now', 'ns', 'desde', 'frecuencia', 'inv', 'base']) expect(s).toHaveProperty(c);
   });
 });
+
+// ═══ C3 · contra el sector, contra los rivales y rendimiento ═══
+const cfg3 = D.config(), man3 = D.manual();
+const emp3 = T => Object.assign({}, cfg3.empresas.find(e => e.ticker === T), man3.empresas[T], { mercado: D.mercado(T) });   // config + manual + mercado-<T>.json de la empresa, como lo arma el front
+const ser3 = T => V.seriesMultiplos({ precio: D.precio(T), historia: D.historia(T), mercado: D.mercado(T), peSa: D.peSa(), emp: emp3(T) });
+const hoy3 = D.precio('KAEL').cierres.slice(-1)[0][0];
+const SEC = D.sectorMercado(), PARES = D.paresMercado(), TASA = D.tasa10a();
+const sk = (k, now, over) => serieDe(k, [], Object.assign({ now, desde: null }, over));   // serie mínima con `now` a mano
+
+test.describe('contraSector (§3.7)', () => {
+  const KAEL = emp3('KAEL'), S = ser3('KAEL');
+  test('KAEL (sector «pagos» aprobado): trae mediana, cuartiles, mín/máx y n del archivo; vsMed y vsProm5 en % (empresa ÷ referencia − 1)', () => {
+    const r = V.contraSector(SEC, KAEL, S.pe, hoy3), m = SEC.sectores.pagos.mult.pe, p5 = V.stats(S.pe, '5A', hoy3).mean;
+    expect(r.pendiente).toBeUndefined();
+    expect(r).toMatchObject({ nombre: 'Redes de pago', n: m.n, med: m.med, p25: m.p25, p75: m.p75, min: m.min, max: m.max });
+    expect(r.vsMed).toBeCloseTo((S.pe.now / m.med - 1) * 100, 10);
+    expect(r.prom5).toBeCloseTo(p5, 10); expect(r.vsProm5).toBeCloseTo((S.pe.now / p5 - 1) * 100, 10);
+    expect(r.barato).toBe(r.vsMed < 0);
+  });
+  test('prom5 recibido por parámetro gana sobre el cálculo; prom5 null → vsProm5 null con motivo (nunca 0)', () => {
+    expect(V.contraSector(SEC, KAEL, S.pe, hoy3, 20).vsProm5).toBeCloseTo((S.pe.now / 20 - 1) * 100, 10);
+    const r = V.contraSector(SEC, KAEL, S.pe, hoy3, null);
+    expect(r.vsProm5).toBeNull(); expect(r.vsProm5Motivo).toBe('sin promedio de 5 años'); expect(r.vsMed).not.toBeNull();
+    const peg = V.contraSector(SEC, KAEL, S.peg, hoy3);   // PEG no tiene historia → sin promedio, pero sí sector
+    expect(peg.vsProm5).toBeNull(); expect(peg.vsMed).not.toBeNull();
+  });
+  test('sin sector en la config → pendiente (el front pinta PEND); sector sin aprobar o sin calcular → pendiente; sin config de empresa → pendiente', () => {
+    expect(V.contraSector(SEC, emp3('NOVA'), S.pe, hoy3)).toMatchObject({ pendiente: true });
+    expect(V.contraSector(SEC, emp3('NOVA'), S.pe, hoy3).motivo).toMatch(/sin sector/);
+    const mkt = V.contraSector(SEC, emp3('ORBX'), ser3('ORBX').pe, hoy3);   // «mkt»: aprobado null → el job no lo calcula
+    expect(mkt).toEqual({ pendiente: true, motivo: 'el sector todavía no está aprobado o calculado' });
+    expect(V.contraSector(SEC, null, S.pe, hoy3)).toMatchObject({ pendiente: true });
+    expect(V.contraSector(null, KAEL, S.pe, hoy3)).toMatchObject({ pendiente: true });
+    expect(V.contraSector(SEC, KAEL, null, hoy3)).toMatchObject({ pendiente: true });
+  });
+  test('mediana null (menos de 5 empresas con dato) → pendiente con el motivo del archivo, no 0 ni un vs falso', () => {
+    const r = V.contraSector(SEC, KAEL, S.pebit, hoy3);
+    expect(SEC.sectores.pagos.mult.pebit.med).toBeNull();
+    expect(r).toEqual({ pendiente: true, motivo: 'menos de 5 empresas con dato' });
+    expect(V.contraSector(SEC, KAEL, sk('pf', 20), hoy3)).toEqual({ pendiente: true, motivo: 'sin dato comparable' });   // pf/fy: el sector no los calcula
+    expect(V.contraSector(SEC, KAEL, sk('ps', 5), hoy3, 5)).not.toHaveProperty('pendiente');
+  });
+  test('banco (múltiplo apagado en la empresa) → pendiente + noAplica con el motivo de la serie; su P/E sí se compara con bancos', () => {
+    const sb = ser3('SOLM'), r = V.contraSector(SEC, emp3('SOLM'), sb.ev, hoy3);
+    expect(r).toEqual({ pendiente: true, noAplica: true, motivo: sb.ev.na });
+    const pe = V.contraSector(SEC, emp3('SOLM'), sb.pe, hoy3);
+    expect(pe.nombre).toBe('Bancos digitales'); expect(pe.med).toBe(SEC.sectores.banco.mult.pe.med);
+  });
+  test('puesto: 1 = el más barato, contando solo miembros con dato y sin contar a la empresa dos veces; de = los que compiten', () => {
+    const miembros = { KAEL: { pe: 99 }, A: { pe: 10 }, B: { pe: 20 }, C: { pe: null }, D: { pe: 40 }, E: { pe: 50 }, F: { pe: 60 } };
+    const sec = { sectores: { z: { nombre: 'Z', n: 7, mult: { pe: { med: 40, p25: 20, p75: 50, min: 10, max: 60, n: 5, n_excluidos: 1 } }, miembros } } };
+    const emp = { ticker: 'KAEL', sector: 'z' };
+    const r = (now, inv) => V.contraSector(sec, emp, sk('pe', now, { inv: !!inv }), hoy3, 30);
+    expect(r(5)).toMatchObject({ puesto: 1, de: 6 });       // más barato que todos
+    expect(r(30)).toMatchObject({ puesto: 3, de: 6 });      // 10 y 20 por debajo; el 99 de la propia ficha NO cuenta
+    expect(r(20)).toMatchObject({ puesto: 2 });             // empate con B (20): la empresa queda antes
+    expect(r(70)).toMatchObject({ puesto: 6, de: 6 });
+    // rendimientos (inv): el de mayor valor es el más barato
+    expect(r(55, true)).toMatchObject({ puesto: 2 }); expect(r(70, true)).toMatchObject({ puesto: 1 }); expect(r(5, true)).toMatchObject({ puesto: 6 });
+  });
+  test('rendimiento (ey): el vsMed se interpreta invertido (por encima de la mediana = más barato)', () => {
+    const e = V.contraSector(SEC, KAEL, S.ey, hoy3), m = SEC.sectores.pagos.mult.ey.med;
+    expect(e.vsMed).toBeCloseTo((S.ey.now / m - 1) * 100, 10);
+    expect(e.barato).toBe(e.vsMed > 0);
+    const alto = V.contraSector(SEC, KAEL, sk('ey', m * 1.2, { inv: true }), hoy3, m), bajo = V.contraSector(SEC, KAEL, sk('ey', m * 0.8, { inv: true }), hoy3, m);
+    expect(alto.barato).toBe(true); expect(bajo.barato).toBe(false);
+    expect(alto.puesto).toBeLessThan(bajo.puesto);
+  });
+  test('`now` de la empresa null con nowMotivo → todas las comparaciones null con ese motivo (no 0, no puesto)', () => {
+    const r = V.contraSector(SEC, KAEL, sk('pe', null, { nowMotivo: 'n/s' }), hoy3, 25);
+    expect(r).toMatchObject({ vsMed: null, vsMedMotivo: 'n/s', vsProm5: null, vsProm5Motivo: 'n/s', puesto: null, de: null, barato: null, now: null });
+    expect(r.med).toBe(SEC.sectores.pagos.mult.pe.med);   // la referencia del sector igual se muestra
+    expect(V.contraSector(SEC, KAEL, sk('pe', null), hoy3).vsMedMotivo).toBe('sin dato');
+  });
+  test('paridad con MQ secRender (1922): mismos números con los mismos datos (renombrados a inventados)', () => {
+    // MQ: dS=(now/med−1)*100, dO=(now/own−1)*100, cheap = inv ? dS>0 : dS<0
+    for (const [now, med, own, inv] of [[22.4, 19.1, 20.0, false], [14.2, 19.1, 18.5, false], [5.4, 4.6, 5.0, true], [3.1, 4.6, 3.5, true]]) {
+      const sec = { sectores: { z: { nombre: 'Z', n: 9, mult: { pe: { med, p25: med * 0.8, p75: med * 1.2, min: med * 0.5, max: med * 2, n: 9, n_excluidos: 0 } }, miembros: {} } } };
+      const r = V.contraSector(sec, { ticker: 'KAEL', sector: 'z' }, sk('pe', now, { inv }), hoy3, own);
+      const dS = (now / med - 1) * 100, dO = (now / own - 1) * 100;
+      expect(r.vsMed).toBeCloseTo(dS, 12); expect(r.vsProm5).toBeCloseTo(dO, 12); expect(r.barato).toBe(inv ? dS > 0 : dS < 0);
+      expect(r.p25).toBeCloseTo(med * 0.8, 12); expect(r.p75).toBeCloseTo(med * 1.2, 12);
+    }
+  });
+});
+
+test.describe('contraRivales (§3.8)', () => {
+  const KAEL = emp3('KAEL'), S = ser3('KAEL'), cod = (f, k = 't') => f.map(x => x[k]);
+  test('KAEL vs sus rivales: la empresa más sus pares, más barato primero, puesto 1..n; yo = true en la propia fila', () => {
+    const r = V.contraRivales(PARES, KAEL, S.pe);
+    expect(cod(r)).toEqual(['AXPO', 'PYRA', 'KAEL', 'HALO']);
+    expect(r.map(f => f.puesto)).toEqual([1, 2, 3, 4]);
+    expect(r.filter(f => f.yo).map(f => f.t)).toEqual(['KAEL']);
+    expect(r.find(f => f.yo).v).toBe(S.pe.now); expect(r.find(f => f.t === 'AXPO')).toMatchObject({ v: PARES.empresas.AXPO.pe_ttm.valor, nombre: 'Axpo Express' });
+    expect(r.every((f, i) => i === 0 || f.v >= r[i - 1].v)).toBe(true);
+  });
+  test('cada múltiplo se mapea al campo del par (pe→pe_ttm, pef→pe_forward_ntm, ev→ev_ebitda, evs→ev_ventas, ps, pebit, pocf, peg)', () => {
+    const campo = { pe: 'pe_ttm', pef: 'pe_forward_ntm', ev: 'ev_ebitda', evs: 'ev_ventas', ps: 'ps', pebit: 'pebit', pocf: 'pocf', peg: 'peg' };
+    for (const [k, c] of Object.entries(campo)) {
+      const r = V.contraRivales(PARES, KAEL, S[k]), a = r.find(f => f.t === 'AXPO');
+      expect(a.v, k).toBe(PARES.empresas.AXPO[c].valor);
+    }
+  });
+  test('rendimientos: ey = 100 ÷ P/E del par, orden invertido (el de mayor rendimiento primero = el más barato)', () => {
+    const r = V.contraRivales(PARES, KAEL, S.ey);
+    expect(cod(r)).toEqual(['AXPO', 'PYRA', 'KAEL', 'HALO']);   // mismos puestos que por P/E: más rendimiento = más barato
+    expect(r[0].v).toBeCloseTo(100 / PARES.empresas.AXPO.pe_ttm.valor, 10);
+    expect(r.every((f, i) => i === 0 || f.v <= r[i - 1].v)).toBe(true);
+    // invertido de verdad: con una serie inv cuyo now es el MAYOR, la empresa va primera
+    expect(V.contraRivales(PARES, KAEL, sk('ey', 99, { inv: true }))[0]).toMatchObject({ t: 'KAEL', puesto: 1 });
+    expect(V.contraRivales(PARES, KAEL, sk('pe', 99))[3]).toMatchObject({ t: 'KAEL', puesto: 4 });
+  });
+  test('rival con pérdida (P/E n/s): va al final, v null, motivo «n/s», sin puesto, nunca 0', () => {
+    const r = V.contraRivales(PARES, emp3('VTRA'), ser3('VTRA').pe), dasl = r[r.length - 1];
+    expect(cod(r)).toEqual(['TRVO', 'VTRA', 'RIDA', 'DASL']);
+    expect(dasl).toMatchObject({ t: 'DASL', v: null, motivo: 'n/s', puesto: null, yo: false });
+    expect(r.slice(0, 3).map(f => f.puesto)).toEqual([1, 2, 3]);
+    expect(r.some(f => f.v === 0)).toBe(false);
+    expect(V.contraRivales(PARES, emp3('VTRA'), ser3('VTRA').ey)[3]).toMatchObject({ t: 'DASL', v: null, motivo: 'n/s' });   // ey = 100/pe: también n/s
+  });
+  test('par sin dato / sin el campo / ausente del archivo / banco → «sin dato» o «no aplica (banco)», sin puesto, al final en su orden', () => {
+    const pares = JSON.parse(JSON.stringify(PARES));
+    delete pares.empresas.AXPO.ps; delete pares.empresas.PYRA;
+    pares.empresas.HALO.ps = { valor: null, fuente: 'yahoo', fecha: null, motivo: 'sin dato' };
+    const r = V.contraRivales(pares, KAEL, S.ps);
+    expect(cod(r)).toEqual(['KAEL', 'HALO', 'AXPO', 'PYRA']);   // KAEL con dato; los 3 sin dato al final, en el orden de la config (emp.pares = HALO, AXPO, PYRA)
+    expect(r.slice(1).every(f => f.v === null && f.motivo === 'sin dato' && f.puesto === null)).toBe(true);
+    expect(r[0]).toMatchObject({ yo: true, puesto: 1 });
+  });
+  test('banco: los múltiplos de EV de un banco son «no aplica (banco)»; el par ausente es «sin dato»; ninguno vale 0', () => {
+    const ev = sk('ev', 20);
+    const r = V.contraRivales(PARES, { ticker: 'KAEL', pares: ['BANQ', 'ITAX', 'ZZZZ', 'AXPO'] }, ev);
+    expect(r.find(f => f.t === 'BANQ')).toMatchObject({ v: null, motivo: 'no aplica (banco)', puesto: null });
+    expect(r.find(f => f.t === 'ZZZZ')).toMatchObject({ v: null, motivo: 'sin dato', nombre: 'ZZZZ', puesto: null });
+    expect(cod(r)).toEqual(['AXPO', 'KAEL', 'BANQ', 'ITAX', 'ZZZZ']);
+    expect(r.filter(f => f.v === 0).length).toBe(0);
+    // P/E de un banco sí aplica
+    expect(V.contraRivales(PARES, { ticker: 'SOLM', pares: ['BANQ', 'ITAX'] }, sk('pe', 20))[0].t).toBe('ITAX');
+  });
+  test('pf/fy: los pares no tienen caja libre comparable → «sin dato comparable» (no 0)', () => {
+    const r = V.contraRivales(PARES, KAEL, sk('fy', 3.5, { inv: true }));
+    expect(r.filter(f => !f.yo).every(f => f.v === null && f.motivo === 'sin dato comparable')).toBe(true);
+    expect(r[0]).toMatchObject({ t: 'KAEL', puesto: 1 });
+  });
+  test('`now` de la empresa null (con nowMotivo / na): su fila queda sin dato con ese motivo; los pares siguen ordenados', () => {
+    const r = V.contraRivales(PARES, KAEL, sk('pe', null, { nowMotivo: 'n/s' })), yo = r.find(f => f.yo);
+    expect(yo).toMatchObject({ v: null, motivo: 'n/s', puesto: null }); expect(r[r.length - 1]).toBe(yo);
+    expect(r.slice(0, 3).map(f => f.puesto)).toEqual([1, 2, 3]);
+    expect(V.contraRivales(PARES, emp3('SOLM'), ser3('SOLM').ev).find(f => f.yo).motivo).toBe(ser3('SOLM').ev.na);
+  });
+  test('`propio` reemplaza al now de la empresa (para comparar el P/E adelantado con la misma fuente que los pares); empate: la empresa va antes', () => {
+    const r = V.contraRivales(PARES, KAEL, S.pef, PARES.empresas.PYRA.pe_forward_ntm.valor);
+    expect(cod(r)).toEqual(['AXPO', 'KAEL', 'PYRA', 'HALO']);
+    expect(V.contraRivales(PARES, KAEL, S.pef, null).find(f => f.yo).v).toBeNull();
+  });
+  test('stale_since del par se conserva en la fila; sin pares en la config → solo la empresa', () => {
+    const pares = JSON.parse(JSON.stringify(PARES)); pares.empresas.HALO.stale_since = '2026-12-01';
+    expect(V.contraRivales(pares, KAEL, S.pe).find(f => f.t === 'HALO').stale_since).toBe('2026-12-01');
+    expect(V.contraRivales(PARES, { ticker: 'KAEL' }, S.pe)).toHaveLength(1);
+    expect(V.contraRivales(null, KAEL, S.pe).filter(f => !f.yo).every(f => f.v === null && f.motivo === 'sin dato')).toBe(true);
+  });
+  test('paridad con MQ rivRender (1934): mismo orden `sort((a,b)=>(a.v==null)-(b.v==null)||(inv?b.v-a.v:a.v-b.v))` con los mismos datos', () => {
+    const mqOrden = (vals, inv) => vals.map((v, i) => ({ t: 'T' + i, v })).sort((a, b) => (a.v == null) - (b.v == null) || (inv ? b.v - a.v : a.v - b.v)).map(x => x.t);
+    for (const inv of [false, true]) {
+      const vals = [24.1, 18.9, null, 31.0, 27.5];   // valores mostrados del múltiplo (en rendimientos, el ey); la empresa = índice 0
+      const pares = { empresas: {} }; vals.slice(1).forEach((v, i) => { pares.empresas['T' + (i + 1)] = { nombre: 'n' + i, pe_ttm: v == null ? { valor: null, motivo: 'n/s' } : { valor: inv ? 100 / v : v } }; });
+      const r = V.contraRivales(pares, { ticker: 'T0', pares: ['T1', 'T2', 'T3', 'T4'] }, sk(inv ? 'ey' : 'pe', vals[0], { inv }));
+      expect(r.map(f => f.t)).toEqual(mqOrden(vals, inv));
+      r.filter(f => f.v != null).forEach(f => expect(f.v).toBeCloseTo(vals[Number(f.t.slice(1))], 10));
+    }
+  });
+});
+
+test.describe('rendimiento (§3.9)', () => {
+  const KAEL = emp3('KAEL'), S = ser3('KAEL'), bono = TASA.cierres[TASA.cierres.length - 1];
+  test('ey y fy contra el bono a 10 años: spread en puntos (rendimiento − bono), bono y fecha del último cierre', () => {
+    const r = V.rendimiento({ ey: S.ey, fy: S.fy, tasa10a: TASA, emp: KAEL });
+    expect(r.bono).toBe(bono[1]); expect(r.bonoFecha).toBe(bono[0]);
+    expect(r.ey).toMatchObject({ v: S.ey.now }); expect(r.ey.spread).toBeCloseTo(S.ey.now - bono[1], 12); expect(r.ey.sobreBono).toBe(S.ey.now > bono[1]);
+    expect(r.fy.spread).toBeCloseTo(S.fy.now - bono[1], 12); expect(r.fy.mayorQueEy).toBe(S.fy.now > S.ey.now);
+  });
+  test('paridad con MQ yldRender (1917): ey>bono → «+»; diferencia = |ey − bono| con 1 decimal; fy>ey → «más caja que ganancia»', () => {
+    for (const [ey, fy, b] of [[5.1, 6.0, 4.2], [3.4, 2.9, 4.2], [4.2, 4.2, 4.2]]) {
+      const r = V.rendimiento({ ey: sk('ey', ey, { inv: true }), fy: sk('fy', fy, { inv: true }), tasa10a: { cierres: [['2026-12-08', b]] }, emp: {} });
+      expect(r.ey.spread).toBeCloseTo(ey - b, 12); expect(r.ey.sobreBono).toBe(ey > b); expect(Math.abs(r.ey.spread).toFixed(1)).toBe(Math.abs(ey - b).toFixed(1));
+      expect(r.fy.mayorQueEy).toBe(fy > ey);
+    }
+  });
+  test('banco: fy «no aplica» (v null, motivo de la serie, sin spread); ey sigue', () => {
+    const sb = ser3('SOLM'), r = V.rendimiento({ ey: sb.ey, fy: sb.fy, tasa10a: TASA, emp: emp3('SOLM') });
+    expect(r.fy).toMatchObject({ v: null, spread: null, motivo: sb.fy.na }); expect(r.fy).not.toHaveProperty('mayorQueEy');
+    expect(r.ey.v).toBe(sb.ey.now); expect(r.ey.spread).not.toBeNull();
+  });
+  test('sin tasa (archivo ausente, vacío o sin números) → bono null y spreads null con motivo, nunca 0; los rendimientos igual se muestran', () => {
+    for (const t of [null, undefined, {}, { cierres: [] }, { cierres: [['2026-12-08', null]] }]) {
+      const r = V.rendimiento({ ey: S.ey, fy: S.fy, tasa10a: t, emp: KAEL });
+      expect(r.bono).toBeNull(); expect(r.bonoFecha).toBeNull(); expect(r.bonoMotivo).toBe('sin tasa a 10 años');
+      expect(r.ey).toMatchObject({ v: S.ey.now, spread: null, motivo: 'sin tasa a 10 años' }); expect(r.fy.spread).toBeNull();
+    }
+    expect(V.rendimiento({ ey: S.ey, fy: S.fy, tasa10a: { cierres: [['2026-12-01', 4], ['2026-12-02', null]] }, emp: KAEL }).bono).toBe(4);   // el último CON número
+  });
+  test('ey/fy con now null → v null con el nowMotivo; series ausentes → null con motivo', () => {
+    const r = V.rendimiento({ ey: sk('ey', null, { nowMotivo: 'n/s', inv: true }), fy: undefined, tasa10a: TASA, emp: KAEL });
+    expect(r.ey).toMatchObject({ v: null, spread: null, motivo: 'n/s' }); expect(r.fy).toMatchObject({ v: null, spread: null }); expect(r.fy.motivo).toBeTruthy();
+    expect(V.rendimiento()).toMatchObject({ bono: null, regla40: { aplica: false } });
+  });
+  test('Regla del 40: solo con emp.regla40 (crecimiento + margen de caja libre); sin la bandera → aplica false, valor null, con motivo', () => {
+    const num = { crec: 28.5, mfcf: 14.2, mn: 9 };
+    const no = V.rendimiento({ ey: S.ey, fy: S.fy, tasa10a: TASA, emp: KAEL, numeros: num }).regla40;
+    expect(no).toMatchObject({ aplica: false, valor: null, pasa: null, partes: null }); expect(no.motivo).toBeTruthy();
+    const si = V.rendimiento({ ey: S.ey, fy: S.fy, tasa10a: TASA, emp: emp3('QUBE'), numeros: num }).regla40;
+    expect(emp3('QUBE').regla40).toBe(true);
+    expect(si).toMatchObject({ aplica: true, pasa: true, partes: { crecimiento: 28.5, margen: 14.2, margenDe: 'margen de caja libre' } });
+    expect(si.valor).toBeCloseTo(42.7, 12);
+    expect(V.rendimiento({ emp: { regla40: true }, numeros: { crec: 10, mfcf: 12 } }).regla40).toMatchObject({ valor: 22, pasa: false });
+    expect(V.rendimiento({ emp: { regla40: true }, numeros: { crec: 20, mfcf: 20 } }).regla40).toMatchObject({ valor: 40, pasa: true });   // 40 pasa (MQ: r40>=40)
+  });
+  test('Regla del 40 en un banco usa el margen neto (MQ: e.fin ? mn_ : fcfm); faltan cifras → null con motivo, no 0', () => {
+    const b = { financiera: true, regla40: true };
+    const r = V.rendimiento({ emp: b, numeros: { crec: 30, mfcf: 99, mn: 12 } }).regla40;
+    expect(r.valor).toBe(42); expect(r.partes).toMatchObject({ margen: 12, margenDe: 'margen neto' });
+    for (const [emp, numeros, motivo] of [[{ regla40: true }, { mfcf: 10 }, 'sin crecimiento de ingresos'], [{ regla40: true }, { crec: 10 }, 'sin margen de caja libre'],
+      [b, { crec: 10, mfcf: 5 }, 'sin margen neto'], [{ regla40: true }, undefined, 'sin crecimiento de ingresos'], [{ regla40: true }, { crec: NaN, mfcf: 4 }, 'sin crecimiento de ingresos']]) {
+      const x = V.rendimiento({ emp, numeros }).regla40;
+      expect(x).toMatchObject({ aplica: true, valor: null, pasa: null, motivo });
+    }
+    // un 0 real (crecimiento 0%) es un dato, no un faltante
+    expect(V.rendimiento({ emp: { regla40: true }, numeros: { crec: 0, mfcf: 0 } }).regla40.valor).toBe(0);
+  });
+});
+
+// Fix C3: una comparación nunca mezcla fuentes. El P/E adelantado y el PEG de la serie de la empresa salen de Stock Analysis; el sector y los rivales, de Yahoo.
+test.describe('contraRivales y contraSector · pef/peg con la MISMA fuente (SA 19 ≠ Yahoo 27,1)', () => {
+  const SA = JSON.parse(JSON.stringify(D.peSa())); SA.empresas.KAEL.actual = 19;
+  const KAEL = emp3('KAEL'), serie = V.seriesMultiplos({ precio: D.precio('KAEL'), historia: D.historia('KAEL'), mercado: D.mercado('KAEL'), peSa: SA, emp: KAEL });
+  const sinMerc = Object.assign({}, KAEL, { mercado: undefined });
+  const YAHOO_PEF = D.mercado('KAEL').pe_forward_ntm.valor, YAHOO_PEG = YAHOO_PEF / (D.mercado('KAEL').eps_cagr_2a.valor * 100);
+  test('sanidad: la serie trae el de Stock Analysis (19) y Yahoo trae 27,1', () => {
+    expect(serie.pef.now).toBe(19); expect(YAHOO_PEF).toBe(27.1);
+  });
+  test('contraRivales pef: la empresa vale lo de Yahoo (27,1) → puesto 3 (con 19 sería 2); fuente indicada', () => {
+    const r = V.contraRivales(PARES, KAEL, serie.pef), yo = r.find(f => f.yo);
+    expect(yo.v).toBe(27.1); expect(yo.puesto).toBe(3); expect(yo.fuente).toBe('yahoo');
+    expect(r.map(f => f.t)).toEqual(['AXPO', 'PYRA', 'KAEL', 'HALO']);
+    expect(r.some(f => f.v === 19)).toBe(false);
+  });
+  test('contraRivales pef sin dato de Yahoo de la empresa: v null, motivo «sin dato de la misma fuente», NUNCA el de Stock Analysis', () => {
+    for (const e of [sinMerc, Object.assign({}, KAEL, { mercado: { pe_forward_ntm: { valor: null, motivo: 'sin dato' } } })]) {
+      const r = V.contraRivales(PARES, e, serie.pef), yo = r.find(f => f.yo);
+      expect(yo).toMatchObject({ v: null, motivo: 'sin dato de la misma fuente', puesto: null }); expect(r[r.length - 1]).toBe(yo);
+      expect(r.slice(0, 3).map(f => f.t)).toEqual(['AXPO', 'PYRA', 'HALO']);
+    }
+  });
+  test('contraRivales pef: `propio` sigue siendo un override explícito', () => {
+    expect(V.contraRivales(PARES, KAEL, serie.pef, 10).find(f => f.yo)).toMatchObject({ v: 10, puesto: 1, fuente: 'indicado' });
+  });
+  test('contraRivales peg: la empresa vale pe_forward_ntm ÷ (crecimiento 2a × 100) de Yahoo, no el PEG de la serie (SA)', () => {
+    expect(serie.peg.now).toBeCloseTo(19 / 12.5, 10);
+    const yo = V.contraRivales(PARES, KAEL, serie.peg).find(f => f.yo);
+    expect(yo.v).toBeCloseTo(YAHOO_PEG, 10); expect(yo.fuente).toBe('yahoo');
+    const malo = Object.assign({}, KAEL, { mercado: Object.assign({}, D.mercado('KAEL'), { eps_cagr_2a: { valor: -0.02 } }) });
+    expect(V.contraRivales(PARES, malo, serie.peg).find(f => f.yo)).toMatchObject({ v: null, motivo: 'n/s', puesto: null });
+  });
+  test('los múltiplos que no son de Stock Analysis siguen usando el now de la serie diaria (sin mirar emp.mercado)', () => {
+    const yo = V.contraRivales(PARES, sinMerc, serie.pe).find(f => f.yo);
+    expect(yo.v).toBe(serie.pe.now); expect(yo.fuente).toBe('diaria');
+  });
+  test('contraSector pef: vsMed y puesto con Yahoo (27,1) contra la mediana de Yahoo; vsProm5 con SA (19) contra el promedio 5A de SA; fuente por comparación', () => {
+    const m = SEC.sectores.pagos.mult.pef, p5 = V.stats(serie.pef, '5A', hoy3).mean, r = V.contraSector(SEC, KAEL, serie.pef, hoy3);
+    expect(r.vsMed).toBeCloseTo((27.1 / m.med - 1) * 100, 10);
+    expect(r.vsProm5).toBeCloseTo((19 / p5 - 1) * 100, 10); expect(r.prom5).toBeCloseTo(p5, 10);
+    expect(r.now).toBe(27.1); expect(r.nowProm5).toBe(19);
+    expect(r.puesto).toBe(1 + Object.keys(SEC.sectores.pagos.miembros).filter(t => t !== 'KAEL').filter(t => SEC.sectores.pagos.miembros[t].pef < 27.1).length);
+    expect(r.fuente).toEqual({ vsMed: 'yahoo', puesto: 'yahoo', vsProm5: 'stock analysis' });
+    const con19 = V.contraSector(SEC, KAEL, serie.pef, hoy3, 20);   // prom5 explícito: sigue contra el 19 de SA
+    expect(con19.vsProm5).toBeCloseTo((19 / 20 - 1) * 100, 10);
+  });
+  test('contraSector pef sin Yahoo de la empresa: vsMed y puesto null con «sin dato de la misma fuente» (no usa 19); vsProm5 sigue con SA', () => {
+    const r = V.contraSector(SEC, sinMerc, serie.pef, hoy3, 20);
+    expect(r).toMatchObject({ vsMed: null, vsMedMotivo: 'sin dato de la misma fuente', puesto: null, de: null, barato: null, now: null });
+    expect(r.vsProm5).toBeCloseTo((19 / 20 - 1) * 100, 10);
+  });
+  test('contraSector peg: vsMed/puesto con el PEG de Yahoo; sin historia → vsProm5 null con motivo', () => {
+    const r = V.contraSector(SEC, KAEL, serie.peg, hoy3), m = SEC.sectores.pagos.mult.peg.med;
+    expect(r.vsMed).toBeCloseTo((YAHOO_PEG / m - 1) * 100, 10); expect(r.vsProm5).toBeNull(); expect(r.fuente.vsMed).toBe('yahoo');
+  });
+  test('contraSector peg/pef con la serie apagada o pendiente (sin SA): igual compara con Yahoo; vsProm5 null con el motivo de la serie', () => {
+    const sinSA = V.seriesMultiplos({ precio: D.precio('KAEL'), historia: D.historia('KAEL'), mercado: D.mercado('KAEL'), peSa: { empresas: {} }, emp: KAEL });
+    expect(sinSA.peg.na).toBeTruthy(); expect(sinSA.pef.pend).toBeTruthy();
+    const peg = V.contraSector(SEC, KAEL, sinSA.peg, hoy3), pef = V.contraSector(SEC, KAEL, sinSA.pef, hoy3);
+    expect(peg.pendiente).toBeUndefined(); expect(peg.vsMed).toBeCloseTo((YAHOO_PEG / SEC.sectores.pagos.mult.peg.med - 1) * 100, 10);
+    expect(peg).toMatchObject({ vsProm5: null, vsProm5Motivo: sinSA.peg.na });
+    expect(pef.vsMed).toBeCloseTo((27.1 / SEC.sectores.pagos.mult.pef.med - 1) * 100, 10); expect(pef).toMatchObject({ vsProm5: null, vsProm5Motivo: sinSA.pef.pend });
+  });
+  test('contraSector de un múltiplo diario: fuente «cálculo diario» y emp.mercado no interviene', () => {
+    const S0 = ser3('KAEL'), r = V.contraSector(SEC, sinMerc, S0.pe, hoy3);
+    expect(r.fuente).toEqual({ vsMed: 'cálculo diario', puesto: 'cálculo diario', vsProm5: 'cálculo diario' }); expect(r.now).toBe(S0.pe.now);
+  });
+});
+
+test.describe('C3 · la API de C1/C2 no cambió', () => {
+  test('exporta lo de C1/C2 y lo nuevo', () => {
+    for (const f of ['ttmVigente', 'seriesMultiplos', 'stats', 'zona', 'precioImplicito', 'valorJusto', 'contraSector', 'contraRivales', 'rendimiento']) expect(typeof V[f], f).toBe('function');
+    expect(V.contraSector.length).toBe(5); expect(V.stats.length).toBe(3); expect(V.valorJusto.length).toBe(3);
+  });
+});

@@ -239,7 +239,140 @@
     return { valor, distancia: ctx.precio / valor - 1, rotulo: NOMBRE[regla.mult] + ' · promedio ' + VENTANA_ROTULO[regla.ventana], escenario: ESCENARIO[regla.tramo] };
   }
 
-  const API = { ttmVigente, seriesMultiplos, stats, zona, precioImplicito, valorJusto, BASE, ORDEN, APAGADOS_BANCO, PE_MAX, NOMBRE, VENTANA_ROTULO };
+  // ── C3 · contra el sector, contra los rivales y rendimiento para el accionista ──
+  // `emp` = lo que el front arma con config + manual de UNA empresa: { ticker, nombre?, financiera?, sector? (id), pares?: [T…], regla40? }.
+  // `mult` = la Serie de seriesMultiplos() del múltiplo elegido (trae `k`, `now`, `nowMotivo`, `inv`, `na`, `pend`).
+  const pct = (a, b) => (esNum(a) && esNum(b) && b > 0 ? (a / b - 1) * 100 : null);   // empresa ÷ referencia − 1, en % (MQ `dS`/`dO`)
+  const motivoNow = m => (m && (m.na || m.pend || m.nowMotivo)) || 'sin dato';
+  const SIN_MISMA_FUENTE = 'sin dato de la misma fuente';
+  // Regla: una comparación nunca mezcla fuentes. El sector y los pares son de Yahoo; la serie de la empresa para pef y peg sale de Stock Analysis
+  // (peg = P/E de SA ÷ crecimiento). Para comparar contra el sector/pares, esos dos múltiplos valen lo de YAHOO de la propia empresa (`emp.mercado`, mercado-<T>.json).
+  const DE_SA = ['pef', 'peg'];
+  /** Valor de Yahoo de la empresa para pef/peg (misma fórmula que el par: peg = pe_forward_ntm ÷ (eps_cagr_2a × 100)) → { v } o { v: null, motivo }. */
+  function valorYahooEmpresa(k, mercado) {
+    const m = mercado || {}, pef = valorCampo(m.pe_forward_ntm);
+    if (!m.pe_forward_ntm) return { v: null, motivo: SIN_MISMA_FUENTE };
+    if (k === 'pef') return pef.v == null ? { v: null, motivo: pef.motivo === 'sin dato' ? SIN_MISMA_FUENTE : pef.motivo } : pef;
+    const g = m.eps_cagr_2a && m.eps_cagr_2a.valor;
+    if (pef.v == null) return { v: null, motivo: pef.motivo === 'sin dato' ? SIN_MISMA_FUENTE : pef.motivo };
+    if (!esNum(g)) return { v: null, motivo: SIN_MISMA_FUENTE };
+    return g > 0 ? { v: pef.v / (g * 100) } : { v: null, motivo: 'n/s' };
+  }
+
+  /**
+   * Contra el sector (MQ `secRender`, 1922). Sin sector en la config, sector sin aprobar/sin calcular o mediana null (menos de 5 con dato) → `{ pendiente: true, motivo }`.
+   * `vsMed` y `vsProm5` en % (empresa ÷ referencia − 1; null con `*Motivo` si falta `now` o la referencia: nunca 0). `prom5` = promedio de 5 años ya calculado;
+   * si no se pasa se saca de `stats(mult, '5A', hoy).mean`. `puesto` = 1 es el más barato (en rendimientos, el de mayor valor), contando solo miembros con dato,
+   * sin contar a la propia empresa dos veces; el empate favorece a la empresa. `de` = cuántos compiten (miembros con dato + la empresa).
+   * Misma fuente: para pef y peg, `vsMed`/`puesto`/`now` usan el valor de YAHOO de la empresa (`emp.mercado`) contra la mediana de Yahoo; `vsProm5` usa el `now` de
+   * la serie (Stock Analysis, `nowProm5`) contra el promedio 5A de esa misma serie. Sin Yahoo de la empresa → null con «sin dato de la misma fuente» (nunca el de SA).
+   * `fuente` dice de dónde sale cada comparación. `emp.mercado` no se mira en los demás múltiplos.
+   */
+  function contraSector(sectorMercado, emp, mult, hoy, prom5) {
+    const pend = motivo => ({ pendiente: true, motivo });
+    const k = mult && mult.k;
+    if (!emp || !emp.sector) return pend('sin sector asignado: la fuente del sector está pendiente');
+    if (!mult || !k) return pend('sin múltiplo');
+    if (mult.na && !DE_SA.includes(k)) return { pendiente: true, noAplica: true, motivo: mult.na };   // pef/peg se comparan con el dato de Yahoo, que no depende de la serie
+    const sec = sectorMercado && sectorMercado.sectores && sectorMercado.sectores[emp.sector];
+    if (!sec) return pend('el sector todavía no está aprobado o calculado');
+    const s = sec.mult && sec.mult[k];
+    if (!s) return pend('sin dato del sector para este múltiplo');
+    if (!esNum(s.med)) return pend(s.motivo || 'menos de 5 empresas con dato');
+    const inv = !!mult.inv, deSA = DE_SA.includes(k);
+    const nowProm5 = esNum(mult.now) ? mult.now : null;
+    const yo = deSA ? valorYahooEmpresa(k, emp.mercado) : (nowProm5 != null ? { v: nowProm5 } : { v: null, motivo: motivoNow(mult) });
+    const now = yo.v;
+    let p5 = prom5;
+    if (p5 === undefined) { const S = stats(mult, '5A', hoy); p5 = S.vacio ? null : S.mean; }
+    p5 = esNum(p5) ? p5 : null;
+    const fuente = deSA ? { vsMed: 'yahoo', puesto: 'yahoo', vsProm5: 'stock analysis' } : { vsMed: 'cálculo diario', puesto: 'cálculo diario', vsProm5: 'cálculo diario' };
+    const r = { nombre: sec.nombre, n: s.n, nExcluidos: s.n_excluidos, med: s.med, p25: s.p25, p75: s.p75, min: s.min, max: s.max, prom5: p5, now, nowProm5, fuente };
+    r.vsMed = pct(now, s.med); r.barato = r.vsMed == null ? null : inv ? r.vsMed > 0 : r.vsMed < 0;
+    if (now == null) { r.vsMedMotivo = yo.motivo; r.puesto = null; r.de = null; r.puestoMotivo = yo.motivo; }
+    r.vsProm5 = pct(nowProm5, p5);
+    if (r.vsProm5 == null) r.vsProm5Motivo = nowProm5 == null ? motivoNow(mult) : 'sin promedio de 5 años';
+    if (now != null) {
+      const otros = Object.keys(sec.miembros || {}).filter(t => t !== emp.ticker).map(t => sec.miembros[t] && sec.miembros[t][k]).filter(esNum);
+      r.puesto = 1 + otros.filter(v => (inv ? v > now : v < now)).length;
+      r.de = otros.length + 1;
+    }
+    return r;
+  }
+
+  const PAR_CAMPO = { pe: 'pe_ttm', pef: 'pe_forward_ntm', peg: 'peg', ps: 'ps', pebit: 'pebit', pocf: 'pocf', pf: 'pf', ev: 'ev_ebitda', evs: 'ev_ventas' };
+  // Un campo del par → { v } o { v: null, motivo }. Sin dato, n/s o no aplica NUNCA es 0.
+  function valorCampo(c) {
+    if (!c) return { v: null, motivo: 'sin dato' };
+    if (esNum(c.valor)) return c.valor > 0 ? { v: c.valor } : { v: null, motivo: 'n/s' };
+    return { v: null, motivo: c.motivo || 'sin dato' };
+  }
+  function valorPar(par, k) {
+    if (!par) return { v: null, motivo: 'sin dato' };
+    if (par.financiera && APAGADOS_BANCO.includes(k)) return { v: null, motivo: 'no aplica (banco)' };
+    if (k === 'ey' || k === 'fy') { const r = valorCampo(par[k === 'ey' ? 'pe_ttm' : 'pf']); return r.v == null ? r : { v: 100 / r.v }; }
+    return valorCampo(par[PAR_CAMPO[k]]);
+  }
+
+  /**
+   * Contra los rivales (MQ `rivRender`, 1934): la empresa (`yo`) más los `emp.pares`, con el múltiplo elegido. Con dato primero y el más barato primero
+   * (rendimientos: el de mayor valor); sin dato al final, en su orden. `puesto` solo para los que tienen dato; el empate respeta el orden (la empresa antes que sus pares).
+   * Misma fuente: los pares son de Yahoo; para pef y peg la empresa vale lo de YAHOO (`emp.mercado`), no el `now` de la serie (Stock Analysis); sin ese dato → v null con
+   * «sin dato de la misma fuente». Los demás múltiplos usan `mult.now`. `propio` (opcional) es un override explícito del valor de la empresa. La fila `yo` trae `fuente`.
+   */
+  function contraRivales(paresMercado, emp, mult, propio) {
+    const k = mult && mult.k, inv = !!(mult && mult.inv), pares = (paresMercado && paresMercado.empresas) || {};
+    let yo;
+    if (propio !== undefined) yo = esNum(propio) ? { v: propio, fuente: 'indicado' } : { v: null, motivo: motivoNow(mult), fuente: 'indicado' };
+    else if (DE_SA.includes(k)) yo = Object.assign(valorYahooEmpresa(k, emp && emp.mercado), { fuente: 'yahoo' });
+    else yo = esNum(mult && mult.now) ? { v: mult.now, fuente: 'diaria' } : { v: null, motivo: motivoNow(mult), fuente: 'diaria' };
+    const yoV = yo.v;
+    const filas = [{ t: emp && emp.ticker, nombre: (emp && (emp.nombre || emp.ticker)) || null, v: yoV, yo: true, fuente: yo.fuente }];
+    if (yoV == null) filas[0].motivo = yo.motivo;
+    for (const t of (emp && Array.isArray(emp.pares) ? emp.pares : [])) {
+      const par = pares[t], r = k ? valorPar(par, k) : { v: null, motivo: 'sin múltiplo' };
+      const f = { t, nombre: (par && par.nombre) || t, v: r.v, yo: false };
+      if (r.v == null) f.motivo = r.motivo;
+      if (par && par.stale_since) f.stale_since = par.stale_since;
+      filas.push(f);
+    }
+    const con = filas.filter(f => f.v != null).map((f, i) => ({ f, i })).sort((a, b) => (inv ? b.f.v - a.f.v : a.f.v - b.f.v) || a.i - b.i).map(x => x.f);
+    con.forEach((f, i) => { f.puesto = i + 1; });
+    const sin = filas.filter(f => f.v == null); sin.forEach(f => { f.puesto = null; });
+    return con.concat(sin);
+  }
+
+  /**
+   * Rendimiento para el accionista (MQ `yldRender`, 1917). `ey`/`fy` = Series de seriesMultiplos(); `tasa10a` = tasa-10a.json (en %); `numeros` = último valor TTM, en %,
+   * de radar-numeros: { crec (crecimiento de ingresos a/a), mfcf (margen de caja libre), mn (margen neto) }. Regla del 40 solo si `emp.regla40`
+   * (crecimiento + margen de caja libre; banco: margen neto). Spreads en puntos (rendimiento − bono). Lo que falta → null con `motivo`, nunca 0.
+   */
+  function rendimiento({ ey, fy, tasa10a, emp, numeros } = {}) {
+    const cierres = tasa10a && Array.isArray(tasa10a.cierres) ? tasa10a.cierres.filter(p => Array.isArray(p) && esNum(p[1])) : [];
+    const ult = cierres[cierres.length - 1], bono = ult ? ult[1] : null, bonoFecha = ult ? ult[0] : null;
+    const una = (serie, vacio) => {
+      if (!serie) return { v: null, spread: null, motivo: vacio };
+      const v = esNum(serie.now) ? serie.now : null, o = { v, spread: null };
+      if (v == null) { o.motivo = motivoNow(serie); return o; }
+      if (bono == null) { o.motivo = 'sin tasa a 10 años'; return o; }
+      o.spread = v - bono; o.sobreBono = o.spread > 0; return o;
+    };
+    const rEy = una(ey, 'sin rendimiento de las ganancias'), rFy = una(fy, 'sin rendimiento de la caja libre');
+    if (rEy.v != null && rFy.v != null) rFy.mayorQueEy = rFy.v > rEy.v;
+    const n = numeros || {}, banco = !!(emp && emp.financiera);
+    const r40 = { aplica: !!(emp && emp.regla40), valor: null, pasa: null, partes: null };
+    if (!r40.aplica) r40.motivo = 'solo para empresas de alto crecimiento de tu lista';
+    else {
+      const crec = esNum(n.crec) ? n.crec : null, marg = esNum(banco ? n.mn : n.mfcf) ? (banco ? n.mn : n.mfcf) : null;
+      r40.partes = { crecimiento: crec, margen: marg, margenDe: banco ? 'margen neto' : 'margen de caja libre' };
+      if (crec == null) r40.motivo = 'sin crecimiento de ingresos';
+      else if (marg == null) r40.motivo = 'sin ' + r40.partes.margenDe;
+      else { r40.valor = crec + marg; r40.pasa = r40.valor >= 40; }
+    }
+    return { ey: rEy, fy: rFy, bono, bonoFecha, bonoMotivo: bono == null ? 'sin tasa a 10 años' : undefined, regla40: r40 };
+  }
+
+  const API = { ttmVigente, seriesMultiplos, stats, zona, precioImplicito, valorJusto, contraSector, contraRivales, rendimiento, BASE, ORDEN, APAGADOS_BANCO, PE_MAX, NOMBRE, VENTANA_ROTULO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RadarValuacion = API;
 })(typeof window !== 'undefined' ? window : globalThis);
