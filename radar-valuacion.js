@@ -372,7 +372,73 @@
     return { ey: rEy, fy: rFy, bono, bonoFecha, bonoMotivo: bono == null ? 'sin tasa a 10 años' : undefined, regla40: r40 };
   }
 
-  const API = { ttmVigente, seriesMultiplos, stats, zona, precioImplicito, valorJusto, contraSector, contraRivales, rendimiento, BASE, ORDEN, APAGADOS_BANCO, PE_MAX, NOMBRE, VENTANA_ROTULO };
+  // ── Datos clave (§3.10, MQ `datosV1` 1201-1235) ──
+  const rotuloTrim = fin => Math.ceil(+fin.slice(5, 7) / 3) + 'T ' + fin.slice(2, 4);   // '2026-09-30' → '3T 26' (trimestre calendario del cierre)
+  const hoyLocal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const SIN_COMPARABLE = 'sin dato comparable';
+  const SIN_FECHA = 'sin fecha anunciada';
+
+  /**
+   * Los cuatro instrumentos de «Datos clave». `hoy` = 'YYYY-MM-DD' en hora local del que mira (si falta se toma la fecha local; nunca UTC).
+   *   · cap: último cierre × acciones del último trimestre PRESENTADO a esa fecha (misma regla que los múltiplos: no mira el futuro); serie = 1 año hasta el último cierre.
+   *     Precio y acciones ya vienen en la base actual (splits) → sin salto. `atrasado` = el último cierre es anterior a `mercado.generado`: se muestra con su fecha, no como de hoy.
+   *     `var1a` es una razón (0,10 = +10%).
+   *   · bpa: hasta 8 trimestres presentados, EPS diluido contable (GAAP). Con menos de 8 → los que haya (`desde` dice cuál es el primero).
+   *   · bpaEst: consenso del trimestre en curso; sin estimado → { pend }. `vsAnioAnterior` es razón contra el mismo trimestre del año anterior; base ≤ 0 o faltante → null + `vsMotivo`.
+   *   · resultados: próxima fecha ≥ hoy (con `estimada` según la fuente) o { sinFecha:true } si no hay o ya pasó.
+   */
+  function datosClave({ precio, historia, mercado, emp, hoy } = {}) {
+    const fHoy = esFecha(hoy) ? hoy : hoyLocal();
+    // Capitalización
+    const cierres = precio && Array.isArray(precio.cierres) ? precio.cierres.filter(p => Array.isArray(p) && esFecha(p[0]) && esNum(p[1]) && p[1] > 0) : [];
+    const ord = ordenados(historia), cap = { hoy: null, fecha: null, atrasado: false, serie: [], desde: null, var1a: null };
+    if (cierres.length) {
+      const ultima = cierres[cierres.length - 1][0], corte = sumarDias(ultima, -365);
+      let acc = null;
+      for (const [d, c] of cierres) {
+        if (d < corte) continue;
+        const vig = ord.filter(q => conocidoDesde(q) <= d), u = vig[vig.length - 1];
+        acc = u && esNum(u.acciones_diluidas) && u.acciones_diluidas > 0 ? u.acciones_diluidas : null;
+        if (acc != null) cap.serie.push([d, c * acc]);
+      }
+      cap.fecha = ultima;
+      const fin = cap.serie[cap.serie.length - 1];
+      if (fin && fin[0] === ultima) cap.hoy = fin[1];
+      if (cap.serie.length > 1 && cap.serie[0][1] > 0) { cap.var1a = cap.serie[cap.serie.length - 1][1] / cap.serie[0][1] - 1; cap.desde = cap.serie[0][0]; }
+      cap.atrasado = !!(mercado && esFecha(mercado.generado) && ultima < mercado.generado);
+      if (cap.hoy == null) cap.motivo = 'sin acciones del último trimestre presentado';
+    } else cap.motivo = 'sin precio';
+
+    // BPA contable: los últimos 8 trimestres ya presentados a `hoy`
+    const conoc = conocidos(historia, fHoy), ult8 = conoc.slice(-8);
+    const hist = ult8.map(t => ({ trimestre: rotuloTrim(t.fin), fin: t.fin, v: esNum(t.eps_diluido) ? t.eps_diluido : null }));
+    const bpa = { ult: hist.length ? hist[hist.length - 1] : null, hist, rotulo: 'contable', desde: hist.length ? hist[0].trimestre : null, completo: hist.length === 8 };
+    if (!hist.length) bpa.motivo = 'sin trimestres presentados';
+
+    // BPA estimado (consenso del trimestre en curso)
+    const est = mercado && mercado.estimaciones && mercado.estimaciones.valor && mercado.estimaciones.valor.trimestre_actual;
+    const prom = est && est.eps && est.eps.promedio;
+    let bpaEst;
+    if (!est || !esNum(prom) || !esFecha(est.fin)) bpaEst = { pend: 'sin estimado de analistas para el trimestre en curso' };
+    else {
+      bpaEst = { v: prom, trimestre: rotuloTrim(est.fin), fin: est.fin, analistas: est.eps && esNum(est.eps.analistas) ? est.eps.analistas : null, vsAnioAnterior: null, base: null };
+      // mismo trimestre del año anterior = el que cerró ~12 meses antes del estimado (±15 días)
+      const objetivo = sumarDias(est.fin, -365), prev = ord.filter(t => Math.abs(dias(objetivo, t.fin)) <= 15).sort((a, b) => Math.abs(dias(objetivo, a.fin)) - Math.abs(dias(objetivo, b.fin)))[0];
+      const base = prev && esNum(prev.eps_diluido) ? prev.eps_diluido : null;
+      if (prev) bpaEst.base = { trimestre: rotuloTrim(prev.fin), fin: prev.fin, v: base };
+      const r = base != null && base > 0 ? prom / base - 1 : null;
+      if (esNum(r)) bpaEst.vsAnioAnterior = r; else bpaEst.vsMotivo = SIN_COMPARABLE;
+    }
+
+    // Próximos resultados
+    const pr = mercado && mercado.proximos_resultados && mercado.proximos_resultados.valor;
+    let resultados = { sinFecha: true, motivo: SIN_FECHA };
+    if (pr && esFecha(pr.fecha) && pr.fecha >= fHoy) resultados = { fecha: pr.fecha, estimada: pr.estimada !== false, dias: dias(fHoy, pr.fecha) };
+
+    return { cap, bpa, bpaEst, resultados, hoy: fHoy };
+  }
+
+  const API = { ttmVigente, seriesMultiplos, stats, zona, precioImplicito, valorJusto, contraSector, contraRivales, rendimiento, datosClave, BASE, ORDEN, APAGADOS_BANCO, PE_MAX, NOMBRE, VENTANA_ROTULO };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.RadarValuacion = API;
 })(typeof window !== 'undefined' ? window : globalThis);

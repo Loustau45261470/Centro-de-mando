@@ -863,3 +863,180 @@ test.describe('C3 · la API de C1/C2 no cambió', () => {
     expect(V.contraSector.length).toBe(5); expect(V.stats.length).toBe(3); expect(V.valorJusto.length).toBe(3);
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// C6 · datosClave (§3.10): capitalización, 8 BPA contables + estimado, días a resultados
+// ════════════════════════════════════════════════════════════════════════════
+test.describe('C6 · datosClave', () => {
+  const HOY = D.HOY;                                                 // 2026-12-08
+  const copia = o => JSON.parse(JSON.stringify(o));
+  const dk = (T, over = {}) => V.datosClave(Object.assign({ precio: D.precio(T), historia: D.historia(T), mercado: D.mercado(T), hoy: HOY }, over));
+  const MS_DIA_ = 86400000;
+  const todosFinitos = (x, ruta = '') => {
+    if (typeof x === 'number') { expect(Number.isFinite(x), ruta).toBe(true); return; }
+    if (Array.isArray(x)) x.forEach((y, i) => todosFinitos(y, ruta + '[' + i + ']'));
+    else if (x && typeof x === 'object') for (const k of Object.keys(x)) todosFinitos(x[k], ruta + '.' + k);
+  };
+
+  test('exporta datosClave', () => { expect(typeof V.datosClave).toBe('function'); });
+
+  test('capitalización de hoy = último cierre × acciones del último trimestre presentado; coincide con la capitalización de Yahoo del fixture', () => {
+    const r = dk('KAEL'), m = D.mercado('KAEL'), h = D.historia('KAEL');
+    const acc = h.trimestres[h.trimestres.length - 1].acciones_diluidas;
+    expect(r.cap.fecha).toBe(HOY); expect(r.cap.atrasado).toBe(false);
+    expect(r.cap.hoy).toBeCloseTo(312.4 * acc, 0);
+    expect(Math.abs(r.cap.hoy / m.capitalizacion.valor - 1)).toBeLessThan(0.005);
+    expect(r.cap.serie[r.cap.serie.length - 1]).toEqual([HOY, r.cap.hoy]);
+  });
+
+  test('serie de 1 año: arranca en la fecha de hace 365 días del último cierre, orden ascendente, sin huecos inventados; var1a = último ÷ primero − 1 (paridad con MQ capSerie)', () => {
+    const r = dk('KAEL'), s = r.cap.serie;
+    expect(s[0][0] >= '2025-12-08').toBe(true); expect(s[0][0] <= '2025-12-12').toBe(true);
+    for (let i = 1; i < s.length; i++) expect(s[i][0] > s[i - 1][0]).toBe(true);
+    expect(s.length).toBeGreaterThan(240); expect(s.length).toBeLessThan(262);
+    // MQ datosV1: ch = (cs[n-1]/cs[0]-1)·100  (acá en razón)
+    expect(r.cap.var1a).toBeCloseTo(s[s.length - 1][1] / s[0][1] - 1, 12);
+    expect(r.cap.desde).toBe(s[0][0]);
+  });
+
+  test('cada día usa las acciones del último trimestre PRESENTADO ese día (sin mirar el futuro)', () => {
+    const h = H([
+      q('2024-09-30', '2024-11-05', { acciones_diluidas: 10 }), q('2024-12-31', '2025-02-05', { acciones_diluidas: 10 }),
+      q('2025-03-31', '2025-05-10', { acciones_diluidas: 20 }),
+    ]);
+    const r = V.datosClave({ precio: precioDe(['2025-05-08', '2025-05-09', '2025-05-10', '2025-05-12'], 5), historia: h, hoy: '2025-05-12' });
+    expect(r.cap.serie).toEqual([['2025-05-08', 50], ['2025-05-09', 50], ['2025-05-10', 100], ['2025-05-12', 100]]);
+    expect(r.cap.hoy).toBe(100);
+  });
+
+  test('día sin trimestre presentado → no entra a la serie (nada se rellena); sin acciones en el último día → hoy null con motivo', () => {
+    const h = H([q('2024-12-31', '2025-02-05', { acciones_diluidas: 10 })]);
+    const r = V.datosClave({ precio: precioDe(['2025-02-04', '2025-02-05'], 5), historia: h, hoy: '2025-02-05' });
+    expect(r.cap.serie).toEqual([['2025-02-05', 50]]);
+    const h2 = H([q('2024-12-31', '2025-02-05', { acciones_diluidas: null })]);
+    const r2 = V.datosClave({ precio: precioDe(['2025-02-05'], 5), historia: h2, hoy: '2025-02-05' });
+    expect(r2.cap.hoy).toBeNull(); expect(r2.cap.serie).toEqual([]); expect(r2.cap.motivo).toBeTruthy();
+  });
+
+  test('split 4:1 (KAEL, 2022-06-06): precio y acciones en la misma base → la capitalización no salta en la ventana del split', () => {
+    const p = D.precio('KAEL'); p.cierres = p.cierres.filter(c => c[0] <= '2022-09-30');
+    const r = V.datosClave({ precio: p, historia: D.historia('KAEL'), hoy: '2022-09-30' });
+    const s = r.cap.serie, i = s.findIndex(x => x[0] >= '2022-06-06');
+    expect(s[0][0] <= '2021-10-02').toBe(true); expect(i).toBeGreaterThan(10);
+    let maxSalto = 0; for (let k = 1; k < s.length; k++) maxSalto = Math.max(maxSalto, Math.abs(s[k][1] / s[k - 1][1] - 1));
+    expect(maxSalto).toBeLessThan(0.12);                                     // un salto de 4x daría 300%
+    expect(Math.abs(s[i][1] / s[i - 1][1] - 1)).toBeLessThan(0.12);
+  });
+
+  test('precio atrasado respecto de mercado.generado → atrasado:true con la fecha del último cierre (no se presenta como de hoy)', () => {
+    const p = D.precio('KAEL'); p.cierres = p.cierres.filter(c => c[0] <= '2026-12-04');
+    const r = dk('KAEL', { precio: p });
+    expect(r.cap.atrasado).toBe(true); expect(r.cap.fecha).toBe('2026-12-04');
+    const ult = p.cierres[p.cierres.length - 1][1], acc = D.historia('KAEL').trimestres.slice(-1)[0].acciones_diluidas; expect(r.cap.hoy).toBeCloseTo(ult * acc, 0);
+    expect(r.cap.serie[r.cap.serie.length - 1][0]).toBe('2026-12-04');
+    // sin mercado no hay con qué comparar: no se marca
+    expect(dk('KAEL', { precio: p, mercado: null }).cap.atrasado).toBe(false);
+  });
+
+  test('sin precio → cap vacío con motivo, sin romper el resto', () => {
+    const r = dk('KAEL', { precio: null });
+    expect(r.cap).toMatchObject({ hoy: null, serie: [], var1a: null, motivo: 'sin precio' }); expect(r.bpa.hist.length).toBe(8);
+  });
+
+  test('BPA: 8 trimestres en orden, rotulado «contable», último = el último presentado', () => {
+    const r = dk('KAEL'), h = D.historia('KAEL').trimestres.slice(-8);
+    expect(r.bpa.rotulo).toBe('contable'); expect(r.bpa.hist.length).toBe(8); expect(r.bpa.completo).toBe(true);
+    expect(r.bpa.hist.map(x => x.fin)).toEqual(h.map(x => x.fin)); expect(r.bpa.hist.map(x => x.v)).toEqual(h.map(x => x.eps_diluido));
+    expect(r.bpa.hist.map(x => x.trimestre)).toEqual(['4T 24', '1T 25', '2T 25', '3T 25', '4T 25', '1T 26', '2T 26', '3T 26']);
+    expect(r.bpa.ult).toEqual(r.bpa.hist[7]); expect(r.bpa.desde).toBe('4T 24');
+    // MQ: 8 barras + el estimado como novena
+    expect(r.bpa.hist.length + (r.bpaEst.v != null ? 1 : 0)).toBe(9);
+  });
+
+  test('sin mirar el futuro: a una fecha anterior a la presentación del último trimestre ese trimestre no está', () => {
+    const r = dk('KAEL', { hoy: '2026-10-15' });                              // el 3T 26 se presenta entre el 2026-10-30 y el 2026-11-09
+    expect(r.bpa.ult.trimestre).toBe('2T 26'); expect(r.bpa.hist.length).toBe(8); expect(r.bpa.hist[0].trimestre).toBe('3T 24');
+  });
+
+  test('empresa con menos de 8 trimestres (VTRA con 5): los que haya + «desde», sin relleno', () => {
+    const r = dk('VTRA', { historia: D.historia('VTRA', { n: 5 }) });
+    expect(r.bpa.hist.length).toBe(5); expect(r.bpa.completo).toBe(false);
+    expect(r.bpa.desde).toBe(r.bpa.hist[0].trimestre); expect(r.bpa.desde).toBe('3T 25');
+    expect(r.bpa.ult.trimestre).toBe('3T 26');
+  });
+
+  test('VTRA con sus 9 trimestres (4 de Yahoo sin `presentado`): 8 barras y todo finito', () => {
+    const r = dk('VTRA'); expect(r.bpa.hist.length).toBe(8); expect(r.bpa.completo).toBe(true); todosFinitos(r);
+    expect(r.cap.hoy).toBeCloseTo(86.4 * D.historia('VTRA').trimestres.slice(-1)[0].acciones_diluidas, 0);
+  });
+
+  test('BPA estimado: valor del consenso, trimestre en curso y % contra el mismo trimestre del año anterior', () => {
+    const r = dk('KAEL'), m = D.mercado('KAEL'), h = D.historia('KAEL').trimestres;
+    const prom = m.estimaciones.valor.trimestre_actual.eps.promedio, base = h.find(t => t.fin === '2025-12-31').eps_diluido;
+    expect(r.bpaEst).toMatchObject({ v: prom, trimestre: '4T 26', fin: '2026-12-31', analistas: 18 });
+    expect(r.bpaEst.base).toEqual({ trimestre: '4T 25', fin: '2025-12-31', v: base });
+    expect(r.bpaEst.vsAnioAnterior).toBeCloseTo(prom / base - 1, 12); expect(r.bpaEst.vsMotivo).toBeUndefined();
+  });
+
+  test('base del año anterior ≤ 0 (pérdida o cero) o faltante → «sin dato comparable»: nunca NaN ni Infinity', () => {
+    const neg = dk('KAEL', { historia: D.historia('KAEL', { epsNegativo: '2025-12-31' }) });
+    expect(neg.bpaEst.base.v).toBeLessThan(0); expect(neg.bpaEst.vsAnioAnterior).toBeNull(); expect(neg.bpaEst.vsMotivo).toBe('sin dato comparable');
+    const h0 = copia(D.historia('KAEL')); h0.trimestres.find(t => t.fin === '2025-12-31').eps_diluido = 0;
+    const cero = dk('KAEL', { historia: h0 });
+    expect(cero.bpaEst.vsAnioAnterior).toBeNull(); expect(cero.bpaEst.vsMotivo).toBe('sin dato comparable');
+    const hn = copia(D.historia('KAEL')); hn.trimestres.find(t => t.fin === '2025-12-31').eps_diluido = null;
+    expect(dk('KAEL', { historia: hn }).bpaEst.vsMotivo).toBe('sin dato comparable');
+    const corta = dk('KAEL', { historia: D.historia('KAEL', { n: 3 }) });          // no existe el trimestre de hace 4
+    expect(corta.bpaEst.vsAnioAnterior).toBeNull(); expect(corta.bpaEst.vsMotivo).toBe('sin dato comparable'); expect(corta.bpaEst.base).toBeNull();
+    [neg, cero, corta].forEach(x => todosFinitos(x));
+  });
+
+  test('sin estimado (mercado sin estimaciones, promedio nulo o sin mercado) → pend', () => {
+    const m1 = D.mercado('KAEL'); m1.estimaciones = { valor: null, fuente: 'yahoo', fecha: HOY, motivo: 'sin dato' };
+    const m2 = D.mercado('KAEL'); m2.estimaciones.valor.trimestre_actual.eps.promedio = null;
+    const m3 = D.mercado('KAEL'); delete m3.estimaciones;
+    for (const m of [m1, m2, m3, null]) {
+      const r = dk('KAEL', { mercado: m });
+      expect(typeof r.bpaEst.pend).toBe('string'); expect(r.bpaEst.v).toBeUndefined();
+    }
+  });
+
+  test('próximos resultados con fecha futura: días desde hoy (con fecha estimada según la fuente) y fecha confirmada', () => {
+    const k = dk('KAEL'), qb = dk('QUBE');
+    expect(k.resultados).toEqual({ fecha: '2027-01-27', estimada: true, dias: 50 });
+    expect(qb.resultados).toEqual({ fecha: '2026-12-17', estimada: false, dias: 9 });
+    // paridad con MQ `dias`: Math.round((d − HOY)/864e5)
+    expect(k.resultados.dias).toBe(Math.round((Date.parse('2027-01-27T00:00:00Z') - Date.parse(HOY + 'T00:00:00Z')) / MS_DIA_));
+    const m = D.mercado('KAEL'); delete m.proximos_resultados.valor.estimada;
+    expect(dk('KAEL', { mercado: m }).resultados.estimada).toBe(true);        // sin dato de la fuente: se asume estimada
+  });
+
+  test('el día de los resultados cuenta (0 días); un día antes cuenta 1; hoy se toma del parámetro, no de UTC', () => {
+    expect(dk('QUBE', { hoy: '2026-12-17' }).resultados.dias).toBe(0);
+    expect(dk('QUBE', { hoy: '2026-12-16' }).resultados.dias).toBe(1);
+    expect(dk('KAEL', { hoy: '2027-01-26' }).resultados.dias).toBe(1);
+    const d = new Date(), loc = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    expect(V.datosClave({ precio: null, historia: null, mercado: null }).hoy).toBe(loc);   // sin `hoy`: fecha LOCAL
+  });
+
+  test('sin fecha futura → «sin fecha anunciada» (fecha pasada, ausente, nula o mal formada)', () => {
+    const pas = D.mercado('KAEL'); pas.proximos_resultados.valor.fecha = '2026-12-07';
+    const nul = D.mercado('KAEL'); nul.proximos_resultados = { valor: null, fuente: 'yahoo', fecha: HOY, motivo: 'sin dato' };
+    const aus = D.mercado('KAEL'); delete aus.proximos_resultados;
+    const mal = D.mercado('KAEL'); mal.proximos_resultados.valor.fecha = 'pronto';
+    for (const m of [pas, nul, aus, mal, null]) expect(dk('KAEL', { mercado: m }).resultados).toEqual({ sinFecha: true, motivo: 'sin fecha anunciada' });
+  });
+
+  test('banco (SOLM) y todas las empresas del fixture: forma completa y ningún NaN/Infinity', () => {
+    for (const T of D.TICKERS) {
+      const r = dk(T); todosFinitos(r, T);
+      expect(r.bpa.hist.length).toBeGreaterThan(0); expect(r.cap.hoy).toBeGreaterThan(0); expect(r.bpa.rotulo).toBe('contable');
+      expect(r.resultados.fecha > HOY).toBe(true);
+    }
+  });
+
+  test('no muta los archivos de entrada', () => {
+    const a = { precio: D.precio('KAEL'), historia: D.historia('KAEL'), mercado: D.mercado('KAEL') }, b = copia(a);
+    V.datosClave(Object.assign({}, a, { hoy: HOY })); expect(a).toEqual(b);
+  });
+});
