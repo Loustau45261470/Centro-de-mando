@@ -21,6 +21,7 @@ const Radar = (() => {
   const CORTE_X = 15, CORTE_Y = 0.10;                                          // cuadrantes del gráfico: 15x de P/E fwd (12 meses) y 10% de crecimiento
   const MAX_SPARK = 16;                                                        // trimestres que dibuja la sparkline
   const V = () => window.RadarVista;
+  const F = () => window.RadarFicha || null;   // ficha v3 (radar-ficha.js): si no está cargada, sigue la ficha anterior tal cual
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const esNum = v => typeof v === 'number' && isFinite(v);
@@ -82,7 +83,8 @@ const Radar = (() => {
     } else _cfgEstado = { tipo: 'error', texto: a.status === 404 ? 'No encuentro radar-config.json en el repositorio de datos.' : a.status === 403 ? 'Esta cuenta no tiene permiso para ver el Radar.' : 'No se pudieron leer los datos (sin conexión o sin sesión).' };
   }
   async function cargarEmpresa(t, forzar) {
-    await Promise.all([leer('mercado-' + t + '.json', forzar), leer('historia-' + t + '.json', forzar), leer('kpis-' + t + '.json', forzar), leer('pares-mercado.json', forzar)]);
+    await Promise.all([leer('mercado-' + t + '.json', forzar), leer('historia-' + t + '.json', forzar), leer('kpis-' + t + '.json', forzar), leer('pares-mercado.json', forzar),
+      ...(F() ? [leer('precio-' + t + '.json', forzar)] : [])]);   // la ficha v3 también lee la serie diaria de precios (si todavía no existe, usa el precio de mercado)
   }
   const empresaCargando = t => ['mercado-', 'historia-', 'kpis-'].some(p => _arch[p + t + '.json'] && _arch[p + t + '.json'].en);
   async function cargarMercados(forzar) {
@@ -113,11 +115,12 @@ const Radar = (() => {
     return `<span class="rd-logo${ok ? ' ok' : ''}"${slug ? ` data-slug="${slug}"` : ''}${ok ? ` style="--ico:url(${ICONOS}${slug}.svg)"` : ''} aria-hidden="true">${esc(V().monograma(e.nombre))}</span>`;
   }
   function pintarFranja() {
-    const sl = _box.querySelector('.rd-strip-row'); if (!sl) return;
+    const sl = _box.querySelector('.rd-strip-row, .rd-franja'); if (!sl) return;
     if (_cfgEstado.tipo === 'cargando') { hudCarga(sl, 'Cargando empresas…', 1); return; }
     hudLit(sl);
     if (_cfgEstado.tipo === 'error') { sl.innerHTML = `<p class="rd-err rd-strip-msg">${esc(_cfgEstado.texto)} <button type="button" class="rd-btn rd-btn-ghost" data-act="reintentar-cfg">Reintentar</button></p>`; return; }
     if (_cfgEstado.tipo === 'vacio') { sl.innerHTML = '<p class="rd-muted rd-strip-msg">Todavía no hay empresas en radar-config.json.</p>'; return; }
+    if (F()) { sl.innerHTML = F().franjaHTML(empresas(), _sel, F().pesos(dato('tenencias.json'))); return; }
     sl.innerHTML = empresas().map(e => `<button type="button" class="rd-emp${e.ticker === _sel ? ' on' : ''}" data-t="${esc(e.ticker)}" aria-pressed="${e.ticker === _sel}" title="${esc(e.nombre)}">${logoHtml(e)}<span class="rd-emp-n">${esc(e.nombre)}</span></button>`).join('');
     for (const e of empresas()) probarLogo(slugOk(e.icono));
   }
@@ -137,6 +140,7 @@ const Radar = (() => {
     _sel = t;
     _vista = null; _forms.clear();
     for (const b of _box.querySelectorAll('.rd-emp')) { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    for (const b of _box.querySelectorAll('.rda-fr button[data-t]')) { const on = b.dataset.t === t; b.classList.toggle('rda-on', on); b.setAttribute('aria-pressed', String(on)); }
     const carga = cargarEmpresa(t);
     pintarFicha(); pintarEstado(); resaltarGrafico();
     carga.then(() => { if (_sel === t) { pintarFicha(); pintarEstado(); } });
@@ -259,6 +263,31 @@ const Radar = (() => {
     el.outerHTML = kpiHtml(it);
   }
 
+  // Indicadores de siempre (cada uno con su fuente y su «reportar»): los usa la ficha anterior y la pestaña Resumen de la v3.
+  function seccionesHtml(emp, v) {
+    const secs = v.secciones.map(s => `<section class="rd-sec" aria-labelledby="rd-s-${esc(s.id)}"><h3 id="rd-s-${esc(s.id)}" class="rd-h3">${esc(s.nombre)}</h3><div class="rd-kpis">${s.items.map(kpiHtml).join('')}</div></section>`).join('');
+    const esp = v.especificos.length ? `<section class="rd-sec" aria-labelledby="rd-s-esp"><h3 id="rd-s-esp" class="rd-h3">Indicadores de ${esc(emp.nombre)}</h3><div class="rd-kpis">${v.especificos.map(kpiHtml).join('')}</div></section>` : '';
+    return { secs, esp };
+  }
+  // Ficha v3: radar-ficha.js pinta cabecera y pestañas; acá solo se juntan los datos y se le pasan los estados (error / sin datos / ok).
+  function pintarFichaV3(cont, emp, arch) {
+    const t = emp.ticker;
+    if (!arch.some(a => a && a.data)) {
+      const fallo = arch.some(a => a && (a.status === 0 || a.status === 403));
+      _vista = armarVista(_sel);
+      F().render(cont, { estado: fallo ? 'error' : 'vacio', emp });
+      return;
+    }
+    _vista = armarVista(_sel);
+    const v = _vista, pesos = F().pesos(dato('tenencias.json'));
+    F().render(cont, {
+      estado: 'ok', emp,
+      datos: { mercado: dato('mercado-' + t + '.json'), historia: dato('historia-' + t + '.json'), precio: dato('precio-' + t + '.json'), kpis: dato('kpis-' + t + '.json'), manual: dato('radar-manual.json'), peSa: dato('pe-forward-sa.json'), tenencias: dato('tenencias.json') },
+      pesoCartera: pesos[t] != null ? pesos[t] : null,
+      legacy: () => { _items.clear(); const { secs, esp } = seccionesHtml(emp, v); return (emp.notas ? `<p class="rd-nota">${esc(emp.notas)}</p>` : '') + secs + esp; },
+    });
+  }
+
   function pintarFicha() {
     const cont = _box && _box.querySelector('.rd-ficha'); if (!cont) return;
     _items.clear();
@@ -267,6 +296,7 @@ const Radar = (() => {
     const arch = ['mercado-', 'historia-', 'kpis-'].map(p => _arch[p + _sel + '.json']);
     if (empresaCargando(_sel) && !arch.some(a => a && a.data)) { hudCarga(cont, `Cargando los datos de ${emp.nombre}…`, 4); return; }
     hudLit(cont);
+    if (F()) return pintarFichaV3(cont, emp, arch);
     if (!arch.some(a => a && a.data)) {
       const fallo = arch.some(a => a && a.status === 0 || a && a.status === 403);
       cont.innerHTML = fallo
@@ -278,8 +308,7 @@ const Radar = (() => {
     _vista = armarVista(_sel);
     const v = _vista, fc = V().fc, f = V().fmt;
     const px = v.estado.precio;
-    const secs = v.secciones.map(s => `<section class="rd-sec" aria-labelledby="rd-s-${esc(s.id)}"><h3 id="rd-s-${esc(s.id)}" class="rd-h3">${esc(s.nombre)}</h3><div class="rd-kpis">${s.items.map(kpiHtml).join('')}</div></section>`).join('');
-    const esp = v.especificos.length ? `<section class="rd-sec" aria-labelledby="rd-s-esp"><h3 id="rd-s-esp" class="rd-h3">Indicadores de ${esc(emp.nombre)}</h3><div class="rd-kpis">${v.especificos.map(kpiHtml).join('')}</div></section>` : '';
+    const { secs, esp } = seccionesHtml(emp, v);
     cont.innerHTML = `<article class="rd-fi">
       <header class="rd-fh">
         <div class="rd-fh-t"><h2 class="rd-fn">${esc(emp.nombre)} <span class="rd-tk">${esc(emp.ticker)}</span></h2>
@@ -295,6 +324,7 @@ const Radar = (() => {
   function alClick(ev) {
     const b = ev.target.closest('button'); if (!b || !_box.contains(b)) return;
     if (b.classList.contains('rd-emp')) return seleccionar(b.dataset.t);
+    if (b.closest('.rda-fr') && b.dataset.t) return seleccionar(b.dataset.t);
     const act = b.dataset.act;
     if (act === 'reintentar-cfg') { cargarConfig().then(() => { pintarFranja(); pintarEstado(); if (_cfgEstado.tipo === 'ok') { cargarMercados(true); cargarComplementos(); } }); return; }
     if (act === 'reintentar' && _sel) { const t = _sel; cargarEmpresa(t, true).then(() => { if (_sel === t) { pintarFicha(); pintarEstado(); } }); pintarFicha(); return; }
@@ -346,8 +376,8 @@ const Radar = (() => {
   }
   function alTecla(ev) {
     if (ev.target.closest && ev.target.closest('.rd-repf') && ev.key === 'Escape') { const key = ev.target.closest('.rd-repf').dataset.k; _forms.delete(key); refrescarKpi(key); return; }
-    const b = ev.target.closest && ev.target.closest('.rd-emp'); if (!b) return;
-    const todos = [..._box.querySelectorAll('.rd-emp')], i = todos.indexOf(b);
+    const b = ev.target.closest && ev.target.closest('.rd-emp, .rda-fr button[data-t]'); if (!b) return;
+    const todos = [..._box.querySelectorAll('.rd-emp, .rda-fr button[data-t]')], i = todos.indexOf(b);
     let j = -1;
     if (ev.key === 'ArrowRight') j = Math.min(todos.length - 1, i + 1);
     else if (ev.key === 'ArrowLeft') j = Math.max(0, i - 1);
@@ -523,11 +553,26 @@ const Radar = (() => {
   // Montaje
   // ════════════════════════════════════════════════════════════════════
   async function cargarComplementos() {
-    await Promise.all([leer('radar-manual.json', true), leer('pe-forward-sa.json', true), leer('reportes.json', true)]);
+    await Promise.all([leer('radar-manual.json', true), leer('pe-forward-sa.json', true), leer('reportes.json', true), ...(F() ? [leer('tenencias.json', true)] : [])]);
+    if (F()) pintarFranja();   // el punto «en cartera» sale de tenencias.json
     if (_sel) { pintarFicha(); pintarEstado(); }
   }
   function renderInto(el) {
     _box = el;
+    if (F()) {
+      el.innerHTML = `<div class="rd-root">
+      <div id="rda"><div class="rda-apw"><div class="rda-halo"></div><div class="rda-ap" style="--c2:var(--lux)">
+        <div class="rda-hd"><b>Radar · ficha</b><span class="rda-live">EMPRESAS PARA EXPLORAR</span></div>
+        <div class="rd-franja" role="group" aria-label="Empresas para explorar"></div>
+        <p class="rd-estado rda-estado" role="status" aria-live="polite"></p>
+        <div class="rd-ficha" aria-live="polite"></div>
+      </div></div></div>
+      <section class="rd-graf" aria-labelledby="rd-graf-t">
+        <h3 id="rd-graf-t" class="rd-h3">Crecimiento vs valuación</h3>
+        <div class="rd-graf-cuerpo"></div>
+      </section>
+    </div>`;
+    } else
     el.innerHTML = `<div class="rd-root">
       <section class="rd-strip" aria-labelledby="rd-strip-t">
         <h3 id="rd-strip-t" class="rd-strip-t">Empresas para explorar</h3>
