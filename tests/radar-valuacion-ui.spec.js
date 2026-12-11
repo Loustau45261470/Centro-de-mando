@@ -759,6 +759,7 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
 
   test('un rival que es banco no tiene EV/EBITDA: «no aplica» en palabras simples y sin ningún número; competidor caído lleva su fecha', async ({ cmPage: page }) => {
     const p = await abrirV5(page, 'TRYX');                                                 // sus rivales: SHPX, SOLM (banco), ORBX
+    await p.locator('[data-vdd] .rda-ddb').evaluate((e) => e.scrollIntoView({ block: 'center' }));   // centrado: la barra fija (aparece al bajar) no se mueve mientras se hace clic
     await elegirMult(page, p, 'ev');
     const f = v5('TRYX', 'ev').riv, solm = f.find((x) => x.t === 'SOLM');
     expect(solm.v).toBeNull(); expect(solm.motivo).toBe('no aplica (banco)');
@@ -933,6 +934,266 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
       await m.setViewportSize({ width: 390, height: 844 }); await m.waitForTimeout(1800);
       await my.scrollIntoViewIfNeeded(); await my.screenshot({ path: path.join(SHOTS, 'v5-mq-390-rendimiento.png') });
       await ms.scrollIntoViewIfNeeded(); await ms.screenshot({ path: path.join(SHOTS, 'v5-mq-390-sector-competencia.png') });
+      await ctx.close();
+    }
+  });
+});
+
+// ═════════ V6 · Valuación D: elegir tu valor justo ═════════
+// Tocar una tarjeta (Pesimista / Base / Optimista) guarda la REGLA con RadarEstado.setRegla (nunca se escribe en S directo): múltiplo, ventana y tramo.
+// Los precios y el valor justo esperados salen de RadarValuacion en Node (precioImplicito, valorJusto) con los mismos datos: la pantalla no recalcula nada.
+const { completeLoginOverlay, waitForBoot } = require('./support/fixtures');
+const ipw = (page) => hist(page).locator('[data-ip]');
+const cab = (page) => pane(page).locator('.rda-fh .rda-vj');
+const idle = (page) => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 20000 });
+const U2 = (v) => 'US$ ' + nf(v, 2);
+const NIVEL = { bajo: 'Parte baja del rango', prom: 'Promedio', alto: 'Parte alta del rango' };
+const ESCN = { bajo: 'Pesimista', prom: 'Base', alto: 'Optimista' };
+function v6(T, k, rk, historia) {
+  const { series, hoy } = calc(T, historia ? { historia } : {}), M = series[k], S = VAL.stats(M, rk, hoy);
+  const q = (historia || D.historia(T)).trimestres.filter((t) => t.acciones_diluidas > 0).sort((a, b) => (a.fin < b.fin ? -1 : 1)).pop();
+  const cierres = D.precio(T).cierres, precio = cierres[cierres.length - 1][1], ctx = { precio, acc: q.acciones_diluidas, deudaNeta: q.deuda - q.caja };
+  const nivel = { bajo: S.lo, prom: S.mean, alto: S.hi };
+  const px = {}; for (const l of Object.keys(nivel)) px[l] = VAL.precioImplicito(M, nivel[l], ctx);
+  return { M, S, precio, ctx, px, nivel, hoy, vj: (tramo) => VAL.valorJusto({ mult: k, ventana: rk, tramo }, series, Object.assign({ hoy }, ctx)) };
+}
+const tit = (g) => (Math.round(Math.abs(g)) === 0 ? 'Hoy está en tu valor justo' : `Hoy está ${nf(Math.abs(g), 0)}% ${g < 0 ? 'abajo' : 'arriba'} de tu valor justo`);
+const reglaS = (page) => page.evaluate(() => (S.radar && S.radar.reglas && S.radar.reglas.KAEL) || null);
+
+test.describe('ficha v3 · Valuación D «elegir tu valor justo» (V6)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  test('3 tarjetas Pesimista / Base / Optimista con el precio implícito de la ventana y el múltiplo elegidos; sin regla, la cabecera dice «Sin valor justo todavía»', async ({ cmPage: page }) => {
+    const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    const e = v6('KAEL', 'pe', '5A'), w = ipw(page);
+    await expect(w.locator('button[data-lvl]')).toHaveCount(3);
+    for (const l of ['bajo', 'prom', 'alto']) {
+      const b = w.locator(`button[data-lvl="${l}"]`), gg = (e.px[l] / e.precio - 1) * 100;
+      expect(e.px[l]).toBeGreaterThan(0);
+      await expect(b.locator('small')).toHaveText(`${NIVEL[l]} · ${FM('pe', e.nivel[l])}`);
+      await expect(b.locator('b')).toHaveText(U2(e.px[l]));                               // espera a que termine de contar
+      await expect(b.locator(':scope > span:not(.rda-mm)')).toHaveText(`KAEL estaría ahí: ${P(gg)} vs hoy`);
+      await expect(b.locator('em')).toHaveText(`Usar como mi valor justo (${ESCN[l]})`);
+      await expect(b).toHaveAttribute('aria-pressed', 'false');
+      await expect(b).not.toHaveClass(/rda-on/);
+      await expect(b.locator('.rda-mm')).toHaveCount(1);                                  // micro-visual: medidor LED de cuánto se aleja de hoy
+    }
+    // luz por escenario: verde / ámbar / rojo como la maqueta
+    const col = await w.locator('button[data-lvl]').evaluateAll((bs) => bs.map((b) => b.style.getPropertyValue('--a')));
+    expect(col).toEqual(['var(--ok)', 'var(--warn)', 'var(--danger)']);
+    await expect(cab(page)).toContainText('Sin valor justo todavía');
+    await expect(w.locator('[data-ip-estado]')).toContainText('Todavía no elegiste tu valor justo');
+    await expect(w.locator('[data-ip-quitar]')).toBeHidden();
+    expect(await reglaS(page)).toBeNull();
+    expect(errores).toEqual([]);
+  });
+
+  test('tocar una tarjeta guarda la regla por RadarEstado, la marca «Es tu valor justo» y actualiza cabecera y barra fija sin recargar; «Quitar mi valor justo» vuelve a «Sin valor justo todavía»', async ({ cmPage: page }) => {
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    const w = ipw(page), e = v6('KAEL', 'pe', '5A');
+    await page.evaluate(() => { window.__v6marca = 1; window.__setReglaN = 0; const o = RadarEstado.setRegla; RadarEstado.setRegla = function () { window.__setReglaN++; return o.apply(this, arguments); }; });
+    // Base
+    await w.locator('button[data-lvl="prom"]').click();
+    const r1 = await reglaS(page);
+    expect(r1).toMatchObject({ mult: 'pe', ventana: '5A', tramo: 'prom' });
+    expect(r1.desde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await page.evaluate(() => window.__setReglaN)).toBe(1);                       // pasó por RadarEstado.setRegla
+    const vj = e.vj('prom'), g = vj.distancia * 100;
+    await expect(w.locator('button[data-lvl="prom"]')).toHaveClass(/rda-on/);
+    await expect(w.locator('button[data-lvl="prom"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(w.locator('button[data-lvl="prom"] em')).toHaveText('Es tu valor justo · escenario Base');
+    for (const l of ['bajo', 'alto']) { await expect(w.locator(`button[data-lvl="${l}"]`)).not.toHaveClass(/rda-on/); await expect(w.locator(`button[data-lvl="${l}"] em`)).toHaveText(`Usar como mi valor justo (${ESCN[l]})`); }
+    await expect(w.locator('button[data-lvl="prom"] b')).toHaveText(U2(vj.valor));       // la tarjeta y la cabecera dicen lo mismo
+    await expect(cab(page).locator('.rda-t b')).toHaveText(tit(g));
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(vj.valor));
+    await expect(cab(page).locator('.rda-meta')).toContainText('Escenario Base');
+    await expect(cab(page).locator('.rda-meta')).toContainText('P/E · promedio 5 años');
+    await expect(cab(page)).not.toContainText('Sin valor justo todavía');
+    await expect(pane(page).locator('.rda-fhs > .rda-tag')).toContainText(`${nf(Math.abs(g), 0)}% ${g < 0 ? 'abajo' : 'arriba'} de tu valor justo`);
+    await expect(w.locator('[data-ip-estado]')).toContainText('Tu valor justo: P/E · promedio 5 años · escenario Base');
+    await expect(w.locator('[data-ip-quitar]')).toBeVisible();
+    // Optimista: se mueve la marca y cambia el valor
+    await w.locator('button[data-lvl="alto"]').click();
+    expect(await reglaS(page)).toMatchObject({ mult: 'pe', ventana: '5A', tramo: 'alto' });
+    const vj2 = e.vj('alto');
+    expect(vj2.valor).not.toBeCloseTo(vj.valor, 2);
+    await expect(w.locator('button[data-lvl="alto"]')).toHaveClass(/rda-on/);
+    await expect(w.locator('button[data-lvl="prom"]')).not.toHaveClass(/rda-on/);
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(vj2.valor));
+    await expect(cab(page).locator('.rda-meta')).toContainText('Escenario Optimista');
+    // tocar la que ya es tuya no vuelve a escribir (conserva la fecha en que la elegiste)
+    const antes = await page.evaluate(() => window.__setReglaN);
+    await w.locator('button[data-lvl="alto"]').click();
+    expect(await page.evaluate(() => window.__setReglaN)).toBe(antes);
+    // quitar
+    await w.locator('[data-ip-quitar]').click();
+    expect(await reglaS(page)).toBeNull();
+    await expect(cab(page)).toContainText('Sin valor justo todavía');
+    await expect(pane(page).locator('.rda-fhs > .rda-tag')).toHaveCount(0);
+    await expect(w.locator('button[data-lvl="alto"]')).not.toHaveClass(/rda-on/);
+    await expect(w.locator('[data-ip-quitar]')).toBeHidden();
+    await expect(w.locator('[data-ip-estado]')).toContainText('Todavía no elegiste tu valor justo');
+    expect(await page.evaluate(() => window.__v6marca)).toBe(1);                         // nada recargó la página
+  });
+
+  test('recarga REAL: la regla sigue y el valor justo se recalcula con la ganancia de ese día (cambia el valor, no la regla)', async ({ cmPage: page }) => {
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    await ipw(page).locator('button[data-lvl="prom"]').click();
+    const v1 = v6('KAEL', 'pe', '5A').vj('prom');
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(v1.valor));
+    const regla1 = await reglaS(page);
+    await idle(page);
+    // ganancia nueva: los últimos 4 trimestres ganan 40% menos
+    const h2 = D.historia('KAEL'); h2.trimestres.slice(-4).forEach((q) => { q.eps_diluido = q.eps_diluido * 0.6; });
+    await page.reload(); await waitForBoot(page); await completeLoginOverlay(page);
+    await abrir(page, { archivos: { 'historia-KAEL.json': h2 } });
+    await valuacion(page, 'KAEL');
+    expect(await reglaS(page)).toEqual(regla1);                                          // la regla sigue idéntica
+    const v2 = v6('KAEL', 'pe', '5A', h2).vj('prom');
+    expect(Math.abs(v2.valor / v1.valor - 1)).toBeGreaterThan(0.15);                     // la ganancia cambió: el valor tiene que cambiar
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(v2.valor));
+    await expect(cab(page).locator('.rda-meta')).toContainText('Escenario Base');
+    await expect(ipw(page).locator('button[data-lvl="prom"]')).toHaveClass(/rda-on/);
+    await expect(ipw(page).locator('button[data-lvl="prom"] b')).toHaveText(U2(v2.valor));
+  });
+
+  test('la regla guarda múltiplo y ventana: en otra ventana u otro múltiplo ninguna tarjeta queda marcada, la cabecera conserva tu regla y los precios siguen la vista (EV con deuda neta)', async ({ cmPage: page }) => {
+    await abrir(page);
+    const p = await valuacion(page, 'KAEL');
+    const w = ipw(page), h = hist(page);
+    await w.locator('button[data-lvl="prom"]').click();
+    const base = v6('KAEL', 'pe', '5A').vj('prom');
+    // otra ventana: 3A
+    await h.locator('[data-hrk] .rda-sw button', { hasText: /^3A$/ }).click();
+    const e3 = v6('KAEL', 'pe', '3A');
+    await expect(w.locator('button[data-lvl="prom"] b')).toHaveText(U2(e3.px.prom));
+    for (const l of ['bajo', 'prom', 'alto']) await expect(w.locator(`button[data-lvl="${l}"]`)).not.toHaveClass(/rda-on/);
+    await expect(w.locator('[data-ip-estado]')).toContainText('Tu valor justo actual: P/E · promedio 5 años · escenario Base');
+    await expect(w.locator('[data-ip-quitar]')).toBeVisible();
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(base.valor));
+    // elegir acá la reemplaza (misma clave, una sola regla por empresa)
+    await w.locator('button[data-lvl="bajo"]').click();
+    expect(await reglaS(page)).toMatchObject({ mult: 'pe', ventana: '3A', tramo: 'bajo' });
+    await expect(cab(page).locator('.rda-meta')).toContainText('P/E · promedio 3 años');
+    await expect(cab(page).locator('.rda-meta')).toContainText('Escenario Pesimista');
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(e3.vj('bajo').valor));
+    // otro múltiplo: EV/EBITDA lleva el precio por el valor de empresa con la deuda neta
+    await p.locator('[data-vdd] .rda-ddb').evaluate((e) => e.scrollIntoView({ block: 'center' }));   // centrado: la barra fija (aparece al bajar) no se mueve mientras se hace clic
+    await elegirMult(page, p, 'ev');
+    const ev = v6('KAEL', 'ev', '3A');   // la ventana elegida (3A) se conserva al cambiar de múltiplo
+    expect(ev.px.prom).toBeGreaterThan(0);
+    for (const l of ['bajo', 'prom', 'alto']) await expect(ipw(page).locator(`button[data-lvl="${l}"] b`)).toHaveText(U2(ev.px[l]));
+    for (const l of ['bajo', 'prom', 'alto']) await expect(ipw(page).locator(`button[data-lvl="${l}"]`)).not.toHaveClass(/rda-on/);
+    await ipw(page).locator('button[data-lvl="alto"]').click();
+    expect(await reglaS(page)).toMatchObject({ mult: 'ev', ventana: '3A', tramo: 'alto' });
+    await expect(cab(page).locator('.rda-t > span')).toHaveText(U2(ev.vj('alto').valor));
+    await expect(cab(page).locator('.rda-meta')).toContainText('EV/EBITDA · promedio 3 años');
+  });
+
+  test('múltiplo sin base: las tarjetas quedan apagadas con su motivo y sin botón (ganancia negativa, PEG); Quitar sigue disponible si ya había una regla', async ({ cmPage: page }) => {
+    const h = D.historia('HALO'); h.trimestres.slice(-4).forEach((q) => { q.eps_diluido = -Math.abs(q.eps_diluido) || -1; });
+    await abrir(page, { archivos: { 'historia-HALO.json': h } });
+    const p = await valuacion(page, 'HALO');
+    expect(calc('HALO', { historia: h }).series.pe.now).toBeNull();
+    const w = ipw(page);
+    await expect(w.locator('[data-ip-off]')).toBeVisible();
+    await expect(w.locator('button[data-lvl]')).toHaveCount(0);
+    await expect(w.locator('[data-ip-motivo]')).toContainText('No significativo hoy: no hay ganancia de los últimos 12 meses positiva para dividir');
+    await expect(w.locator('.rda-ipc')).toHaveCount(3);
+    await expect(w.locator('.rda-ipc b')).toHaveText(['—', '—', '—']);                  // nunca un precio inventado
+    // PEG: sin historia propia → apagadas con su motivo; si había una regla en otro múltiplo se puede quitar desde acá
+    await page.evaluate(() => RadarEstado.setRegla('HALO', { mult: 'ps', ventana: '5A', tramo: 'prom' }));
+    await elegirMult(page, p, 'peg');
+    await expect(ipw(page).locator('[data-ip-off]')).toBeVisible();
+    await expect(ipw(page).locator('button[data-lvl]')).toHaveCount(0);
+    await expect(ipw(page).locator('[data-ip-motivo]')).toContainText('PEG');
+    await expect(ipw(page).locator('[data-ip-quitar]')).toBeVisible();
+    await ipw(page).locator('[data-ip-quitar]').click();
+    expect(await page.evaluate(() => (S.radar.reglas || {}).HALO || null)).toBeNull();
+    await expect(cab(page)).toContainText('Sin valor justo todavía');
+  });
+
+  test('movimiento: la elegida late y entra con un destello, el precio cuenta hasta su valor; con movimiento reducido todo queda quieto', async ({ cmPage: page }) => {
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    const w = ipw(page), anim = (loc) => loc.first().evaluate((e) => getComputedStyle(e).animationName);
+    expect(await w.locator('button[data-lvl="prom"] b').evaluate((b) => b.dataset.cu)).toBe('1');   // cuenta hasta su valor
+    const pick = await w.locator('button[data-lvl="prom"]').evaluate((b) => { b.click(); return b.classList.contains('rda-pick'); });
+    expect(pick).toBe(true);                                                                       // destello de entrada
+    await expect(w.locator('button[data-lvl="prom"]')).toHaveClass(/rda-on/);
+    await expect.poll(() => anim(w.locator('button[data-lvl="prom"]'))).toContain('rda-ipPulse');
+    expect(await anim(w.locator('button[data-lvl="bajo"]'))).toBe('none');
+    await expect(w.locator('button[data-lvl="prom"]')).not.toHaveClass(/rda-pick/, { timeout: 4000 });
+    expect(await cab(page).evaluate((e) => getComputedStyle(e, '::after').animationName)).toBe('rda-breathe');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await pane(page).locator('#rda .rda-fr button[data-t="HALO"]').click();
+    await pane(page).locator('#rda .rda-fr button[data-t="KAEL"]').click();
+    await expect(pane(page).locator('#rda .rda-id h2')).toHaveText('Kael Pagos');
+    await expect(w.locator('button[data-lvl="prom"]')).toHaveClass(/rda-on/);                      // la regla sigue al volver a la empresa
+    expect(await anim(w.locator('button[data-lvl="prom"]'))).toBe('none');
+    expect(await w.locator('button[data-lvl="prom"] b').evaluate((b) => b.dataset.cu)).toBeUndefined();   // sin contador: el número ya está
+    await w.locator('button[data-lvl="alto"]').click();
+    await expect(w.locator('button[data-lvl="alto"]')).toHaveClass(/rda-on/);
+    expect(await anim(w.locator('button[data-lvl="alto"]'))).toBe('none');
+  });
+
+  test('390 px: las tarjetas van una debajo de otra y no hay desborde horizontal, con y sin valor justo elegido', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    let o = await desborde(page);
+    expect(o.doc).toBeLessThanOrEqual(0); expect(o.fuera).toEqual([]);
+    await ipw(page).locator('button[data-lvl="prom"]').click();
+    await expect(ipw(page).locator('button[data-lvl="prom"]')).toHaveClass(/rda-on/);
+    o = await desborde(page);
+    expect(o.doc).toBeLessThanOrEqual(0); expect(o.fuera).toEqual([]);
+    const cajas = await ipw(page).locator('button[data-lvl]').evaluateAll((es) => es.map((e) => e.getBoundingClientRect().width));
+    expect(Math.min(...cajas)).toBeGreaterThan(250);
+  });
+
+  test('capturas de Valuación D (1280 y 390) para compararlas con la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    const foto6 = async (loc, nombre, espera) => { await loc.scrollIntoViewIfNeeded(); await foto(loc, nombre, espera); };
+    const panel = (pg) => pane(pg).locator('[data-val] [data-panel="hist"]');
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    await ipw(page).scrollIntoViewIfNeeded();
+    await foto6(ipw(page), 'v6-app-1280-antes', 2600);
+    await ipw(page).locator('button[data-lvl="prom"]').click();
+    await foto6(ipw(page), 'v6-app-1280-media-animacion', 260);
+    await foto6(ipw(page), 'v6-app-1280-despues', 2600);
+    await foto6(pane(page).locator('.rda-fh'), 'v6-app-1280-cabecera-despues', 600);
+    await foto6(pane(page).locator('#rda .rda-fr button[data-t="HALO"]'), 'v6-app-1280-franja', 0);
+    await ipw(page).locator('[data-ip-quitar]').click();
+    await foto6(pane(page).locator('.rda-fh .rda-vj'), 'v6-app-1280-cabecera-sin-regla', 1200);
+    await page.setViewportSize({ width: 390, height: 1700 });
+    await pane(page).locator('#rda .rda-fr button[data-t="KAEL"]').click();
+    await ipw(page).scrollIntoViewIfNeeded();
+    await foto6(ipw(page), 'v6-app-390-antes', 2600);
+    await ipw(page).locator('button[data-lvl="prom"]').click();
+    await foto6(ipw(page), 'v6-app-390-media-animacion', 260);
+    await foto6(ipw(page), 'v6-app-390-despues', 2600);
+    await foto6(pane(page).locator('.rda-fh .rda-vj'), 'v6-app-390-cabecera-despues', 600);
+    if (MQ) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } }), m = await ctx.newPage();
+      await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+      await m.waitForSelector('#A .fh');
+      await m.locator('#A .it .sw button[data-k="val"]').click();
+      const ip = m.locator('#A [data-hist] .ip'), vj = m.locator('#A .fh .vj');
+      await ip.waitFor(); await ip.scrollIntoViewIfNeeded();
+      await m.waitForTimeout(2600); await ip.screenshot({ path: path.join(SHOTS, 'v6-mq-1280-antes.png') });
+      await m.locator('#A [data-hist] .ip button[data-lvl="alto"]').click();
+      await m.waitForTimeout(260); await m.locator('#A [data-hist] .ip').screenshot({ path: path.join(SHOTS, 'v6-mq-1280-media-animacion.png') });
+      await m.waitForTimeout(2400); await m.locator('#A [data-hist] .ip').screenshot({ path: path.join(SHOTS, 'v6-mq-1280-despues.png') });
+      await m.locator('#A .fh').scrollIntoViewIfNeeded(); await m.waitForTimeout(800); await vj.screenshot({ path: path.join(SHOTS, 'v6-mq-1280-cabecera-despues.png') });
+      await m.setViewportSize({ width: 390, height: 844 }); await m.waitForTimeout(1800);
+      const ip2 = m.locator('#A [data-hist] .ip'); await ip2.scrollIntoViewIfNeeded(); await m.waitForTimeout(1200);
+      await ip2.screenshot({ path: path.join(SHOTS, 'v6-mq-390-despues.png') });
       await ctx.close();
     }
   });

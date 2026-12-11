@@ -427,14 +427,109 @@
     hit.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') ocultar(); });   // con el dedo el cartel queda hasta tocar afuera
   }
 
+  // ── Valuación D (V6): elegir tu valor justo ──
+  // Tres tarjetas (Pesimista / Base / Optimista) con el precio implícito de la ventana y el múltiplo que se están mirando (RadarValuacion.precioImplicito: nada
+  // se calcula acá). Tocar una guarda la REGLA (múltiplo, ventana, tramo) con RadarEstado.setRegla (nunca se escribe en S directo) y refresca cabecera y barra fija
+  // sin recargar. Maqueta: index-a-v3.html histRender 1866-1916 (.ip) y vjHTML 1460-1469. Luz y movimiento: holo-anillos.js (halo que respira, bloques LED que se
+  // encienden de a uno) — la elegida late, entra con un destello y su precio cuenta hasta el valor; con prefers-reduced-motion todo queda quieto (lo apaga radar-a.css).
+  const ESC = { bajo: 'Pesimista', prom: 'Base', alto: 'Optimista' };
+  const NIVEL = { bajo: ['Parte baja del rango', 'var(--ok)'], prom: ['Promedio', 'var(--warn)'], alto: ['Parte alta del rango', 'var(--danger)'] };
+  const punto = s => (/[.!?]$/.test(s) ? s : s + '.');
+  const reglaRot = r => (V.NOMBRE[r.mult] || r.mult) + ' · promedio ' + (V.VENTANA_ROTULO[r.ventana] || r.ventana) + ' · escenario ' + (ESC[r.tramo] || r.tramo);
+  const tramoElegido = (T, k, rk) => { const r = E.regla(T); return r && r.mult === k && r.ventana === rk ? r.tramo : null; };
+  const emTxt = (l, sel) => (sel === l ? 'Es tu valor justo · escenario ' + ESC[l] : 'Usar como mi valor justo (' + ESC[l] + ')');
+  function ipEstadoTxt(T, k, rk) {
+    const r = E.regla(T);
+    if (!r) return 'Todavía no elegiste tu valor justo. Al tocar una tarjeta se guarda la regla (múltiplo, período y escenario), no un número fijo.';
+    if (r.mult === k && r.ventana === rk) return `Tu valor justo: ${reglaRot(r)}${r.desde ? ' · desde ' + fecha(r.desde) : ''}. Se recalcula solo cuando cambia la ganancia.`;
+    return `Tu valor justo actual: ${reglaRot(r)}${r.desde ? ' · desde ' + fecha(r.desde) : ''}. Tocar una tarjeta de acá lo reemplaza.`;
+  }
+  // Por qué no se puede llevar el múltiplo a un precio (null = sí se puede).
+  function ipMotivo(k, M, S, o) {
+    if (k === 'peg') return 'El PEG no se puede llevar a un precio: no tiene historia propia para fijar un valor justo.';
+    if (!M) return 'Sin datos.';
+    if (M.na) return punto(enPalabras(M.na, M));
+    if (!S || S.vacio) return M.pend ? `Todavía no hay historia de la fuente (${M.pend}).` : `Todavía no alcanza el historial para fijar un rango${S && S.motivo ? ': ' + S.motivo.replace(/^Hay /, 'hay ') : ''}.`;
+    if (!esNum(M.now)) return punto(enPalabras(M.nowMotivo || 'sin dato', M));
+    if (!esNum(o.precio)) return 'Todavía no llegó el precio.';
+    if ((k === 'ev' || k === 'evs') && !(esNum(o.acc) && esNum(o.deudaNeta))) return 'Falta la cantidad de acciones o la deuda neta para llevarlo a precio.';
+    return null;
+  }
+  function ipInner(o, k, rk, S, M) {
+    const T = o.T, r = E.regla(T), sel = tramoElegido(T, k, rk), mot = ipMotivo(k, M, S, o);
+    const px = mot ? null : { bajo: S.lo, prom: S.mean, alto: S.hi };
+    const ip = px ? Object.keys(px).reduce((a, l) => { a[l] = V.precioImplicito(M, px[l], { precio: o.precio, acc: o.acc, deudaNeta: o.deudaNeta }); return a; }, {}) : null;
+    const todas = ip && ['bajo', 'prom', 'alto'].every(l => esNum(ip[l]));
+    const motivo = mot || (todas ? null : 'Con este múltiplo el precio implícito no sale positivo: no se puede fijar un valor justo.');
+    let cards;
+    if (!motivo) {
+      cards = `<div class="rda-ip" role="group" aria-label="Elegir tu valor justo">${['bajo', 'prom', 'alto'].map(l => {
+        const gg = (ip[l] / o.precio - 1) * 100, lit = Math.max(1, Math.min(20, Math.round(Math.abs(gg) / 40 * 20))), mc = gg >= 0 ? 'var(--ok)' : 'var(--danger)';
+        const led = Array.from({ length: 20 }, (_, i) => `<i class="${i < lit - 1 ? 'rda-on' : i === lit - 1 ? 'rda-pk' : ''}" style="--i:${i}"></i>`).join('');
+        return `<button type="button" data-lvl="${l}" class="${sel === l ? 'rda-on' : ''}" style="--a:${NIVEL[l][1]}" aria-pressed="${sel === l}"><small>${NIVEL[l][0]} · ${FM(k, px[l])}</small><b>${H.U(ip[l])}</b>` +
+          `<span>${H.esc(T)} estaría ahí: <span class="${cls(gg)}">${H.P(gg)}</span> vs hoy</span><span class="rda-mm" style="--n:20;--mc:${mc}" aria-hidden="true">${led}</span><em>${emTxt(l, sel)}<i></i></em></button>`;
+      }).join('')}</div>`;
+    } else {
+      cards = `<div class="rda-ip rda-ip-off" data-ip-off role="group" aria-label="Tu valor justo no se puede elegir con este múltiplo">${['bajo', 'prom', 'alto'].map(l =>
+        `<div class="rda-ipc" style="--a:${NIVEL[l][1]}"><small>${NIVEL[l][0]}</small><b>—</b><span>sin precio implícito</span><em>${ESC[l]}</em></div>`).join('')}</div>` +
+        `<p class="rda-nt" data-ip-motivo>${H.esc(motivo)} Por eso no se puede elegir tu valor justo acá.</p>`;
+    }
+    return cards + `<div class="rda-ipx"><span class="rda-nt" data-ip-estado>${H.esc(ipEstadoTxt(T, k, rk))}</span><button type="button" class="rda-btn" data-ip-quitar${r ? '' : ' hidden'}>Quitar mi valor justo</button></div>`;
+  }
+  // Marca la elegida en el lugar (sin volver a pintar): las clases cambian y el CSS hace la transición.
+  function ipMarcar(wrap, o, k, rk, nuevo) {
+    const sel = tramoElegido(o.T, k, rk);
+    wrap.querySelectorAll('button[data-lvl]').forEach(b => {
+      const l = b.dataset.lvl, on = sel === l, antes = b.classList.contains('rda-on');
+      b.classList.toggle('rda-on', on); b.setAttribute('aria-pressed', on);
+      b.querySelector('em').firstChild.nodeValue = emTxt(l, sel);
+      if (on && !antes && nuevo) { b.classList.add('rda-pick'); setTimeout(() => b.classList.remove('rda-pick'), 1000); }
+    });
+    const est = wrap.querySelector('[data-ip-estado]'); if (est) est.textContent = ipEstadoTxt(o.T, k, rk);
+    const q = wrap.querySelector('[data-ip-quitar]'); if (q) q.hidden = !E.regla(o.T);
+  }
+  function ipMontar(body, o, k, rk) {
+    const wrap = body.querySelector('[data-ip]'); if (!wrap) return;
+    wrap.querySelectorAll('button[data-lvl]').forEach(b => b.addEventListener('click', () => {
+      const l = b.dataset.lvl;
+      if (tramoElegido(o.T, k, rk) === l) return;                                  // ya es tu valor justo: no se vuelve a escribir (conserva la fecha en que lo elegiste)
+      try { E.setRegla(o.T, { mult: k, ventana: rk, tramo: l }); } catch (_) { H.toast('No se pudo guardar tu valor justo'); return; }
+      ipMarcar(wrap, o, k, rk, true); o.refrescar();
+      H.toast('Tu valor justo: ' + reglaRot(E.regla(o.T)));
+    }));
+    const q = wrap.querySelector('[data-ip-quitar]');
+    if (q) q.addEventListener('click', () => {
+      E.borrarRegla(o.T); ipMarcar(wrap, o, k, rk, false); o.refrescar();
+      H.toast('Quitaste tu valor justo de ' + o.nombre);
+    });
+  }
+  // Cabecera y barra fija con la regla de ahora: se reemplaza solo el bloque del valor justo y la etiqueta (los botones «Seguir» conservan sus oyentes).
+  function refrescarValor(box, ctx) {
+    const ficha = box.closest('[data-pane]') && box.closest('[data-pane]').parentElement; if (!ficha) return;
+    const m2 = modelo({ emp: ctx.emp, datos: ctx.datos, hoy: ctx.hoy, pesoCartera: null, siguiendo: false });
+    if (ctx.modelo) ctx.modelo.vj = m2.vj;
+    const vj = ficha.querySelector('.rda-fh .rda-vj');
+    if (vj) {
+      const t = document.createElement('template'); t.innerHTML = vjHTML(m2).trim();
+      const nuevo = t.content.firstElementChild; if (!m2.vj.sin) nuevo.classList.add('rda-vj-new');
+      vj.replaceWith(nuevo); H.fxBind(ficha.querySelector('.rda-fh'));
+    }
+    const fhs = ficha.querySelector('.rda-fhs');
+    if (fhs) {
+      const t = document.createElement('template'); t.innerHTML = barraHTML(m2);
+      const cur = fhs.querySelector(':scope > .rda-tag'), nuevo = t.content.querySelector('.rda-fhs > .rda-tag');
+      if (cur && nuevo) cur.replaceWith(nuevo); else if (cur) cur.remove(); else if (nuevo) fhs.querySelector(':scope > span[style*="margin-left:auto"]').before(nuevo);
+    }
+  }
+
   function histBody(body, o) {
     const { M, k, hoy, nombre } = o, lab = V.NOMBRE[k], rks = ventanasH(M, hoy), off = rk => (rks.find(x => x[0] === rk) || [])[2];
     const cab = (tit, der) => `<div class="rda-pt"><span>Su historia · <em>${tit}</em></span>${der || ''}</div>`;
-    const sinGraf = txt => { body.innerHTML = cab(`el ${H.esc(lab)} de ${H.esc(nombre)}`) + txt; };
+    const sinGraf = (txt, S0) => { body.innerHTML = cab(`el ${H.esc(lab)} de ${H.esc(nombre)}`) + txt + `<div data-ip>${ipInner(o, k, _vh, S0 || null, M)}</div>`; ipMontar(body, o, k, _vh); H.fxBind(body); };
     if (M.pend) { sinGraf(`<p class="rda-nt">${H.PEND} <span>${H.esc(M.pend)}</span></p><p class="rda-nt">Sin historia no hay gráfico: no se dibuja nada inventado. Cuando la fuente la tenga, aparece sola acá.</p>`); return; }
     if (M.na) { sinGraf(`<p class="rda-nt">${H.esc(enPalabras(M.na, M))}. Por eso no hay historia para dibujar.</p>`); return; }
     const Sm = V.stats(M, 'max', hoy);
-    if (Sm.vacio) { sinGraf(`<p class="rda-nt">Todavía no alcanza para dibujar su historia: ${H.esc(Sm.motivo.replace(/^Hay /, 'hay '))}.</p>`); return; }
+    if (Sm.vacio) { sinGraf(`<p class="rda-nt">Todavía no alcanza para dibujar su historia: ${H.esc(Sm.motivo.replace(/^Hay /, 'hay '))}.</p>`, Sm); return; }
     const rk = off(_vh) ? 'max' : _vh, S = V.stats(M, rk, hoy), z = V.zona(M, S, M.now), hay = esNum(M.now);
     const bajo = S.below != null && S.below >= 50, pc = S.below == null ? null : H.nf(bajo ? S.below : 100 - S.below, 0);
     const hl = hay && pc != null ? `El ${H.esc(lab)} de hoy es <em class="${z.clave ? 'rda-' + z.clave : ''}">${bajo ? 'más bajo' : 'más alto'} que en el ${pc}% de los ${S.unidad}</em> de ${periodo(rk)}.`
@@ -450,10 +545,12 @@
       `<div class="rda-s3"><div><small>Frente a su promedio</small>${vsProm}<i>promedio ${FM(k, S.mean)}</i></div><div><small>Mínimo y máximo del período</small><b>${FM(k, S.min)} a ${FM(k, S.max)}</b><i>${fecha(S.fmin)} · ${fecha(S.fmax)}</i></div><div><small>Observaciones</small><b>${H.nf(S.n, 0)}</b><i>${S.unidad} con dato</i></div></div>` +
       `<div class="rda-mt" data-hch></div>` +
       `<div class="rda-lgd"><span><i class="rda-b" style="--l:rgba(${M.inv ? '16,224,124' : '255,59,48'},.55)"></i>${M.inv ? 'Sobre lo habitual (barato)' : 'Sobre lo habitual (caro)'}</span><span><i class="rda-b" style="--l:rgba(94,168,255,.45)"></i>Rango habitual</span><span><i class="rda-b" style="--l:rgba(${M.inv ? '255,59,48' : '16,224,124'},.55)"></i>${M.inv ? 'Bajo lo habitual (caro)' : 'Bajo lo habitual (barato)'}</span><span><i style="--l:#fff"></i>Promedio</span><span style="color:var(--tt)">${M.frecuencia === 'trimestral' ? 'Cada punto es una foto trimestral.' : 'Cada punto es el cierre del día.'}</span></div>` +
+      `<div data-ip>${ipInner(o, k, rk, S, M)}</div>` +
       nsTxt +
       `<details class="rda-ac"><summary>Cómo se calcula</summary><div>Para cada día de ${periodo(rk)} (${H.nf(S.n, 0)} ${S.unidad}) tomamos el ${H.esc(lab)} con el precio de cierre de cada día y con los últimos resultados que ya estaban publicados ese día, sin mirar el futuro. Con esos valores sacamos el <b>promedio</b> y el <b>rango habitual</b>: el promedio, más y menos un desvío. Lo medimos en proporción (pasar de 20x a 25x pesa lo mismo que bajar de 25x a 20x), así un pico aislado no deforma la banda. La línea cambia de color según dónde esté: arriba, dentro o debajo de lo habitual. Los días en que el múltiplo no tiene sentido no se dibujan: queda un hueco.</div></details>` + pie;
     H.swInit(body.querySelector('[data-hrk] .rda-sw'), kk => { _vh = kk; histBody(body, o); H.fxBind(body); });
     histChart(body.querySelector('[data-hch]'), M, k, S, { hu, precioEn: o.precioEn });
+    ipMontar(body, o, k, rk);
     body.querySelector('[data-hexp]').onclick = () => {
       const svg = body.querySelector('[data-hch] svg').cloneNode(true), fondo = svg.querySelector('[data-fondo]'), hov = svg.querySelector('.rda-hov');
       if (fondo) fondo.setAttribute('fill', '#03070D');
@@ -650,7 +747,8 @@
       `<div class="rda-sw3"><div class="rda-pn" style="--a:var(--cy-hi)" data-panel="sec"></div><div class="rda-pn" style="--a:var(--cy-hi)" data-panel="riv"></div></div>`;
     const pos = new Map(cierres.map((p, i) => [p[0], i]));
     const precioEn = f => { let a = 0, b = cierres.length - 1; if (f < cierres[0][0]) return null; while (b - a > 1) { const m = (a + b) >> 1; if (cierres[m][0] <= f) a = m; else b = m; } return cierres[b][0] <= f ? cierres[b][1] : cierres[a][1]; };
-    histBody(box.querySelector('[data-hbody]'), { M, k, hoy, nombre, pos, precioEn, T });
+    const base = baseAcciones(d.historia);
+    histBody(box.querySelector('[data-hbody]'), { M, k, hoy, nombre, pos, precioEn, T, precio: cierres[cierres.length - 1][1], acc: base.acc, deudaNeta: base.deudaNeta, refrescar: () => refrescarValor(box, ctx) });
     // V5: sector, competencia directa y rendimiento siguen al múltiplo elegido (se pintan de cero cada vez que cambia)
     const e2 = empUnida(emp, d), filas = V.contraRivales(d.pares, e2, M), Es = secEstado(k, M, e2, d, hoy);
     box.querySelector('[data-panel="yld"]').innerHTML = yldHTML(series, e2, d, nombre);

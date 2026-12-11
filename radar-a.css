@@ -599,3 +599,30 @@
  #rda .rda-mt3 td u{right:3px;max-width:22px}
 }
 #rda .rda-sw3:has([data-panel="sec"] [data-pend]){align-items:start}   /* sector pendiente: el panel no se estira con la competencia */
+
+/* ═════════ V6 · elegir tu valor justo (tarjetas Pesimista / Base / Optimista) ═════════
+   Luz por escenario (--a: verde / ámbar / rojo como la maqueta), filo de luz arriba, medidor LED de cuánto se aleja de hoy; la elegida respira en verde
+   (mismo latido que holo-anillos.js), entra con un destello y su precio cuenta hasta el valor. Con prefers-reduced-motion todo queda quieto (regla de arriba). */
+#rda .rda-ip button{transition:box-shadow .45s,border-color .45s,background .45s,transform .45s;box-shadow:0 0 22px -12px var(--a),inset 0 0 18px -14px var(--a)}
+#rda .rda-ip button::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,var(--a),transparent);box-shadow:0 0 12px var(--a);opacity:.75;transition:background .45s,box-shadow .45s,opacity .45s;pointer-events:none}
+#rda .rda-ip button:hover{box-shadow:0 0 26px -6px var(--a),inset 0 0 22px -12px var(--a)}
+#rda .rda-ip button:focus-visible{outline:2px solid var(--cy-hi);outline-offset:2px}
+#rda .rda-ip button .rda-mm{margin-top:6px}
+#rda .rda-ip button em i{transition:background .45s,border-color .45s,box-shadow .45s}
+#rda .rda-ip button.rda-on{box-shadow:0 0 30px -6px var(--vj),inset 0 0 24px -12px var(--vj);animation:rda-ipPulse 2.6s ease-in-out infinite}
+#rda .rda-ip button.rda-on::before{background:linear-gradient(90deg,transparent,var(--vj-in),transparent);box-shadow:0 0 16px var(--vj);opacity:1}
+#rda .rda-ip button.rda-on b{color:var(--vj-in);text-shadow:0 0 14px var(--vj)}
+#rda .rda-ip button.rda-pick{animation:rda-ipPick .9s cubic-bezier(.2,.9,.3,1) both,rda-ipPulse 2.6s ease-in-out .9s infinite}
+@keyframes rda-ipPulse{0%,100%{box-shadow:0 0 22px -8px var(--vj),inset 0 0 22px -14px var(--vj)}50%{box-shadow:0 0 38px -2px var(--vj),inset 0 0 30px -8px var(--vj)}}
+@keyframes rda-ipPick{0%{transform:scale(.965);filter:brightness(1.7)}55%{transform:scale(1.02);filter:brightness(1.25)}100%{transform:none;filter:none}}
+#rda .rda-vj.rda-vj-new{animation:rda-vjNew 1s ease-out}
+@keyframes rda-vjNew{0%{filter:brightness(1.7);box-shadow:0 0 44px 2px var(--vj)}100%{filter:none}}
+/* apagadas: sin base para fijar un valor justo, con su motivo y sin botón */
+#rda .rda-ip-off .rda-ipc{--a:var(--tt);border:1px dashed color-mix(in srgb,var(--a) 45%,transparent);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;opacity:.55;background:repeating-linear-gradient(135deg,rgba(255,255,255,.03) 0 6px,transparent 6px 12px)}
+#rda .rda-ip-off .rda-ipc small{font:600 9.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tt)}
+#rda .rda-ip-off .rda-ipc b{font:800 20px var(--mono);color:var(--tt)}
+#rda .rda-ip-off .rda-ipc span{font:500 11.5px var(--mono);color:var(--tt)}
+#rda .rda-ip-off .rda-ipc em{margin-top:6px;font:600 10.5px var(--mono);font-style:normal;color:var(--tt)}
+#rda .rda-ipx{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px}
+#rda .rda-ipx .rda-nt{margin:0;flex:1 1 260px}
+#rda .rda-btn[hidden]{display:none}
