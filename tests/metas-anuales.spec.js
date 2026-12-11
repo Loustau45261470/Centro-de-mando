@@ -11,7 +11,7 @@ const AHORA = new Date(2026, 6, 2, 12, 0);
 const meta = (id, text, area, extra = {}) => Object.assign({ id, text, area, why: '', link: null, done: false, milestones: [] }, extra);
 
 // Siembra el estado de objetivos de prueba y abre Conocimiento.
-async function sembrar(page, { metas = [], objetivos = [] } = {}) {
+async function sembrar(page, { metas = [], objetivos = [], vista = 'anio' } = {}) {
   await page.clock.setFixedTime(AHORA);
   await page.evaluate(({ metas, objetivos }) => {
     S.annualGoals = { '2026': metas };
@@ -21,8 +21,11 @@ async function sembrar(page, { metas = [], objetivos = [] } = {}) {
     saveState();
   }, { metas, objetivos });
   await page.evaluate(() => switchTab('conocimiento', document.querySelector('.nav-btn[data-tab="conocimiento"]')));
-  await page.evaluate(() => renderQuarterlyObjectives());
+  await page.evaluate(() => { Object.keys(_qobjActiveMonth).forEach((k) => delete _qobjActiveMonth[k]); renderQuarterlyObjectives(); });
+  if (vista === 'anio') await irA(page, 'Año');
 }
+// Las metas del año viven en la vista «Año» de la card; los trimestrales, en «Trim».
+const irA = (page, vista) => page.locator('#qobj-wrap-conocimiento .qobj-month-tab', { hasText: vista }).click();
 
 const wrap = (page) => page.locator('#qobj-wrap-conocimiento');
 
@@ -87,7 +90,7 @@ test.describe('metas anuales', () => {
     await expect(wrap(cmPage).locator('.ma-add')).toBeEnabled();
   });
 
-  test('un trimestral que aporta cuelga bajo su meta; los demás quedan en «Sin meta anual»', async ({ cmPage }) => {
+  test('Año muestra solo la meta; Trim muestra los trimestrales con un chip «↑ meta» en los que aportan', async ({ cmPage }) => {
     const g = meta('a1', 'Recibirme este año', 'conocimiento');
     await sembrar(cmPage, {
       metas: [g],
@@ -99,39 +102,37 @@ test.describe('metas anuales', () => {
       ],
     });
     await cmPage.evaluate(() => { S.pomodoroHistory = [{ date: '2026-07-01', minutes: 2460 }]; renderQuarterlyObjectives(); });
-    const grupo = wrap(cmPage).locator('.ma-grupo');
-    await expect(grupo.locator('.ma-q')).toHaveCount(3);
-    await expect(grupo.locator('.ma-q').first()).toContainText('Rendir Civil III');
-    await expect(grupo.locator('.ma-q .ma-tag')).toHaveCount(2);   // el hecho no lleva tag (como en la maqueta)
-    // una línea mono chica por rama: a mano / hecho con fecha / medible con ritmo
-    await expect(grupo.locator('.ma-q', { hasText: 'Rendir Civil III' }).locator('.ma-linea')).toHaveText('A mano');
-    await expect(grupo.locator('.ma-q', { hasText: 'Terminar el TP' }).locator('.ma-linea')).toHaveText('Hecho 14/05');
-    await expect(grupo.locator('.ma-q', { hasText: 'Estudiar 60 h' }).locator('.ma-linea')).toHaveText(/^41 \/ 60 h · Vas (al día|atrasado)$/);
-    await expect(grupo.locator('.ma-q .qobj-link-progress')).toHaveCount(0);   // sin barra LED dentro de las ramas
-    await expect(grupo.locator('.ma-q', { hasText: 'Terminar el TP' }).locator('.qobj-item-text')).toHaveCSS('text-decoration-line', 'none');
-    // el tag queda a la derecha de la fila, pegado a la casilla
-    const q = grupo.locator('.ma-q').first();
+    // Año: la meta sola, sin ramas colgadas
+    await expect(wrap(cmPage).locator('.ma-grupo')).toHaveCount(1);
+    await expect(wrap(cmPage).locator('.ma-q, .qobj-item')).toHaveCount(0);
+    // Trim: los cuatro trimestrales, el chip en los tres que aportan (también en el hecho), ninguno en el suelto
+    await irA(cmPage, 'Trim');
+    await expect(wrap(cmPage).locator('.ma-grupo, .ma-annual, .ma-sub, .ma-q')).toHaveCount(0);
+    await expect(wrap(cmPage)).not.toContainText('Sin meta anual');
+    await expect(wrap(cmPage).locator('.qobj-item')).toHaveCount(4);
+    await expect(wrap(cmPage).locator('.qobj-item .ma-tag')).toHaveCount(3);
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Rendir Civil III' }).locator('.ma-tag')).toHaveText('↑ Recibirme este año');
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Ordenar apuntes de Penal' }).locator('.ma-tag')).toHaveCount(0);
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Estudiar 60 h' }).locator('.qobj-link-progress')).toHaveCount(1);   // el medidor del trimestral queda
+    // el chip queda a la derecha del texto, pegado a la casilla
+    const q = wrap(cmPage).locator('.qobj-item', { hasText: 'Rendir Civil III' });
     const tag = await q.locator('.ma-tag').boundingBox(), cb = await q.locator('input[type=checkbox]').boundingBox(), tx = await q.locator('.qobj-item-text').boundingBox();
     expect(tag.x).toBeGreaterThan(tx.x + tx.width - 1);
-    expect(cb.x - (tag.x + tag.width)).toBeLessThan(20);
-    // orden de la card: meta + ramas → sin meta anual → resumen del período
-    const ys = await wrap(cmPage).evaluate((e) => ['.ma-grupo', '.ma-sub', '.qobj-progress-row'].map((sel) => e.querySelector(sel).getBoundingClientRect().top));
-    expect(ys[0]).toBeLessThan(ys[1]); expect(ys[1]).toBeLessThan(ys[2]);
-    await expect(wrap(cmPage).locator('.ma-sub')).toHaveText('Sin meta anual');
-    await expect(wrap(cmPage).locator('.ma-q.suelta', { hasText: 'Ordenar apuntes de Penal' }).locator('.ma-linea')).toHaveText('A mano');
-    await expect(wrap(cmPage).locator('.qobj-category-body .qobj-item', { hasText: 'Ordenar apuntes de Penal' })).toBeVisible();
-    await expect(wrap(cmPage).locator('.qobj-category-body .qobj-item', { hasText: 'Rendir Civil III' })).toHaveCount(0);
+    expect(cb.x - (tag.x + tag.width)).toBeLessThan(90);   // entre el chip y la casilla quedan los botones ✎ ✕ (invisibles hasta el hover)
+    // orden de la card: resumen del período → lista
+    const ys = await wrap(cmPage).evaluate((e) => ['.qobj-progress-row', '.qobj-category-row'].map((sel) => e.querySelector(sel).getBoundingClientRect().top));
+    expect(ys[0]).toBeLessThan(ys[1]);
   });
 
   test('sin metas anuales la card queda como siempre, con un acceso discreto', async ({ cmPage }) => {
-    await sembrar(cmPage, { metas: [], objetivos: [{ id: 1, text: 'Algo suelto', done: false, category: 'Facultad', link: null }] });
+    await sembrar(cmPage, { metas: [], objetivos: [{ id: 1, text: 'Algo suelto', done: false, category: 'Facultad', link: null }], vista: 'trim' });
     const w = wrap(cmPage);
     await expect(w.locator('.ma-annual, .ma-grupo, .ma-sub, .ma-tag, .ma-q')).toHaveCount(0);
     await expect(w.locator('.qobj-item', { hasText: 'Algo suelto' })).toBeVisible();
+    // en Trim el HTML es el de siempre (el acceso a «＋ Meta del año» vive en la vista Año)
+    expect(await w.evaluate((e) => e.innerHTML)).not.toContain('ma-');
+    await irA(cmPage, 'Año');
     await expect(w.locator('.ma-add')).toHaveText(/Meta del año/);
-    // salvo el acceso, el HTML es el de siempre
-    const sin = await w.evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.ma-add-row').forEach((x) => x.remove()); return c.innerHTML; });
-    expect(sin).not.toContain('ma-');
   });
 
   test('crear la meta por el modal, elegir «aporta a» y persistir tras recargar', async ({ cmPage }) => {
@@ -157,6 +158,7 @@ test.describe('metas anuales', () => {
 
     // trimestral nuevo que aporta a la meta (chips)
     await cmPage.evaluate(() => { S.quarterlyObjectives.periods[0].objectives = []; });
+    await irA(cmPage, 'Trim');
     await cmPage.click('#qobj-wrap-conocimiento .qobj-category-row button:has-text("+") >> nth=0');
     await expect(cmPage.locator('#qobj-add-annual .ma-chip')).toHaveCount(2);   // la meta + «Ninguna»
     await expect(cmPage.locator('#qobj-add-annual .ma-chip.sel')).toHaveText(/Ninguna/);
@@ -179,7 +181,7 @@ test.describe('metas anuales', () => {
     await cmPage.screenshot({ path: path.join(SHOTS, 'modal-aporta-' + cmPage.viewportSize().width + '.png') });
     await cmPage.fill('#qobj-input-text', 'Ir 3 veces por semana');
     await cmPage.click('#modal-add-qobj .btn-primary');
-    await expect(wrap(cmPage).locator('.ma-q', { hasText: 'Ir 3 veces por semana' })).toBeVisible();
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Ir 3 veces por semana' }).locator('.ma-tag')).toHaveText('↑ Entrenar 150 veces');
 
     const antes = await cmPage.evaluate(() => localStorage.getItem('lifedash_v2'));
     expect(antes).toContain('Entrenar 150 veces');
@@ -192,6 +194,7 @@ test.describe('metas anuales', () => {
     expect(g.g[0].milestones[0]).toMatchObject({ text: 'Chequeo médico', date: '2026-09-15', done: false });
     expect(g.o[0].annualId).toBe(g.g[0].id);
     await cmPage.evaluate(() => switchTab('conocimiento', document.querySelector('.nav-btn[data-tab="conocimiento"]')));
+    await irA(cmPage, 'Año');
     await expect(wrap(cmPage).locator('.ma-annual .ma-mtt b')).toHaveText('Entrenar 150 veces');
   });
 
@@ -205,8 +208,14 @@ test.describe('metas anuales', () => {
     await cmPage.click('#qobj-wrap-conocimiento .ma-acts button[aria-label="Eliminar meta del año"]');
     await expect(wrap(cmPage).locator('.ma-annual')).toHaveCount(0);
     expect(await cmPage.evaluate(() => S.quarterlyObjectives.periods[0].objectives[0].annualId)).toBeUndefined();
+    await irA(cmPage, 'Trim');
+    await expect(wrap(cmPage).locator('.qobj-item .ma-tag')).toHaveCount(0);   // desenganchado: sin chip
+    await irA(cmPage, 'Año');
     await cmPage.evaluate(() => CMUndo.deshacerUltimo());
-    await expect(wrap(cmPage).locator('.ma-grupo .ma-q')).toContainText('Rendir Civil III');
+    await expect(wrap(cmPage).locator('.ma-annual .ma-mtt b')).toHaveText('Recibirme');
+    await irA(cmPage, 'Trim');   // deshacer vuelve a enganchar el trimestral: el chip lo muestra
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Rendir Civil III' }).locator('.ma-tag')).toHaveText('↑ Recibirme');
+    await irA(cmPage, 'Año');
     // otro año: la meta de 2026 no aparece al mirar un trimestre de 2027, pero sigue en su clave
     await cmPage.evaluate(() => { S.quarterlyObjectives.periods.push({ id: 't1-2027', label: 'T1 2027', flat: false, note: null, objectives: [] }); selectQPeriod('t1-2027'); });
     await expect(wrap(cmPage).locator('.ma-annual')).toHaveCount(0);

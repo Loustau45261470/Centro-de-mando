@@ -26,7 +26,10 @@ async function sembrar(page, { metas = METAS(), tab = 'vida', objetivos = {} } =
   }, { metas, objetivos });
   await page.evaluate((t) => switchTab(t, document.querySelector(`.nav-btn[data-tab="${t}"]`)), tab);
   await page.evaluate(() => renderQuarterlyObjectives());
+  await anio(page, tab);
 }
+// Las metas del año viven en la vista «Año» de la card de Objetivos.
+const anio = (page, tab) => page.locator(`#qobj-wrap-${tab} .qobj-month-tab`, { hasText: 'Año' }).click();
 const textos = (loc) => loc.allInnerTexts();
 const brujula = (page) => page.locator('#brujula-anual .brj-mtt b');
 const bloques = (page, tab) => page.locator(`#qobj-wrap-${tab} .ma-annual .ma-mtt b`);
@@ -55,11 +58,13 @@ test.describe('metas del año por sección', () => {
     await expect(cmPage.locator('#qobj-wrap-vida .ma-gen')).toHaveText('General');
     await cmPage.evaluate(() => switchTab('finanzas', document.querySelector('.nav-btn[data-tab="finanzas"]')));
     await cmPage.evaluate(() => renderQuarterlyObjectives());
+    await anio(cmPage, 'finanzas');
     await expect(bloques(cmPage, 'finanzas')).toHaveText(['Patrimonio de 10 M', 'Cuidar la salud en general']);
     await expect(cmPage.locator('#qobj-wrap-finanzas .ma-gen')).toHaveCount(1);
     await expect(cmPage.locator('#qobj-wrap-finanzas')).not.toContainText('Leer 12 libros');
     await cmPage.evaluate(() => switchTab('conocimiento', document.querySelector('.nav-btn[data-tab="conocimiento"]')));
     await cmPage.evaluate(() => renderQuarterlyObjectives());
+    await anio(cmPage, 'conocimiento');
     await expect(bloques(cmPage, 'conocimiento')).toHaveText(['Cuidar la salud en general']);   // la general sale en todas
   });
 
@@ -122,6 +127,7 @@ test.describe('metas del año por sección', () => {
     await cmPage.evaluate(() => closeModal('modal-annual-goal'));
     // tope: 5 entre todas las áreas (las generales cuentan)
     await cmPage.evaluate(() => { S.annualGoals['2026'].push(meta5('x1'), meta5('x2'), meta5('x3')); function meta5(id) { return { id, text: id, area: 'salud', why: '', link: null, done: false, milestones: [] }; } renderQuarterlyObjectives(); });
+    await anio(cmPage, 'vida');
     await expect(cmPage.locator('#qobj-wrap-vida .ma-add')).toBeDisabled();
     await cmPage.evaluate(() => openAddAnnualGoal('general'));
     await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
@@ -133,6 +139,7 @@ test.describe('metas del año por sección', () => {
     await cmPage.locator('#brujula-anual').screenshot({ path: path.join(SHOTS, 'brujula-vida-' + w + '.png') });
     await cmPage.evaluate(() => switchTab('finanzas', document.querySelector('.nav-btn[data-tab="finanzas"]')));
     await cmPage.evaluate(() => renderQuarterlyObjectives());
+    await anio(cmPage, 'finanzas');
     await cmPage.locator('#qobj-wrap-finanzas').screenshot({ path: path.join(SHOTS, 'objetivos-finanzas-' + w + '.png') });
     expect(await cmPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });

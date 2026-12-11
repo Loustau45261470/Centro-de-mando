@@ -32,7 +32,8 @@ async function sembrar(page, { hoy = HOY, metas = [], tab = 'salud', periodo = '
     if (setup) (0, eval)('(' + setup + ')')();
     saveState();
   }, { metas, periodo, setup: setup ? String(setup) : null });
-  await page.evaluate(() => renderQuarterlyObjectives());
+  await page.evaluate(() => { Object.keys(_qobjActiveMonth).forEach((k) => delete _qobjActiveMonth[k]); renderQuarterlyObjectives(); });
+  await page.locator(`#qobj-wrap-${tab} .qobj-month-tab`, { hasText: 'Año' }).click();   // las metas del año viven en la vista «Año» de la card
 }
 const bloque = (page, tab = 'salud') => page.locator(`#qobj-wrap-${tab} .ma-annual`);
 const calc = (page, anio, id) => page.evaluate(({ anio, id }) => { const g = getAnnualGoals(anio).find(x => x.id === id); return JSON.parse(JSON.stringify(annualGoalProgress(anio, g), (k, v) => (k === 'link' || k === 'p' || k === 'rt' ? undefined : v))); }, { anio, id });
@@ -246,7 +247,7 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
     await expect(card.locator('.cie-stp').first().locator('.cie-ln em')).toHaveText('No conseguida · 95%');
     await expect(card.locator('.cie-falla')).toHaveText('No llegó: Dormir 7 h o más · 💪 Pesas');
     // la tarjeta de la meta del año cerrado también lo dice (período activo = T4 2026)
-    await cmPage.evaluate(() => { S.quarterlyObjectives.periods[0].id = 't4-2026'; S.quarterlyObjectives.activePeriod = 't4-2026'; renderQuarterlyObjectives(); });
+    await cmPage.evaluate(() => { S.quarterlyObjectives.periods[0].id = 't4-2026'; S.quarterlyObjectives.activePeriod = 't4-2026'; renderQuarterlyObjectives(); selectMonthView('salud', 'anio'); });   // la meta es de Salud y la card pedida está en otra pestaña: vista «Año» de Salud
     await expect(bloque(cmPage)).toHaveCount(1);
     await expect(bloque(cmPage).locator('.ma-est')).toHaveText('No conseguida · 95%');
     await expect(bloque(cmPage).locator('.ma-sub2')).toContainText('año cerrado · sobre todos los días habilitados del año');
@@ -264,6 +265,7 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
 
   test('«¿Aporta a una meta del año?» de un trimestral lista la meta con varias mediciones con su %', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: [ATLETA()], setup: datosMaqueta });
+    await cmPage.locator('#qobj-wrap-salud .qobj-month-tab', { hasText: 'Trim' }).click();   // el «+» de los trimestrales está en la vista Trim
     await cmPage.click('#qobj-wrap-salud .qobj-category-row button:has-text("+") >> nth=0');
     await expect(cmPage.locator('#qobj-add-annual .ma-chip:not(.dash) small')).toHaveText('Salud · 89%');
     await cmPage.click('#qobj-add-annual .ma-chip:not(.dash)');
