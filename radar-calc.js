@@ -87,10 +87,20 @@
   // ── Lectura de un concepto: entradas { start, end, val, filed }, una por período (start|end) ──
   function leer(facts, fuentes, unidad) {
     const out = new Map();
+    const arreglo = par => { const c = facts && facts[par[0]] && facts[par[0]][par[1]]; const arr = c && c.units && c.units[unidad]; return Array.isArray(arr) ? arr : null; };
+    // `primero` = la presentación MÁS VIEJA del período (10-Q/10-K original), entre TODOS los conceptos candidatos (la empresa pudo cambiar de etiqueta con los años).
+    // Las empresas repiten el trimestre como comparativo un año después: `filed` (el más nuevo, que trae el valor reexpresado) queda un año tarde para saber desde cuándo era público.
+    const primero = new Map();
     for (const par of fuentes) {
-      const c = facts && facts[par[0]] && facts[par[0]][par[1]];
-      const arr = c && c.units && c.units[unidad];
-      if (!Array.isArray(arr)) continue;
+      for (const e of arreglo(par) || []) {
+        if (!e || !esNum(e.val) || typeof e.end !== 'string' || !e.filed) continue;
+        const k = (e.start || '') + '|' + e.end;
+        if (!primero.has(k) || e.filed < primero.get(k)) primero.set(k, e.filed);
+      }
+    }
+    for (const par of fuentes) {
+      const arr = arreglo(par);
+      if (!arr) continue;
       const mejor = new Map();
       for (const e of arr) {
         if (!e || !esNum(e.val) || typeof e.end !== 'string') continue;
@@ -98,7 +108,7 @@
         const p = mejor.get(k);
         if (!p || String(e.filed || '') >= String(p.filed || '')) mejor.set(k, e);
       }
-      for (const [k, e] of mejor) if (!out.has(k)) out.set(k, { start: e.start || null, end: e.end, val: e.val, filed: e.filed || null });
+      for (const [k, e] of mejor) if (!out.has(k)) out.set(k, { start: e.start || null, end: e.end, val: e.val, filed: e.filed || null, primero: primero.get(k) || e.filed || null });
     }
     return [...out.values()];
   }
@@ -135,7 +145,7 @@
     const out = [];
     const agregar = q => { if (!out.some(r => Math.abs(dias(r.end, q.end)) <= 10)) out.push(q); };
     const q3m = flu.filter(esTrimestre);
-    q3m.forEach(e => agregar({ end: e.end, val: e.val, filed: e.filed, derivado: false }));
+    q3m.forEach(e => agregar({ end: e.end, val: e.val, filed: e.filed, primero: e.primero, derivado: false }));
 
     const anuales = [...anualesDe(entradas).values()].sort(porFinAsc);
     const marcos = anuales.map(a => ({ S: a.start, E: a.end, anual: a }));
@@ -153,13 +163,13 @@
         if (!cum[k]) continue;
         if (k === 0) q[0] = cum[0].val;
         else if (cum[k - 1]) q[k] = cum[k].val - cum[k - 1].val;
-        if (q[k] != null) agregar({ end: cum[k].end, val: q[k], filed: cum[k].filed, derivado: k > 0 });
+        if (q[k] != null) agregar({ end: cum[k].end, val: q[k], filed: cum[k].filed, primero: cum[k].primero, derivado: k > 0 });
       }
       // Q4 sin el acumulado de 9 meses: año − (Q1 + Q2 + Q3) si los tres están sueltos.
       if (cum[3] && q[3] == null) {
         const sueltos = q3m.filter(e => dias(m.S, e.start) >= -6 && dias(e.end, m.E) > 20).sort(porFinAsc);
         if (sueltos.length === 3) {
-          agregar({ end: cum[3].end, val: cum[3].val - sueltos.reduce((a, e) => a + e.val, 0), filed: cum[3].filed, derivado: true });
+          agregar({ end: cum[3].end, val: cum[3].val - sueltos.reduce((a, e) => a + e.val, 0), filed: cum[3].filed, primero: cum[3].primero, derivado: true });
         }
       }
     }

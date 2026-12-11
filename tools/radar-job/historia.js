@@ -12,6 +12,10 @@
 //  - P/E TTM = precio de cierre del trimestre / EPS TTM. EPS ≤ 0 o P/E > PE_MAX → null con motivo 'n/s'.
 //  - Insumos de ROIC / rotación de activos / cobertura de intereses / ciclo de caja por trimestre (balance, intereses, impuestos): SEC y, donde falta, Yahoo.
 //  - Splits: el EPS/acciones de la SEC se llevan a la base actual con los splits de Yahoo posteriores a la fecha de presentación.
+//    Yahoo mete en `events.splits` también escisiones (spin-offs) como un «split» de factor ~1,0x: las empresas NO reexpresan el EPS por una escisión, así que
+//    solo cuenta como split un factor fuera de (0,8 ; 1,2) (el split real más chico usual es 5:4 = 1,25). El resto se ignora y queda anotado en `notas`.
+//  - `presentado` = PRIMERA presentación del período (10-Q/10-K original), no la más nueva: el valor sí sale de la más nueva (reexpresado), pero el trimestre ya era público desde la primera.
+//  - EPS: SEC; si falta, el dilutedEPS de Yahoo; si Yahoo tampoco lo trae, utilidad neta a comunes ÷ acciones de Yahoo (marcado eps_aproximado + nota); si no hay nada → null + nota.
 //  - Media de P/E a N años: promedio de los P/E trimestrales significativos de los últimos N años; si no hay tantos años de datos
 //    (o la empresa cotiza hace menos) se promedia desde el primero que hay y se marca completo:false + desde.
 // ════════════════════════════════════════════════════════════════════════
@@ -40,10 +44,12 @@ const leer = (facts, k) => Calc.leer(facts, fuenteDe(k).f, fuenteDe(k).u);
 const dias = Calc.dias;
 const sumarAnios = (f, n) => { const d = new Date(Date.parse(f + 'T00:00:00Z')); d.setUTCFullYear(d.getUTCFullYear() + n); return d.toISOString().slice(0, 10); };
 
+// ¿Es un split de verdad? Yahoo informa también escisiones como «split» de factor ~1,0x (ej. ×1,04): no se aplican.
+const esSplitReal = s => !!s && esNum(s.factor) && s.factor > 0 && (s.factor <= 0.8 || s.factor >= 1.2);
 // Factor con el que hay que multiplicar (EPS: dividir) un dato presentado en `filed` para llevarlo a la base de acciones actual.
 function factorSplits(splits, filed) {
   let f = 1;
-  for (const s of splits || []) if (filed && s.fecha > filed) f *= s.factor;
+  for (const s of splits || []) if (filed && s.fecha > filed && esSplitReal(s)) f *= s.factor;
   return f;
 }
 const ajustarEps = (entradas, splits) => entradas.map(e => ({ ...e, val: e.val / factorSplits(splits, e.filed) }));
@@ -93,6 +99,10 @@ function serieSec(cf, splits) {
   const acc = accionesTrimestrales(ajustarAcc(L('acciones'), splits), fines);
   const I = {}; for (const k of ['efectivo', 'invCP', 'deudaLP', 'deudaTotalUs', 'deudaTotalIfrs', 'deudaCP', 'deudaCPparte', 'prestCP', 'papel', 'accionesCirc', 'activos', 'patrimonio', 'cxc', 'cxp', 'inventario']) I[k] = instantes(L(k));
   const ing = mapaPorFin(qIng);
+  // Primera presentación en que apareció cada cierre, mirando varios conceptos (ingresos, utilidad, EPS, balance…): si un concepto solo figura como comparativo
+  // en una presentación posterior (cambio de etiqueta, reexpresión), otro igual conserva la fecha del 10-Q/10-K original.
+  const primeraPorFin = new Map();
+  for (const k of ['ingresos', 'neto', 'ebit', 'eps', 'cfo', 'activos', 'patrimonio', 'efectivo']) for (const e of L(k)) if (e.primero && (!primeraPorFin.has(e.end) || e.primero < primeraPorFin.get(e.end))) primeraPorFin.set(e.end, e.primero);
 
   const inst = (k, f) => buscar(I[k], f, 5);
   const deudaEn = f => {
@@ -111,7 +121,7 @@ function serieSec(cf, splits) {
     const cfo = buscar(F.cfo, f, 6), capex = buscar(F.capex, f, 6);
     const accAcc = buscar(acc, f, 6);
     return {
-      fin: f, fuente: 'sec', presentado: q.filed || null,
+      fin: f, fuente: 'sec', presentado: [q.primero, primeraPorFin.get(q.end), q.filed].filter(Boolean).sort()[0] || null,
       ingresos: q.val, utilidad_operativa: buscar(F.ebit, f, 6), utilidad_neta: buscar(F.neto, f, 6),
       eps_basico: redond(buscar(epsB, f, 6)), eps_diluido: redond(buscar(eps, f, 6)),
       cfo, capex: capex == null ? null : Math.abs(capex), fcf: cfo != null && capex != null ? cfo - Math.abs(capex) : null,
@@ -184,9 +194,20 @@ function completarDeYahoo(sec, yahoo, splits) {
         q[k] = v; if (!llenos.includes(k)) llenos.push(k);
       }
     }
+    if (aproximarEps(q, y, splits)) llenos.push('eps_diluido');
     if (llenos.length) q.campos_yahoo = llenos;
   }
   return sec;
+}
+// Yahoo (fundamentalsTimeSeries) hoy no informa dilutedEPS ni acciones promedio diluidas. Si falta el EPS y Yahoo trae utilidad neta a comunes y acciones,
+// se aproxima: utilidad neta ÷ acciones (diluidas si vinieran, si no las de cierre, `acciones_circulacion`), todo de Yahoo. Queda marcado eps_aproximado.
+function aproximarEps(q, y, splits) {
+  if (esNum(q.eps_diluido)) return false;
+  const acc = esNum(y.acciones_diluidas) && y.acciones_diluidas > 0 ? y.acciones_diluidas : esNum(y.acciones_circulacion) && y.acciones_circulacion > 0 ? y.acciones_circulacion : null;
+  if (!esNum(y.utilidad_neta) || acc == null) return false;
+  q.eps_diluido = redond(y.utilidad_neta / acc / factorSplits(splits, y.fin));   // Yahoo no reexpresa por splits posteriores
+  q.eps_aproximado = true;
+  return true;
 }
 // ¿Faltan EPS en los últimos 4 trimestres de la SEC? (entonces conviene pedir la serie de Yahoo)
 const faltaEps = sec => sec.length > 0 && sec.slice(-4).some(q => !esNum(q.eps_diluido));
@@ -243,12 +264,16 @@ function mediasPE(qs, { cotizaDesde } = {}) {
 
 // Orquesta: cf = companyfacts (o null), yahooFilas = fundamentalsTimeSeries (o []), hist = { precios, splits }.
 function construirHistoria({ ticker, cf, yahooFilas, hist, cotizaDesde, hoy }) {
-  const splits = (hist && hist.splits) || [];
+  const splitsYahoo = (hist && hist.splits) || [];
+  const splits = splitsYahoo.filter(esSplitReal);
+  const ignorados = splitsYahoo.filter(s => !esSplitReal(s) && s.fecha >= DESDE_MIN);
   const sec = cf ? serieSec(cf, splits) : [];
   const yah = serieYahoo(yahooFilas);
   if (yah.length) completarDeYahoo(sec, yah, splits);
   const usarYahoo = sec.length < 12;                // la SEC alcanza (≥12 trimestres) → Yahoo no se mezcla
-  const qs = agregarValuacion(usarYahoo ? unirSeries(sec, yah) : sec, hist && hist.precios);
+  const juntos = usarYahoo ? unirSeries(sec, yah) : sec;
+  for (const q of juntos) if (q.fuente === 'yahoo') aproximarEps(q, q, splits);
+  const qs = agregarValuacion(juntos, hist && hist.precios);
   const h = {
     v: 1, ticker, generado: hoy, cotiza_desde: cotizaDesde || null,
     fuente_trimestres: (nY => (nY && nY < qs.length ? 'sec+yahoo' : nY ? 'yahoo' : qs.length ? 'sec' : null))(qs.filter(q => q.fuente === 'yahoo').length),
@@ -273,8 +298,12 @@ function construirHistoria({ ticker, cf, yahooFilas, hist, cotizaDesde, hoy }) {
     } catch (_) { /* sin anual */ }
     h.notas.push('La SEC trae solo años (20-F/IFRS); los trimestres vienen de Yahoo y cubren pocos períodos. Completar con los comunicados.');
   }
+  for (const s of ignorados) h.notas.push(`ajuste de Yahoo del ${s.fecha} (×${String(s.factor).replace('.', ',')}) ignorado: no es un split (parece una escisión; las empresas no reexpresan el EPS por eso).`);
+  const aprox = qs.slice(-4).filter(q => q.eps_aproximado).length;
+  if (aprox) h.notas.push(`EPS diluido de ${aprox} de los últimos 4 trimestres aproximado con Yahoo: utilidad neta a accionistas comunes ÷ acciones (Yahoo no informa EPS ni acciones promedio diluidas). Puede diferir del EPS publicado.`);
+  if (qs.length && faltaEps(qs)) h.notas.push('Sin EPS diluido en alguno de los últimos 4 trimestres: ni la SEC ni Yahoo lo informan (tampoco utilidad neta y acciones para aproximarlo). EPS TTM y P/E TTM de la serie quedan vacíos hasta completarlo con los comunicados.');
   if (qs.length < 12) h.notas.push(`Menos de 12 trimestres disponibles (${qs.length}).`);
   return h;
 }
 
-module.exports = { faltaEps, completarDeYahoo, construirHistoria, serieSec, serieYahoo, unirSeries, agregarValuacion, mediasPE, precioEn, factorSplits, accionesTrimestrales, PE_MAX, EXTRA };
+module.exports = { esSplitReal, aproximarEps, faltaEps, completarDeYahoo, construirHistoria, serieSec, serieYahoo, unirSeries, agregarValuacion, mediasPE, precioEn, factorSplits, accionesTrimestrales, PE_MAX, EXTRA };
