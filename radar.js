@@ -282,7 +282,7 @@ const Radar = (() => {
     const v = _vista, pesos = F().pesos(dato('tenencias.json'));
     F().render(cont, {
       estado: 'ok', emp,
-      datos: { mercado: dato('mercado-' + t + '.json'), historia: dato('historia-' + t + '.json'), precio: dato('precio-' + t + '.json'), kpis: dato('kpis-' + t + '.json'), manual: dato('radar-manual.json'), peSa: dato('pe-forward-sa.json'), tenencias: dato('tenencias.json') },
+      datos: { mercado: dato('mercado-' + t + '.json'), historia: dato('historia-' + t + '.json'), precio: dato('precio-' + t + '.json'), kpis: dato('kpis-' + t + '.json'), manual: dato('radar-manual.json'), peSa: dato('pe-forward-sa.json'), tenencias: dato('tenencias.json'), sector: dato('sector-mercado.json'), pares: dato('pares-mercado.json'), tasa10a: dato('tasa-10a.json') },
       pesoCartera: pesos[t] != null ? pesos[t] : null,
       legacy: () => { _items.clear(); const { secs, esp } = seccionesHtml(emp, v); return (emp.notas ? `<p class="rd-nota">${esc(emp.notas)}</p>` : '') + secs + esp; },
     });
@@ -553,7 +553,7 @@ const Radar = (() => {
   // Montaje
   // ════════════════════════════════════════════════════════════════════
   async function cargarComplementos() {
-    await Promise.all([leer('radar-manual.json', true), leer('pe-forward-sa.json', true), leer('reportes.json', true), ...(F() ? [leer('tenencias.json', true)] : [])]);
+    await Promise.all([leer('radar-manual.json', true), leer('pe-forward-sa.json', true), leer('reportes.json', true), ...(F() ? [leer('tenencias.json', true), leer('sector-mercado.json', true), leer('tasa-10a.json', true)] : [])]);
     if (F()) pintarFranja();   // el punto «en cartera» sale de tenencias.json
     if (_sel) { pintarFicha(); pintarEstado(); }
   }

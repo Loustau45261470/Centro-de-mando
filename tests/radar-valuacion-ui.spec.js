@@ -39,6 +39,8 @@ const pane = (page) => page.locator('#cov-pane-radar');
 async function valuacion(page, T) {
   await pane(page).locator(`#rda .rda-fr button[data-t="${T}"]`).click();
   await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText(T);
+  // centrada, para que la barra fija (aparece al bajar) no tape las pestañas
+  await pane(page).locator('.rda-it .rda-sw').evaluate(e => e.scrollIntoView({ block: 'center' }));
   await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Valuación' }).click();
   const p = pane(page).locator('[data-val] [data-panel="hoy"]');
   await expect(p).toBeVisible();
@@ -606,6 +608,331 @@ test.describe('ficha v3 · Valuación B «Su historia» (V4)', () => {
       await m.waitForTimeout(2600); await hm.screenshot({ path: path.join(SHOTS, 'v4-mq-1280.png') });
       await m.setViewportSize({ width: 390, height: 844 }); await m.waitForTimeout(1800);
       await m.locator('#A [data-hist]').screenshot({ path: path.join(SHOTS, 'v4-mq-390.png') });
+      await ctx.close();
+    }
+  });
+});
+
+// ═════════ V5 · Valuación C: contra su sector, contra su competencia directa y rendimiento para el accionista ═════════
+// Esperados desde RadarValuacion y RadarNumeros en Node (contraSector, contraRivales, rendimiento) con los mismos datos: la pantalla no recalcula nada.
+const NUM = require('../radar-numeros.js');
+const RIVALES_FUENTE = 'Yahoo Finance';
+const sec = (page) => pane(page).locator('[data-val] [data-panel="sec"]');
+const riv = (page) => pane(page).locator('[data-val] [data-panel="riv"]');
+const yld = (page) => pane(page).locator('[data-val] [data-panel="yld"]');
+function v5(T, k) {
+  const { series, hoy, emp } = calc(T), man = D.manual();
+  const e2 = Object.assign({}, emp, man.empresas[T], { mercado: D.mercado(T) });
+  const ult = (id) => { const s = NUM.serie(D.historia(T), id, 'ttm', { emp: e2, kpis: D.kpis(T) }); const v = s.vals && s.vals[0]; return v && v.length && typeof v[v.length - 1] === 'number' ? v[v.length - 1] : null; };
+  return {
+    series, hoy, e2, sec: VAL.contraSector(D.sectorMercado(), e2, series[k], hoy), riv: VAL.contraRivales(D.paresMercado(), e2, series[k]),
+    rend: VAL.rendimiento({ ey: series.ey, fy: series.fy, tasa10a: D.tasa10a(), emp: e2, numeros: { crec: ult('crec'), mfcf: ult('mfcf'), mn: ult('mn') } }),
+  };
+}
+const fechaCorta = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return +m[3] + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][+m[2] - 1]; };
+async function abrirV5(page, T, o) { await abrir(page, o); return valuacion(page, T); }
+
+test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V5)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  test('contra su sector (P/E): regla con cuartiles, mediana, su promedio 5A y hoy; los 3 datos salen de contraSector; los rivales entran como puntos', async ({ cmPage: page }) => {
+    const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await abrirV5(page, 'KAEL');
+    const { sec: r } = v5('KAEL', 'pe');
+    expect(r.pendiente).toBeFalsy(); expect(r.n).toBeGreaterThanOrEqual(5);
+    const s = sec(page);
+    await expect(s).toBeVisible();
+    await expect(s.locator('.rda-pt')).toContainText('Contra su sector');
+    await expect(s.locator('.rda-pt em')).toHaveText(r.nombre);
+    if (Math.abs(r.vsMed) < 1) await expect(s.locator('.rda-hl')).toContainText('casi igual que la mediana del sector');
+    else await expect(s.locator('.rda-hl')).toContainText(`${nf(Math.abs(r.vsMed), 0)}% ${r.vsMed > 0 ? 'más caro' : 'más barato'} que la mediana del sector`);
+    await expect(s.locator('.rda-hl')).toContainText(`(${FM('pe', r.med)})`);
+    await expect(s.locator('.rda-ruler')).toHaveCount(1);
+    await expect(s.locator('.rda-ruler .rda-iq')).toHaveCount(1);                          // cuartil 1 a 3 iluminado
+    await expect(s.locator('.rda-ruler .rda-mk')).toHaveCount(3);                          // mediana, su promedio 5A y hoy
+    await expect(s.locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('HOY ' + FM('pe', r.now));
+    await expect(s.locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('MEDIANA ' + FM('pe', r.med));
+    await expect(s.locator('.rda-ruler .rda-mk.rda-lo').nth(1).locator('span')).toHaveText('SU PROM. 5A ' + FM('pe', r.prom5));
+    await expect(s.locator('.rda-ruler .rda-rd')).toHaveCount(3);                          // HALO, AXPO, PYRA
+    // 3 datos
+    await expect(s.locator('.rda-s3 > div')).toHaveCount(3);
+    await expect(s.locator('.rda-s3 > div').nth(0).locator('b')).toHaveText(P(r.vsMed));
+    await expect(s.locator('.rda-s3 > div').nth(1).locator('b')).toHaveText(P(r.vsProm5));
+    await expect(s.locator('.rda-s3 > div').nth(2).locator('b')).toHaveText(`${r.puesto} de ${r.de}`);
+    await expect(s.locator('.rda-s3 > div').nth(0).locator(':scope > i')).toHaveText('mediana ' + FM('pe', r.med));
+    await expect(s.locator('.rda-s3 > div .rda-mm')).toHaveCount(3);                       // micro-visual en cada dato
+    // fuente: de dónde sale cada lado de la comparación
+    await expect(s.locator('.rda-src2')).toContainText(RIVALES_FUENTE);
+    await expect(s.locator('.rda-src2')).toContainText('cálculo diario');
+    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(0);
+    expect(errores).toEqual([]);
+  });
+
+  test('sector sin aprobar o sin lista → FUENTE PENDIENTE con «Falta la lista de comparables del sector» (y sin regla ni números inventados)', async ({ cmPage: page }) => {
+    await abrirV5(page, 'ORBX');                                                           // sector «mkt»: aprobado null
+    expect(D.manual().sectores.mkt.aprobado).toBeNull();
+    let s = sec(page);
+    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(s).toContainText('Falta la lista de comparables del sector');
+    await expect(s.locator('.rda-ruler:not(.rda-ghost)')).toHaveCount(0);
+    await expect(s.locator('.rda-s3')).toHaveCount(0);
+    await pane(page).locator('#rda .rda-fr button[data-t="NOVA"]').click();                // NOVA no tiene sector asignado
+    await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText('NOVA');
+    s = sec(page);
+    await expect(s).toContainText('Falta la lista de comparables del sector');
+    await expect(s).toContainText('todavía no tiene un sector asignado');
+    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    // y los otros dos paneles siguen andando
+    await expect(yld(page)).toBeVisible(); await expect(riv(page)).toBeVisible();
+  });
+
+  test('mediana con menos de 5 miembros con dato: no se muestra, dice cuántos hay (P/EBIT de KAEL)', async ({ cmPage: page }) => {
+    const p = await abrirV5(page, 'KAEL');
+    await elegirMult(page, p, 'pebit');
+    const m = D.sectorMercado().sectores.pagos.mult.pebit;
+    expect(m.med).toBeNull(); expect(m.n).toBeLessThan(5);
+    const s = sec(page);
+    await expect(s).toContainText(`hay ${m.n} con dato; hacen falta 5`);
+    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(s.locator('.rda-ruler:not(.rda-ghost)')).toHaveCount(0);
+    await expect(s.locator('.rda-s3')).toHaveCount(0);
+    await expect(s).not.toContainText('MEDIANA');
+  });
+
+  test('miembros caídos (stale_since) y excluidos se dicen con su fecha; el P/E adelantado compara Yahoo contra Yahoo y lo rotula', async ({ cmPage: page }) => {
+    const p = await abrirV5(page, 'SOLM');                                                 // sector «banco»: FJZA con stale_since
+    const stale = D.sectorMercado().sectores.banco.miembros.FJZA.stale_since;
+    expect(stale).toBeTruthy();
+    const s = sec(page);
+    await expect(s.locator('[data-stale]')).toContainText('FJZA');
+    await expect(s.locator('[data-stale]')).toContainText('al ' + fechaCorta(stale));
+    await pane(page).locator('#rda .rda-fr button[data-t="KAEL"]').click();
+    await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText('KAEL');
+    await elegirMult(page, p, 'pef');
+    const r = v5('KAEL', 'pef').sec;
+    expect(r.fuente.vsMed).toBe('yahoo');
+    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('HOY ' + FM('pef', r.now));
+    await expect(sec(page).locator('.rda-src2')).toContainText('Stock Analysis');          // su promedio de 5 años de esa misma fuente
+    await expect(sec(page).locator('.rda-src2')).toContainText('Yahoo Finance');
+  });
+
+  test('competencia directa: barras ordenadas del más barato al más caro, mediana del sector, tabla de P/E, P/E adel., crecimiento y PEG; sigue al múltiplo', async ({ cmPage: page }) => {
+    const p = await abrirV5(page, 'KAEL');
+    const { riv: filas, series } = v5('KAEL', 'pe');
+    const r = riv(page);
+    await expect(r).toBeVisible();
+    await expect(r.locator('.rda-pt')).toContainText('Contra su competencia directa');
+    await expect(r.locator('.rda-pt .rda-tag')).toHaveText('sigue al múltiplo elegido');
+    await expect(r.locator('.rda-rvl > div')).toHaveCount(filas.length);                   // KAEL + HALO, AXPO, PYRA
+    for (let i = 0; i < filas.length; i++) {
+      const fila = r.locator('.rda-rvl > div').nth(i);
+      await expect(fila.locator('span').first()).toHaveText(filas[i].t);
+      await expect(fila.locator('b')).toHaveText(filas[i].v == null ? /no aplica|n\/s|sin dato/ : FM('pe', filas[i].v));
+      if (filas[i].v != null) await expect(fila.locator('i u')).toHaveCount(1);
+    }
+    await expect(r.locator('.rda-rvl .rda-me')).toHaveCount(2);                            // ticker y valor de la empresa de la ficha
+    await expect(r.locator('.rda-rvl i s').first()).toBeVisible();                         // marca punteada de la mediana del sector
+    const primera = filas[0];
+    await expect(r.locator('.rda-hl')).toContainText(primera.yo ? 'es la más barata' : primera.nombre);
+    // tabla
+    const pe = v5('KAEL', 'pef').riv, peg = v5('KAEL', 'peg').riv;
+    await expect(r.locator('.rda-mt3 thead th')).toHaveText(['Empresa', 'P/E', 'P/E adel.', 'Crec. ganancias', 'PEG']);
+    await expect(r.locator('.rda-mt3 tbody tr')).toHaveCount(filas.length);
+    const yo = r.locator('.rda-mt3 tbody tr.rda-me');
+    await expect(yo).toHaveCount(1);
+    await expect(yo.locator('td').nth(0)).toHaveText('KAEL');
+    await expect(yo.locator('td').nth(1)).toContainText(FM('pe', series.pe.now));
+    await expect(yo.locator('td').nth(2)).toContainText(FM('pef', pe.find((x) => x.yo).v));   // el de Yahoo, no el de Stock Analysis
+    await expect(yo.locator('td').nth(4)).toContainText(nf(peg.find((x) => x.yo).v, 2));
+    const halo = r.locator('.rda-mt3 tbody tr', { hasText: 'HALO' });
+    await expect(halo.locator('td').nth(2)).toContainText(FM('pef', pe.find((x) => x.t === 'HALO').v));
+    await expect(halo.locator('td').nth(3)).toContainText(nf(D.paresMercado().empresas.HALO.crecimiento_eps_2a.valor * 100, 1) + '%');
+    await expect(r.locator('.rda-src2')).toContainText('Yahoo Finance');
+    // sigue al múltiplo elegido
+    await elegirMult(page, p, 'ps');
+    const ps = v5('KAEL', 'ps').riv;
+    await expect(riv(page).locator('.rda-pt em')).toHaveText(V_NOMBRE('ps'));
+    await expect(riv(page).locator('.rda-rvl > div').first().locator('span').first()).toHaveText(ps[0].t);
+    await expect(riv(page).locator('.rda-rvl > div').first().locator('b')).toHaveText(FM('ps', ps[0].v));
+  });
+  const V_NOMBRE = (k) => VAL.NOMBRE[k];
+
+  test('un rival que es banco no tiene EV/EBITDA: «no aplica» en palabras simples y sin ningún número; competidor caído lleva su fecha', async ({ cmPage: page }) => {
+    const p = await abrirV5(page, 'TRYX');                                                 // sus rivales: SHPX, SOLM (banco), ORBX
+    await elegirMult(page, p, 'ev');
+    const f = v5('TRYX', 'ev').riv, solm = f.find((x) => x.t === 'SOLM');
+    expect(solm.v).toBeNull(); expect(solm.motivo).toBe('no aplica (banco)');
+    const r = riv(page), fila = r.locator('.rda-rvl > div', { hasText: 'SOLM' });
+    await expect(fila.locator('b')).toHaveText('no aplica');
+    await expect(fila.locator('i u')).toHaveCount(0);
+    await expect(r.locator('[data-nota-sin]')).toContainText('SOLM: no aplica a bancos');
+    expect(await fila.innerText()).not.toMatch(/\d+[,.]\d+\s*x/);
+    // ZENT tiene de rival a CHRP (caído)
+    await pane(page).locator('#rda .rda-fr button[data-t="ZENT"]').click();
+    await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText('ZENT');
+    const stale = D.paresMercado().empresas.CHRP.stale_since;
+    expect(stale).toBeTruthy();
+    await expect(riv(page).locator('[data-stale]')).toContainText('CHRP');
+    await expect(riv(page).locator('[data-stale]')).toContainText('al ' + fechaCorta(stale));
+  });
+
+  test('sin archivo de competidores o sin lista de rivales → FUENTE PENDIENTE, nada inventado', async ({ cmPage: page }) => {
+    await abrirV5(page, 'KAEL', { archivos: { 'pares-mercado.json': undefined } });
+    const r = riv(page);
+    await expect(r.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(r).toContainText('Todavía no llegaron los datos de mercado de los competidores');
+    await expect(r.locator('.rda-rvl')).toHaveCount(0);
+    await expect(sec(page)).toBeVisible();
+  });
+
+  test('rendimiento para el accionista: ganancias y caja libre contra el bono a 10 años (con su fecha); Regla del 40 solo si la empresa la tiene', async ({ cmPage: page }) => {
+    await abrirV5(page, 'KAEL');
+    const { rend } = v5('KAEL', 'pe');
+    expect(rend.bono).toBeGreaterThan(0); expect(rend.regla40.aplica).toBe(false);
+    const y = yld(page);
+    await expect(y).toBeVisible();
+    await expect(y.locator('.rda-pt')).toContainText('Rendimiento para el accionista');
+    await expect(y.locator('.rda-av')).toHaveCount(2);                                     // sin Regla del 40
+    const ey = y.locator('.rda-av[data-y="ey"]'), fy = y.locator('.rda-av[data-y="fy"]');
+    await expect(ey.locator('.rda-v')).toHaveText(nf(rend.ey.v) + '%');
+    await expect(ey.locator('.rda-d')).toContainText(`${rend.ey.spread >= 0 ? '+' : '−'}${nf(Math.abs(rend.ey.spread))} pts`);
+    await expect(ey.locator('.rda-d')).toContainText(`bono del Tesoro a 10 años (${nf(rend.bono)}% al ${fechaCorta(rend.bonoFecha)})`);
+    expect(rend.fy.v).not.toBeNull();
+    await expect(fy.locator('.rda-v')).toHaveText(nf(rend.fy.v) + '%');
+    await expect(ey.locator('.rda-mmw .rda-mm i')).toHaveCount(24);                        // medidor LED con la marca del bono
+    await expect(ey.locator('.rda-mmw .rda-bn')).toHaveCount(1);
+    await expect(y.locator('.rda-av[data-y="r40"]')).toHaveCount(0);
+    await expect(y.locator('.rda-src2')).toContainText('bono del Tesoro de EE.UU. a 10 años');
+    await expect(y.locator('.rda-src2')).toContainText(fechaCorta(rend.bonoFecha));
+  });
+
+  test('Regla del 40 solo con regla40 (VTRA): crecimiento + margen de caja libre; pasa o no llega a 40', async ({ cmPage: page }) => {
+    await abrirV5(page, 'VTRA');
+    const { rend } = v5('VTRA', 'pe');
+    expect(rend.regla40.aplica).toBe(true); expect(rend.regla40.valor).not.toBeNull();
+    const y = yld(page);
+    await expect(y.locator('.rda-av')).toHaveCount(3);
+    const r40 = y.locator('.rda-av[data-y="r40"]');
+    await expect(r40.locator('.rda-v')).toHaveText(nf(rend.regla40.valor));
+    await expect(r40.locator('.rda-d')).toContainText(rend.regla40.pasa ? 'Pasa el 40' : 'No llega al 40');
+    await expect(r40.locator('.rda-d')).toContainText(`crecimiento ${nf(rend.regla40.partes.crecimiento, 1)}%`);
+    await expect(r40.locator('.rda-d')).toContainText('margen de caja libre');
+    await expect(r40.locator('.rda-mmw .rda-mm i')).toHaveCount(24);
+  });
+
+  test('banco: la caja libre «no aplica» en palabras simples y sin número; el rendimiento de las ganancias sí; sin Regla del 40', async ({ cmPage: page }) => {
+    await abrirV5(page, 'SOLM');
+    const y = yld(page), { rend } = v5('SOLM', 'pe');
+    expect(rend.fy.v).toBeNull(); expect(rend.regla40.aplica).toBe(false);
+    await expect(y.locator('.rda-av')).toHaveCount(2);
+    const fy = y.locator('.rda-av[data-y="fy"]');
+    await expect(fy.locator('.rda-v')).toHaveText('No aplica');
+    await expect(fy).toContainText('En bancos la caja libre no mide lo mismo');
+    expect(await fy.innerText()).not.toMatch(/\d+[,.]\d\s*%/);
+    await expect(fy.locator('.rda-mm')).toHaveCount(0);
+    await expect(y.locator('.rda-av[data-y="ey"] .rda-v')).toHaveText(nf(rend.ey.v) + '%');
+  });
+
+  test('sin tasa a 10 años: el rendimiento de las ganancias se muestra y el bono queda FUENTE PENDIENTE (no se inventa uno)', async ({ cmPage: page }) => {
+    await abrirV5(page, 'KAEL', { archivos: { 'tasa-10a.json': undefined } });
+    const y = yld(page), { series } = v5('KAEL', 'pe');
+    await expect(y.locator('.rda-av[data-y="ey"] .rda-v')).toHaveText(nf(series.ey.now) + '%');
+    await expect(y.locator('.rda-av[data-y="ey"] .rda-d')).toContainText('sin bono para comparar');
+    await expect(y.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(y.locator('.rda-mmw .rda-bn')).toHaveCount(0);
+  });
+
+  test('rendimientos como múltiplo elegido: el sector y la competencia hablan de «rinde» y los mejores son los de mayor rendimiento', async ({ cmPage: page }) => {
+    const p = await abrirV5(page, 'KAEL');
+    await elegirMult(page, p, 'ey');
+    const { sec: r, riv: filas } = v5('KAEL', 'ey');
+    await expect(sec(page).locator('.rda-hl')).toContainText('Rinde');
+    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('MEDIANA ' + FM('ey', r.med));
+    await expect(sec(page).locator('.rda-s3 > div').nth(2).locator(':scope > i')).toContainText('1 = el que más rinde');
+    await expect(riv(page).locator('.rda-rvl > div').first().locator('b')).toHaveText(FM('ey', filas[0].v));
+    for (let i = 1; i < filas.length; i++) if (filas[i].v != null && filas[i - 1].v != null) expect(filas[i - 1].v).toBeGreaterThanOrEqual(filas[i].v);
+  });
+
+  test('movimiento: cuartiles que se iluminan, rivales que entran en secuencia, barras que crecen y medidores LED; con movimiento reducido todo queda quieto y encendido', async ({ cmPage: page }) => {
+    await abrirV5(page, 'KAEL');
+    const anim = (loc) => loc.first().evaluate((e) => getComputedStyle(e).animationName);
+    const animAfter = (loc) => loc.first().evaluate((e) => getComputedStyle(e, '::after').animationName);
+    expect(await anim(sec(page).locator('.rda-ruler .rda-iq'))).toBe('rda-growX');
+    expect(await animAfter(sec(page).locator('.rda-ruler .rda-iq'))).toBe('rda-sweepX');
+    expect(await anim(sec(page).locator('.rda-ruler .rda-rd'))).toBe('rda-pop');
+    const delays = await sec(page).locator('.rda-ruler .rda-rd').evaluateAll((es) => es.map((e) => parseFloat(getComputedStyle(e).animationDelay)));
+    expect(delays[1]).toBeGreaterThan(delays[0]); expect(delays[2]).toBeGreaterThan(delays[1]);   // entran uno detrás de otro
+    expect(await anim(riv(page).locator('.rda-rvl i u'))).toBe('rda-growX');
+    expect(await anim(yld(page).locator('.rda-mm i.rda-on'))).toBe('rda-ledIn');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await pane(page).locator('#rda .rda-fr button[data-t="HALO"]').click();
+    await expect(pane(page).locator('#rda .rda-id h2')).toHaveText('Halo Card');
+    await expect(sec(page).locator('.rda-ruler .rda-rd')).toHaveCount(3);
+    for (const loc of [sec(page).locator('.rda-ruler .rda-iq'), sec(page).locator('.rda-ruler .rda-rd'), riv(page).locator('.rda-rvl i u'), yld(page).locator('.rda-mm i.rda-on')]) expect(await anim(loc)).toBe('none');
+    expect(await animAfter(sec(page).locator('.rda-ruler .rda-iq'))).toBe('none');
+    // todo encendido y a su tamaño (no queda nada a medio entrar)
+    expect(await riv(page).locator('.rda-rvl i u').first().evaluate((e) => getComputedStyle(e).transform)).toBe('none');
+  });
+
+  test('390 px: sin desborde horizontal en ninguno de los tres paneles (incluida la tabla de rivales)', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await abrirV5(page, 'KAEL');
+    await expect(riv(page).locator('.rda-mt3')).toBeVisible();
+    let o = await desborde(page);
+    expect(o.doc).toBeLessThanOrEqual(0); expect(o.fuera).toEqual([]);
+    await pane(page).locator('#rda .rda-fr button[data-t="VTRA"]').click();
+    await expect(yld(page).locator('.rda-av[data-y="r40"]')).toBeVisible();
+    o = await desborde(page);
+    expect(o.doc).toBeLessThanOrEqual(0); expect(o.fuera).toEqual([]);
+    const cajas = await yld(page).locator('.rda-av').evaluateAll((es) => es.map((e) => e.getBoundingClientRect().width));
+    expect(Math.min(...cajas)).toBeGreaterThan(250);                                       // una debajo de otra
+  });
+
+  test('capturas de Valuación C (1280 y 390) para compararlas con la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    const foto5 = async (loc, nombre, espera) => { await loc.scrollIntoViewIfNeeded(); await foto(loc, nombre, espera); };   // las animaciones se pausan fuera de vista: se hace scroll antes
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    await valuacion(page, 'KAEL');
+    const bloque = async (nombre, espera) => {
+      const y = yld(page), s = sec(page).locator('xpath=..');
+      await y.scrollIntoViewIfNeeded();
+      await foto5(y, nombre + '-rendimiento', espera);
+      await s.scrollIntoViewIfNeeded();
+      await foto5(s, nombre + '-sector-competencia', espera);
+    };
+    // a mitad de animación: se vuelve a pintar (cambio de empresa) y se captura enseguida, con el scroll ya hecho
+    await pane(page).locator('#rda .rda-fr button[data-t="HALO"]').click();
+    await yld(page).scrollIntoViewIfNeeded();
+    await pane(page).locator('#rda .rda-fr button[data-t="KAEL"]').click();
+    await foto5(sec(page).locator('xpath=..'), 'v5-app-1280-media-animacion', 380);
+    await bloque('v5-app-1280', 2800);
+    await foto5(riv(page), 'v5-app-1280-competencia', 0);
+    await pane(page).locator('#rda .rda-fr button[data-t="VTRA"]').click();
+    await foto5(yld(page), 'v5-app-1280-regla40', 2800);
+    await pane(page).locator('#rda .rda-fr button[data-t="ORBX"]').click();
+    await foto5(sec(page), 'v5-app-1280-sector-pendiente', 2200);
+    await pane(page).locator('#rda .rda-fr button[data-t="SOLM"]').click();
+    await foto5(yld(page), 'v5-app-1280-banco', 2200);
+    await page.setViewportSize({ width: 390, height: 1700 });
+    await pane(page).locator('#rda .rda-fr button[data-t="KAEL"]').click();
+    await yld(page).scrollIntoViewIfNeeded();
+    await foto5(sec(page).locator('xpath=..'), 'v5-app-390-media-animacion', 380);
+    await bloque('v5-app-390', 2800);
+    if (MQ) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } }), m = await ctx.newPage();
+      await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+      await m.waitForSelector('#A .fh');
+      await m.locator('#A .it .sw button[data-k="val"]').click();
+      const my = m.locator('#A [data-yld]').locator('xpath=..'), ms = m.locator('#A .sw3');
+      await my.waitFor();
+      await my.scrollIntoViewIfNeeded(); await m.waitForTimeout(380); await ms.scrollIntoViewIfNeeded(); await ms.screenshot({ path: path.join(SHOTS, 'v5-mq-1280-media-animacion.png') });
+      await m.waitForTimeout(2600);
+      await my.scrollIntoViewIfNeeded(); await my.screenshot({ path: path.join(SHOTS, 'v5-mq-1280-rendimiento.png') });
+      await ms.scrollIntoViewIfNeeded(); await ms.screenshot({ path: path.join(SHOTS, 'v5-mq-1280-sector-competencia.png') });
+      await m.setViewportSize({ width: 390, height: 844 }); await m.waitForTimeout(1800);
+      await my.scrollIntoViewIfNeeded(); await my.screenshot({ path: path.join(SHOTS, 'v5-mq-390-rendimiento.png') });
+      await ms.scrollIntoViewIfNeeded(); await ms.screenshot({ path: path.join(SHOTS, 'v5-mq-390-sector-competencia.png') });
       await ctx.close();
     }
   });

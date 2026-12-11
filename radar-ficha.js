@@ -242,7 +242,7 @@
   // Nada se calcula acá: series, bandas, zona y percentil salen de RadarValuacion (seriesMultiplos, stats, zona). Maqueta: index-a-v3.html valRender 1843-1865,
   // CSS 202-293 y 661-703 (portados a radar-a.css). Referencia de movimiento: patrimonio-trazo.js (el trazo se dibuja y una luz lo recorre) y holo-anillos.js
   // (halo, esquinas que titilan, bloques de luz). Con prefers-reduced-motion todo queda quieto y encendido (lo apaga radar-a.css; acá solo se omite la luz que recorre).
-  // V4 (Su historia) ya está debajo; V5-V6 agregan debajo (sector/rivales, rendimiento y valor justo): valRender() es el punto de extensión.
+  // V4 (Su historia) y V5 (rendimiento, sector y competencia) ya están debajo; V6 agrega el valor justo: valRender() es el punto de extensión.
   const MULT_GRUPOS = [['Resultados', ['pe', 'pef', 'peg', 'ps', 'pebit']], ['Flujo de caja', ['pocf', 'pf']], ['Múltiplos de mercado', ['ev', 'evs']], ['% sobre valor de mercado', ['ey', 'fy']]];
   const MULT_DESC = {
     pe: 'Precio / ganancia de los últimos 12 meses', pef: 'Precio / ganancia esperada para los próximos 12 meses', peg: 'P/E adelantado dividido el crecimiento esperado',
@@ -462,6 +462,159 @@
     };
   }
 
+  // ── Valuación C (V5): contra su sector, contra su competencia directa y rendimiento para el accionista ──
+  // Nada se calcula acá: la comparación sale de RadarValuacion (contraSector, contraRivales, rendimiento), que ya resuelve qué valor de la empresa se compara
+  // (Yahoo contra Yahoo en P/E adelantado y PEG) y devuelve `fuente`: cada panel la muestra en su pie. Maqueta: index-a-v3.html secRender/rivRender/yldRender 1917-1944,
+  // CSS 661-703. Referencia de luz y movimiento: tenencias-graficos.js (barras LED que crecen, tooltip) y holo-anillos.js (halo, esquinas que titilan, bloques de luz):
+  // los cuartiles del sector se iluminan, los rivales entran como puntos uno detrás de otro, las barras crecen y los medidores LED se encienden de a uno.
+  const SHORT = { pe: 'P/E', pef: 'P/E adel.', peg: 'PEG', ps: 'P/S', pebit: 'P/EBIT', pocf: 'P/OCF', pf: 'P/FCF', ev: 'EV/EBITDA', evs: 'EV/Ventas', ey: 'Rend. ganancias', fy: 'Rend. caja libre' };
+  const RCOL = ['#3D6FE8', '#CC8418', '#12B0C6'];   // un color por rival (MQ 1316)
+  const FUENTE_TXT = { 'cálculo diario': 'cálculo diario con el precio de cierre', diaria: 'cálculo diario con el precio de cierre', yahoo: 'Yahoo Finance', 'stock analysis': 'Stock Analysis', indicado: 'dato indicado' };
+  const fuenteTxt = f => FUENTE_TXT[f] || f;
+  // El motivo de un dato que falta, en palabras de todos los días (los escribe radar-valuacion.js en lenguaje de código).
+  function motivoTxt(m) {
+    m = String(m || '');
+    if (/banco/.test(m)) return 'no aplica a bancos';
+    if (m === 'n/s') return 'no significativo: no hay ganancia positiva para dividir';
+    if (!m || m === 'sin dato' || m === 'sin dato comparable') return 'sin dato';
+    return m;
+  }
+  const filaCorto = m => (/banco/.test(m || '') ? 'no aplica' : m === 'n/s' ? 'n/s' : 'sin dato');
+  const barraPend = (tit, cuerpo, ghost) => `<div class="rda-pt"><span>${tit}</span><span class="rda-tag" style="--a:var(--tt)">sigue al múltiplo elegido</span></div>${cuerpo}${ghost ? '<div class="rda-ruler rda-ghost" aria-hidden="true"><div class="rda-tr"></div><i class="rda-gm" style="left:22%;--i:0"></i><i class="rda-gm" style="left:50%;--i:1"></i><i class="rda-gm" style="left:78%;--i:2"></i></div>' : ''}`;
+  const colRival = (e2, t) => RCOL[Math.max(0, (e2.pares || []).indexOf(t)) % RCOL.length];
+  const empUnida = (emp, d) => Object.assign({}, emp, d.manual && d.manual.empresas && d.manual.empresas[emp.ticker], { mercado: d.mercado });
+
+  // Medidor LED de 24 bloques con una raya punteada (el bono, o el 40 de la regla): lo lleno es el valor sobre el máximo de la escala.
+  function ledMed(v, mx, c, marca) {
+    const n = 24, lit = Math.max(1, Math.round(H.clamp(v / mx, 0, 1) * n));
+    let s = ''; for (let i = 0; i < n; i++) s += `<i class="${i < lit - 1 ? 'rda-on' : i === lit - 1 ? 'rda-pk' : ''}" style="--i:${i}"></i>`;
+    const mk = esNum(marca) ? `<s class="rda-bn" style="left:${H.f2(H.clamp(marca / mx, 0, 1) * 100)}%"></s>` : '';
+    return `<span class="rda-mmw"><span class="rda-mm" style="--n:${n};--mc:${c}">${s}</span>${mk}</span>`;
+  }
+
+  // Estado de «Contra su sector»: 'lista' (sin sector, sin aprobar o sin calcular), 'noaplica', 'pend' (menos de 5 con dato o sin múltiplo en el sector) o 'ok'.
+  function secEstado(k, M, e2, d, hoy) {
+    const id = e2.sector, man = d.manual || {}, ms = id && man.sectores && man.sectores[id], sm = d.sector, nombre = (ms && ms.nombre) || '';
+    if (!id) return { est: 'lista', nombre, causa: 'Esta empresa todavía no tiene un sector asignado.' };
+    if (!ms) return { est: 'lista', nombre, causa: 'El sector asignado todavía no tiene su lista de empresas.' };
+    if (!ms.aprobado) return { est: 'lista', nombre, causa: `La lista de comparables de «${nombre}» todavía no está aprobada.` };
+    const sec = sm && sm.sectores && sm.sectores[id];
+    if (!sec) return { est: 'lista', nombre, causa: `Todavía no se calculó la mediana de «${nombre}».` };
+    const r = V.contraSector(sm, e2, M, hoy);
+    if (!r.pendiente) return { est: 'ok', r, sec, ms, nombre: sec.nombre || nombre };
+    return { est: r.noAplica ? 'noaplica' : 'pend', motivo: r.motivo, s: sec.mult && sec.mult[k], sec, ms, nombre: sec.nombre || nombre };
+  }
+
+  function secHTML(k, M, E, filas, e2) {
+    const lab = V.NOMBRE[k], y = !!M.inv, esc = H.esc, tit = `Contra su sector${E.nombre ? ` · <em>${esc(E.nombre)}</em>` : ''}`;
+    const ayuda = n => H.info(`Mediana de ${n} empresas comparables del sector. La franja marca la mitad del medio del sector (del cuartil 1 al 3).`);
+    if (E.est === 'lista') return barraPend(tit, `<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>Falta la lista de comparables del sector.</b></p><p class="rda-nt">${esc(E.causa)} Cuando esté, la comparación con la mediana aparece sola acá.</p>`, true);
+    if (E.est === 'noaplica') return barraPend(tit, `<p class="rda-nt" data-noaplica><b>No aplica.</b> ${esc(cap1(motivoTxt(E.motivo)))}: ${esc(lab)} no se compara con el sector en este caso.</p>`, true);
+    if (E.est === 'pend') {
+      const s = E.s, sinHecho = !s || !esNum(s.n) || /sin dato comparable/.test(E.motivo || '');
+      const txt = sinHecho ? `El sector todavía no calcula ${esc(lab)}.` : `Sin mediana todavía: hay ${H.nf(s.n, 0)} con dato; hacen falta 5.`;
+      return barraPend(tit, `<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>${txt}</b></p><p class="rda-nt">No se muestra una mediana armada con tan pocas empresas: cuando haya 5 con dato, aparece sola.</p>`, true);
+    }
+    const r = E.r, sm = E.sec, hay = esNum(r.vsMed);
+    const rivs = filas.filter(f => !f.yo && f.v != null);
+    const vals = [r.min, r.max, r.p25, r.p75, r.med, r.now, r.prom5].filter(esNum);
+    const mn = Math.min(...vals) * .95, mx = Math.max(...vals) * 1.04, p = v => H.clamp((v - mn) / ((mx - mn) || 1) * 100, 0, 100);
+    const pos = v => { const x = p(v); return x < 12 ? ' rda-el' : x > 88 ? ' rda-er' : ''; };
+    const tks = []; for (let i = 0; i <= 4; i++) tks.push(mn + (mx - mn) * i / 4);
+    const hl = !hay ? `Hoy el ${esc(lab)} no tiene número (${esc(motivoTxt(r.vsMedMotivo))}); la mediana del sector es <em>${FM(k, r.med)}</em>.`
+      : Math.abs(r.vsMed) < 1 ? `${y ? 'Rinde' : 'Cotiza'} <em class="rda-w">casi igual</em> que la mediana del sector (${FM(k, r.med)})${esNum(r.vsProm5) ? ` y ${H.P(r.vsProm5)} contra su propio promedio de 5 años` : ''}.`
+        : `${y ? 'Rinde' : 'Cotiza'} <em class="${r.barato ? 'rda-g' : 'rda-r'}">${H.nf(Math.abs(r.vsMed), 0)}% ${y ? (r.vsMed > 0 ? 'más' : 'menos') : (r.vsMed > 0 ? 'más caro' : 'más barato')}</em> que la mediana del sector (${FM(k, r.med)})${esNum(r.vsProm5) ? ` y ${H.P(r.vsProm5)} contra su propio promedio de 5 años` : ''}.`;
+    const regla = `<div class="rda-ruler" role="img" aria-label="Regla del sector: mediana ${FM(k, r.med)}, mitad central de ${FM(k, r.p25)} a ${FM(k, r.p75)}${hay ? `, hoy ${FM(k, r.now)}` : ''}"><div class="rda-tr"></div><div class="rda-iq" style="left:${H.f2(p(r.p25))}%;width:${H.f2(p(r.p75) - p(r.p25))}%"></div>` +
+      tks.map(v => `<span class="rda-tk" style="left:${H.f2(p(v))}%"><span>${FM(k, v)}</span></span>`).join('') +
+      rivs.map((f, i) => `<span class="rda-rd" title="${esc(f.t)} ${FM(k, f.v)}" style="left:${H.f2(p(f.v))}%;--l:${colRival(e2, f.t)};--i:${i}"></span>`).join('') +
+      `<div class="rda-mk rda-lo${pos(r.med)}" style="left:${H.f2(p(r.med))}%;--l:#E2E8F0"><i></i><span>MEDIANA ${FM(k, r.med)}</span></div>` +
+      (esNum(r.prom5) ? `<div class="rda-mk rda-lo${pos(r.prom5)}" style="left:${H.f2(p(r.prom5))}%;--l:#7DB8FF"><i style="opacity:.7"></i><span style="bottom:-60px">SU PROM. 5A ${FM(k, r.prom5)}</span></div>` : '') +
+      (hay ? `<div class="rda-mk rda-me${pos(r.now)}" style="left:${H.f2(p(r.now))}%;--l:#9CF3FF"><i></i><span>HOY ${FM(k, r.now)}</span></div>` : '') + '</div>';
+    const ver = esNum(r.puesto) ? `${r.puesto} de ${r.de}` : '—';
+    const dato = (t, b, c, pie) => `<div><small>${t}</small><b${c ? ` class="${c}"` : ''}>${b}</b><i>${pie}</i></div>`;
+    const s3 = `<div class="rda-s3" style="margin-top:44px">` +
+      dato('Vs mediana del sector', hay ? H.P(r.vsMed) : '—', hay && Math.abs(r.vsMed) >= 1 ? (r.barato ? 'rda-up' : 'rda-dn') : '', hay ? `mediana ${FM(k, r.med)}` : esc(motivoTxt(r.vsMedMotivo))) +
+      dato('Vs su promedio 5 años', esNum(r.vsProm5) ? H.P(r.vsProm5) : '—', '', esNum(r.vsProm5) ? `promedio ${FM(k, r.prom5)}` : esc(motivoTxt(r.vsProm5Motivo))) +
+      dato('Puesto en el sector', ver, '', y ? '1 = el que más rinde' : '1 = el más barato') + '</div>';
+    const leyenda = `<div class="rda-lgd"><span><i class="rda-b" style="--l:rgba(94,168,255,.5)"></i>Mitad central del sector: cuartil 1 ${FM(k, r.p25)} · cuartil 3 ${FM(k, r.p75)}</span>${rivs.map((f, i) => `<span><i class="rda-d" style="--l:${colRival(e2, f.t)}"></i>${esc(f.t)} ${FM(k, f.v)}</span>`).join('')}</div>`;
+    const caidos = Object.keys(sm.miembros || {}).filter(t => sm.miembros[t] && sm.miembros[t].stale_since).map(t => `${esc(t)} (último dato al ${fechaCorta(sm.miembros[t].stale_since)})`);
+    const notas = `<p class="rda-nt" data-miembros>Hay ${H.nf(r.n, 0)} empresas con dato de ${H.nf(sm.n, 0)} en la lista${r.nExcluidos ? `; ${H.nf(r.nExcluidos, 0)} quedaron afuera (sin ganancia positiva o sin dato)` : ''}.</p>` +
+      (caidos.length ? `<p class="rda-nt" data-stale>Sin actualizar: ${caidos.join(', ')}. Siguen en la mediana con su último dato.</p>` : '');
+    const f = r.fuente || {}, partes = [`la empresa: ${fuenteTxt(f.vsMed)}`];
+    if (f.vsProm5 && f.vsProm5 !== f.vsMed) partes.push(`su promedio de 5 años: ${fuenteTxt(f.vsProm5)}`);
+    return `<div class="rda-pt"><span>${tit}</span>${ayuda(r.n)}</div><h4 class="rda-hl">${hl}</h4>${regla}${s3}${leyenda}${notas}` +
+      H.srcl(`Yahoo Finance · mediana de ${H.nf(r.n, 0)} empresas comparables del sector`, `${partes.join(' · ')} · lista aprobada el ${fecha(E.ms.aprobado)}`);
+  }
+
+  function rivHTML(k, M, e2, d, series, Es, filas) {
+    const lab = V.NOMBRE[k], esc = H.esc, tit = `Contra su competencia directa · <em>${esc(lab)}</em>`, nombre = e2.nombre || e2.ticker;
+    const encab = `<div class="rda-pt"><span>${tit}</span><span class="rda-tag" style="--a:var(--tt)">sigue al múltiplo elegido</span></div>`;
+    const pares = Array.isArray(e2.pares) ? e2.pares : [];
+    if (!pares.length) return encab + `<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>Falta la lista de competidores directos de ${esc(nombre)}.</b></p><p class="rda-nt">Cuando se cargue, la comparación aparece sola acá.</p>`;
+    if (!d.pares || !d.pares.empresas) return encab + `<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>Todavía no llegaron los datos de mercado de los competidores.</b></p><p class="rda-nt">Sin ellos no se puede comparar: no se muestra nada inventado.</p>`;
+    const conDato = filas.filter(f => f.v != null);
+    const mx = Math.max(...conDato.map(f => f.v), (Es.est === 'ok' && Es.r.med) || 0) * 1.08 || 1, med = Es.est === 'ok' ? Es.r.med : null;
+    const col = f => (f.yo ? '#EAF6FF' : colRival(e2, f.t));
+    const mas = conDato[0], y = !!M.inv;
+    const yo = filas.find(f => f.yo);
+    const hl = !mas ? `Ninguno de los competidores tiene número de ${esc(lab)} hoy.`
+      : mas.yo ? `<em class="rda-g">${esc(nombre)} es la ${y ? 'que más rinde' : 'más barata'}</em> de sus rivales directos por ${esc(SHORT[k])}.`
+        : `${y ? 'La que más rinde' : 'La más barata'} es <em>${esc(mas.nombre)}</em> (${FM(k, mas.v)}); ${esc(nombre)} ${yo && yo.v != null ? `está en ${FM(k, yo.v)}` : `no tiene número hoy (${esc(motivoTxt(yo && yo.motivo))})`}.`;
+    const barras = `<div class="rda-rvl" data-rivales>${filas.map((f, i) => `<div data-t="${esc(f.t)}"><span class="${f.yo ? 'rda-me' : ''}">${esc(f.t)}${f.stale_since ? '*' : ''}</span><i>${f.v != null ? `<u style="width:${H.f2(f.v / mx * 100)}%;--l:${col(f)};animation-delay:${.2 + i * .09}s"></u>` : ''}${med ? `<s style="left:${H.f2(med / mx * 100)}%"></s>` : ''}</i><b class="${f.v == null ? 'rda-na' : f.yo ? 'rda-me' : ''}">${f.v != null ? FM(k, f.v) : filaCorto(f.motivo)}</b></div>`).join('')}</div>`;
+    const sin = filas.filter(f => f.v == null);
+    const notaSin = sin.length ? `<p class="rda-nt" data-nota-sin>${sin.map(f => `${esc(f.t)}: ${esc(motivoTxt(f.motivo))}`).join(' · ')}.</p>` : '';
+    const caidos = filas.filter(f => f.stale_since).map(f => `${esc(f.t)} (último dato al ${fechaCorta(f.stale_since)})`);
+    const notaCaidos = caidos.length ? `<p class="rda-nt" data-stale>Sin actualizar: ${caidos.join(', ')}. Se usa el último dato que hay.</p>` : '';
+    const leyenda = `<div class="rda-lgd">${med ? '<span><i style="--l:rgba(255,255,255,.7)"></i>Mediana del sector</span>' : ''}<span><i class="rda-b" style="--l:#EAF6FF"></i>${esc(e2.ticker)} (esta ficha)</span></div>`;
+    // tabla: P/E, P/E adelantado, crecimiento de ganancias a 2 años y PEG; cada columna sale de contraRivales con su múltiplo (la empresa en P/E adelantado y PEG vale lo de Yahoo)
+    const col4 = ['pe', 'pef', 'peg'].map(kk => (series[kk] ? V.contraRivales(d.pares, e2, series[kk]) : []));
+    const porT = (arr, t) => arr.find(f => f.t === t) || null;
+    const gro = t => { const par = t === e2.ticker ? e2.mercado && e2.mercado.eps_cagr_2a : d.pares.empresas[t] && d.pares.empresas[t].crecimiento_eps_2a; const g = par && valDe(par); return esNum(g) ? g * 100 : null; };
+    const celda = (v, txt, m, c) => `<td>${v == null ? '<span class="rda-na">—</span>' : txt}${v != null && v > 0 ? `<u style="width:${H.f2(H.clamp(v / m * 40, 2, 40))}px;--l:${c}"></u>` : ''}</td>`;
+    const orden = [e2.ticker].concat(filas.filter(f => !f.yo).map(f => f.t)), ft = t => ({ t, c: t === e2.ticker ? '#9CF3FF' : colRival(e2, t) });
+    const mxCol = i => Math.max(1e-9, ...orden.map(t => { const f = porT(col4[i], t); return f && f.v != null ? f.v : 0; }));
+    const mxG = Math.max(1e-9, ...orden.map(t => gro(t) || 0));
+    const tabla = `<table class="rda-mt3"><thead><tr><th>Empresa</th><th>P/E</th><th>P/E adel.</th><th>Crec. ganancias</th><th>PEG</th></tr></thead><tbody>` +
+      orden.map(t => { const { c } = ft(t), a = porT(col4[0], t), b = porT(col4[1], t), q = porT(col4[2], t), g = gro(t);
+        return `<tr class="${t === e2.ticker ? 'rda-me' : ''}" data-t="${esc(t)}"><td>${esc(t)}</td>${celda(a && a.v, a && a.v != null ? FM('pe', a.v) : '', mxCol(0), c)}${celda(b && b.v, b && b.v != null ? FM('pef', b.v) : '', mxCol(1), c)}${celda(g, g != null ? H.Pn(g, 1) : '', mxG, c)}${celda(q && q.v, q && q.v != null ? H.nf(q.v, 2) : '', mxCol(2), c)}</tr>`; }).join('') + '</tbody></table>';
+    const fy = yo && yo.fuente ? fuenteTxt(yo.fuente) : null;
+    return encab + `<h4 class="rda-hl">${hl}</h4>${barras}${leyenda}${tabla}${notaSin}${notaCaidos}` +
+      H.srcl('Yahoo Finance · competidores del mismo día; crecimiento de ganancias = consenso de analistas a 2 años', fy ? `la empresa en ${esc(lab)}: ${fy}${DE_YAHOO.includes(k) ? ' (misma fuente que los competidores)' : ''}` : '');
+  }
+  const DE_YAHOO = ['pef', 'peg'];
+
+  // Regla del 40 y rendimientos: los últimos valores de 12 meses salen de RadarNumeros (si no está cargado la Regla del 40 queda sin número, con su motivo).
+  function numerosR40(d, e2) {
+    const RN = window.RadarNumeros, out = { crec: null, mfcf: null, mn: null };
+    if (!RN || !d.historia) return out;
+    for (const id of Object.keys(out)) {
+      try { const s = RN.serie(d.historia, id, 'ttm', { emp: e2, kpis: d.kpis }), v = s && s.vals && s.vals[0]; out[id] = v && v.length && esNum(v[v.length - 1]) ? v[v.length - 1] : null; } catch (_) { out[id] = null; }
+    }
+    return out;
+  }
+  function yldHTML(series, e2, d, nombre) {
+    const esc = H.esc, rend = V.rendimiento({ ey: series.ey, fy: series.fy, tasa10a: d.tasa10a, emp: e2, numeros: numerosR40(d, e2) }), bono = rend.bono, banco = !!e2.financiera;
+    const bonoTxt = esNum(bono) ? `${H.nf(bono, 1)}% al ${fechaCorta(rend.bonoFecha)}` : '';
+    const dSpread = r => (esNum(r.spread) ? `<span style="color:${r.spread > 0 ? 'var(--ok)' : 'var(--warn)'};font-weight:700">${r.spread >= 0 ? '+' : '−'}${H.nf(Math.abs(r.spread), 1)} pts</span> <span>vs bono del Tesoro a 10 años (${bonoTxt})</span>`
+      : r.v == null ? `<span>${esc(motivoTxt(r.motivo))}</span>` : `<span>sin bono para comparar</span>`);
+    const ey = rend.ey, fy = rend.fy, r40 = rend.regla40;
+    const cEy = `<div class="rda-av" data-y="ey" style="--k:#1DB954"><small>Rendimiento de las ganancias</small><div class="rda-v rda-kx-v">${esNum(ey.v) ? H.nf(ey.v, 1) + '%' : 'Sin número'}</div><div class="rda-d">${dSpread(ey)}</div><div class="rda-p">La inversa del P/E: lo que gana por cada 100 que vale.${esNum(bono) ? ' La raya punteada marca el bono.' : ''}</div>${esNum(ey.v) ? ledMed(ey.v, 10, '#1DB954', bono) : ''}</div>`;
+    const cFy = fy.v == null
+      ? `<div class="rda-av" data-y="fy" style="--k:#5C7491"><small>Rendimiento de la caja libre</small><div class="rda-v">${banco ? 'No aplica' : 'Sin número'}</div><div class="rda-d"><span>${banco ? 'no aplica a bancos' : esc(motivoTxt(fy.motivo))}</span></div><div class="rda-p">${banco ? 'En bancos la caja libre no mide lo mismo: usá el rendimiento de las ganancias.' : 'Cuando haya dato, aparece solo acá.'}</div></div>`
+      : `<div class="rda-av" data-y="fy" style="--k:#22D3EE"><small>Rendimiento de la caja libre</small><div class="rda-v rda-kx-v">${H.nf(fy.v, 1)}%</div><div class="rda-d">${dSpread(fy)}</div><div class="rda-p">${esNum(ey.v) ? (fy.v > ey.v ? 'Genera más caja que ganancia contable: buena señal.' : 'Genera menos caja que ganancia contable.') : 'Caja libre de 12 meses sobre el valor en bolsa.'}${esNum(bono) ? ' La raya punteada marca el bono.' : ''}</div>${ledMed(fy.v, 10, '#22D3EE', bono)}</div>`;
+    let c40 = '';
+    if (r40.aplica) {
+      const ok = esNum(r40.valor), pt = r40.partes || {};
+      c40 = `<div class="rda-av" data-y="r40" style="--k:#3BA4FF"><small>Regla del 40</small><div class="rda-v${ok ? ' rda-kx-v' : ''}">${ok ? H.nf(r40.valor, 1) : 'Sin número'}</div>` +
+        `<div class="rda-d">${ok ? `<span style="color:${r40.pasa ? 'var(--ok)' : 'var(--warn)'};font-weight:700">${r40.pasa ? 'Pasa el 40' : 'No llega al 40'}</span> <span>· crecimiento ${H.Pn(pt.crecimiento, 1)} + ${pt.margenDe} ${H.Pn(pt.margen, 1)}</span>` : `<span>${esc(cap1(motivoTxt(r40.motivo)))}</span>`}</div>` +
+        `<div class="rda-p">Crecimiento + margen ≥ 40 = crece sin quemar plata.</div>${ok ? ledMed(r40.valor, 60, '#3BA4FF', 40) : ''}</div>`;
+    }
+    const n = 2 + (c40 ? 1 : 0);
+    const pie = esNum(bono) ? H.srcl('rendimientos calculados día por día + bono del Tesoro de EE.UU. a 10 años (Yahoo Finance)', `bono al ${fechaCorta(rend.bonoFecha)}${d.tasa10a && d.tasa10a.stale_since ? ` · sin actualizar desde el ${fechaCorta(d.tasa10a.stale_since)}` : ''}`)
+      : H.srcl('rendimientos calculados día por día', `bono del Tesoro a 10 años: ${H.PEND} <span>todavía no llegó la tasa</span>`);
+    return `<div class="rda-pt"><span>Rendimiento para el accionista · <em>cuánto te devuelve lo que pagás</em></span></div><div class="rda-av3 rda-av-${n}">${cEy}${cFy}${c40}</div>${pie}`;
+  }
+
   function valRender(box, ctx) {
     const emp = ctx.emp, T = emp.ticker, nombre = emp.nombre || T, d = ctx.datos || {};
     const cierres = d.precio && Array.isArray(d.precio.cierres) ? d.precio.cierres.filter(p => Array.isArray(p) && esNum(p[1])) : [];
@@ -492,10 +645,17 @@
         : H.srcl('precio de cierre de cada día + resultados de cada trimestre, desde que se presentó', 'calculado día por día, sin mirar el futuro');
     box.innerHTML = `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hoy"><div class="rda-pt"><span>Valuación · <em>¿Cuánto pagás por ${H.esc(nombre)}?</em></span><span class="rda-row" data-vdd>${H.ddHTML(grupos, k, { r: 1, pre: 'Múltiplo · ' })}${H.info(`<b>${H.esc(lab)}</b>: ${H.esc(MULT_DESC[k])}.<br>El P/E común (12 meses pasados) es el principal porque sale de ganancias ya publicadas; el adelantado depende de estimaciones de analistas.`)}</span></div>` +
       `<div class="rda-vh3">${hoyHTML(k, M, S5, z)}<div><div class="rda-av3">${stats3.map(x => tarjetaHTML(k, M, x.rk, x.col, x.S)).join('')}</div>${nota}</div></div>${pie}</div>` +
-      `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hist"><div data-hbody></div></div>`;
+      `<div class="rda-pn" style="--a:var(--cy-hi)" data-panel="hist"><div data-hbody></div></div>` +
+      `<div class="rda-pn" style="--a:var(--ok)" data-panel="yld"></div>` +
+      `<div class="rda-sw3"><div class="rda-pn" style="--a:var(--cy-hi)" data-panel="sec"></div><div class="rda-pn" style="--a:var(--cy-hi)" data-panel="riv"></div></div>`;
     const pos = new Map(cierres.map((p, i) => [p[0], i]));
     const precioEn = f => { let a = 0, b = cierres.length - 1; if (f < cierres[0][0]) return null; while (b - a > 1) { const m = (a + b) >> 1; if (cierres[m][0] <= f) a = m; else b = m; } return cierres[b][0] <= f ? cierres[b][1] : cierres[a][1]; };
     histBody(box.querySelector('[data-hbody]'), { M, k, hoy, nombre, pos, precioEn, T });
+    // V5: sector, competencia directa y rendimiento siguen al múltiplo elegido (se pintan de cero cada vez que cambia)
+    const e2 = empUnida(emp, d), filas = V.contraRivales(d.pares, e2, M), Es = secEstado(k, M, e2, d, hoy);
+    box.querySelector('[data-panel="yld"]').innerHTML = yldHTML(series, e2, d, nombre);
+    box.querySelector('[data-panel="sec"]').innerHTML = secHTML(k, M, Es, filas, e2);
+    box.querySelector('[data-panel="riv"]').innerHTML = rivHTML(k, M, e2, d, series, Es, filas);
     H.ddInit(box.querySelector('[data-vdd]'), kk => { _vm = kk; valRender(box, ctx); });
     H.fxBind(box);
   }

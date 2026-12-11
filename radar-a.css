@@ -553,3 +553,49 @@
 #rda [data-hch] .rda-trl{pointer-events:none}
 #rda [data-hrk] .rda-sw{max-width:100%}
 @media(max-width:560px){#rda [data-hbody] .rda-s3{gap:6px}#rda [data-hbody] .rda-s3 b{font-size:12.5px;overflow-wrap:anywhere}#rda [data-hbody] .rda-s3 small{font-size:8.5px;letter-spacing:.06em}}
+
+/* ═════ V5 · Valuación C: contra su sector, competencia directa y rendimiento (base portada de MQ 661-703 arriba; acá lo propio de la app) ═════ */
+/* referencias de luz: tenencias-graficos.js (barras LED que crecen) y holo-anillos.js (halo, esquinas, bloques que se encienden) */
+#rda .rda-av3.rda-av-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:620px){#rda .rda-av3.rda-av-2{grid-template-columns:minmax(0,1fr)}}
+#rda [data-panel="sec"],#rda [data-panel="riv"]{min-width:0}
+/* regla del sector: la mitad central (cuartil 1 a 3) se ilumina — bordes encendidos, luz que la barre y respiración del halo */
+#rda .rda-ruler .rda-iq{overflow:hidden;box-shadow:0 0 18px -3px #5EA8FF,inset 2px 0 0 #9CF3FF,inset -2px 0 0 #9CF3FF,inset 0 0 12px -4px #5EA8FF}
+#rda .rda-ruler .rda-iq::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,transparent,rgba(190,245,255,.55),transparent);animation:rda-sweepX 3.2s linear 1s infinite}
+#rda .rda-ruler .rda-mk i{animation:rda-ledIn .6s ease-out .5s both}
+#rda .rda-ruler .rda-mk.rda-me i{animation:none}
+#rda .rda-ruler .rda-mk.rda-el span{transform:none}
+#rda .rda-ruler .rda-mk.rda-er span{left:auto;right:0;transform:none}
+/* los rivales entran como puntos, uno detrás de otro, con un destello al llegar */
+#rda .rda-ruler .rda-rd{animation:rda-pop .55s cubic-bezier(.2,.9,.3,1.4) both;animation-delay:calc(.7s + var(--i)*.2s)}
+#rda .rda-ruler .rda-rd::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--l);opacity:0;animation:rda-ping 1.1s ease-out both;animation-delay:calc(.7s + var(--i)*.2s)}
+@keyframes rda-pop{from{transform:scale(0);opacity:0}}
+/* estado pendiente: pista fantasma con una luz que la recorre (no hay números inventados) */
+#rda .rda-ruler.rda-ghost{height:34px;opacity:.55;margin-top:12px}
+#rda .rda-ruler.rda-ghost .rda-tr{top:14px;background:repeating-linear-gradient(90deg,rgba(94,168,255,.28) 0 6px,transparent 6px 11px);overflow:hidden}
+#rda .rda-ruler.rda-ghost .rda-tr::after{content:"";position:absolute;top:0;bottom:0;left:0;width:22%;background:linear-gradient(90deg,transparent,rgba(190,245,255,.7),transparent);animation:rda-sweepX 3.6s linear infinite}
+#rda .rda-ghost .rda-gm{position:absolute;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:1.5px dashed rgba(156,195,255,.6);box-shadow:0 0 10px -2px rgba(94,168,255,.6);animation:rda-breathe 2.6s ease-in-out infinite;animation-delay:calc(var(--i)*.5s)}
+#rda .rda-pendp{margin:2px 0 4px;font-size:12px;color:var(--ts)}
+#rda .rda-pendp .rda-tag{margin-right:6px}
+/* barras de la competencia: las filas crecen una detrás de otra */
+#rda .rda-rvl i u::after{content:"";position:absolute;top:0;bottom:0;right:0;width:6px;background:#fff;opacity:.75;filter:blur(2px)}
+#rda .rda-rvl .rda-na{font-size:10.5px}
+#rda .rda-mt3 td .rda-na{color:var(--tt)}
+#rda .rda-mt3 tr.rda-me td u{box-shadow:0 0 8px var(--l,#9CF3FF)}
+/* medidores LED del rendimiento, con la raya punteada del bono (o del 40) */
+#rda .rda-mmw{position:relative;display:block;margin-top:8px}
+#rda .rda-mmw .rda-mm{margin-top:0;max-width:none;height:8px}
+#rda .rda-mmw .rda-bn{position:absolute;top:-4px;bottom:-4px;width:0;border-left:1.5px dashed rgba(255,255,255,.85);filter:drop-shadow(0 0 3px rgba(255,255,255,.7));pointer-events:none;animation:rda-ledIn .6s ease-out 1s both}
+#rda [data-panel="yld"] .rda-av{display:flex;flex-direction:column}
+#rda [data-panel="yld"] .rda-av .rda-mmw{margin-top:auto;padding-top:8px}
+@media(max-width:560px){
+ #rda [data-panel="sec"] .rda-s3,#rda [data-panel="riv"] .rda-s3{gap:6px}
+ #rda [data-panel="sec"] .rda-s3 b{font-size:12.5px;overflow-wrap:anywhere}
+ #rda [data-panel="sec"] .rda-s3 small{font-size:8.5px;letter-spacing:.06em}
+ #rda .rda-rvl>div{grid-template-columns:48px minmax(0,1fr) 56px;gap:6px}
+ #rda .rda-mt3{font-size:10.5px}
+ #rda .rda-mt3 th{font-size:8px;letter-spacing:.02em}
+ #rda .rda-mt3 th,#rda .rda-mt3 td{padding:5px 3px}
+ #rda .rda-mt3 td u{right:3px;max-width:22px}
+}
+#rda .rda-sw3:has([data-panel="sec"] [data-pend]){align-items:start}   /* sector pendiente: el panel no se estira con la competencia */
