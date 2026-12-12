@@ -1,5 +1,7 @@
-// Radar v2 — la pestaña "Radar" de Cartera en la app (radar.js + radar-vista.js + radar.css), con el Worker mockeado (page.route) y datos
+// Radar — la pestaña "Radar" de Cartera en la app (radar.js + radar-vista.js + ficha v3), con el Worker mockeado (page.route) y datos
 // INVENTADOS (tests/fixtures/radar-v2.js: empresas ficticias, nunca la cartera real). Corre en escritorio (1280) y celular (390).
+// INT-1: la ficha v3 reemplaza a la v2. Lo que sigue vivo de la v2 (la lista de indicadores con fuente y «reportar», que ahora está en
+// Números › «Todos los indicadores (con fuente)», el estado de los datos, la franja y el gráfico Crecimiento vs Valuación) se prueba acá contra el DOM v3.
 // Con RADAR_SHOTS=<carpeta> también guarda capturas para revisarlas a ojo.
 'use strict';
 const path = require('path');
@@ -50,16 +52,26 @@ async function abrir(page, over = {}) {
 }
 
 const pane = (page) => page.locator('#cov-pane-radar');
-const emp = (page, t) => pane(page).locator(`.rd-emp[data-t="${t}"]`);
-const kpi = (page, t, id) => pane(page).locator(`.rd-kpi[data-k="${t}:${id}"]`);
-const elegir = async (page, t) => { await emp(page, t).click(); await expect(pane(page).locator('.rd-fn')).toContainText(t); };
+const emp = (page, t) => pane(page).locator(`#rda .rda-fr button[data-t="${t}"]`);
+const kpi = (page, t, id) => pane(page).locator(`details[data-todos] .rd-kpi[data-k="${t}:${id}"]`);
+// Elige la empresa (la cabecera v3 muestra su ticker) y deja abierta la lista «Todos los indicadores (con fuente)» de Números, donde viven los .rd-kpi.
+const elegirSolo = async (page, t) => { await emp(page, t).click(); await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText(t); };
+const elegir = async (page, t) => {
+  await elegirSolo(page, t);
+  await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Números' }).click();
+  const dt = pane(page).locator('[data-num] details[data-todos]');
+  await expect(dt).toBeVisible();
+  if (!(await dt.evaluate((e) => e.open))) await dt.locator('summary').click();
+  await expect(dt).toHaveAttribute('open', '');
+};
 const abrirFuente = async (page, t, id) => { const k = kpi(page, t, id); await k.locator('.rd-k-v').click(); await expect(k.locator('.rd-k-f')).toBeVisible(); return k; };
 const sinErrores = (consoleErrors) => expect(consoleErrors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 const esperarGrafico = async (page) => { await page.waitForFunction(() => typeof Chart !== 'undefined' && !!Chart.getChart(document.getElementById('rd-cv'))); };
 const desborde = (page) => page.evaluate(() => {
   const p = document.querySelector('#cov-pane-radar'), w = document.documentElement.clientWidth;
   const fuera = [...p.querySelectorAll('.rd-root *')].filter((e) => {
-    if (e.closest('.rd-strip-row') || e.closest('.rd-tabla-wrap')) return false;      // la franja y la tabla se desplazan por dentro
+    if (e.closest('.rda-fr, .rda-sw, .rd-tabla-wrap, .rda-tbw, .rda-sk-sc')) return false;      // la franja, las pestañas (rda-sw), la tabla del gráfico, los estados financieros y el Sankey se desplazan por dentro
+    if (e.classList.contains('rda-edge')) return false;                             // luz que barre el borde de un panel (decorativa, la recorta su panel); el scroll real lo miden doc y cuerpo
     const r = e.getBoundingClientRect();
     return r.width > 0 && (r.right > w + 1 || r.left < -1);
   }).map((e) => (typeof e.className === 'string' && e.className) || e.tagName).slice(0, 6);
@@ -81,50 +93,43 @@ async function fotoEl(loc, nombre) {
   await loc.screenshot({ path: path.join(SHOTS, nombre + '.png') });
 }
 
-test.describe('pestaña Radar de Cartera (v2)', () => {
+test.describe('pestaña Radar de Cartera (lista de indicadores, estado de los datos y gráfico)', () => {
   test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
 
-  test('la franja "Empresas para explorar" reemplaza la grilla: logo monocromo o iniciales + nombre, sin precios; se desliza y se maneja con el teclado', async ({ cmPage: page, consoleErrors }) => {
+  test('la franja de empresas (v3): una por empresa del config, ticker + nombre, sin precios; se desliza por dentro y se maneja con el teclado', async ({ cmPage: page, consoleErrors }) => {
     const ctl = await abrir(page);
-    await expect(pane(page).locator('.rd-emp')).toHaveCount(12);              // las empresas salen de radar-config.json
-    await expect(pane(page).locator('.rd-card, .rd-grid')).toHaveCount(0);   // la grilla de tarjetas ya no existe
-    await expect(pane(page).locator('.rd-strip-t')).toHaveText(/empresas para explorar/i);
-    await expect(pane(page).locator('.rd-strip-t')).toHaveCSS('text-transform', 'uppercase');
-    await expect(emp(page, 'ACME').locator('.rd-emp-n')).toHaveText('Acme Pagos');   // solo logo + nombre: ni precio ni múltiplos
-    await expect(emp(page, 'ACME')).not.toContainText(/US$|d,dx|%/);
-    await expect(emp(page, 'ACME').locator('.rd-logo.ok')).toHaveCount(1);   // ícono cargado: máscara teñida de gris
-    await expect(emp(page, 'ZETA').locator('.rd-logo')).toHaveText('ZM');    // el ícono no existe → iniciales
-    await expect(emp(page, 'ZETA').locator('.rd-logo.ok')).toHaveCount(0);
-    await expect(emp(page, 'NUBO').locator('.rd-logo')).toHaveText('NB');    // sin ícono en el config → iniciales
-    expect(await emp(page, 'ACME').locator('.rd-logo').evaluate((e) => getComputedStyle(e).backgroundColor)).toMatch(/rgb\(174, 185, 201\)/);
+    await expect(pane(page).locator('#rda .rda-fr button')).toHaveCount(12);   // las empresas salen de radar-config.json
+    await expect(pane(page).locator('.rd-card, .rd-grid, .rd-emp')).toHaveCount(0);   // ni la grilla de tarjetas ni la franja de la ficha anterior
+    await expect(emp(page, 'ACME').locator('b')).toHaveText('ACME');
+    await expect(emp(page, 'ACME').locator('small')).toHaveText('Acme Pagos');   // solo monograma + ticker + nombre: ni precio ni múltiplos
+    await expect(emp(page, 'ACME')).not.toContainText(/US\$|\dx|%/);
     // La franja es una sola fila que se desliza de costado por dentro, sin ensanchar la página.
-    const fila = pane(page).locator('.rd-strip-row');
-    const m = await fila.evaluate((e) => { const antes = e.scrollLeft; e.scrollLeft = 400; return { ancho: e.scrollWidth, visible: e.clientWidth, antes, despues: e.scrollLeft, snap: getComputedStyle(e).scrollSnapType, alto: e.getBoundingClientRect().height }; });
+    const fila = pane(page).locator('#rda .rda-fr');
+    const m = await fila.evaluate((e) => { const antes = e.scrollLeft; e.scrollLeft = 400; return { ancho: e.scrollWidth, visible: e.clientWidth, antes, despues: e.scrollLeft, snap: getComputedStyle(e).scrollSnapType }; });
     expect(m.ancho).toBeGreaterThan(m.visible); expect(m.despues).toBeGreaterThan(m.antes); expect(m.snap).toContain('x');
     expect((await desborde(page)).doc).toBeLessThanOrEqual(0);
-    // Teclado: Tab llega a las empresas, las flechas se mueven y Enter abre la ficha.
+    // Teclado: las flechas se mueven entre empresas y Enter abre la ficha.
     await fila.evaluate((e) => { e.scrollLeft = 0; });
-    await fotoEl(pane(page).locator('.rd-strip'), 'franja');
     await emp(page, 'ACME').focus();
     await page.keyboard.press('ArrowRight');
     await expect(emp(page, 'NUBO')).toBeFocused();
     await page.keyboard.press('End');
     await expect(emp(page, 'E12')).toBeFocused();
     await page.keyboard.press('Home'); await page.keyboard.press('Enter');
-    await expect(pane(page).locator('.rd-fn')).toContainText('Acme Pagos');
+    await expect(pane(page).locator('#rda .rda-fh h2')).toHaveText('Acme Pagos');
     await expect(emp(page, 'ACME')).toHaveAttribute('aria-pressed', 'true');
     await expect(emp(page, 'NUBO')).toHaveAttribute('aria-pressed', 'false');
     expect(ctl.llamadas.filter((l) => l === 'GET radar-config.json')).toHaveLength(1);
     sinErrores(consoleErrors);
   });
 
-  test('elegir una empresa abre su ficha: secciones en el orden de la lista, precio y estado de los datos (mercado, último comunicado)', async ({ cmPage: page, consoleErrors }) => {
+  test('elegir una empresa abre su ficha: la lista de indicadores con sus secciones en orden, precio en la cabecera y estado de los datos (mercado, último comunicado)', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
     await expect(pane(page).locator('.rd-estado')).toContainText('Elegí una empresa');
     await elegir(page, 'ACME');
-    await expect(pane(page).locator('.rd-sec .rd-h3')).toHaveText(['Precio', 'Crecimiento', 'Rentabilidad', 'Calidad de ganancias', 'Caja', 'Eficiencia y retorno', 'Balance y riesgo', 'Capital', 'Valuación', 'Expectativas y mercado', 'Indicadores de Acme Pagos']);
-    await expect(pane(page).locator('.rd-fpx')).toContainText('US$ 100,00');
-    await expect(pane(page).locator('.rd-fpx')).toContainText('05/11/26');
+    await expect(pane(page).locator('details[data-todos] .rd-sec .rd-h3')).toHaveText(['Precio', 'Crecimiento', 'Rentabilidad', 'Calidad de ganancias', 'Caja', 'Eficiencia y retorno', 'Balance y riesgo', 'Capital', 'Valuación', 'Expectativas y mercado', 'Indicadores de Acme Pagos']);
+    await expect(pane(page).locator('#rda .rda-fh .rda-px b')).toHaveText('US$ 100,00');
+    await expect(pane(page).locator('#rda .rda-fh .rda-px')).toContainText('5 nov 2026');
     await expect(pane(page).locator('.rd-estado')).toContainText('Datos de mercado del 06/11');
     await expect(pane(page).locator('.rd-estado')).toContainText('Último comunicado: Q3 2026');
     await expect(pane(page).locator('.rd-estado')).toContainText('Resultados trimestrales hasta el 30/09/26');
@@ -374,7 +379,7 @@ test.describe('pestaña Radar de Cartera (v2)', () => {
     await pane(page).locator('#rd-cv').scrollIntoViewIfNeeded();
     const xy2 = await page.evaluate(() => { const ch = Chart.getChart(document.getElementById('rd-cv')), m = ch.getDatasetMeta(0).data[0], r = ch.canvas.getBoundingClientRect(); return { x: r.left + m.x, y: r.top + m.y }; });
     await page.mouse.click(xy2.x, xy2.y);
-    await expect(pane(page).locator('.rd-fn')).toContainText(xy.t);
+    await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText(xy.t);
     sinErrores(consoleErrors);
   });
 
@@ -432,7 +437,7 @@ test.describe('pestaña Radar de Cartera (v2)', () => {
     await expect(pane(page).locator('.rd-estado')).toContainText('Datos de mercado del 03/11');
     await expect(pane(page).locator('.rd-estado .rd-warn')).toContainText('No se pudieron actualizar desde el 04/11');
     await expect(pane(page).locator('.rd-estado .rd-warn')).toContainText('Yahoo no respondió');
-    await expect(pane(page).locator('.rd-fpx')).toContainText('US$ 100,00');
+    await expect(pane(page).locator('#rda .rda-fh .rda-px b')).toHaveText('US$ 100,00');
     await expect(kpi(page, 'ACME', 'p_e_forward')).toContainText('18,0x');
     sinErrores(consoleErrors);
   });
@@ -444,19 +449,19 @@ test.describe('pestaña Radar de Cartera (v2)', () => {
     await expect(kpi(page, 'ACME', 'ingresos_totales_t_t')).toContainText('5,0%');       // de la SEC (historia)
     await expect(kpi(page, 'ACME', 'p_e_forward')).toContainText('sin datos todavía');
     await expect(kpi(page, 'ACME', 'crecimiento_de_ingresos_a_moneda_constante')).toContainText('12,3%');
-    await elegir(page, 'QUIM');
-    await expect(pane(page).locator('.rd-vacio')).toContainText('Sin datos todavía');
+    await elegirSolo(page, 'QUIM');
+    await expect(pane(page).locator('#rda .rd-ficha .rda-aviso')).toContainText('Todavía no hay datos de');
     await expect(pane(page).locator('.rd-sec')).toHaveCount(0);
     sinErrores(consoleErrors);
   });
 
   test('si radar-config.json no se puede leer: mensaje claro y Reintentar que carga la franja', async ({ cmPage: page, consoleErrors }) => {
     const ctl = await abrir(page, { falla: ['radar-config.json'] });
-    await expect(pane(page).locator('.rd-strip-row .rd-err')).toContainText('No se pudieron leer los datos');
-    await expect(pane(page).locator('.rd-emp')).toHaveCount(0);
+    await expect(pane(page).locator('.rd-franja .rd-err')).toContainText('No se pudieron leer los datos');
+    await expect(pane(page).locator('#rda .rda-fr button')).toHaveCount(0);
     ctl.falla.clear();
     await pane(page).locator('[data-act="reintentar-cfg"]').click();
-    await expect(pane(page).locator('.rd-emp')).toHaveCount(12);
+    await expect(pane(page).locator('#rda .rda-fr button')).toHaveCount(12);
     sinErrores(consoleErrors);
   });
 

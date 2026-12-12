@@ -1,7 +1,7 @@
 // Radar v3 · V7 · «Ingresos y gastos» (Sankey) en escritorio (radar-sankey.js + radar-a.css), con el Worker mockeado (page.route)
 // y los datos INVENTADOS de tests/fixtures/radar-a.js (KAEL, SOLM… ninguna es de la cartera real).
 // Los esperados salen de RadarNumeros.flujo() en Node con los mismos datos: la pantalla solo dibuja lo que ese contrato entrega (nada se recalcula acá).
-// Todavía no está en index.html/sw.js (lo hace INT-1): se inyecta con addScriptTag/addStyleTag antes de abrir la pestaña Radar.
+// Los scripts y el CSS del Radar v3 los carga index.html (INT-1): estos tests no los inyectan.
 // Con RADAR_SHOTS=<carpeta> guarda además las capturas de la app y de la maqueta (RADAR_MQ=<ruta del html de la maqueta>) para compararlas.
 'use strict';
 const path = require('path');
@@ -14,7 +14,6 @@ const RAIZ = path.join(__dirname, '..');
 const SHOTS = process.env.RADAR_SHOTS || '';
 const MQ = process.env.RADAR_MQ || '';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
-const SCRIPTS = ['radar-calc.js', 'radar-vista.js', 'radar-valuacion.js', 'radar-numeros.js', 'radar-estado.js', 'radar-hud.js', 'radar-ficha.js', 'radar-sankey.js'];
 
 async function abrir(page, o = {}) {
   const archivos = Object.assign({}, D.archivos(o.archivos));
@@ -29,8 +28,6 @@ async function abrir(page, o = {}) {
     return json(404, { error: 'not_found_route' });
   });
   await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; S.accounts = [{ id: 'inv', name: 'Inversiones', type: 'invest', balance: 1000, currency: 'ARS', icon: '📈' }]; });
-  for (const f of SCRIPTS) await page.addScriptTag({ path: path.join(RAIZ, f) });
-  await page.addStyleTag({ path: path.join(RAIZ, 'radar-a.css') });
   await page.evaluate(() => CarteraOverlay.open());
   await page.locator('#ov-cartera .plov-tab[data-t="radar"]').click();
 }

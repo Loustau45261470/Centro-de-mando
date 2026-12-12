@@ -83,6 +83,9 @@ test('aislamiento: todo el CSS cuelga de #rda, las clases y los keyframes llevan
       if (x.type !== CSSRule.STYLE_RULE) return;
       vistas.reglas++;
       x.selectorText.split(',').map(t => t.trim()).forEach(t => {
+        // ÚNICA excepción (V11): el panel de Cartera (.plov-pane) es ANCESTRO de #rda y forma su propio nivel de apilamiento por la animación de entrada;
+        // la vista ampliada de Números solo queda sobre las pestañas de Cartera si ese panel sube de nivel, y un selector que empiece en #rda no puede estilizar a un ancestro.
+        if (t === '.plov-pane.rda-mdl-up') return;
         if (!/^#rda([\s.:>[]|$)/.test(t) || /(^|[^\w-])\.(?!rda-)[a-zA-Z_]/.test(t) || /:root|\bbody\b|\bhtml\b/.test(t)) malas.push(t);
       });
     });

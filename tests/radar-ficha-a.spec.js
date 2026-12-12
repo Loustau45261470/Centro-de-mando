@@ -1,6 +1,6 @@
 // Radar v3 · V1: esqueleto de la ficha y cabecera (radar-ficha.js + radar.js `pintarFicha` + radar-a.css), con el Worker mockeado (page.route)
 // y los datos INVENTADOS de tests/fixtures/radar-a.js (KAEL, HALO, NOVA…: ninguna es de la cartera real).
-// Todavía no están en index.html/sw.js (lo hace INT-1): acá se inyectan con addScriptTag/addStyleTag y recién después se abre la pestaña Radar.
+// Los scripts y el CSS del Radar v3 los carga index.html (INT-1): estos tests no los inyectan.
 // Con RADAR_SHOTS=<carpeta> guarda además las capturas de la app y de la maqueta (RADAR_MQ=<ruta del html de la maqueta>) para compararlas.
 'use strict';
 const path = require('path');
@@ -15,9 +15,8 @@ const MQ = process.env.RADAR_MQ || '';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
 const REGLA = { mult: 'pe', ventana: '5A', tramo: 'alto', desde: '2026-12-10' };   // «Optimista»: el valor justo queda por encima del precio de hoy (LEDs verdes)
 const TENENCIAS = { generado: '2026-12-08T12:00:00Z', tenencias: [{ simbolo: 'KAEL', valorizado: 30000 }, { simbolo: 'NOVA', valorizado: 10000 }, { simbolo: 'ZZZZ', valorizado: 60000 }] };   // KAEL 30 %, NOVA 10 %
-const SCRIPTS = ['radar-calc.js', 'radar-vista.js', 'radar-valuacion.js', 'radar-numeros.js', 'radar-estado.js', 'radar-hud.js', 'radar-ficha.js'];
 
-// opciones: nuevos (carga la ficha v3, por defecto sí), regla (regla de KAEL), archivos (pisa archivos), falla (archivos que dan 500), demora (ms que tarda mercado-*.json)
+// opciones: regla (regla de KAEL), archivos (pisa archivos), falla (archivos que dan 500), demora (ms que tarda mercado-*.json)
 async function abrir(page, o = {}) {
   const ctl = { archivos: Object.assign({ 'tenencias.json': TENENCIAS }, D.archivos(o.archivos)), falla: new Set(o.falla || []), llamadas: [] };
   await page.route('**/cdn.jsdelivr.net/npm/simple-icons@*/icons/*.svg', (r) => r.fulfill({ status: 404, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: 'no' }));
@@ -36,11 +35,7 @@ async function abrir(page, o = {}) {
     return json(404, { error: 'not_found_route' });
   });
   await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; S.accounts = [{ id: 'inv', name: 'Inversiones', type: 'invest', balance: 1000, currency: 'ARS', icon: '📈' }]; });
-  if (o.nuevos !== false) {
-    for (const f of SCRIPTS) await page.addScriptTag({ path: path.join(RAIZ, f) });
-    await page.addStyleTag({ path: path.join(RAIZ, 'radar-a.css') });
-    if (o.regla !== false) await page.evaluate((r) => RadarEstado.setRegla('KAEL', r), o.regla || REGLA);
-  }
+  if (o.regla !== false) await page.evaluate((r) => RadarEstado.setRegla('KAEL', r), o.regla || REGLA);
   await page.evaluate(() => CarteraOverlay.open());
   await page.locator('#ov-cartera .plov-tab[data-t="radar"]').click();
   return ctl;
@@ -79,15 +74,6 @@ async function foto(loc, nombre, espera = 450) {
 
 test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
   test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
-
-  test('sin radar-ficha.js la ficha anterior sigue igual (producción no se rompe antes de INT-1)', async ({ cmPage: page }) => {
-    await abrir(page, { nuevos: false });
-    await expect(pane(page).locator('.rd-emp')).toHaveCount(10);
-    await expect(pane(page).locator('#rda')).toHaveCount(0);
-    await pane(page).locator('.rd-emp[data-t="KAEL"]').click();
-    await expect(pane(page).locator('.rd-fn')).toContainText('KAEL');
-    await expect(pane(page).locator('.rd-sec').first()).toBeVisible();
-  });
 
   test('cabecera: monograma, nombre, chip, EN CARTERA %, precio con fecha de cierre, línea de moneda y pestañas', async ({ cmPage: page }) => {
     await abrir(page);

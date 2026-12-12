@@ -2,7 +2,7 @@
 // (1) todo setter llama a saveState(); (2) agendar no duplica y avisa si la fecha cambió; (3) el recordatorio aparece en CMDeadlines.collect;
 // (4) tickers con punto se guardan normalizados; (5) tras un estado remoto viejo (S.radar = {items:[]}) los setters rellenan y los getters no escriben;
 // (6) recarga real conserva regla y agendado. Tickers inventados (QZP, QZP.A, KAEL).
-// radar-estado.js todavía no está en index.html (lo hace INT-1): acá se inyecta con addScriptTag junto a radar-calc.js (de donde toma normalizarTicker).
+// radar-calc.js y radar-estado.js los carga index.html (INT-1): el test no los inyecta.
 'use strict';
 const path = require('path');
 const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
@@ -12,10 +12,6 @@ const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgres
 const NOW = new Date('2026-12-10T12:00:00-03:00').getTime();
 const REGLA = { mult: 'pe', ventana: '5A', tramo: 'prom', desde: '2026-12-10' };
 
-async function cargar(page) {
-  await page.addScriptTag({ path: path.join(RAIZ, 'radar-calc.js') });
-  await page.addScriptTag({ path: path.join(RAIZ, 'radar-estado.js') });
-}
 // Cuenta las llamadas a saveState sin dejar de ejecutar la real.
 async function espiar(page) {
   await page.evaluate(() => {
@@ -28,7 +24,7 @@ const guardados = page => page.evaluate(() => window.__guardados);
 const colectar = page => page.evaluate((now) => CMDeadlines.collect(S, { now, tz: '-03:00' })
   .filter(x => String(x.id).startsWith('rd-res-')).map(x => ({ id: x.id, title: x.title, date: x.date, time: x.time })), NOW);
 
-test.beforeEach(async ({ cmPage }) => { await cargar(cmPage); await espiar(cmPage); });
+test.beforeEach(async ({ cmPage }) => { await espiar(cmPage); });
 
 test('cada setter llama a saveState()', async ({ cmPage }) => {
   const r = await cmPage.evaluate((REGLA) => {
@@ -192,7 +188,6 @@ test('recarga real: la regla, «siguiendo» y lo agendado se conservan', async (
   await cmPage.evaluate((REGLA) => { RadarEstado.setRegla('KAEL', REGLA); RadarEstado.toggleSiguiendo('KAEL'); RadarEstado.agendar('KAEL', '2026-12-20', 'Kael'); }, REGLA);
   await idle(cmPage);
   await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
-  await cargar(cmPage);
   const r = await cmPage.evaluate(() => ({ regla: RadarEstado.regla('KAEL'), sig: RadarEstado.siguiendo('KAEL'), ag: RadarEstado.agendado('KAEL', '2026-12-20') }));
   expect(r.regla).toEqual(REGLA);
   expect(r.sig).toBe(true);

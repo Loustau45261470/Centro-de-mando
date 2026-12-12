@@ -10,7 +10,8 @@
 //   mercado-<T>.json · historia-<T>.json · kpis-<T>.json · pares-mercado.json · pe-forward-sa.json (job semanal: P/E fwd de hoy y media 5a, Stock Analysis) · radar-manual.json · reportes.json     (los arma radar-vista.js / el job de datos)
 // Cálculo y formato: radar-vista.js (puro, con tests de Node). Acá solo hay DOM, red y el gráfico (Chart.js).
 // Reportar un número: POST /radar/reportar { ticker, kpi_id, trimestre, valor_mostrado, comentario? } → queda «en revisión» en reportes.json
-// hasta que la rutina lo resuelve («corregido de X a Y» o «confirmado»). Nada de esto toca S: el estado de la pestaña vive en memoria.
+// hasta que la rutina lo resuelve («corregido de X a Y» o «confirmado»). La ficha v3 (radar-ficha.js) SÍ escribe en S, solo vía RadarEstado
+// (radar-estado.js): S.radar.reglas (tu valor justo), S.radar.siguiendo y el «Agendar» de resultados en S.reminders.finanzas. El resto vive en memoria.
 // El precio ya viene en mercado-<T>.json (diario): no se usa más /radar/precios.
 // ════════════════════════════════════════════════════════════════════════
 
