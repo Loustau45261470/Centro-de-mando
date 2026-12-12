@@ -10,7 +10,8 @@
 // V10: menú «···» por tarjeta (Barras / Línea / Área / Apiladas / Composición / Ocultar gráfica; Apiladas y Composición solo con varias series), «Elegir gráficas» (casillas chicas a la
 // derecha: muestran u ocultan la tarjeta en su lugar, sin repintar la grilla) y vista ampliada ⤢ (modal «n de N», respeta el tipo elegido, Copiar, Exportar, marca de agua; Esc cierra y ← → navegan).
 // Lo elegido se guarda en localStorage (rda-num-tipo, rda-num-ocultas): RadarEstado/S.radar no tienen dónde guardar preferencias de pantalla y no se toca S.
-// Gancho para V11: `[data-tbl]` (tabla de estados financieros, debajo de la grilla). Se monta con RadarFicha.registrarPanel('num', …). Segmentos y KPIs queda apagada hasta la tanda 2.
+// V11: debajo de la grilla, `[data-tbl]` = tabla de estados financieros (grupos con contador, filtro, orden, Ajustes valores/variación, CSV, escudo por período, fuente) y «Todos los indicadores (con fuente)»
+// (la lista de siempre de radar.js, vía ctx.legacy). Se monta con RadarFicha.registrarPanel('num', …). Segmentos y KPIs queda apagada hasta la tanda 2.
 // Orden de carga: radar-hud.js → radar-numeros.js → radar-ficha.js → radar-numeros-ui.js.
 (function () {
   'use strict';
@@ -255,7 +256,7 @@
   function cerrarModal(devolverFoco) {
     if (!_mdl) return;
     document.removeEventListener('keydown', _mdl.onKey, true);
-    const v = _mdl.volver; _mdl.el.remove(); _mdl = null;
+    const v = _mdl.volver; if (_mdl.pane) _mdl.pane.classList.remove('rda-mdl-up'); _mdl.el.remove(); _mdl = null;
     if (devolverFoco && v && v.isConnected) try { v.focus({ preventScroll: true }); } catch (_) { /* sin foco */ }
   }
   const visibles = box => (box._cards || []).filter(c => !c.S.pend && !_off[c.id]);
@@ -277,6 +278,8 @@
       ${multi ? `<div class="rda-lgd">${S.names.map((x, j) => `<span><i class="rda-b" style="--l:${SCOL[j % 5]}"></i>${esc(x)}</span>`).join('')}</div>` : ''}
       <p class="rda-nc-f" style="color:var(--ts)">${esc(frase(def, S, st, X))}</p><span class="rda-wm">CENTRO DE MANDO · RADAR</span></div></div>`;
     host.appendChild(el);
+    // El panel de Cartera (.plov-pane) anima su entrada y por eso forma su propio nivel de apilamiento: sin esto, las pestañas de Cartera (z-index 2) se pintarían encima de la ventana.
+    const pane = box.closest('.plov-pane'); if (pane) pane.classList.add('rda-mdl-up');
     const ch = el.querySelector('.rda-mch');
     pintarGrafico(ch, c, { big: true, w: Math.max(300, ch.clientWidth) });
     const go = j => abrirModal(box, ctx, L[(j + L.length) % L.length].id, volver || prev);
@@ -304,9 +307,108 @@
       else if (ev.key === 'Tab') { const f = [...el.querySelectorAll('button:not([disabled])')].filter(b => b.offsetParent !== null); if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (!el.contains(document.activeElement)) { ev.preventDefault(); a.focus(); } else if (ev.shiftKey && document.activeElement === a) { ev.preventDefault(); z.focus(); } else if (!ev.shiftKey && document.activeElement === z) { ev.preventDefault(); a.focus(); } }
     };
     document.addEventListener('keydown', onKey, true);
-    _mdl = { el, onKey, volver: volver || prev };
+    _mdl = { el, onKey, volver: volver || prev, pane };
     H.fxBind(el);
     el.querySelector('[data-mx]').focus({ preventScroll: true });
+  }
+
+  // ── V11 · tabla de estados financieros (maqueta: tablaRender 1814-1831, CSS 648-660 y 740-742) ──
+  // Una fila por indicador (y por serie si compara varias) con los últimos 8 períodos de la periodicidad elegida; todo sale de las mismas series() que las tarjetas.
+  const GRUPOS_T = [['Montos', u => u === 'B'], ['Porcentajes', u => u === '%'], ['Otras medidas (veces, días, millones, US$)', u => u !== 'B' && u !== '%']];
+  const SUF_U = { x: 'veces', d: 'días', n: 'millones', u: 'por acción' };
+  const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const fcorta = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? +m[3] + ' ' + MES3[+m[2] - 1] + ' ' + m[1] : ''; };
+  // Preferencias de la tabla de esta pantalla (no se guardan: se arma de nuevo cada vez). open[g] === false = grupo contraído. sort = rótulo del período; dir −1 = de mayor a menor.
+  const _tb = { q: '', open: {}, sort: null, dir: -1, pct: false };
+  let _ro = null, _todosOpen = false;
+  // «Escudo» de cada período: verde si todos los trimestres que lo forman vienen de la presentación oficial (fuente «sec»); apagado si alguno viene de Yahoo Finance u otra fuente.
+  function oficiales(hist, meta, per) {
+    const tr = (hist && Array.isArray(hist.trimestres) ? hist.trimestres : []).slice().sort((a, b) => (a.fin < b.fin ? -1 : a.fin > b.fin ? 1 : 0));
+    return meta.map(m => { const k = tr.findIndex(t => t.fin === m.fin), ini = per === 'q' ? k : k - 3; return k >= 0 && ini >= 0 && tr.slice(ini, k + 1).every(t => t.fuente === 'sec'); });
+  }
+  function tabla(host, cards, ctx, sv) {
+    if (_ro) { _ro.disconnect(); _ro = null; }
+    const hist = (ctx.datos || {}).historia, emp = ctx.emp, cur = monedaDe(ctx), labs = sv.labs.slice(-8), ok8 = oficiales(hist, sv.meta.slice(-8), _per);
+    const filas = [];
+    cards.forEach(c => {
+      const S = c.S; if (S.pend || !S.labs.length) return;
+      S.vals.forEach((v, i) => filas.push({ id: c.id, n: S.vals.length > 1 ? c.def.nombre + ' · ' + S.names[i] : c.def.nombre, u: S.unidad, bueno: c.def.bueno === -1 ? -1 : 1, full: v, labsFull: S.labs, v: labs.map(l => { const k = S.labs.indexOf(l); return k < 0 ? null : v[k]; }) }));
+    });
+    if (!filas.length) { host.innerHTML = ''; return; }
+    const bd = escala(filas.filter(f => f.u === 'B').flatMap(f => f.v)), FM = { esc: bd, cur, short: true };
+    const subn = (NSUB.find(s => s[0] === _sub) || ['', ''])[1], perL = (PERS.find(p => p[0] === _per) || PERS[0])[1];
+    const fuentes = [...new Set(cards.filter(c => !c.S.pend && c.S.fuente).map(c => c.S.fuente.split(' · ')[0]))];
+    const nOf = (f, i) => { const k = f.labsFull.indexOf(labs[i]); return { v: k < 0 ? null : f.full[k], b: k > 0 ? f.full[k - 1] : null }; };
+    // variación contra el período anterior (aunque ese período quede fuera de la vista): puntos / veces / días en las razones, % relativo en el resto
+    const varNum = (f, i) => { const { v, b } = nOf(f, i); if (!esNum(v) || !esNum(b)) return null; return LINEA.has(f.u) ? v - b : Math.abs(b) > 1e-9 ? (v / b - 1) * (b < 0 ? -1 : 1) : null; };
+    const varTxt = (f, i) => { const { v, b } = nOf(f, i), t = dif(f.u, v, b); return t === null || t === 'sin base' ? '—' : t; };
+    const idxS = () => (_tb.sort ? labs.indexOf(_tb.sort) : -1);
+    const clave = (f, i) => (_tb.pct ? varNum(f, i) : f.v[i]);
+    const ordenar = rows => {
+      const i = idxS(); if (i < 0) return rows;
+      return rows.map((f, k) => [f, k]).sort((a, b) => { const x = clave(a[0], i), y = clave(b[0], i), nx = !esNum(x), ny = !esNum(y); if (nx || ny) return nx && ny ? a[1] - b[1] : nx ? 1 : -1; return _tb.dir * (x - y) || a[1] - b[1]; }).map(p => p[0]);
+    };
+    const grupos = () => GRUPOS_T.map(([g, oku]) => [g, ordenar(filas.filter(f => oku(f.u) && (!_tb.q || f.n.toLowerCase().includes(_tb.q.toLowerCase()))))]).filter(x => x[1].length);
+    const celda = (f, i, mx) => {
+      if (_tb.pct) return `<td class="rda-tv ${clsDe(cdir(varNum(f, i), f.bueno))}">${esc(varTxt(f, i))}</td>`;
+      const v = f.v[i], neg = esNum(v) && v < 0 ? (f.bueno < 0 ? 'rda-up' : 'rda-dn') : '', w = esNum(v) && mx > 0 ? Math.max(3, Math.round(Math.abs(v) / mx * 100)) : 0;
+      return `<td class="rda-tv${i === labs.length - 1 ? ' rda-tl' : ''}${neg ? ' ' + neg : ''}" style="--w:${w}%">${esc(fmt(f.u, v, FM))}</td>`;
+    };
+    host.innerHTML = `<div class="rda-pn rda-tbp" style="--a:var(--cy-hi)" data-in><div class="rda-pt"><span>Estados financieros · <em>${esc(subn)}</em> ${H.info('Cada columna es un período. El escudo verde indica que ese período viene de la presentación oficial de la empresa; apagado, que alguna parte viene de otra fuente (Yahoo Finance) y no se cruzó con el comunicado.')}</span>
+      <span class="rda-row"><input class="rda-srch" type="search" placeholder="Filtrar partida…" aria-label="Filtrar partidas" value="${esc(_tb.q)}" data-tq><button type="button" class="rda-btn" data-tall></button><button type="button" class="rda-btn" data-tset></button><button type="button" class="rda-btn rda-g" data-tdl>⤓ Descargar</button></span></div>
+      <p class="rda-nt rda-tnote" data-tnote></p><div class="rda-tbw" data-tw></div><p class="rda-nt" data-tvacio hidden></p>
+      <details class="rda-ac" data-fuente><summary>Fuente</summary><div>${esc(fuentes.length ? fuentes.join(' · ') : 'Estados trimestrales de la empresa')}${hist && hist.generado ? ', datos guardados · corte ' + esc(fcorta(hist.generado)) : ''}. Los montos de cada período se toman como se publicaron; si la empresa corrige un período anterior, la columna lo marca. ⛨ = período tomado de la presentación oficial.</div></details></div>`;
+    const pn = host.querySelector('.rda-tbp'), wrap = host.querySelector('[data-tw]'), nota = host.querySelector('[data-tnote]'), vacio = host.querySelector('[data-tvacio]');
+    const bAll = host.querySelector('[data-tall]'), bSet = host.querySelector('[data-tset]');
+    let tocada = false;   // si la persona la deslizó, no se la vuelve a llevar al final
+    const ajustar = () => { wrap.style.setProperty('--rda-pw', Math.max(70, Math.floor((wrap.clientWidth - 112 - 2) / 2)) + 'px'); if (!tocada) wrap.scrollLeft = wrap.scrollWidth; };
+    const pintarT = () => {
+      const G = grupos(), total = G.reduce((a, g) => a + g[1].length, 0), si = idxS(), sl = wrap.scrollLeft;
+      let n = 0;
+      const head = `<thead><tr><th class="rda-tn">Partida</th>${labs.map((l, i) => `<th aria-sort="${si === i ? (_tb.dir < 0 ? 'descending' : 'ascending') : 'none'}"><button type="button" class="rda-tsb" data-ts="${esc(l)}">${esc(l)}${si === i ? `<i class="rda-sa">${_tb.dir < 0 ? '↓' : '↑'}</i>` : ''}</button><span class="rda-esc ${ok8[i] ? 'rda-v' : 'rda-nv'}" title="${ok8[i] ? 'Verificado: este período viene de la presentación oficial de la empresa.' : 'Sin cruzar con el comunicado oficial: este período viene, en parte o del todo, de Yahoo Finance.'}">⛨</span></th>`).join('')}</tr></thead>`;
+      const body = G.map(([g, rows]) => {
+        const cerrado = _tb.open[g] === false;
+        return `<tr class="rda-tg"><td class="rda-tn"><button type="button" class="rda-tgb" data-g="${esc(g)}" aria-expanded="${!cerrado}"><i>${cerrado ? '▸' : '▾'}</i><span class="rda-tgt">${esc(g.split(' (')[0])}</span>${g.includes(' (') ? `<small class="rda-tgs">(${esc(g.split(' (').slice(1).join(' ('))}</small>` : ''}<span class="rda-tgn">${rows.length}</span></button></td>${labs.map(() => '<td></td>').join('')}</tr>` + (cerrado ? '' : rows.map(f => {
+          const mx = Math.max(0, ...f.v.filter(esNum).map(Math.abs));
+          return `<tr class="rda-tr" data-id="${esc(f.id)}" data-g="${esc(g)}" style="--i:${n++}"><td class="rda-tn">${esc(f.n)}${SUF_U[f.u] ? `<small>${SUF_U[f.u]}</small>` : ''}</td>${labs.map((l, i) => celda(f, i, mx)).join('')}</tr>`;
+        }).join(''));
+      }).join('');
+      wrap.innerHTML = `<table class="rda-tb">${head}<tbody>${body}</tbody></table>`;
+      wrap.scrollLeft = sl;
+      nota.textContent = total + (total === 1 ? ' partida' : ' partidas') + ' · ' + perL + ' · ' + labs[0] + ' a ' + labs[labs.length - 1] + (filas.some(f => f.u === 'B') ? ' · montos en ' + cur + (bd.l ? ', ' + bd.l : '') : '');
+      bAll.textContent = G.some(g => _tb.open[g[0]] === false) ? 'Expandir todo' : 'Contraer todo';
+      bSet.textContent = 'Ajustes · ' + (_tb.pct ? 'variación' : 'valores'); bSet.setAttribute('aria-pressed', _tb.pct); bSet.classList.toggle('rda-on', _tb.pct);
+      bSet.title = 'Ajustes: mostrar los valores o la variación contra el período anterior';
+      vacio.hidden = total > 0; vacio.textContent = total ? '' : 'Ninguna partida coincide con «' + _tb.q + '».';
+    };
+    pintarT(); ajustar(); wrap.scrollLeft = wrap.scrollWidth;   // en el celular se ve primero lo más nuevo
+    if (typeof ResizeObserver !== 'undefined') { _ro = new ResizeObserver(ajustar); _ro.observe(wrap); }
+    setTimeout(() => pn.removeAttribute('data-in'), 1800);      // la entrada de filas se anima una sola vez
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(e => wrap.addEventListener(e, () => { tocada = true; }, { passive: true }));
+    host.querySelector('[data-tq]').addEventListener('input', ev => { _tb.q = ev.target.value; pintarT(); });
+    bAll.addEventListener('click', () => { const G = grupos(), cerrar = !G.some(g => _tb.open[g[0]] === false); G.forEach(g => { _tb.open[g[0]] = cerrar ? false : true; }); pintarT(); });
+    bSet.addEventListener('click', () => { _tb.pct = !_tb.pct; pintarT(); });
+    wrap.addEventListener('click', ev => {
+      const g = ev.target.closest('[data-g].rda-tgb'), t = ev.target.closest('[data-ts]');
+      if (g) { _tb.open[g.dataset.g] = _tb.open[g.dataset.g] === false; pintarT(); }
+      else if (t) { const l = t.dataset.ts; if (_tb.sort !== l) { _tb.sort = l; _tb.dir = -1; } else if (_tb.dir < 0) _tb.dir = 1; else _tb.sort = null; pintarT(); }
+    });
+    host.querySelector('[data-tdl]').addEventListener('click', () => {
+      const u = f => (f.u === 'B' ? unitLine('B', FM) : unitLine(f.u, FM)), d = f => (f.u === 'B' ? bd.d : f.u === 'n' ? 1e6 : 1);
+      const rows = grupos().flatMap(g => g[1]).map(f => [f.n, u(f)].concat(f.v.map(v => (esNum(v) ? nf(v / d(f), 2) : 'sin dato'))));
+      H.dlCSV([['Partida', 'Unidad'].concat(labs)].concat(rows), 'estados-' + emp.ticker + '-' + _sub);
+    });
+  }
+  // «Todos los indicadores (con fuente)»: la lista de siempre de radar.js (fuente, historial y «reportar»), la misma función que le pasa a la ficha en ctx.legacy: no se copia, se llama.
+  function todos(box, ctx) {
+    if (typeof ctx.legacy !== 'function') return;
+    const det = document.createElement('details'); det.className = 'rda-ac rda-todos'; det.setAttribute('data-todos', '');
+    det.innerHTML = '<summary>Todos los indicadores (con fuente)</summary><div data-todos-body></div>';
+    box.appendChild(det);
+    const body = det.querySelector('[data-todos-body]');
+    const llenar = () => { if (!body.dataset.l) { body.dataset.l = '1'; body.innerHTML = ctx.legacy(); } };
+    det.addEventListener('toggle', () => { _todosOpen = det.open; if (det.open) llenar(); });
+    if (_todosOpen) { det.open = true; llenar(); }
   }
 
   // ── panel ──
@@ -357,7 +459,7 @@
     }
     box._lista = cu.l; box._cards = cards;
     const barra = `<div class="rda-nbar">${H.sw(NSUB, _sub, 1)}<span class="rda-row"><span class="rda-row" data-nx>${pick}</span><span data-perdd>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, rango(p) || 'sin datos'])]], _per, { r: 1, pre: '▣ ' })}</span><span class="rda-hint">${esc(vacio ? '' : rango(_per))}</span></span></div>`;
-    box.innerHTML = barra + cuerpo + '<div data-tbl></div>';
+    box.innerHTML = barra + cuerpo + '<div class="rda-mt" data-tbl></div>';
     const nb = box.querySelector('.rda-nbar');
     H.swInit(nb.querySelector('.rda-sw'), k => { _sub = k; pintar(box, ctx); });
     H.ddInit(nb, k => { _per = k; pintar(box, ctx); });
@@ -387,6 +489,8 @@
       el.querySelector('[data-exp]').addEventListener('click', ev => { ev.stopPropagation(); cerrarMenus(null); abrirModal(box, ctx, c.id, ev.currentTarget); });
     });
     actualizarOcultas(box);
+    if (cards.length) tabla(box.querySelector('[data-tbl]'), cards, ctx, sv); else if (_ro) { _ro.disconnect(); _ro = null; }
+    todos(box, ctx);
     H.fxBind(box);
     contar(box, box._lista || []);
   }

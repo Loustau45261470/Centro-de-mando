@@ -26,6 +26,10 @@ async function abrir(page, o = {}) {
     const json = (status, body) => r.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
     const m = /^\/datos\/(.+\.json)$/.exec(u.pathname);
     if (m) return archivos[m[1]] !== undefined ? json(200, archivos[m[1]]) : json(404, { error: 'not_found', message: 'Ese archivo no existe.' });
+    if (u.pathname === '/radar/reportar') {   // V11: «reportar» desde «Todos los indicadores»
+      const b = JSON.parse(req.postData() || '{}'); (o.posts || []).push(b);
+      return json(200, { ok: true, duplicado: false, reporte: { id: `${b.ticker}:${b.kpi_id}:${b.trimestre}`, ticker: b.ticker, kpi_id: b.kpi_id, trimestre: b.trimestre, valor_mostrado: b.valor_mostrado, comentario: b.comentario || '', estado: 'en_revision', reportado_en: '2026-11-10T15:00:00Z', resuelto_en: null, resolucion: null } });
+    }
     return json(404, { error: 'not_found_route' });
   });
   await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; S.accounts = [{ id: 'inv', name: 'Inversiones', type: 'invest', balance: 1000, currency: 'ARS', icon: '📈' }]; });
@@ -649,6 +653,387 @@ test.describe('ficha v3 · Números: tipo de gráfica, Elegir gráficas y vista 
       ({ ctx, m, nm } = await abrirMQ(390, 900));
       await m.locator('#A [data-num] .nc').first().locator('[data-exp]').scrollIntoViewIfNeeded(); await m.locator('#A [data-num] .nc').first().locator('[data-exp]').click(); await m.waitForTimeout(3000);
       await m.screenshot({ path: path.join(SHOTS, 'v10-mq-390-ampliada.png') });
+      await ctx.close();
+    }
+  });
+});
+
+// ═════════ V11 · tabla de estados financieros y «Todos los indicadores (con fuente)» ═════════
+const CAT = RN.CATALOGO;
+const GRUPOS = [['Montos', (u) => u === 'B'], ['Porcentajes', (u) => u === '%'], ['Otras medidas (veces, días, millones, US$)', (u) => u !== 'B' && u !== '%']];
+const escD = (vals) => { const m = Math.max(0, ...vals.filter((v) => typeof v === 'number').map(Math.abs)); return m >= 1e9 ? 1e9 : m >= 1e6 ? 1e6 : 1; };
+// Lo que debe mostrar la tabla (misma API que usa la pantalla): filas por grupo, últimos 8 períodos, con la serie completa para la variación.
+function tablaEsp(T, subId, perId = 'q', historia) {
+  const labs = serie(T, 'ven', perId, historia).labs.slice(-8), filas = [];
+  for (const id of idsDe(T, subId, perId, historia)) {
+    const S = serie(T, id, perId, historia); if (S.pend || !S.labs.length) continue;
+    S.vals.forEach((v, i) => filas.push({ id, n: S.vals.length > 1 ? CAT[id].nombre + ' · ' + S.names[i] : CAT[id].nombre, u: S.unidad, bueno: CAT[id].bueno, full: v, labsFull: S.labs, v: labs.map((l) => { const k = S.labs.indexOf(l); return k < 0 ? null : v[k]; }) }));
+  }
+  const bd = escD(filas.filter((f) => f.u === 'B').flatMap((f) => f.v));
+  return { labs, filas, bd, grupos: GRUPOS.map(([g, ok]) => [g, filas.filter((f) => ok(f.u))]).filter((x) => x[1].length) };
+}
+const celda = (u, v, bd) => {
+  if (typeof v !== 'number') return '—';
+  const a = Math.abs(v);
+  return u === 'B' ? sg(v) + nf(a / bd, a / bd >= 100 ? 0 : 1) : u === '%' ? sg(v) + nf(a, a < 1 ? 2 : 1) + '%' : u === 'x' ? sg(v) + nf(a, 2) + 'x' : u === 'd' ? sg(v) + nf(a, 0)
+    : u === 'n' ? sg(v) + nf(a / 1e6, a / 1e6 >= 100 ? 0 : 1) : sg(v) + nf(a, 2);
+};
+const tbl = (n) => n.locator('[data-tbl] .rda-tbp');
+const fila = (n, id) => tbl(n).locator(`tr.rda-tr[data-id="${id}"]`);
+const txt = async (loc) => (await loc.allTextContents()).map((s) => s.replace(/\s+/g, ' ').trim());
+
+test.describe('ficha v3 · Números: tabla de estados financieros y «Todos los indicadores» (V11)', () => {
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+
+  test('KAEL · Resultados: grupos con contador, períodos y celdas salen de serie(); unidades y fuente desplegable', async ({ cmPage: page }) => {
+    const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res');
+    expect(E.filas.length).toBeGreaterThan(5);
+    await expect(tbl(n)).toBeVisible();
+    // períodos = los últimos 8 de la periodicidad elegida
+    await expect(tbl(n).locator('thead th .rda-tsb')).toHaveText(E.labs);
+    // grupos con su contador
+    await expect(tbl(n).locator('tr.rda-tg .rda-tgb')).toHaveCount(E.grupos.length);
+    for (const [g, fs_] of E.grupos) {
+      const gr = tbl(n).locator('tr.rda-tg', { has: page.locator(`[data-g="${g}"]`) });
+      await expect(gr.locator('.rda-tgn')).toHaveText(String(fs_.length));
+      await expect(tbl(n).locator(`tr.rda-tr[data-g="${g}"]`)).toHaveCount(fs_.length);
+    }
+    // cada celda = el valor de la serie con el formato de la tabla
+    for (const f of E.filas) {
+      const r = fila(n, f.id).filter({ hasText: f.n }).first();
+      await expect(r.locator('td.rda-tv')).toHaveText(f.v.map((v) => celda(f.u, v, E.bd)));
+    }
+    // unidades y nota
+    await expect(n.locator('[data-tbl] .rda-tnote')).toContainText(`${E.filas.length} partidas`);
+    await expect(n.locator('[data-tbl] .rda-tnote')).toContainText('USD, miles de millones');
+    await expect(n.locator('[data-tbl] .rda-tnote')).toContainText(`${E.labs[0]} a ${E.labs[E.labs.length - 1]}`);
+    // fuente desplegable (cerrada de entrada)
+    const fu = n.locator('[data-tbl] details.rda-ac[data-fuente]');
+    await expect(fu).not.toHaveAttribute('open', '');
+    await fu.locator('summary').click();
+    await expect(fu.locator('> div')).toContainText('SEC');
+    expect(errores).toEqual([]);
+  });
+
+  test('grupos: contraer y expandir uno, «Expandir todo» / «Contraer todo»', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res'), [g0, f0] = E.grupos[0], gb = tbl(n).locator(`.rda-tgb[data-g="${g0}"]`), todo = n.locator('[data-tbl] [data-tall]');
+    await expect(gb).toHaveAttribute('aria-expanded', 'true');
+    await expect(tbl(n).locator(`tr.rda-tr[data-g="${g0}"]`)).toHaveCount(f0.length);
+    await gb.click();
+    await expect(gb).toHaveAttribute('aria-expanded', 'false');
+    await expect(tbl(n).locator(`tr.rda-tr[data-g="${g0}"]`)).toHaveCount(0);
+    await expect(tbl(n).locator('tr.rda-tg')).toHaveCount(E.grupos.length);                 // el encabezado del grupo queda, con su contador
+    await expect(tbl(n).locator(`tr.rda-tg:has([data-g="${g0}"]) .rda-tgn`)).toHaveText(String(f0.length));
+    await expect(todo).toHaveText('Expandir todo');
+    await todo.click();
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(E.filas.length);
+    await expect(todo).toHaveText('Contraer todo');
+    await todo.click();
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(0);
+    await expect(todo).toHaveText('Expandir todo');
+    await todo.click();
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(E.filas.length);
+  });
+
+  test('filtro por partida: deja las que coinciden, actualiza contadores y conserva el foco; vacío = todo de nuevo', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res'), q = n.locator('[data-tbl] [data-tq]');
+    const quiero = (s) => E.grupos.map(([g, fs_]) => [g, fs_.filter((f) => f.n.toLowerCase().includes(s))]).filter((x) => x[1].length);
+    await q.click(); await page.keyboard.type('marg');
+    const esp = quiero('marg');
+    expect(esp.length).toBeGreaterThan(0);
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(esp.reduce((a, g) => a + g[1].length, 0));
+    await expect(tbl(n).locator('tr.rda-tg')).toHaveCount(esp.length);
+    for (const [g, fs_] of esp) await expect(tbl(n).locator(`tr.rda-tg:has([data-g="${g}"]) .rda-tgn`)).toHaveText(String(fs_.length));
+    await expect(q).toBeFocused();
+    await expect(q).toHaveValue('marg');
+    await expect(n.locator('[data-tbl] .rda-tnote')).toContainText(`${esp.reduce((a, g) => a + g[1].length, 0)} partidas`);
+    await q.fill('zzzz');
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(0);
+    await expect(n.locator('[data-tbl] [data-tvacio]')).toBeVisible();
+    await q.fill('');
+    await expect(tbl(n).locator('tr.rda-tr')).toHaveCount(E.filas.length);
+  });
+
+  test('orden por columna: de mayor a menor, de menor a mayor y vuelve al orden de siempre; aria-sort acompaña', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res'), [g0, f0] = E.grupos[0], last = E.labs.length - 1;
+    const ids = async () => (await tbl(n).locator(`tr.rda-tr[data-g="${g0}"]`).evaluateAll((r) => r.map((x) => x.dataset.id + '|' + x.dataset.s)));
+    const orig = f0.map((f) => f.id + '|' + f0.indexOf(f));
+    const clave = (f) => f.v[last];
+    const ord = (dir) => f0.map((f, i) => ({ f, i })).sort((a, b) => { const x = clave(a.f), y = clave(b.f); if (typeof x !== 'number') return typeof y !== 'number' ? a.i - b.i : 1; if (typeof y !== 'number') return -1; return dir * (x - y) || a.i - b.i; }).map((o) => o.f.id);
+    const orden = async () => (await tbl(n).locator(`tr.rda-tr[data-g="${g0}"]`).evaluateAll((r) => r.map((x) => x.dataset.id)));
+    const base = await orden();
+    expect(base).toEqual(f0.map((f) => f.id));
+    const th = tbl(n).locator('thead th').nth(last + 1), b = th.locator('.rda-tsb');
+    await b.click();
+    await expect(th).toHaveAttribute('aria-sort', 'descending');
+    expect(await orden()).toEqual(ord(-1));
+    await b.click();
+    await expect(th).toHaveAttribute('aria-sort', 'ascending');
+    expect(await orden()).toEqual(ord(1));
+    await b.click();
+    await expect(th).toHaveAttribute('aria-sort', 'none');
+    expect(await orden()).toEqual(base);
+    void ids; void orig;
+  });
+
+  test('Ajustes: valores ↔ variación contra el período anterior (usa el período previo aunque quede fuera de la vista)', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res'), ven = E.filas.find((f) => f.id === 'ven'), aj = n.locator('[data-tbl] [data-tset]');
+    await expect(aj).toContainText('valores');
+    await aj.click();
+    await expect(aj).toContainText('variación');
+    await expect(aj).toHaveAttribute('aria-pressed', 'true');
+    const esp = E.labs.map((l) => { const k = ven.labsFull.indexOf(l), v = ven.full[k], b = k > 0 ? ven.full[k - 1] : null; return typeof v === 'number' && typeof b === 'number' && Math.abs(b) > 1e-9 ? P((v / b - 1) * 100 * (b < 0 ? -1 : 1)) : '—'; });
+    await expect(fila(n, 'ven').locator('td.rda-tv')).toHaveText(esp);
+    expect(esp[0]).not.toBe('—');                                                          // la primera columna también tiene base
+    await expect(fila(n, 'ven').locator('td.rda-tv').last()).toHaveClass(/rda-(up|dn|fl)/);
+    await aj.click();
+    await expect(aj).toContainText('valores');
+    await expect(fila(n, 'ven').locator('td.rda-tv')).toHaveText(ven.v.map((v) => celda('B', v, E.bd)));
+  });
+
+  test('descargar CSV: partidas, unidad y los períodos de la tabla, con lo filtrado', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res');
+    const [dl] = await Promise.all([page.waitForEvent('download'), n.locator('[data-tbl] [data-tdl]').click()]);
+    expect(dl.suggestedFilename()).toBe('estados-KAEL-res.csv');
+    const lineas = fs.readFileSync(await dl.path(), 'utf8').split('\n').map((l) => l.split(';').map((c) => c.replace(/^"|"$/g, '')));
+    expect(lineas[0]).toEqual(['Partida', 'Unidad', ...E.labs]);
+    expect(lineas.length).toBe(E.filas.length + 1);
+    const ven = E.filas.find((f) => f.id === 'ven'), r = lineas.find((l) => l[0] === ven.n);
+    expect(r.slice(2)).toEqual(ven.v.map((v) => (typeof v === 'number' ? nf(v / E.bd, 2) : 'sin dato')));
+    expect(r[1]).toContain('miles de millones');
+    // con un filtro, baja solo lo que se ve
+    await n.locator('[data-tbl] [data-tq]').fill('marg');
+    const [dl2] = await Promise.all([page.waitForEvent('download'), n.locator('[data-tbl] [data-tdl]').click()]);
+    const l2 = fs.readFileSync(await dl2.path(), 'utf8').split('\n');
+    expect(l2.length).toBe(1 + E.filas.filter((f) => f.n.toLowerCase().includes('marg')).length);
+  });
+
+  test('escudo por período: verde si el trimestre vino de la presentación oficial, apagado si viene de otra fuente (VTRA)', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'VTRA');
+    await sub(n, 'Resultados').click();
+    const h = D.historia('VTRA'), E = tablaEsp('VTRA', 'res');
+    const esp = E.labs.map((l) => { const k = serie('VTRA', 'ven', 'q').labs.indexOf(l); return h.trimestres.find((t) => t.fin === serie('VTRA', 'ven', 'q').meta[k].fin).fuente === 'sec'; });
+    expect(esp.some((x) => x) && esp.some((x) => !x)).toBe(true);                         // el caso tiene de las dos
+    const sh = tbl(n).locator('thead th .rda-esc');
+    await expect(sh).toHaveCount(E.labs.length);
+    for (let i = 0; i < esp.length; i++) await expect(sh.nth(i)).toHaveClass(esp[i] ? /rda-v\b/ : /rda-nv\b/);
+    await expect(sh.nth(esp.indexOf(true))).toHaveAttribute('title', /oficial/);
+    await expect(sh.nth(esp.indexOf(false))).toHaveAttribute('title', /Yahoo/);
+    // en anual y 12 meses el escudo exige que los 4 trimestres sean oficiales
+    await per(n, 'Anual');
+    const Ea = tablaEsp('VTRA', 'res', 'a');
+    await expect(tbl(n).locator('thead th .rda-esc')).toHaveCount(Ea.labs.length);
+  });
+
+  test('390: columna fija angosta y dos períodos a la vista (los últimos); sin desborde de la página', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const E = tablaEsp('KAEL', 'res');
+    await tbl(n).scrollIntoViewIfNeeded();
+    await expect(tbl(n).locator('tbody tr.rda-tr').first()).toBeVisible();
+    const m = await tbl(n).evaluate((p) => {
+      const w = p.querySelector('.rda-tbw'), wr = w.getBoundingClientRect(), ths = [...w.querySelectorAll('thead th')], f = ths[0].getBoundingClientRect();
+      const dentro = ths.slice(1).filter((t) => { const r = t.getBoundingClientRect(); return r.left >= f.right - 1 && r.right <= wr.right + 1; }).map((t) => t.textContent.trim());
+      return { f: f.width, dentro, scroll: w.scrollWidth > w.clientWidth, final: Math.abs(w.scrollLeft + w.clientWidth - w.scrollWidth) < 2, doc: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    expect(m.f).toBeLessThanOrEqual(140);
+    expect(m.dentro.length).toBe(2);
+    expect(m.dentro[1]).toContain(E.labs[E.labs.length - 1]);
+    expect(m.scroll).toBe(true);
+    expect(m.final).toBe(true);
+    expect(m.doc).toBeLessThanOrEqual(0);
+    // lo más nuevo queda a la vista al abrir y después de cada cambio (filtro, grupo contraído, Ajustes, otra periodicidad)
+    const ultima = () => tbl(n).evaluate((p) => { const w = p.querySelector('.rda-tbw'), wr = w.getBoundingClientRect(), f = w.querySelector('thead th').getBoundingClientRect(); const v = [...w.querySelectorAll('thead th')].slice(1).filter((t) => { const r = t.getBoundingClientRect(); return r.left >= f.right - 1 && r.right <= wr.right + 1; }).map((t) => t.querySelector('.rda-tsb').textContent.replace(/[↓↑]/g, '').trim()); return v; });
+    expect(await ultima()).toEqual(E.labs.slice(-2));
+    await n.locator('[data-tbl] [data-tq]').fill('marg'); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await n.locator('[data-tbl] [data-tq]').fill(''); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await tbl(n).locator('.rda-tgb').first().click(); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await tbl(n).locator('.rda-tgb').first().click(); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await n.locator('[data-tbl] [data-tset]').click(); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await n.locator('[data-tbl] [data-tset]').click(); expect(await ultima()).toEqual(E.labs.slice(-2));
+    await tbl(n).locator('.rda-tsb').last().click(); expect(await ultima()).toEqual(E.labs.slice(-2));            // ordenar por la última columna no mueve la vista
+    await per(n, 'Anual');
+    const Ea = tablaEsp('KAEL', 'res', 'a');
+    await expect(tbl(n).locator('tbody tr.rda-tr').first()).toBeVisible();
+    expect(await ultima()).toEqual(Ea.labs.slice(-2));
+    await per(n, 'Trimestral');
+    // el rótulo del grupo «Otras medidas…» se parte en líneas sin pisar el contador y cabe en la columna fija
+    const g3 = await tbl(n).evaluate((p) => { const b = [...p.querySelectorAll('.rda-tgb')].pop(), td = b.closest('td').getBoundingClientRect(), t = b.querySelector('.rda-tgt').getBoundingClientRect(), c = b.querySelector('.rda-tgn').getBoundingClientRect(), bb = b.getBoundingClientRect();
+      return { dentro: bb.left >= td.left - 1 && bb.right <= td.right + 1, pisa: !(c.right <= t.left || c.left >= t.right || c.bottom <= t.top || c.top >= t.bottom), sub: getComputedStyle(b.querySelector('.rda-tgs')).display }; });
+    expect(g3.dentro).toBe(true);
+    expect(g3.pisa).toBe(false);
+    expect(g3.sub).toBe('none');
+    // la columna de partidas queda fija al deslizar
+    const x0 = await tbl(n).locator('tbody tr.rda-tg td.rda-tn').first().evaluate((t) => t.getBoundingClientRect().left);
+    await tbl(n).locator('.rda-tbw').evaluate((w) => { w.scrollLeft = 0; });
+    const x1 = await tbl(n).locator('tbody tr.rda-tg td.rda-tn').first().evaluate((t) => t.getBoundingClientRect().left);
+    expect(Math.abs(x1 - x0)).toBeLessThan(2);
+  });
+
+  test('movimiento de la tabla: el escudo respira y las filas entran; con prefers-reduced-motion nada se anima', async ({ cmPage: page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    const esc = tbl(n).locator('thead .rda-esc.rda-v').first(), fila0 = tbl(n).locator('tr.rda-tr').first();
+    await expect(fila0).toBeVisible();
+    expect(await esc.evaluate((e) => getComputedStyle(e).animationName)).not.toBe('none');
+    expect(await fila0.evaluate((e) => getComputedStyle(e).animationName)).toBe('rda-tri');   // entrada de filas (solo la primera vez)
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await esc.evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+    expect(await fila0.evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+    expect(await tbl(n).locator('.rda-tv').first().evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+  });
+
+  test('«Todos los indicadores (con fuente)»: cerrado de entrada, trae la lista de siempre, la fuente se abre y «reportar» sigue andando', async ({ cmPage: page }) => {
+    const posts = [], errores = []; page.on('pageerror', (e) => errores.push(String(e)));
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page, { posts });
+    const n = await numeros(page, 'KAEL');
+    const dt = n.locator('details[data-todos]');
+    await expect(dt).toHaveCount(1);
+    await expect(dt.locator('summary')).toContainText('Todos los indicadores (con fuente)');
+    await expect(dt).not.toHaveAttribute('open', '');
+    await expect(n.locator('.rd-kpi:visible')).toHaveCount(0);
+    await dt.locator('summary').click();
+    await expect(dt.locator('.rd-sec').first()).toBeVisible();
+    const ks = await n.locator('.rd-kpi').evaluateAll((l) => l.map((x) => x.dataset.k));
+    expect(ks.length).toBeGreaterThan(5);
+    expect(new Set(ks).size).toBe(ks.length);                                              // la lista está una sola vez, no duplicada
+    // la fuente de un indicador
+    const k = dt.locator('.rd-kpi:has([data-act="rep"])').first();
+    await k.locator('.rd-k-v').click();
+    await expect(k.locator('.rd-k-f')).toBeVisible();
+    await expect(k.locator('.rd-k-f')).toContainText('De dónde sale');
+    // reportar
+    const rep = k.locator('[data-act="rep"]');
+    await rep.click();
+    await k.locator('.rd-repf-t').fill('El comunicado dice otro número');
+    await k.locator('.rd-repf button[type="submit"]').click();
+    await expect(k.locator('.rd-k-row .rd-badge')).toHaveText('en revisión');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ ticker: 'KAEL', comentario: 'El comunicado dice otro número' });
+    expect(posts[0].kpi_id).toBeTruthy();
+    // cambiar de sub-pestaña no pierde lo abierto, y los gráficos de arriba siguen
+    await sub(n, 'Balance').click();
+    await expect(n.locator('details[data-todos]')).toHaveAttribute('open', '');
+    await expect(n.locator('.rd-kpi')).toHaveCount(ks.length);
+    await expect(n.locator('.rda-nc').first()).toBeVisible();
+    expect(errores).toEqual([]);
+  });
+
+  test('Resumen no se rompe: sigue con sus indicadores y volver a Números no los duplica', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await n.locator('details[data-todos] summary').click();
+    await expect(n.locator('.rd-kpi').first()).toBeVisible();
+    const antes = await n.locator('.rd-kpi').count();
+    expect(antes).toBeGreaterThan(5);
+    await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Resumen' }).click();
+    await expect(pane(page).locator('[data-pane] .rd-kpi').first()).toBeVisible();
+    expect(await pane(page).locator('.rd-kpi').count()).toBe(antes);
+    await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Números' }).click();
+    await expect(pane(page).locator('[data-num]')).toBeVisible();
+    expect(await pane(page).locator('.rd-kpi').count()).toBe(antes);                       // abierto de antes: una sola copia
+  });
+
+  test('vista ampliada (V10) queda por encima de las pestañas de Cartera aunque estén a la vista: nada la tapa ni le roba el clic', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await card(n, 'ven').locator('[data-exp]').click();
+    await expect(modal(page)).toBeVisible();
+    // se lleva el cuerpo de Cartera arriba de todo: ahí las pestañas Mis tenencias · Historial · Rendimiento · Radar caen dentro del marco de la ventana
+    await page.evaluate(() => { const b = document.querySelector('#cov-pane-radar').closest('.cm-ov-body'); if (b) b.scrollTop = 0; window.scrollTo(0, 0); });
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const ap = document.querySelector('#rda .rda-mdl .rda-ap').getBoundingClientRect(), mdl = document.querySelector('#rda .rda-mdl'), tabs = [...document.querySelectorAll('#ov-cartera .plov-tab')].map((t) => t.getBoundingClientRect());
+      const fuera = [];
+      for (let i = 1; i < 8; i++) for (let j = 1; j < 6; j++) { const x = ap.left + ap.width * i / 8, y = ap.top + ap.height * j / 6, e = document.elementFromPoint(x, y); if (!e || !mdl.contains(e)) fuera.push(Math.round(x) + ',' + Math.round(y) + ':' + (e && (e.className || e.tagName))); }
+      const x = document.querySelector('#rda .rda-mdl [data-mx]').getBoundingClientRect(), ex = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+      const tapadas = tabs.filter((t) => { const cx = t.left + t.width / 2, cy = t.top + t.height / 2; if (cx < ap.left || cx > ap.right || cy < ap.top || cy > ap.bottom) return false; const e = document.elementFromPoint(cx, cy); return !e || !mdl.contains(e); }).length;
+      return { fuera, cierre: !!ex && !!ex.closest('[data-mx]'), tapadas };
+    });
+    expect(r.fuera).toEqual([]);
+    expect(r.cierre).toBe(true);                                                           // el ✕ recibe el clic
+    expect(r.tapadas).toBe(0);                                                             // ninguna pestaña de Cartera que caiga dentro del marco queda por encima
+    await modal(page).locator('[data-mx]').click({ timeout: 8000 });
+    await expect(modal(page)).toHaveCount(0);
+  });
+
+  test('capturas V11 (con RADAR_SHOTS): tabla a 1280 y a 390, «Todos los indicadores» abierto, contra la maqueta', async ({ cmPage: page, browser }) => {
+    test.skip(!SHOTS, 'solo con RADAR_SHOTS');
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await abrir(page);
+    const n = await numeros(page, 'KAEL');
+    await sub(n, 'Resultados').click();
+    await page.waitForTimeout(250);
+    await tbl(n).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(220);
+    await tbl(n).screenshot({ path: path.join(SHOTS, 'v11-app-1280-tabla-media-animacion.png') });
+    await page.waitForTimeout(2600);
+    await n.locator('[data-tbl] [data-tset]').click(); await page.waitForTimeout(300);
+    await tbl(n).screenshot({ path: path.join(SHOTS, 'v11-app-1280-tabla-variacion.png') });
+    await n.locator('[data-tbl] [data-tset]').click(); await page.waitForTimeout(300);
+    await tbl(n).locator('thead th').nth(8).locator('.rda-tsb').click(); await page.waitForTimeout(300);
+    await tbl(n).screenshot({ path: path.join(SHOTS, 'v11-app-1280-tabla.png') });
+    await n.locator('details[data-todos] summary').click(); await expect(n.locator('.rd-kpi').first()).toBeVisible();
+    await n.locator('.rd-kpi:has([data-act="rep"])').first().locator('.rd-k-v').click(); await page.waitForTimeout(600);
+    await n.locator('details[data-todos]').screenshot({ path: path.join(SHOTS, 'v11-app-1280-todos.png') });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.waitForTimeout(500);
+    await sub(n, 'Balance').click(); await sub(n, 'Resultados').click(); await page.waitForTimeout(500);   // se vuelve a abrir la tabla ya en el celular
+    await tbl(n).scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
+    await tbl(n).screenshot({ path: path.join(SHOTS, 'v11-app-390-tabla.png') });
+    if (MQ) {
+      const abrirMQ = async (w, h) => {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h } }), m = await ctx.newPage();
+        await m.goto('file:///' + MQ.replace(/\\/g, '/'));
+        await m.waitForSelector('#A .fh');
+        await m.locator('#A .it .sw button[data-k="num"]').click();
+        await m.locator('#A [data-num]').waitFor(); await m.waitForTimeout(3000);
+        await m.locator('#A [data-num] .nbar .sw button[data-k="res"]').click(); await m.waitForTimeout(2500);
+        return { ctx, m };
+      };
+      let { ctx, m } = await abrirMQ(1280, 1400);
+      await m.locator('#A [data-tbl]').scrollIntoViewIfNeeded(); await m.waitForTimeout(400);
+      await m.locator('#A [data-tbl]').screenshot({ path: path.join(SHOTS, 'v11-mq-1280-tabla.png') });
+      await ctx.close();
+      ({ ctx, m } = await abrirMQ(390, 900));
+      await m.locator('#A [data-tbl]').scrollIntoViewIfNeeded(); await m.waitForTimeout(400);
+      await m.locator('#A [data-tbl]').screenshot({ path: path.join(SHOTS, 'v11-mq-390-tabla.png') });
       await ctx.close();
     }
   });
