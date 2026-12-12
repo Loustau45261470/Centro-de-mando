@@ -34,6 +34,7 @@ const BASE = [
 ];
 
 test('1) a las 11:10 elige Mañana sola, marca AHORA y oculta lo de la tarde y la noche', async ({ cmPage, consoleErrors }) => {
+  await cmPage.setViewportSize({ width: 1700, height: 900 });   // media columna con más de 600 px: matriz con ejes (a 1280 es la forma compacta)
   await armar(cmPage, 11, 10, BASE);
   const sel = card(cmPage).locator('.tl-sel');
   await expect(sel.locator('button')).toHaveText([/Mañana/, /Tarde/, /Noche/, /Todo el día/]);
@@ -173,7 +174,7 @@ test('5) marcar sube el contador de completadas; las hechas quedan plegadas al f
 });
 
 test('6) ⇅ y arrastrar entre cuadros cambian la categoría (g.q)', async ({ cmPage, consoleErrors }) => {
-  await cmPage.setViewportSize({ width: 1280, height: 900 });
+  await cmPage.setViewportSize({ width: 1700, height: 900 });   // arrastrar entre cuadros solo existe con la matriz (media columna de más de 600 px)
   await armar(cmPage, 11, 10, [{ text: 'Mover', franja: 'm' }, { text: 'Arrastrar', franja: 'm' }]);
   await card(cmPage).locator('.mrd-item', { hasText: 'Mover' }).locator('.goal-q-sel').selectOption('nn');
   await expect(textos(cmPage, 'nn')).toHaveText(['Mover']);

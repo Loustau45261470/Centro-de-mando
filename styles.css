@@ -4747,8 +4747,7 @@ body:has(#login-screen) #hud-frame { opacity: 0; }
   .tab-panel.active > .net-worth-hero,
   .tab-panel.active > .day-progress-card,
   .tab-panel.active > .day-progress-wrap,
-  .tab-panel.active > .intel-card,
-  #tab-vida.tab-panel.active > #metas-readonly-card {
+  .tab-panel.active > .intel-card {
     column-span: all;
   }
   /* Finanzas/Vida/Conocimiento/Salud: 2 columnas reales en vez del masonry (evita huecos entre tarjetas) ·
@@ -4788,6 +4787,32 @@ body:has(#login-screen) #hud-frame { opacity: 0; }
   /* KPI strip más generoso en desktop */
   .kpi-strip { grid-template-columns: repeat(4, 1fr); gap: 12px; }
 }
+
+/* ═══════════════ VIDA · 2 filas de 2 ═══════════════
+   Fila 1: Objetivos | Hábitos · Fila 2: Planificación del día | Lista de tareas del día · debajo, Vencimientos a todo el ancho.
+   Las dos .fin-col se "disuelven" (display:contents): sus tarjetas y la lista de tareas pasan a ser celdas de .fin-cols, ordenadas con `order`.
+   Cada fila toma el alto de su tarjeta más alta y la otra se estira (la tarjeta, con su borde y esquinas HUD, llena la celda).
+   Planificación, si le sobra lugar, muestra más filas de horario: lo decide alinear-columnas.js (vida()). En celular, una columna en el mismo orden.
+   Plan Mañana y Proyectos siguen ocultos en Vida (proyectos-overlay.css). */
+#tab-vida .fin-cols { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 13px; column-gap: 20px; align-items: stretch; }
+@media (min-width: 980px) { #tab-vida .fin-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#tab-vida .fin-cols > .fin-col { display: contents; }
+#tab-vida .fin-cols #qobj-wrap-vida      { order: 1; }
+#tab-vida .fin-cols #vida-habits-wrap    { order: 2; }
+#tab-vida .fin-cols #dayPlannerCard      { order: 3; }
+#tab-vida .fin-cols #metas-readonly-card { order: 4; }
+#tab-vida .fin-cols #tomorrow-card       { order: 5; }
+#tab-vida .fin-cols #proyectos-wrap-vida { order: 6; }
+#tab-vida .fin-cols #qobj-wrap-vida,
+#tab-vida .fin-cols #vida-habits-wrap { display: flex; flex-direction: column; min-height: 0; }
+#tab-vida .fin-cols #qobj-wrap-vida > .card,
+#tab-vida .fin-cols #vida-habits-wrap > .card { flex: 1 1 auto; }
+/* la separación vertical la pone row-gap, no el margen de cada tarjeta */
+#tab-vida .fin-cols > .card,
+#tab-vida .fin-cols > .fin-col > .card,
+#tab-vida .fin-cols > .fin-col > div > .card { margin-bottom: 0; }
+/* medición (alinear-columnas.js): cada tarjeta a su alto natural */
+#tab-vida .fin-cols.alin-medir { align-items: start; }
 
 /* 3 columnas en pantallas muy anchas */
 @media (min-width: 1560px) {

@@ -21,7 +21,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=416">
+<link rel="stylesheet" href="styles.css?v=417">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css">
 <link rel="stylesheet" href="overlay-core.css">
@@ -322,9 +322,8 @@
 
         <div id="proyectos-wrap-vida"></div>
       </div>
-    </div>
 
-    <!-- Lista de tareas del día (a todo el ancho, debajo de Objetivos/Planificación y Hábitos): ver, marcar, agregar, editar, cambiar de categoría y arrastrar. Borrar vive en Planificación (overlay). -->
+    <!-- Lista de tareas del día (fila 2 de la grilla de Vida, a la par de Planificación del día; ver CSS «VIDA · 2 filas de 2»): ver, marcar, agregar, editar, cambiar de categoría y arrastrar. Borrar vive en Planificación (overlay). -->
     <div class="card cc-card-link" id="metas-readonly-card" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Abrir la planificación del día">
       <div class="card-title">
         <div class="flex items-center gap-8">🎯 Lista de tareas del día</div>
@@ -332,6 +331,7 @@
       </div>
       <div id="pendientesCard" class="pend-block" hidden></div>
       <div id="metasReadonlyBody" class="tl-host"></div>
+    </div>
     </div>
 
     <!-- Reminders (debajo de la lista de tareas) -->
@@ -2258,7 +2258,7 @@
 <script src="mapa-ideas.js?v=3"></script>
 <script src="share-target.js?v=1"></script>
 
-<script src="alinear-columnas.js?v=5"></script>
+<script src="alinear-columnas.js?v=6"></script>
 <script src="patrimonio-trazo.js?v=1"></script>
 <script src="gamemode.js?v=1"></script>
 <script src="gamemode-ui.js"></script>

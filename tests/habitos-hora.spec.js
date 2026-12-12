@@ -82,6 +82,7 @@ test.describe('Hábitos según la hora (L9) en Planificación del día', () => {
   });
 
   test('compu: los hábitos con momento van en la lista de Planificación del día, por hora y mezclados con las actividades; «Cualquiera» no aparece', async ({ cmPage: page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });   // la casilla ámbar de un hábito atrasado late (animación infinita): sin movimiento el borde se lee siempre en su color fijo
     await preparar(page, 1280, 12, 0);
     expect(await nombresLista(page)).toEqual(ORDEN);
     await expect(page.locator('#dayPlannerList .pcal-hab')).toHaveCount(15);
@@ -248,14 +249,16 @@ test.describe('Hábitos según la hora (L9) en Planificación del día', () => {
     await fotoEl(page, '#plov-list-dia .pcal-day-scroll', 'dia-panel-390.png');
   });
 
-  test('Vida a 1536: Planificación del día sigue terminando a la par de Hábitos con los hábitos en la lista; «+N más» cuenta también las filas de hábito', async ({ cmPage: page }) => {
+  test('Vida a 1536: Planificación del día sigue terminando a la par de la Lista de tareas (su fila) con los hábitos en la lista; «+N más» cuenta también las filas de hábito', async ({ cmPage: page }) => {
     const muchas = Array.from({ length: 30 }, (_, i) => ({ id: 'm' + i, text: 'Actividad ' + (i + 1), time: String(8 + Math.floor(i / 3)).padStart(2, '0') + ':' + String((i % 3) * 20).padStart(2, '0'), duration: 20, priority: 2, area: 'vida', done: false }));
     await preparar(page, 1536, 12, 0, { tareas: muchas, alto: 1000 });
+    // La fila 2 de Vida la manda la Lista de tareas (Planificación se estira hasta ahí): se la llena para que mande ella.
+    await page.evaluate(([hoy]) => { S.goals = { [hoy]: Array.from({ length: 16 }, (_, i) => ({ id: 'g' + i, text: 'Tarea ' + (i + 1), done: false, priority: 'mid', q: ['ui', 'un', 'ni', 'nn'][i % 4] })) }; renderMetasReadonly(); }, [HOY]);
     await esperar(page);   // sin volver a medir a mitad de la animación de entrada de las filas
     // Posición en el layout (offsetTop encadenado), no el rect: las cards entran con una animación de desplazamiento (igual que tests/alinear-columnas.spec.js).
     const bottom = (sel) => page.evaluate((q) => { const el = document.querySelector(q); let t = 0; for (let e = el; e; e = e.offsetParent) t += e.offsetTop; return t + el.getBoundingClientRect().height; }, sel);
-    const fondoCard = await bottom('#dayPlannerCard'), fondoHab = await bottom('#vida-habits-wrap > .card');
-    expect(Math.abs(fondoCard - fondoHab)).toBeLessThanOrEqual(2);
+    const fondoCard = await bottom('#dayPlannerCard'), fondoTar = await bottom('#metas-readonly-card');
+    expect(Math.abs(fondoCard - fondoTar)).toBeLessThanOrEqual(2);
     const total = await page.locator('#dayPlannerList .pcal-list > .pcal-row').count(), vis = await page.locator('#dayPlannerList .pcal-list > .pcal-row:visible').count();
     expect(total).toBe(30 + 15);
     expect(vis).toBeLessThan(total); expect(vis).toBeGreaterThan(0);

@@ -134,9 +134,9 @@ test('7) también se edita desde la lista completa de Planificación', async ({ 
   expect(consoleErrors).toEqual([]);
 });
 
-test('8) en escritorio la card ocupa todo el ancho del panel y muestra el cuadrado 2x2 (dos filas de dos)', async ({ cmPage, consoleErrors }, testInfo) => {
+test('8) en escritorio ancho la card ocupa su media columna (a la par de Planificación) y muestra el cuadrado 2x2 (dos filas de dos)', async ({ cmPage, consoleErrors }, testInfo) => {
   test.skip(testInfo.project.name.includes('mobile'), 'solo escritorio');
-  await cmPage.setViewportSize({ width: 1400, height: 900 });
+  await cmPage.setViewportSize({ width: 1700, height: 900 });   // media columna con más de 600 px: matriz 2x2 (a 1280 es la forma compacta)
   await armar(cmPage, [{ text: 'Una' }]);
   const m = await cmPage.evaluate(() => {
     const panel = document.getElementById('tab-vida').getBoundingClientRect();
@@ -144,7 +144,7 @@ test('8) en escritorio la card ocupa todo el ancho del panel y muestra el cuadra
     const tops = [...document.querySelectorAll('#metas-readonly-card .tl-q')].map((e) => Math.round(e.getBoundingClientRect().top));
     return { panel: panel.width, card: card.width, tops };
   });
-  expect(m.card).toBeGreaterThan(m.panel * 0.9);
+  expect(m.card).toBeGreaterThan(m.panel * 0.4); expect(m.card).toBeLessThan(m.panel * 0.6);   // media columna
   expect(new Set(m.tops).size).toBe(2);   // matriz con reloj: 2x2, no 4 en una fila
   expect(m.tops.length).toBe(4);
   expect(consoleErrors).toEqual([]);

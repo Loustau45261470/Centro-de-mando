@@ -198,6 +198,8 @@ test('8) en escritorio las categorías van en matriz 2x2; a 390 px, una debajo d
 });
 
 test('9) la tarjeta de la sección también agrupa por categoría', async ({ cmPage, consoleErrors }) => {
+  // La Lista de tareas ocupa media columna: a 1280 pasa a su forma compacta (4 botones). Este test es de la matriz 2x2, que aparece con ancho de pantalla amplio.
+  await cmPage.setViewportSize({ width: 1700, height: 900 });
   await irAVida(cmPage);
   await cmPage.evaluate(() => {
     S.goals[getActiveDate()] = [
@@ -224,6 +226,8 @@ test('9) la tarjeta de la sección también agrupa por categoría', async ({ cmP
 });
 
 test('10) en la tarjeta de la sección se puede editar el texto, cambiar de categoría y arrastrar', async ({ cmPage, consoleErrors }) => {
+  // La Lista de tareas ocupa media columna: a 1280 pasa a su forma compacta (4 botones). Este test es de la matriz 2x2, que aparece con ancho de pantalla amplio.
+  await cmPage.setViewportSize({ width: 1700, height: 900 });
   await irAVida(cmPage);
   await cmPage.evaluate(() => {
     S.goals[getActiveDate()] = [

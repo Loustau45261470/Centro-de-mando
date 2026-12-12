@@ -1,5 +1,5 @@
 // Columnas de escritorio a la par (alinear-columnas.js):
-//  · Vida: Planificación del día termina donde termina Hábitos, mostrando solo las filas que entran (alrededor de la hora actual).
+//  · Vida: Planificación del día termina donde termina la Lista de tareas (misma fila de la grilla de 2x2), mostrando solo las filas que entran (alrededor de la hora actual).
 //  · Finanzas: Patrimonio termina donde termina Hábitos (gráfico adaptativo) y Presupuesto empieza donde Actividad (Movimientos).
 //  · «Gastado · últimos 6 meses» vive en el overlay de Presupuesto, no en la sección. El abanico de Vida ya no trae «Planificación».
 // Datos de ejemplo inventados, solo en memoria.
@@ -22,10 +22,12 @@ async function irA(page, tab, ancho, alto = 1000) {
 async function sembrarVida(page) {
   await page.evaluate(({ hoy, t }) => {
     window.getActiveDate = () => hoy;
-    S.dayPlan = { [hoy]: { tasks: t } }; S.planRecurring = []; S.goals = {};
+    S.dayPlan = { [hoy]: { tasks: t } }; S.planRecurring = [];
+    // Lista de tareas llena: ella manda el alto de la fila 2 (Planificación se estira hasta ahí).
+    S.goals = { [hoy]: Array.from({ length: 16 }, (_, i) => ({ id: 'g' + i, text: 'Tarea ' + (i + 1), done: false, priority: 'mid', q: ['ui', 'un', 'ni', 'nn'][i % 4] })) };
     S.habitTrackers = S.habitTrackers && !Array.isArray(S.habitTrackers) ? S.habitTrackers : { vida: [], finanzas: [], salud: [], conocimiento: [], ia: [] };
     S.habitTrackers.vida = ['Leer', 'Meditar', 'Caminar'].map((n, i) => ({ id: 'h' + i, name: n, emoji: '📌', days: {} }));
-    renderHabitsCard('vida'); renderDayPlanner();
+    renderHabitsCard('vida'); renderDayPlanner(); renderMetasReadonly();
   }, { hoy: HOY, t: tareas() });
 }
 async function sembrarFinanzas(page, nCuentas = 8) {
@@ -47,15 +49,15 @@ async function sembrarFinanzas(page, nCuentas = 8) {
 // Posición de LAYOUT (sin transformaciones): las tarjetas entran con un desplazamiento animado y con el reloj congelado de estos tests la animación no termina.
 const bottom = (page, sel) => page.evaluate((s) => { const el = document.querySelector(s); let t = 0; for (let e = el; e; e = e.offsetParent) t += e.offsetTop; return t + el.getBoundingClientRect().height; }, sel);
 const top = (page, sel) => page.evaluate((s) => { let t = 0; for (let e = document.querySelector(s); e; e = e.offsetParent) t += e.offsetTop; return t; }, sel);
-const HAB_VIDA = '#vida-habits-wrap > .card';
+const TAR_VIDA = '#metas-readonly-card';   // misma fila que Planificación en la grilla de Vida
 const esperar = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 900)))));
 
 for (const ancho of ANCHOS) {
-  test(`Vida ${ancho}px: el final de Planificación coincide con el de Hábitos`, async ({ cmPage: page }) => {
+  test(`Vida ${ancho}px: el final de Planificación coincide con el de la Lista de tareas`, async ({ cmPage: page }) => {
     await page.clock.setFixedTime(new Date(HOY + 'T18:10:00'));
     await irA(page, 'vida', ancho);
     await sembrarVida(page); await esperar(page);
-    const d = Math.abs((await bottom(page, '#dayPlannerCard')) - (await bottom(page, HAB_VIDA)));
+    const d = Math.abs((await bottom(page, '#dayPlannerCard')) - (await bottom(page, TAR_VIDA)));
     expect(d).toBeLessThanOrEqual(2);
     // Con 80 filas no entran todas: quedan algunas ocultas y el aviso lo dice.
     const vis = await page.locator('#dayPlannerList .pcal-row:visible').count();
@@ -67,13 +69,13 @@ for (const ancho of ANCHOS) {
   });
 }
 
-test('Vida: agregar un hábito vuelve a alinear; recorrer la hora cambia la ventana', async ({ cmPage: page }) => {
+test('Vida: agregar un hábito no desalinea la fila 2; recorrer la hora cambia la ventana', async ({ cmPage: page }) => {
   await page.clock.setFixedTime(new Date(HOY + 'T18:10:00'));
   await irA(page, 'vida', 1536);
   await sembrarVida(page); await esperar(page);
   await page.evaluate(() => { ['Estirar mucho', 'Respirar profundo', 'Escribir diario', 'Tomar agua'].forEach((n) => addHabitTo('vida', n, '💧')); });
   await esperar(page);
-  expect(Math.abs((await bottom(page, '#dayPlannerCard')) - (await bottom(page, HAB_VIDA)))).toBeLessThanOrEqual(2);
+  expect(Math.abs((await bottom(page, '#dayPlannerCard')) - (await bottom(page, TAR_VIDA)))).toBeLessThanOrEqual(2);
   // Seguir la hora: a las 07:10 la ventana arranca temprano (no se ve la de las 20:00).
   await page.clock.setFixedTime(new Date(HOY + 'T07:10:00'));
   await page.evaluate(() => CMAlinear.run()); await esperar(page);
