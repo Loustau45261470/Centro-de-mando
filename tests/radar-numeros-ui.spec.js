@@ -952,7 +952,7 @@ test.describe('ficha v3 · Números: tabla de estados financieros y «Todos los 
     expect(errores).toEqual([]);
   });
 
-  test('Resumen no se rompe: sigue con sus indicadores y volver a Números no los duplica', async ({ cmPage: page }) => {
+  test('Resumen no se rompe: ya no trae la lista de indicadores (V12: precio + Lo esencial) y volver a Números no los duplica', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await abrir(page);
     const n = await numeros(page, 'KAEL');
@@ -961,8 +961,8 @@ test.describe('ficha v3 · Números: tabla de estados financieros y «Todos los 
     const antes = await n.locator('.rd-kpi').count();
     expect(antes).toBeGreaterThan(5);
     await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Resumen' }).click();
-    await expect(pane(page).locator('[data-pane] .rd-kpi').first()).toBeVisible();
-    expect(await pane(page).locator('.rd-kpi').count()).toBe(antes);
+    await expect(pane(page).locator('[data-pane] [data-res]')).toBeVisible();
+    await expect(pane(page).locator('.rd-kpi')).toHaveCount(0);                            // la lista con fuente vive solo en Números › Todos los indicadores
     await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Números' }).click();
     await expect(pane(page).locator('[data-num]')).toBeVisible();
     expect(await pane(page).locator('.rd-kpi').count()).toBe(antes);                       // abierto de antes: una sola copia

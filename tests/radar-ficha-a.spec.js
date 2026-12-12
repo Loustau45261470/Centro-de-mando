@@ -151,11 +151,13 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
     await expect(pane(page).locator('.rda-fh .rda-vj.rda-none')).toContainText('EV/EBITDA · promedio 5 años');
   });
 
-  test('cambiar de empresa y de pestaña funciona; la pestaña elegida se recuerda; Resumen conserva los indicadores con su fuente', async ({ cmPage: page }) => {
+  test('cambiar de empresa y de pestaña funciona; la pestaña elegida se recuerda; Resumen = precio + Lo esencial (la lista con fuente y «reportar» vive en Números)', async ({ cmPage: page }) => {
     await abrir(page);
     await elegir(page, 'KAEL');
     const c = pane(page);
-    await expect(c.locator('[data-pane] .rd-sec').first()).toBeVisible();                 // Resumen = indicadores de siempre
+    await expect(c.locator('[data-pane] [data-res] [data-pxp]')).toBeVisible();           // V12: Resumen = gráfico de precio…
+    await expect(c.locator('[data-pane] [data-res] [data-ese]')).toBeVisible();           // …y Lo esencial; ya no la lista de siempre
+    await expect(c.locator('[data-pane] .rd-sec')).toHaveCount(0);
     await c.locator('.rda-it .rda-sw button', { hasText: 'Valuación' }).click();
     await expect(c.locator('.rda-it .rda-sw button.rda-on')).toHaveText('Valuación');
     await expect(c.locator('[data-pane] .rd-sec')).toHaveCount(0);
@@ -164,10 +166,8 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
     await expect(c.locator('.rda-it .rda-sw button.rda-on')).toHaveText('Valuación');
     await expect(c.locator('.rda-fh h2')).toHaveText('Nova Cloud');
     await c.locator('.rda-it .rda-sw button', { hasText: 'Resumen' }).click();
-    const k = c.locator('[data-pane] .rd-kpi').first();
-    await k.locator('.rd-k-v').click();
-    await expect(k.locator('.rd-k-f')).toBeVisible();                                     // abrir la fuente sigue andando
-    await expect(k.locator('[data-act="rep"]').first()).toBeVisible();                    // y el botón de reportar también
+    await expect(c.locator('[data-pane] [data-res] [data-pxp]')).toBeVisible();
+    await expect(c.locator('[data-pane] .rd-kpi')).toHaveCount(0);                         // la fuente y el «reportar» de cada indicador se prueban en radar-numeros-ui.spec.js (V11: Números › Todos los indicadores)
   });
 
   test('«Siguiendo»: la estrella guarda en S.radar.siguiendo vía RadarEstado y se sincroniza entre la cabecera y la barra fija', async ({ cmPage: page }) => {

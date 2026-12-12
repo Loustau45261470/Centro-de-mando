@@ -7,6 +7,7 @@
 // Los paneles de cada pestaña los registran los tickets siguientes con registrarPanel(); mientras no haya uno, «Resumen» muestra los indicadores
 // de siempre (con su fuente y su «reportar») que le pasa radar.js en ctx.legacy y las otras dos muestran un aviso.
 // V3: Valuación (selector de múltiplo, «Hoy pagás», promedios 1/3/5 años) se registra al final con registrarPanel('val').
+// V12: Resumen = gráfico de precio (rangos, métricas, medir un tramo, pantalla completa, Exportar, 3 datos) + Lo esencial (RadarNumeros.esencial; «Ver detalle» abre la vista ampliada de Números).
 // V2: Datos clave (4 instrumentos) en el hueco .rda-kxw[data-dx] de la cabecera; «+ Agendar» → RadarEstado.agendar.
 // Estado del usuario: «Siguiendo» → RadarEstado.toggleSiguiendo (S.radar.siguiendo). Datos: RadarValuacion (valorJusto, datosClave).
 // Si falta RadarHUD, RadarValuacion o RadarEstado este archivo no define nada y radar.js sigue con la ficha anterior.
@@ -763,6 +764,246 @@
     valRender(host.querySelector('[data-val]'), ctx);
   }
 
+  // ── Resumen · precio (V12) ──
+  // Gráfico de precio con la luz del trazo de patrimonio-trazo.js (trazo que se dibuja, pulso que lo recorre, punto final que late) y el motor de H.multiLine (V0): rangos 1M…Máx y Desde/Hasta,
+  // seis métricas (el título y el número grande la siguen), medir un tramo arrastrando, pantalla completa, Exportar y 3 datos de toda la serie. 1D y 5D quedan apagados con «FUENTE PENDIENTE»
+  // (no hay serie dentro del día). «+ Añadir empresa o ETF» y «tus compras» llegan en la tanda 2. Maqueta: index-a-v3.html precioHTML/precioRender/multiLine 1498-1574, CSS 591-610.
+  // Cada rango se arma sobre fechas de calendario (último cierre menos N meses), no sobre un número fijo de filas; YTD arranca del último cierre del año anterior.
+  const PXR = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1A', '3A', '5A', '10A', 'Máx'];
+  const PXR_MESES = { '1M': 1, '3M': 3, '6M': 6, '1A': 12, '3A': 36, '5A': 60, '10A': 120 };
+  const PXM = [['LA ACCIÓN', [['precio', '$ Precio', 'Cuánto cuesta una acción'], ['var', '% Variación', 'Cuánto subió o bajó desde el inicio'], ['dd', '↘ Caída desde máximos', 'Cuánto cayó desde su punto más alto']]],
+    ['TU INVERSIÓN', [['k10', '↗ Crecimiento de US$ 10.000', 'Si hubieras puesto US$ 10.000']]],
+    ['LA EMPRESA ENTERA', [['cap', '▦ Valor en bolsa', 'Precio × todas sus acciones'], ['ev', '⌂ Valor de empresa', 'Valor en bolsa más deuda neta']]]];
+  const PX_COL = '#5EA8FF';
+  const EDGES = '<i class="rda-edge"></i><i class="rda-edge rda-b"></i>';
+  const _px = { T: null, rango: '1A', desde: null, hasta: null, metrica: 'precio', meas: null, full: false, anim: true };   // lo elegido se conserva al cambiar de pestaña; al cambiar de empresa se parte del año
+  let _pxVivo = null, _ps = null, _rzp = 0;
+  const mesAn = d => H.MES[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2);
+  const axisCap = v => (v >= 1e9 ? H.nf(v / 1e9, v / 1e9 >= 100 ? 0 : 1) + ' mil M' : v >= 1e6 ? H.nf(v / 1e6, 0) + ' M' : H.nf(v, 0));
+  const FY = { precio: v => H.nf(v, 2), var: v => H.P(v, 1), dd: v => H.P(v, 1), k10: v => 'US$ ' + H.nf(v, 0), cap: axisCap, ev: axisCap };
+  const FB = { precio: v => H.U(v), var: v => H.P(v, 1), dd: v => H.P(v, 1), k10: v => 'US$ ' + H.nf(v, 0), cap: v => capTxt(v).join(' ').trim(), ev: v => capTxt(v).join(' ').trim() };
+
+  // serie diaria lista para usar (la de los cierres del Worker; son miles de puntos: se arma una vez por archivo) + máximo corrido
+  function serieP(d) {
+    const pr = d && d.precio; if (!pr || !Array.isArray(pr.cierres)) return null;
+    if (_ps && _ps.k === pr) return _ps.v;
+    const pts = [];
+    for (const p of pr.cierres) {
+      if (!Array.isArray(p) || !esNum(p[1]) || p[1] <= 0) continue;
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(p[0] || ''); if (!m) continue;
+      pts.push({ t: Date.UTC(+m[1], +m[2] - 1, +m[3]), d: new Date(+m[1], +m[2] - 1, +m[3]), v: p[1] });
+    }
+    pts.sort((a, b) => a.t - b.t);
+    let mx = 0; const rmx = pts.map(p => (mx = Math.max(mx, p.v)));
+    const v = pts.length >= 3 ? { pts, rmx } : null;
+    _ps = { k: pr, v };
+    return v;
+  }
+  // [i0, i1] del rango pedido sobre la serie completa, o null si el tramo propio no alcanza para dibujar (menos de 3 cierres)
+  function cortePx(S, k, desde, hasta) {
+    const p = S.pts, ult = p.length - 1;
+    if (k === 'custom') {
+      const a = Date.parse(desde + 'T00:00:00Z'), b = Date.parse(hasta + 'T00:00:00Z'); if (!isFinite(a) || !isFinite(b)) return null;
+      const i0 = p.findIndex(q => q.t >= a); let i1 = -1; for (let i = ult; i >= 0; i--) if (p[i].t <= b) { i1 = i; break; }
+      return i0 >= 0 && i1 - i0 >= 2 ? [i0, i1] : null;
+    }
+    if (k === 'Máx') return [0, ult];
+    if (k === 'YTD') { const y = new Date(p[ult].t).getUTCFullYear(); let i0 = 0; for (let i = ult; i >= 0; i--) if (new Date(p[i].t).getUTCFullYear() < y) { i0 = i; break; } return [Math.min(i0, ult - 2), ult]; }
+    const a = new Date(p[ult].t); a.setUTCMonth(a.getUTCMonth() - PXR_MESES[k]);
+    return [Math.min(Math.max(0, p.findIndex(q => q.t >= a.getTime())), ult - 2), ult];
+  }
+  // Los 3 datos de abajo salen de toda la serie (no del rango elegido).
+  function tresDatos(S) {
+    if (S.t3) return S.t3;
+    const p = S.pts, n = p.length, last = p[n - 1];
+    let hi = 0, hiI = 0; p.forEach((q, i) => { if (q.v > hi) { hi = q.v; hiI = i; } });
+    let mx = 0, mxI = 0, mdd = 0, pi = 0, pj = 0;
+    p.forEach((q, i) => { if (q.v > mx) { mx = q.v; mxI = i; } const dd = q.v / mx - 1; if (dd < mdd) { mdd = dd; pi = mxI; pj = i; } });
+    const a = new Date(last.t); a.setUTCFullYear(a.getUTCFullYear() - 1);
+    let lo = Infinity, h52 = 0; for (const q of p) if (q.t >= a.getTime()) { lo = Math.min(lo, q.v); h52 = Math.max(h52, q.v); }
+    S.t3 = { dist: (last.v / hi - 1) * 100, hi, hiD: p[hiI].d, mdd: mdd * 100, pico: p[pi].d, piso: p[pj].d, lo, h52, pos: h52 > lo ? (last.v - lo) / (h52 - lo) * 100 : 50, ult: last.d };
+    return S.t3;
+  }
+  // el número grande cuenta desde cero hasta su valor (mismo criterio que H.countUp); con movimiento reducido aparece de una vez
+  function animarNum(el) {
+    if (H.RM || !el) return;
+    const fin = el.textContent, parts = []; let last = 0;
+    fin.replace(/\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?/g, (m, off) => { parts.push(fin.slice(last, off)); parts.push({ v: +m.replace(/\./g, '').replace(',', '.'), d: (m.split(',')[1] || '').length, g: m.includes('.') }); last = off + m.length; return m; });
+    if (!parts.length) return; parts.push(fin.slice(last));
+    const t0 = performance.now(), dur = 900, txt = k => parts.map(q => (typeof q === 'string' ? q : (q.v * k).toLocaleString('es-AR', { minimumFractionDigits: q.d, maximumFractionDigits: q.d, useGrouping: q.g }))).join('');
+    el.textContent = txt(0);
+    const step = now => { const k = Math.min(1, (now - t0) / dur); if (!el.isConnected) return; if (k < 1) { el.textContent = txt(1 - Math.pow(1 - k, 3)); requestAnimationFrame(step); } else el.textContent = fin; };
+    requestAnimationFrame(step);
+  }
+  const avisoPx = (nombre, cuerpo, a) => `<div class="rda-pn rda-aviso" style="--a:${a || 'var(--warn)'}" data-pxp><div class="rda-pt"><span>Precio · <em>${nombre}</em></span></div>${cuerpo}</div>`;
+
+  function pintarPrecio(host, ctx) {
+    const emp = ctx.emp, T = emp.ticker, d = ctx.datos || {}, nombre = H.esc(emp.nombre || T), S = serieP(d);
+    if (_px.T !== T) { _px.T = T; _px.desde = _px.hasta = null; _px.meas = null; if (_px.rango === 'custom') _px.rango = '1A'; }
+    _px.full = false; _px.anim = true; _pxVivo = null;
+    if (!S) {
+      host.innerHTML = avisoPx(nombre, `<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>Todavía no llegó la serie de precios de ${nombre}.</b></p><p class="rda-nt">Sin ella no se puede dibujar el gráfico; no se muestra nada estimado.</p>`);
+      H.fxBind(host); return;
+    }
+    const b = baseAcciones(d.historia), banco = emp.financiera === true, m = ctx.modelo || {}, t3 = tresDatos(S);
+    const sinDato = { cap: b.acc ? null : 'Falta la cantidad de acciones', ev: !b.acc ? 'Falta la cantidad de acciones' : banco ? 'No aplica a un banco' : b.deudaNeta === null ? 'Falta la deuda del último balance' : null };
+    if (sinDato[_px.metrica]) _px.metrica = 'precio';
+    const grupos = PXM.map(([g, its]) => [g, its.map(([k, l, ds]) => [k, l, ds, sinDato[k] || null])]);
+    host.innerHTML = `<div class="rda-pn" style="--a:var(--lux)" data-pxp>
+      <div class="rda-pt"><span><span data-pxn>Precio</span> · <em data-pxl></em></span><span class="rda-row"><span data-pxm></span><button type="button" class="rda-btn" data-pxfull title="Pantalla completa" aria-label="Pantalla completa" aria-pressed="false">⤢</button><button type="button" class="rda-btn" data-pxexp>Exportar</button></span></div>
+      <div class="rda-pxc"><div class="rda-rgs" data-pxr role="group" aria-label="Período"></div><div class="rda-dts"><label>Desde <input type="date" data-pxf></label><label>Hasta <input type="date" data-pxt></label></div></div>
+      <div class="rda-pxc"><span class="rda-hint">Arrastrá sobre el gráfico para medir un tramo; un clic lo quita. 1D y 5D (precio dentro del día): ${H.PEND}</span></div>
+      <div class="rda-pbig" data-pxbig></div><div data-pxnh></div><div data-px></div><div class="rda-lgd" data-pxlg></div><div class="rda-meas" data-pxmeas></div>
+      <div class="rda-s3" data-pxk><div><small>Distancia al máximo histórico</small><b class="${cls(t3.dist)}">${H.P(t3.dist, 1)}</b><i>máximo ${H.U(t3.hi, 0)} · ${H.fds(t3.hiD)} ${t3.hiD.getFullYear()}</i></div><div><small>Caída máxima desde un pico</small><b class="rda-dn">${H.P(t3.mdd, 1)}</b><i>de ${mesAn(t3.pico)} a ${mesAn(t3.piso)}</i></div><div><small>Rango de 52 semanas</small><b>${H.nf(t3.pos, 0)} de 100</b><i>${H.U(t3.lo, 0)} a ${H.U(t3.h52, 0)}</i></div></div>
+      <div data-pxsrc>${H.srcl('mercado diario', `el último punto es el cierre del ${H.fd(t3.ult)}${m.atrasado ? ' · atrasado' : ''}`)}</div></div>`;
+    const box = host.querySelector('[data-pxp]'), $ = s => box.querySelector(s), plov = host.closest('.plov-pane');
+    const hayModal = () => !!document.querySelector('#rda .rda-mdl');
+    function setFull(on) {
+      _px.full = on; box.classList.toggle('rda-pfull', on);
+      const bt = $('[data-pxfull]'); bt.setAttribute('aria-pressed', on); bt.textContent = on ? '⤡' : '⤢'; bt.title = on ? 'Salir de pantalla completa' : 'Pantalla completa';
+      if (plov) plov.classList.toggle('rda-mdl-up', on || hayModal());
+      pintar();
+    }
+
+    function pintar() {
+      const met = _px.metrica, rg = cortePx(S, _px.rango, _px.desde, _px.hasta) || cortePx(S, '1A');
+      const [i0, i1] = rg, base = S.pts.slice(i0, i1 + 1), v0 = base[0].v, last = base.length - 1;
+      // rangos (1D y 5D apagados: no hay serie dentro del día)
+      $('[data-pxr]').innerHTML = PXR.map(k => (k === '1D' || k === '5D'
+        ? `<button type="button" data-k="${k}" disabled title="Todavía no hay una fuente de precios dentro del día">${k}</button>`
+        : `<button type="button" data-k="${k}" class="${_px.rango === k ? 'rda-on' : ''}" aria-pressed="${_px.rango === k}">${k}</button>`)).join('');
+      $('[data-pxr]').querySelectorAll('button:not([disabled])').forEach(bt => bt.addEventListener('click', () => { _px.rango = bt.dataset.k; _px.desde = _px.hasta = null; _px.meas = null; pintar(); }));
+      // métrica
+      $('[data-pxm]').innerHTML = H.ddHTML(grupos, met, { r: 1 });
+      H.ddInit($('[data-pxm]'), k => { _px.metrica = k; _px.anim = true; pintar(); });
+      const sel = $('[data-pxm] .rda-ddm button.rda-on'); if (sel) sel.insertAdjacentHTML('beforeend', '<span class="rda-ck" aria-hidden="true">✓</span>');
+      // fechas
+      const iso = q => { const dd = q.d; return dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0') + '-' + String(dd.getDate()).padStart(2, '0'); };
+      const f = $('[data-pxf]'), tt = $('[data-pxt]'); f.min = tt.min = iso(S.pts[0]); f.max = tt.max = iso(S.pts[S.pts.length - 1]); f.value = iso(base[0]); tt.value = iso(base[last]);
+      f.onchange = tt.onchange = () => {
+        if (!f.value || !tt.value) return;
+        if (!cortePx(S, 'custom', f.value, tt.value)) { H.toast('Ese tramo tiene menos de 3 cierres: elegí otro'); f.value = iso(base[0]); tt.value = iso(base[last]); return; }
+        _px.rango = 'custom'; _px.desde = f.value; _px.hasta = tt.value; _px.meas = null; pintar();
+      };
+      // nota: la serie es más corta que el rango pedido
+      const pedido = PXR_MESES[_px.rango];
+      let nota = ''; if (pedido) { const a = new Date(S.pts[S.pts.length - 1].t); a.setUTCMonth(a.getUTCMonth() - pedido); if (i0 === 0 && S.pts[0].t > a.getTime() + 10 * 864e5) nota = `<p class="rda-nt" data-pxnota>De ${H.esc(emp.nombre || T)} hay cierres desde el ${H.fd(S.pts[0].d)}: el gráfico usa todo lo que hay.</p>`; }
+      $('[data-pxnh]').innerHTML = nota;
+      // valores de la métrica
+      const acc = b.acc || 0, dn = b.deudaNeta || 0;
+      const vals = base.map((p, k) => (met === 'var' ? (p.v / v0 - 1) * 100 : met === 'k10' ? 1e4 * p.v / v0 : met === 'dd' ? (p.v / S.rmx[i0 + k] - 1) * 100 : met === 'cap' ? p.v * acc : met === 'ev' ? p.v * acc + dn : p.v));
+      const fy = FY[met], fb = FB[met], ch = (base[last].v / v0 - 1) * 100, mlab = PXM.flatMap(g => g[1]).find(x => x[0] === met)[1].replace(/^\S+ /, '');
+      $('[data-pxn]').textContent = mlab;
+      $('[data-pxl]').innerHTML = `<span class="${cls(ch)}">${H.P(ch)}</span> en el período`;
+      const chip = met === 'precio' ? `${ch >= 0 ? '+' : '−'}${H.U(Math.abs(base[last].v - v0))} ${H.P(ch)}` : H.P(ch);
+      $('[data-pxbig]').innerHTML = `<b>${fb(vals[last])}</b><span class="${cls(ch)}">${chip}</span><span class="rda-hint">${mlab}${met === 'cap' || met === 'ev' ? ' · precio de cada día × acciones del último balance' : ''}</span>`;
+      if (_px.anim) { _px.anim = false; animarNum($('[data-pxbig] b')); }
+      // gráfico
+      const mob = innerWidth < 520, vj = m.vj && !m.vj.sin ? m.vj.valor : null, refs = [];
+      if (met === 'precio' && vj) refs.push({ v: vj, label: (mob ? 'V. JUSTO ' + H.nf(vj, 0) : 'TU VALOR JUSTO ' + H.U(vj, 0)), c: '#1DB954', dash: '2 3' });
+      const host2 = $('[data-px]');
+      H.multiLine(host2, {
+        series: [{ v: vals, c: PX_COL, name: T }], dates: base.map(p => p.d), refs, fy, h: _px.full ? Math.max(320, innerHeight - 420) : 250,
+        aria: `Gráfico de ${mlab.toLowerCase()} de ${emp.nombre || T}`,
+        tip: i => `<small>${H.fd(base[i].d)}</small><div><span style="color:${PX_COL}">●</span> ${H.esc(T)} <b>${fb(vals[i])}</b></div>`,
+        meas: _px.meas && _px.meas[1] < base.length ? _px.meas : null, onMeas: mm => { _px.meas = mm; medidas(); },
+      });
+      const lp = host2.querySelector('svg circle[r="4"]');   // el último punto late (como el punto final del trazo de patrimonio)
+      if (lp && !H.RM) lp.insertAdjacentHTML('afterend', `<circle class="rda-buy" cx="${lp.getAttribute('cx')}" cy="${lp.getAttribute('cy')}" r="5" fill="none" stroke="${PX_COL}" stroke-width="1.5"/>`);
+      $('[data-pxlg]').innerHTML = `<span><i class="rda-s" style="--l:${PX_COL}"></i>${H.esc(T)}</span>` + (refs.length ? '<span><i style="--l:#1DB954"></i>Tu valor justo</span>' : '');
+      // tramos medidos
+      function medidas() {
+        const card = (lab, a, z, selc) => {
+          const va = base[a].v, vb = base[z].v, c2 = (vb / va - 1) * 100, dd2 = Math.round((base[z].t - base[a].t) / 864e5);
+          return `<div class="${selc ? 'rda-sel' : ''}"><small>${lab}</small><b>${H.fd(base[a].d)} → ${H.fd(base[z].d)}</b> <span>· ${dd2 >= 1 ? dd2 + ' días' : 'en el día'}</span><br><span>Inicio ${H.U(va)} → Final ${H.U(vb)}</span> <b class="${cls(c2)}">${H.P(c2)}</b>${EDGES}</div>`;
+        };
+        $('[data-pxmeas]').innerHTML = card('Período completo', 0, last) + (_px.meas ? card('Tramo medido', Math.min(..._px.meas), Math.max(..._px.meas), 1) : '');
+      }
+      medidas();
+    }
+
+    $('[data-pxfull]').onclick = () => setFull(!_px.full);
+    $('[data-pxexp]').onclick = () => {
+      const sv = $('[data-px] svg'); if (!sv) return;
+      const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit,.rda-pulse-run,.rda-buy').forEach(x => x.remove());
+      cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'JetBrains Mono, monospace');
+      const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
+      cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
+      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);
+      H.dlSVG(cl, T + '-' + _px.metrica);
+    };
+    if (plov && !hayModal()) plov.classList.remove('rda-mdl-up');
+    let ancho = 0;
+    _pxVivo = { box, setFull, pintar: () => { const w = $('[data-px]').clientWidth; if (w === ancho) return; ancho = w; pintar(); } };
+    pintar(); ancho = $('[data-px]').clientWidth;
+  }
+  document.addEventListener('keydown', ev => {   // Esc sale de la pantalla completa sin cerrar Cartera (captura + stopPropagation, como la vista ampliada de Números)
+    if (ev.key !== 'Escape' || !_pxVivo || !_px.full || !_pxVivo.box.isConnected || document.querySelector('#rda .rda-mdl')) return;
+    ev.stopPropagation(); ev.preventDefault(); _pxVivo.setFull(false);
+  }, true);
+  window.addEventListener('resize', () => {   // si cambia el ancho (girar el celular, achicar la ventana) el gráfico se vuelve a dibujar a su medida
+    clearTimeout(_rzp);
+    _rzp = setTimeout(() => { const v = _pxVivo; if (v && v.box.isConnected) v.pintar(); }, 150);
+  });
+
+  // ── Resumen · Lo esencial (V12) ──
+  // Las tarjetas salen de RadarNumeros.esencial (5 ventanas de 12 meses cerradas; la última = último valor de serie(…,'ttm'), la misma cifra de Números); la variación vs el año anterior sale de kStats de
+  // esa misma serie. «Ver detalle» abre la vista ampliada de Números (V10) con 12 meses móviles; el PEG no tiene historia y lleva a Valuación con el PEG elegido. Maqueta: esencialHTML 1587-1591, kpiCard 1044-1058.
+  const fmtE = (u, v, corto) => (u === '%' ? (v < 0 ? '−' : '') + H.nf(Math.abs(v), Math.abs(v) < 1 ? 2 : 1) + '%' : (v < 0 ? '−' : '') + H.nf(Math.abs(v), 2) + 'x');
+  function kcHTML(it, cat, st) {
+    const bueno = cat && cat.bueno === -1 ? -1 : 1, s = it.barras, nums = s.filter(esNum), pg = it.id === 'peg';
+    const mxP = Math.max(0, ...nums), mxN = Math.max(0, ...nums.map(x => -x)), hayNeg = mxN > 0, CH = 62 - (hayNeg ? 14 : 0), sc = CH / ((mxP + mxN) || 1), Z = mxN * sc + (hayNeg ? 14 : 0);
+    const bars = s.map((x, i) => {
+      const lab = String(it.rot[i] || '').replace(/^12M /, ''), cl = i === 4 ? 'rda-last' : '';
+      if (!esNum(x)) return `<div class="${cl}"><small>${H.esc(lab)}</small></div>`;
+      const h = Math.max(3, Math.abs(x) * sc), neg = x < 0;
+      return `<div class="${cl}"><b style="bottom:${neg ? Z - h - 13 : Z + h + 3}px">${fmtE(it.unidad, x)}</b><u class="${neg && bueno !== -1 ? 'rda-neg' : ''}" style="position:absolute;left:50%;transform:translateX(-50%);bottom:${neg ? Z - h : Z}px;height:${h}px"></u><small>${H.esc(lab)}</small></div>`;
+    }).join('');
+    let dl = '<small class="rda-fl">solo el valor de hoy</small>';
+    if (!pg && st) { const dir = /^[+−]/.test(st.txtDelta) ? st.sentido : 'fl'; dl = `<small class="rda-${dir}">${H.esc(st.txtDelta)}${/^[+−]/.test(st.txtDelta) ? ' vs año anterior' : ''}</small>`; }
+    const pie = pg ? `<span>${H.PEND} <span>historia del PEG</span></span>` : `<span>12 meses cerrados al ${H.esc(String(it.rot[4] || '').replace(/^12M /, ''))}</span>`;
+    return `<div class="rda-kc2" data-k="${it.id}" style="--a:${pg ? 'var(--lux)' : 'var(--cy)'}"><h5><span>${H.esc(it.nombre)}</span><button type="button" class="rda-vd" data-vd="${it.id}">Ver detalle ›</button></h5>
+      <div class="rda-v"><span data-v>${fmtE(it.unidad, it.ult)}</span>${dl}</div><p>${H.esc(it.frase || '')}</p><div class="rda-bars">${bars}</div><div class="rda-ft">${pie}</div></div>`;
+  }
+  function pintarEsencial(host, ctx) {
+    const RN = window.RadarNumeros, d = ctx.datos || {}, emp = ctx.emp, sc = { emp, kpis: d.kpis, manual: d.manual, mercado: d.mercado };
+    let lista = [];
+    try { lista = RN && d.historia ? RN.esencial(d.historia, sc) : []; } catch (_) { lista = []; }
+    const tit = '<div class="rda-pt"><span>Lo esencial · <em>en una frase y 5 años</em></span>' + H.info('Cada tarjeta: el valor de los últimos 12 meses (barra encendida) y los 4 años cerrados anteriores. «Ver detalle» abre el gráfico grande, con trimestres.') + '</div>';
+    if (!lista.length) {
+      host.innerHTML = `<div class="rda-pn rda-aviso" style="--a:var(--warn)" data-ese>${tit}<p class="rda-nt rda-pendp" data-pend>${H.PEND} <b>Todavía no llegaron los estados financieros.</b></p><p class="rda-nt">Sin ellos no se puede armar esta sección; no se muestra nada inventado.</p></div>`;
+      return;
+    }
+    const tarjetas = lista.map(it => {
+      let st = null;
+      if (it.id !== 'peg') { try { st = RN.kStats(RN.serie(d.historia, it.id, 'ttm', sc), RN.CATALOGO); } catch (_) { st = null; } }
+      return kcHTML(it, RN.CATALOGO[it.id], st);
+    }).join('');
+    host.innerHTML = `<div class="rda-pn" style="--a:var(--cy-hi)" data-ese>${tit}<div class="rda-kg">${tarjetas}</div>${H.srcl('comunicados trimestrales', 'PEG con el precio del mercado diario')}</div>`;
+    host.querySelectorAll('[data-vd]').forEach(b => b.addEventListener('click', () => verDetalle(host.closest('[data-pane]'), b.dataset.vd)));
+  }
+  // Lleva a donde está el detalle: la pestaña Números (indicador en su sub-pestaña, 12 meses móviles, gráfica visible) y abre su vista ampliada; el PEG, a Valuación con el PEG elegido.
+  function verDetalle(p, id) {
+    const raiz = p && p.parentElement; if (!raiz) return;
+    const tab = k => raiz.querySelector(`.rda-it .rda-sw button[data-k="${k}"]`);
+    if (id === 'peg') { _vm = 'peg'; const b = tab('val'); if (b) b.click(); return; }
+    const RN = window.RadarNumeros, cat = RN && RN.CATALOGO[id], b = tab('num'); if (!b) return;
+    b.click();
+    const n = p.querySelector('[data-num]'); if (!n) return;
+    const clic = sel => { const el = n.querySelector(sel); if (el) el.click(); };
+    clic(`.rda-nbar .rda-sw button[data-k="${(cat && cat.sub.includes('ese')) || id === 'roe' ? 'ese' : (cat && cat.sub[0]) || 'ese'}"]`);
+    clic('.rda-nbar [data-perdd] .rda-ddm button[data-k="ttm"]');
+    const pk = n.querySelector(`[data-pk="${id}"]`); if (pk && !pk.checked) { pk.checked = true; pk.dispatchEvent(new Event('change', { bubbles: true })); }   // si la habían sacado con «Elegir gráficas», vuelve
+    clic(`.rda-nc[data-k="${id}"] [data-exp]`);
+  }
+  function pintarResumen(host, ctx) {
+    host.innerHTML = '<div class="rda-g" data-res><div data-pxh></div><div data-eseh></div></div>';
+    const falla = (el, que) => { el.innerHTML = `<div class="rda-pn rda-aviso" style="--a:var(--danger)" role="alert"><div class="rda-pt"><span>${que}</span></div><p class="rda-nt">No se pudo armar esta sección.</p></div>`; };
+    const a = host.querySelector('[data-pxh]'), z = host.querySelector('[data-eseh]');
+    try { pintarPrecio(a, ctx); } catch (_) { falla(a, 'Precio'); }
+    try { pintarEsencial(z, ctx); } catch (_) { falla(z, 'Lo esencial'); }
+  }
+
   // ── paneles de las pestañas ──
   function panelPorDefecto(tab, host, ctx) {
     if (tab === 'res') { host.innerHTML = ctx.legacy ? ctx.legacy() : ''; return; }
@@ -826,4 +1067,5 @@
     elegirTab: t => { if (TABS.some(x => x[0] === t)) { _tab = t; guardarTab(t); } },
   };
   window.RadarFicha.registrarPanel('val', pintarValuacion);   // V3: pestaña Valuación (V4-V6 siguen debajo, dentro de valRender)
+  window.RadarFicha.registrarPanel('res', pintarResumen);     // V12: pestaña Resumen = precio + Lo esencial (el Sankey se suma debajo como extra); la lista vieja de indicadores vive en Números
 })();
