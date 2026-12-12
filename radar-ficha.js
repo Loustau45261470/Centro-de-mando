@@ -1034,7 +1034,9 @@
       H.fxBind(host); return;
     }
     const m = modelo({ emp, datos: ctx.datos, hoy: ctx.hoy, pesoCartera: ctx.pesoCartera, siguiendo: E.siguiendo(emp.ticker) });
-    host.innerHTML = barraHTML(m) + cabeceraHTML(m) +
+    // la barra va DESPUÉS de la cabecera: si fuera antes, al aparecer empujaría la cabecera (que es lo que mira el
+    // IntersectionObserver) y en una franja de scroll se prendería y apagaría sin parar
+    host.innerHTML = cabeceraHTML(m) + barraHTML(m) +
       `<div class="rda-it">${H.sw(TABS, _tab)}<span class="rda-src">Cada número con su fuente: tocalo</span></div><div data-pane></div>`;
     const dx = host.querySelector('[data-dx]');
     if (dx) pintarDatosClave(dx, emp, ctx.datos, ctx.hoy);

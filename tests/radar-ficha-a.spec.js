@@ -248,6 +248,28 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
     await expect(barra).not.toHaveClass(/rda-show/);
   });
 
+  // Regresión: la barra estaba ANTES de la cabecera; al aparecer la empujaba hacia abajo, la cabecera volvía a verse,
+  // la barra se escondía, la cabecera subía… y así sin parar en una franja de scroll (la ficha temblaba 32 px y el
+  // menú de múltiplos no se podía tocar). En cada posición alrededor del umbral la barra tiene que quedarse quieta.
+  test('barra fija: alrededor del umbral no titila (no empuja la cabecera)', async ({ cmPage: page }) => {
+    await abrir(page);
+    await elegir(page, 'KAEL');
+    const r = await page.evaluate(async () => {
+      const b = document.querySelector('#ov-cartera .cm-ov-body'), fh = document.querySelector('#rda .rda-fh'), fhs = document.querySelector('#rda .rda-fhs');
+      const umbral = Math.round(fh.getBoundingClientRect().bottom - b.getBoundingClientRect().top + b.scrollTop);
+      const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const peores = [];
+      for (let s = umbral - 48; s <= umbral + 48; s += 4) {
+        b.scrollTop = s; await espera(300);
+        let cambios = 0; const mo = new MutationObserver(() => cambios++); mo.observe(fhs, { attributes: true, attributeFilter: ['class'] });
+        await espera(450); mo.disconnect();
+        if (cambios) peores.push({ s, cambios });
+      }
+      return { umbral, peores };
+    });
+    expect(r.peores, `umbral ${r.umbral}`).toEqual([]);
+  });
+
   test('390: la cabecera no desborda y todo entra en una columna', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await abrir(page);
