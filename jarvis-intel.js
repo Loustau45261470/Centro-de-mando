@@ -7,7 +7,7 @@
    ══════════════════════════════════════════════════════ */
 (function () {
   // ── Marco «Análisis» (maqueta aprobada AN-1): la tarjeta .card de cada sección YA es el marco (esquinas HUD, módulo M0x, grilla, borde del color);
-  // acá se agrega el reloj del mes, el barrido de luz del borde y los bloques «Hoy» / «Hábitos del mes». Color = --card-accent de la sección (sigue los temas).
+  // acá se agrega el reloj del mes, el barrido de luz del borde y los bloques «Hoy» (tiles de lectura) / «Hábitos del mes». Color = --card-accent de la sección (sigue los temas).
   const m = (v, p) => `color-mix(in srgb,var(${v}) ${Math.round(p*100)}%,transparent)`;
   const style = document.createElement('style');
   style.textContent = `
@@ -17,7 +17,6 @@
     #tab-finanzas .intel-card .intel-body{padding:14px 14px 18px}
     .intel-body{display:flex;flex-direction:column;gap:18px;padding-top:12px}
     .intel-card .card-title{flex-wrap:wrap;row-gap:7px}
-    .intel-insights{display:flex;flex-direction:column;gap:7px}
     .intel-row{display:flex;align-items:flex-start;gap:9px;font-size:var(--fs-13);line-height:1.42;color:var(--ts)}
     .intel-row .ii-ic{flex-shrink:0;font-size:var(--fs-13);width:16px;text-align:center;line-height:1.4}
     .intel-row.ok .ii-ic{color:var(--ok)} .intel-row.warn .ii-ic{color:var(--warn)} .intel-row.bad .ii-ic{color:var(--danger)} .intel-row.info .ii-ic{color:var(--hud)}
@@ -54,8 +53,8 @@
 
     /* chips: píldora fina; mejora = borde y tinte del color de la sección; empeora = neutro (se lee por la flecha y el texto) */
     .intel-card .chip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font:600 11.5px/1.2 var(--mono);padding:3px 9px;border-radius:99px;letter-spacing:.01em;color:var(--i-ts);border:1px solid var(--i-bd);background:rgba(255,255,255,.025)}
-    .intel-card .chip.good{color:var(--i-fg);border-color:${m('--s',.5)};background:${m('--s',.12)};box-shadow:0 0 12px -5px var(--s)}
-    .intel-card .chip.bad{color:var(--i-ts);border-color:${m('--s',.2)};background:rgba(255,255,255,.02)}
+    .intel-card .chip.good,.intel-card .chip.okk{color:var(--i-fg);border-color:${m('--s',.5)};background:${m('--s',.12)};box-shadow:0 0 12px -5px var(--s)}
+    .intel-card .chip.bad,.intel-card .chip.warn{color:var(--i-ts);border-color:${m('--s',.2)};background:rgba(255,255,255,.02)}
     .intel-card .chip.flat{color:var(--i-t2)}
 
     /* tile = panel interno casi negro con un filo de luz arriba en el color */
@@ -63,6 +62,88 @@
     #tab-finanzas .intel-card .tile{border-radius:4px;background:rgba(255,255,255,.018);border-color:rgba(255,255,255,.07)}
     .intel-card .tile::before{content:"";position:absolute;top:0;left:14%;right:14%;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--s) 30%,var(--s) 70%,transparent);opacity:.7;box-shadow:0 0 8px ${m('--s',.8)};animation:icTop 5.5s ease-in-out infinite;animation-delay:var(--sd,0s)}
     .intel-card .tile::after{content:"";position:absolute;left:0;right:0;top:0;height:34%;pointer-events:none;background:linear-gradient(180deg,transparent,${m('--s',.045)} 85%,transparent);animation:icSweepY 6.5s linear infinite;animation-delay:var(--sd,0s)}
+
+    /* «Hoy»: tiles de lectura (maqueta aprobada) */
+    .intel-card .ic-hoy *{box-sizing:border-box;min-width:0}
+    .intel-card .ic-vacio{font:500 12.5px var(--mono);color:var(--i-tt);padding:6px 2px}
+    .intel-card .ins{display:grid;grid-template-columns:repeat(auto-fit,minmax(176px,1fr));gap:10px}
+    .intel-card .ins .tile{display:flex;flex-direction:column;gap:7px;min-height:132px}
+    @media (max-width:560px){
+      .intel-card .ins{grid-template-columns:1fr 1fr;gap:8px}
+      .intel-card .ins .tile:first-child,.intel-card .ins .tile:last-child:nth-child(even){grid-column:span 2}
+      .intel-card .ins .tile{min-height:0;padding:11px}
+      .intel-card .t-main b{font-size:21px}
+      .intel-card .t-lbl{font-size:9.5px;letter-spacing:.08em}
+    }
+    .intel-card .t-top{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
+    .intel-card .t-ic{width:18px;height:18px;flex:none;display:grid;place-items:center;font-size:13px;line-height:1;color:var(--s);opacity:.9}
+    .intel-card .t-lbl{font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--i-ts);flex:1 1 90px}
+    @media (min-width:561px){.intel-card .t-lbl{flex:1 0 auto}}
+    .intel-card .t-main{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+    .intel-card .t-main b{font:700 24px var(--mono);letter-spacing:-.01em;color:var(--i-fg);text-shadow:0 0 14px ${m('--s',.22)}}
+    .intel-card .t-main span{color:var(--i-ts);font-size:13px}
+    .intel-card .t-sub{font-size:12.5px;color:var(--i-ts);margin-top:auto}
+    .intel-card .t-sub b{color:var(--i-fg);font-weight:600}
+    .intel-card .t-vis{min-height:18px}
+    .intel-card .k-prev{font:500 11.5px var(--mono);color:var(--i-tt)}
+    /* ritmo de objetivos */
+    .intel-card .pace{display:grid;gap:5px;position:relative}
+    .intel-card .pace .pr{display:grid;grid-template-columns:1fr 34px;gap:8px;align-items:center}
+    .intel-card .pace .tr{position:relative;height:6px;border-radius:3px;background:rgba(120,170,220,.14);overflow:visible}
+    .intel-card .pace .tr u{position:absolute;inset:0 auto 0 0;border-radius:3px;background:linear-gradient(90deg,${m('--s',.4)},var(--s));box-shadow:0 0 8px ${m('--s',.6)};transform-origin:left;animation:icGrowX 1s var(--d,0s) cubic-bezier(.2,.8,.2,1) both}
+    .intel-card .pace .tr u.lag{background:var(--i-hatch);box-shadow:0 0 6px ${m('--s',.35)}}
+    .intel-card .pace .tr s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px #fff;border-radius:1px}
+    .intel-card .pace em{font:600 10.5px var(--mono);font-style:normal;color:var(--i-ts);text-align:right}
+    .intel-card .pace-k{font:500 10.5px var(--mono);color:var(--i-tt);display:flex;align-items:center;gap:5px}
+    .intel-card .pace-k i{width:2px;height:9px;background:#fff;box-shadow:0 0 4px #fff}
+    /* anillo */
+    .intel-card .mring{display:flex;align-items:center;gap:10px}
+    .intel-card .mring svg{width:44px;height:44px;flex:none;overflow:visible}
+    .intel-card .mring .bk{fill:none;stroke:rgba(120,170,220,.16);stroke-width:5}
+    .intel-card .mring .fg{fill:none;stroke:var(--s);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--s));animation:icDash 1.2s cubic-bezier(.2,.8,.2,1) both}
+    .intel-card .mring .sp{fill:none;stroke:${m('--sh',.4)};stroke-width:1;stroke-dasharray:2 4;transform-origin:center;animation:icSpin 14s linear infinite}
+    /* tira LED de la racha */
+    .intel-card .leds{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;height:16px}
+    .intel-card .leds i{border-radius:2px;background:rgba(120,170,220,.13);animation:icLedIn .3s var(--d,0s) both}
+    .intel-card .leds i.on{background:var(--s);box-shadow:0 0 6px ${m('--s',.7)}}
+    .intel-card .leds i.now{background:#fff;box-shadow:0 0 10px var(--s),0 0 3px #fff;animation:icLedIn .3s var(--d,0s) both,icPulse 1.6s 1s ease-in-out infinite}
+    /* barras verticales (energía, estudio) */
+    .intel-card .vbars{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;height:34px;align-items:end}
+    .intel-card .vbars i{display:block;border-radius:2px 2px 0 0;background:linear-gradient(0deg,${m('--s',.25)},var(--s));box-shadow:0 0 6px ${m('--s',.45)};transform-origin:bottom;animation:icGrowY .8s var(--d,0s) cubic-bezier(.2,.8,.2,1) both}
+    .intel-card .vbars i.lo{background:var(--i-hatch);box-shadow:0 0 5px ${m('--s',.3)}}
+    .intel-card .vbars i.now{background:linear-gradient(0deg,${m('--s',.35)},var(--si));box-shadow:0 0 10px var(--s),0 0 2px #fff}
+    .intel-card .vbars i.zero{height:2px!important;background:rgba(120,170,220,.35);box-shadow:none}
+    .intel-card .vb-k{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:4px;font:500 9.5px var(--mono);color:var(--i-tt);text-align:center}
+    .intel-card .vb-k span:last-child{color:var(--i-fg)}
+    /* puntos de hábitos de hoy */
+    .intel-card .pips{display:flex;gap:6px;flex-wrap:wrap}
+    .intel-card .pips i{position:relative;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,var(--s) 40%,${m('--s',.25)} 72%);box-shadow:0 0 8px ${m('--s',.7)};animation:icLedIn .3s var(--d,0s) both}
+    .intel-card .pips i.off{background:none;box-shadow:inset 0 0 0 1.5px ${m('--s',.8)}}
+    .intel-card .pips i.off::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:1.5px dashed var(--s);animation:icPing 1.8s ease-out infinite}
+    /* barra apilada de tareas */
+    .intel-card .stk{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden}
+    .intel-card .stk i{display:block;transform-origin:left;animation:icGrowX .9s var(--d,0s) cubic-bezier(.2,.8,.2,1) both}
+    .intel-card .stk i.v{background:var(--i-hatch)}
+    .intel-card .stk i.a{background:var(--si);box-shadow:0 0 8px ${m('--sh',.7)}}
+    .intel-card .stk i.b{background:var(--s);box-shadow:0 0 8px ${m('--s',.6)}}
+    .intel-card .stk i.d{background:${m('--s',.45)}}
+    .intel-card .stk i.c{background:rgba(120,170,220,.4)}
+    .intel-card .stk-k{display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:6px;font:500 10.5px var(--mono);color:var(--i-ts)}
+    .intel-card .stk-k span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px;background:var(--c)}
+    /* medidor de gasto / sueño */
+    .intel-card .gauge{position:relative;height:8px;border-radius:4px;background:rgba(120,170,220,.14)}
+    .intel-card .gauge u{position:absolute;inset:0 auto 0 0;border-radius:4px;background:linear-gradient(90deg,${m('--s',.35)},var(--s));box-shadow:0 0 8px ${m('--s',.6)};transform-origin:left;animation:icGrowX 1s cubic-bezier(.2,.8,.2,1) both}
+    .intel-card .gauge u.hot{background:var(--i-hatch);box-shadow:0 0 6px ${m('--s',.4)}}
+    .intel-card .gauge s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px #fff}
+    .intel-card .gauge-k{display:flex;justify-content:space-between;margin-top:5px;font:500 10.5px var(--mono);color:var(--i-tt)}
+    /* medidor LED del plan de un final */
+    .intel-card .segs{position:relative;display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px;height:12px}
+    .intel-card .segs i{border-radius:1.5px;background:rgba(120,170,220,.13);animation:icLedIn .25s var(--d,0s) both}
+    .intel-card .segs i.on{background:linear-gradient(180deg,var(--sh),var(--s) 55%,var(--sl));box-shadow:0 0 6px ${m('--s',.7)}}
+    .intel-card .segs i.hd{background:linear-gradient(180deg,#fff,var(--si));box-shadow:0 0 9px var(--s),0 0 2px #fff;animation:icLedIn .25s var(--d,0s) both,icPulse 1.6s 1.2s ease-in-out infinite}
+    .intel-card .segs s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px #fff;border-radius:1px}
+    .intel-card .segs-k{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font:500 10.5px var(--mono);color:var(--i-tt)}
+    .intel-card .segs-k i{display:inline-block;width:2px;height:9px;margin-right:4px;vertical-align:-1px;background:#fff;box-shadow:0 0 4px #fff}
 
     /* hábitos del mes */
     .intel-card .ic-habs *{box-sizing:border-box;min-width:0}
@@ -151,8 +232,12 @@
     @keyframes icGrowX{from{transform:scaleX(0)}}
     @keyframes icFade{from{opacity:0}}
     @keyframes icShim{0%{background-position:100% 0}100%{background-position:-50% 0}}
+    @keyframes icGrowY{from{transform:scaleY(0)}}
+    @keyframes icDash{from{stroke-dashoffset:var(--len,200)}}
+    @keyframes icSpin{to{transform:rotate(360deg)}}
+    @keyframes icPing{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.3);opacity:0}}
     @media (prefers-reduced-motion:reduce){
-      .intel-card .ic-edge::after,.intel-card::after,.intel-card .ic-clock *,.intel-card .ic-habs *,.intel-card .ic-habs *::before,.intel-card .ic-habs *::after{animation:none!important;transition:none!important}
+      .intel-card .ic-edge::after,.intel-card::after,.intel-card .ic-clock *,.intel-card .ic-habs *,.intel-card .ic-habs *::before,.intel-card .ic-habs *::after,.intel-card .ic-hoy *,.intel-card .ic-hoy *::before,.intel-card .ic-hoy *::after{animation:none!important;transition:none!important}
     }`;
   document.head.appendChild(style);
 
@@ -174,9 +259,8 @@
 
   // ── Objetivos MENSUALES de la sección ──
   function _monthGoals(sec){
-    const mk = _today().slice(0,7);
-    if (typeof getMonthlyGoals === 'function') return getMonthlyGoals(sec, mk);
-    return ((S.monthlyGoals || {})[sec] || {})[mk] || [];
+    const arr = ((S.monthlyGoals || {})[sec] || {})[_today().slice(0,7)];   // lectura directa: getMonthlyGoals crea la sección vacía en S si falta (y acá no se escribe)
+    return Array.isArray(arr) ? arr : [];
   }
   // Estado de una meta del mes: 'done' (tildada) | 'ok' (en camino) | 'late' (atrasada) | 'none' (sin medir).
   // Reusa qobjLinkProgress (la misma cuenta que pinta la barra de la meta). Tolerancia de 10 pts contra el % del mes.
@@ -459,37 +543,217 @@
     } catch(e) {}
   }
 
-  // Cuenta animada de los % (solo cuando la tarjeta se ve; el texto ya trae el valor final, así que sin IntersectionObserver o con movimiento reducido queda igual)
+  // Cuenta animada de los números (solo cuando la tarjeta se ve; el texto ya trae el valor final, así que sin IntersectionObserver o con movimiento reducido queda igual)
+  const _CU = { int: v => _nf0.format(Math.round(v)), dec1: v => _f1(Math.round(v * 10) / 10), pesos: v => _pesos(v), hm: v => _hmMain(v) };
   function _countUp(root){
-    if (_reducedMotion()) return;
+    if (_reducedMotion() || typeof IntersectionObserver !== 'function') return;
+    if (root._icIo) root._icIo.disconnect();
     const run = () => {
-      const els = [...root.querySelectorAll('.cu[data-to]')], T = 900, t0 = performance.now();
+      const T = 900, t0 = performance.now();
+      const jobs = [...root.querySelectorAll('.cu[data-to]')].map(el => ({ el, to: +el.dataset.to, fmt: _CU[el.dataset.fmt] || _CU.int, post: el.dataset.post || '', fin: el.textContent }));
       const tick = now => {
-        const k = Math.min(1, (now - t0) / T), e = 1 - Math.pow(1 - k, 3);
-        els.forEach(el => { el.textContent = Math.round(+el.dataset.to * e); });
+        const k = Math.max(0, Math.min(1, (now - t0) / T)), e = 1 - Math.pow(1 - k, 3);   // el 1.er cuadro puede traer una marca de tiempo apenas anterior a t0: sin el piso saldría «-0»
+        jobs.forEach(j => { j.el.textContent = k >= 1 ? j.fin : j.fmt(j.to * e) + j.post; });
         if (k < 1) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     };
-    if (typeof IntersectionObserver !== 'function') return;
     const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); run(); } });
-    io.observe(root);
+    root._icIo = io; io.observe(root);
+  }
+
+  // ── «Hoy»: los tiles de la maqueta (parte 2 de las tarjetas Análisis). Todo sale de datos y funciones que la app ya tiene; solo lectura, nada escribe en S.
+  // Un tile sin dato no se dibuja (nunca un cero inventado). Cada _t… devuelve null si no hay con qué armarlo.
+  const DIA_LETRA = ['D','L','M','M','J','V','S'], DIA_CORTO = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const _nf0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+  const _pesos = n => '$ ' + _nf0.format(Math.round(n));
+  const _pesosCorto = n => n >= 1e6 ? '$ ' + _f1(n / 1e6) + ' M' : '$ ' + _nf0.format(Math.round(n / 1000)) + ' mil';
+  const _sumar = (ds, n) => { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return _ls(d); };
+  const _hmMain = min => { const t = Math.round(min), h = Math.floor(t / 60), mm = t % 60; return h ? (mm ? `${h} h ${String(mm).padStart(2,'0')} min` : `${h} h`) : `${mm} min`; };
+  const _hmSub = min => { const t = Math.round(min), h = Math.floor(t / 60), mm = t % 60; return h ? (mm ? `${h} h ${String(mm).padStart(2,'0')}` : `${h} h`) : `${mm} min`; };
+  const _plural = (n, uno, varios) => n === 1 ? uno : varios;
+  const _num = (txt, to, fmt, post) => ({ txt, to, fmt: fmt || 'int', post: post || '' });   // número principal; `to` = valor al que cuenta la animación
+  const HAB_IC = { vida:'🌱', finanzas:'📒', salud:'❤️', conocimiento:'📚', ia:'🤖' };
+  const _diaCumplido = ds => { const g = S.goals && S.goals[ds]; return Array.isArray(g) && g.length > 0 && g.every(x => x && x.done); };
+
+  // Objetivos del mes: ritmo contra el avance del mes (el mismo % que el reloj de la cabecera)
+  function _tObj(sec){
+    const mp = _monthPace(sec); if (!mp) return null;
+    const mk = _today().slice(0,7), rows = [];
+    _monthGoals(sec).forEach(g => {
+      let pct = null, marca = mp.elapsed, meta = false;
+      if (g.done) pct = 100;
+      else if (g.link && typeof qobjLinkProgress === 'function') {
+        let p = null; try { p = qobjLinkProgress(mk, g.link, g.text); } catch(e) {}
+        if (p && isFinite(p.pct)) { pct = p.pct; if (p.kind === 'pct' && p.meta) { marca = p.meta; meta = true; } }   // los de % de días se miden contra su meta, no contra el mes
+      }
+      if (pct == null) return;   // sin medir: no se inventa una barra
+      rows.push({ n: g.text, pct, marca, meta, lag: _goalState(g, mk, mp.elapsed) === 'late' });
+    });
+    const partes = [];
+    if (mp.ok) partes.push(`<b>${mp.ok}</b> en camino`);
+    if (mp.late) partes.push(`<b>${mp.late}</b> ${_plural(mp.late, 'atrasada', 'atrasadas')}`);
+    if (mp.none) partes.push(`<b>${mp.none}</b> sin medir`);
+    const chip = mp.late ? ['warn', '! Atrasado'] : mp.done === mp.total ? ['okk', '✓ Cumplido'] : mp.ok ? ['okk', '✓ En camino'] : null;
+    const vis = rows.length ? `<div class="pace">${rows.map((r, j) => `<div class="pr"><div class="tr" title="${_esc(r.n)}${r.meta ? ' · meta ' + Math.round(r.marca) + '%' : ''}"><u class="${r.lag ? 'lag' : ''}" style="width:${Math.max(4, r.pct)}%;--d:${(.1 + j * .12).toFixed(2)}s"></u><s style="left:${r.marca}%"></s></div><em>${Math.round(r.pct)}%</em></div>`).join('')}<div class="pace-k"><i></i>dónde deberías ir (${Math.round(mp.elapsed)}%)</div></div>` : '';
+    return { k:'obj', ic:'🏆', lbl:'Objetivos del mes', chip, main:_num(String(mp.done), mp.done), unit:`/${mp.total} cumplidos`, vis, sub: partes.join(' · ') };
+  }
+  function _anillo(v){
+    const r = 18, L = 2 * Math.PI * r, f = v > 0 ? Math.max(.035, Math.min(1, v)) : 0;
+    return `<svg viewBox="0 0 44 44" aria-hidden="true"><circle class="sp" cx="22" cy="22" r="21"/><circle class="bk" cx="22" cy="22" r="${r}"/>${f ? `<circle class="fg" cx="22" cy="22" r="${r}" transform="rotate(-90 22 22)" style="--len:${L.toFixed(1)}" stroke-dasharray="${(f * L).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg>`;
+  }
+  function _tMetas(){
+    const g = S.goals && S.goals[_today()]; if (!Array.isArray(g) || !g.length) return null;
+    const d = g.filter(x => x && x.done).length, q = g.length - d;
+    return { k:'metas', ic:'▮', lbl:'Metas de hoy', main:_num(String(d), d), unit:`/${g.length} hechas`, vis:`<div class="mring">${_anillo(d / g.length)}<span class="k-prev">${Math.round(d / g.length * 100)}% del día</span></div>`, sub: q ? `${_plural(q, 'Queda', 'Quedan')} <b>${q}</b> para hoy` : 'Todas hechas' };
+  }
+  // Racha: S.streak solo sube (nunca se pone en 0 sola), así que una racha cuyo último día no es hoy ni ayer ya se cortó
+  function _tRacha(){
+    const hoy = _today(), st = S.streak || {}, n = +st.count || 0;
+    if (!(n > 0 && (st.lastDate === hoy || st.lastDate === _sumar(hoy, -1)))) return null;
+    const dias = Array.from({ length: 13 }, (_, i) => _sumar(hoy, i - 12));
+    const leds = dias.map((ds, j) => `<i class="${j === 12 ? 'now' : _diaCumplido(ds) ? 'on' : ''}" style="--d:${(j * .04).toFixed(2)}s"></i>`).join('');
+    let mejor = 0, cur = 0; const dia = +hoy.slice(8,10);
+    for (let d = 1; d <= dia; d++) { cur = _diaCumplido(hoy.slice(0,8) + String(d).padStart(2,'0')) ? cur + 1 : 0; mejor = Math.max(mejor, cur); }
+    return { k:'racha', ic:'🔥', lbl:'Racha', main:_num(String(n), n), unit:_plural(n, 'día seguido', 'días seguidos'), vis:`<div class="leds" aria-hidden="true">${leds}</div><div class="pace-k">últimos 13 días</div>`, sub: mejor ? `Mejor del mes: <b>${mejor} ${_plural(mejor, 'día', 'días')}</b>` : '' };
+  }
+  function _tHabitos(sec){
+    const hoy = _today(), { done, tot } = habCount(sec, hoy); if (!tot) return null;
+    const faltan = ((S.habitTrackers && S.habitTrackers[sec]) || []).filter(h => { const v = (h.days || {})[hoy]; return v !== 'rest' && v !== 'done' && v !== 'partial'; }).map(h => h.name || 'Hábito');
+    const sub = !faltan.length ? 'No falta ninguno' : `Falta: <b>${faltan.slice(0, 2).map(_esc).join(', ')}</b>${faltan.length > 2 ? ` y ${faltan.length - 2} más` : ''}`;
+    return { k:'habitos', ic:HAB_IC[sec] || '📌', lbl:'Hábitos de hoy', chip: !faltan.length ? ['okk', '✓ Al día'] : null, main:_num(String(done), done), unit:`/${tot} marcados`, vis:`<div class="pips">${Array.from({ length: tot }, (_, j) => `<i class="${j < done ? '' : 'off'}" style="--d:${(j * .08).toFixed(2)}s"></i>`).join('')}</div>`, sub };
+  }
+  // Tareas pendientes (mismo conteo que taskStats/PROY_VOICE.statsFor) repartidas por fecha con el árbol de Proyectos
+  function _tTareas(sec){
+    const s = taskStats(sec); if (!(s.pending > 0)) return null;
+    const hoy = _today(), dow = new Date(hoy + 'T00:00:00').getDay(), finSemana = _sumar(hoy, (7 - dow) % 7);
+    const b = { venc: 0, hoy: 0, sem: 0, mas: 0, sin: 0 };
+    try {
+      (function rec(ns){ (ns || []).forEach(n => {
+        if (n && n.children && n.children.length) return rec(n.children);
+        if (!n || n.done) return;
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(n.dueDate || '') ? n.dueDate : '';
+        if (!d) b.sin++; else if (d < hoy) b.venc++; else if (d === hoy) b.hoy++; else if (d <= finSemana) b.sem++; else b.mas++;
+      }); })(window.Proyectos && Proyectos.get ? Proyectos.get(sec) : []);
+    } catch(e) {}
+    const total = b.venc + b.hoy + b.sem + b.mas + b.sin;
+    let vis = '';
+    if (total === s.pending) {   // el reparto solo se muestra si cierra con el total de la app
+      const seg = [['v', b.venc, 'rgba(120,170,220,.6)', `${b.venc} ${_plural(b.venc, 'vencida', 'vencidas')}`], ['a', b.hoy, 'var(--si)', `${b.hoy} hoy`], ['b', b.sem, 'var(--s)', `${b.sem} esta semana`], ['d', b.mas, m('--s', .5), `${b.mas} más adelante`], ['c', b.sin, 'rgba(120,170,220,.6)', `${b.sin} sin fecha`]].filter(x => x[1] > 0);
+      vis = `<div class="stk">${seg.map((x, j) => `<i class="${x[0]}" style="flex:${x[1]};--d:${(.1 + j * .1).toFixed(1)}s"></i>`).join('')}</div><div class="stk-k">${seg.map(x => `<span style="--c:${x[2]}">${x[3]}</span>`).join('')}</div>`;
+    }
+    return { k:'tareas', ic:'☰', lbl:'Tareas pendientes', main:_num(String(s.pending), s.pending), unit:`en ${SEC_LABEL[sec]}`, vis, sub:'' };
+  }
+  // Finanzas: gasto del mes hasta hoy contra el promedio de los 3 meses anteriores HASTA ESE MISMO DÍA (misma cuenta de siempre, _monthlyFin: gasto neto de reintegros)
+  function _tGasto(){
+    const hoy = _today(), mk = hoy.slice(0,7), dia = +hoy.slice(8,10), con = new Set();
+    (S.transactions || []).forEach(t => { if (t && t.type === 'expense' && /^\d{4}-\d{2}/.test(t.date || '')) con.add(t.date.slice(0,7)); });
+    const previos = [...con].filter(x => x < mk).sort().slice(-3); if (!previos.length) return null;
+    const cur = Math.max(0, _monthlyFin(mk, dia).exp), prom = previos.reduce((a, x) => a + _monthlyFin(x, dia).exp, 0) / previos.length;
+    if (!(prom > 0)) return null;
+    const dif = Math.round((cur - prom) / prom * 100), caliente = cur > prom, max = Math.max(cur, prom) * 1.3;
+    const chip = dif > 0 ? ['warn', `▲ ${dif}% arriba`] : dif < 0 ? ['okk', `▼ ${-dif}% abajo`] : ['flat', '= en tu promedio'];
+    return { k:'gasto', ic: caliente ? '⚠︎' : '✓', lbl:'Gasto del mes', chip, main:_num(_pesos(cur), cur, 'pesos'), unit:'', vis:`<div class="gauge"><u class="${caliente ? 'hot' : ''}" style="width:${(cur / max * 100).toFixed(1)}%"></u><s style="left:${(prom / max * 100).toFixed(1)}%"></s></div><div class="gauge-k"><span>▏promedio</span><span>${_pesosCorto(max)}</span></div>`, sub:`Tu promedio a esta altura: <b>${_pesos(prom)}</b>` };
+  }
+  // Salud
+  function _tEnergia(){
+    const ae = _avgEnergy(); if (!ae) return null;
+    const hoy = _today(), log = S.sleepLog || {}, vals = [];
+    for (let i = 6; i >= 0; i--) { const w = log[_sumar(hoy, -i)] && log[_sumar(hoy, -i)].wellness; vals.push(w && w.energy > 0 ? +w.energy : null); }
+    const baja = Math.min(...vals.filter(v => v != null));
+    const bars = vals.map((v, j) => v == null ? `<i class="zero" style="--d:${(j * .06).toFixed(2)}s" title="sin registro"></i>` : `<i class="${v <= 2 ? 'lo' : ''}" style="height:${v / 5 * 100}%;--d:${(j * .06).toFixed(2)}s" title="${v}/5"></i>`).join('');
+    return { k:'energia', ic:'⚡︎', lbl:'Energía', main:_num(_f1(ae.avg), Math.round(ae.avg * 10) / 10, 'dec1'), unit: ae.n === 7 ? '/5 · últimos 7 días' : `/5 · ${ae.n} de los últimos 7 días`, vis:`<div class="vbars" role="img" aria-label="Energía de los últimos 7 días">${bars}</div>`, sub:`Más baja: <b>${baja}/5</b>` };
+  }
+  // La meta de sueño sale del objetivo del mes «dormir N h o más» (de cualquier sección); sin esa meta se usa la referencia de 7 h que ya usa la lectura de la app
+  function _metaSueno(){
+    for (const sec of SECTIONS) { const g = _monthGoals(sec).find(x => x && x.link && x.link.type === 'sleep' && x.link.metric === 'hours_min' && +x.link.horas > 0); if (g) return +g.link.horas; }
+    return null;
+  }
+  function _tAnoche(){
+    const sl = _lastSleep(); if (!sl) return null;
+    const meta = _metaSueno(), ref = meta || 7, max = Math.max(9, Math.ceil(Math.max(sl.h, ref)));
+    return { k:'anoche', ic:'☾︎', lbl: sl.ago === 0 ? 'Anoche' : 'Última noche', main:_num(_f1(sl.h) + ' h', sl.h, 'dec1', ' h'), unit:'de sueño', vis:`<div class="gauge"><u class="${sl.h < ref ? 'hot' : ''}" style="width:${(sl.h / max * 100).toFixed(1)}%"></u><s style="left:${(ref / max * 100).toFixed(1)}%"></s></div><div class="gauge-k"><span>▏${meta ? 'meta' : 'referencia'}</span><span>${max} h</span></div>`, sub: meta ? `Tu meta: <b>${_f1(meta)} h</b>` : `Referencia: <b>${ref} h</b>` };
+  }
+  // Conocimiento
+  function _tEstudio(){
+    const hoy = _today(), desde = _sumar(hoy, -6), mk = hoy.slice(0,7), por = {};
+    let ses = 0, sem = 0, mes = 0;
+    (Array.isArray(S.pomodoroHistory) ? S.pomodoroHistory : []).forEach(e => {   // el mismo cálculo del pulso Hoy / 7 días / Este mes del Pomodoro (pomodoro.js, renderStats)
+      if (!e || !e.date) return; const x = +e.minutes || 0;
+      if (e.date >= desde && e.date <= hoy) { sem += x; por[e.date] = (por[e.date] || 0) + x; }
+      if (e.date === hoy) ses++;
+      if (e.date.slice(0,7) === mk && e.date <= hoy) mes += x;
+    });
+    if (!(sem > 0 || mes > 0)) return null;
+    const dias = Array.from({ length: 7 }, (_, i) => _sumar(hoy, i - 6)), v = dias.map(d => por[d] || 0), mx = Math.max(...v);
+    const bars = v.map((x, j) => `<i class="${j === 6 ? 'now' : ''}${x === 0 ? ' zero' : ''}" style="${x ? `height:${x / mx * 100}%;` : ''}--d:${(j * .06).toFixed(2)}s" title="${DIA_LETRA[new Date(dias[j] + 'T00:00:00').getDay()]} · ${_hmSub(x)}"></i>`).join('');
+    const letras = dias.map((d, j) => `<span>${j === 6 ? 'hoy' : DIA_LETRA[new Date(d + 'T00:00:00').getDay()]}</span>`).join('');
+    return { k:'estudio', ic:'🍅', lbl:'Estudio hoy', main:_num(_hmMain(v[6]), v[6], 'hm'), unit: ses ? `· ${ses} ${_plural(ses, 'sesión', 'sesiones')}` : '· sin sesiones', vis:`<div class="vbars" role="img" aria-label="Horas de estudio de los últimos 7 días">${bars}</div><div class="vb-k">${letras}</div>`, sub:`7 días: <b>${_hmSub(sem)}</b> · mes: <b>${_hmSub(mes)}</b>` };
+  }
+  // Próximo final y el avance contra su plan de estudio (Finales.activos / progreso: las mismas horas del Pomodoro y de la tarjeta de Finales). Sin plan, no inventa horas.
+  function _tFinal(){
+    if (!window.Finales || !S.sgc || !Array.isArray(S.sgc.finales)) return null;
+    const hoy = _today(), f = Finales.activos().find(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.fecha || '') && x.fecha >= hoy); if (!f) return null;
+    const dias = Math.round((new Date(f.fecha + 'T12:00:00') - new Date(hoy + 'T12:00:00')) / 86400000);
+    const sug = f.plan && +f.plan.totalHoras > 0 ? +f.plan.totalHoras : 0;
+    let pr = null;
+    if (sug && S.carrera && S.carrera.regular && S.carrera.pick) { try { pr = Finales.progreso(f); if (!pr || !pr.sid) pr = null; } catch(e) { pr = null; } }   // sin S.carrera, subjectIdDe escribiría en S
+    const fecha = DIA_CORTO[new Date(f.fecha + 'T12:00:00').getDay()] + ' ' + f.fecha.slice(8,10) + '/' + f.fecha.slice(5,7);
+    let chip = null, vis = '', sub = fecha;
+    if (pr) {
+      const N = 20, lit = Math.min(N, Math.round(pr.est / sug * N)), exp = Math.min(100, Math.max(0, pr.esp / sug * 100));
+      chip = pr.atraso > .5 ? ['warn', `▼ ${_f1(pr.atraso)} h atrás`] : ['okk', '✓ Al día'];
+      vis = `<div class="segs" role="img" aria-label="${_f1(pr.est)} de ${_f1(sug)} horas sugeridas; a esta altura deberías llevar ${_f1(pr.esp)}">${Array.from({ length: N }, (_, j) => `<i class="${j < lit - 1 ? 'on' : j === lit - 1 ? 'hd' : ''}" style="--d:${(.15 + j * .035).toFixed(3)}s"></i>`).join('')}<s style="left:${exp}%"></s></div><div class="segs-k"><span><i></i>deberías: ${_f1(pr.esp)} h</span><span>${_f1(sug)} h</span></div>`;
+      sub = `${fecha} · <b>${_f1(pr.est)}</b> de <b>${_f1(sug)} h</b> del plan`;
+    } else if (!f.plan) sub = `${fecha} · sin plan de estudio`;
+    return { k:'final', ic:'🎓', lbl:'Próximo final', chip, main: dias === 0 ? _num('Hoy', null) : _num(String(dias), dias), unit: (dias === 0 ? '· ' : (dias === 1 ? 'día · ' : 'días · ')) + _esc(f.materia), vis, sub };
+  }
+  function _tCarrera(){
+    const years = S.lawProgress && S.lawProgress.years; if (!Array.isArray(years)) return null;
+    const subs = years.flatMap(y => (y && y.subjects) || []); if (!subs.length) return null;
+    const hechas = subs.filter(x => x && x.done).length;
+    let avg = null; try { if (typeof CMReportes !== 'undefined' && CMReportes.repPromedioNotas) avg = CMReportes.repPromedioNotas(subs); } catch(e) {}
+    const faltan = subs.length - hechas, sub = [avg != null ? `Promedio: <b>${avg.toFixed(2).replace('.', ',')}</b>` : '', faltan ? `faltan <b>${faltan}</b>` : 'carrera completa'].filter(Boolean).join(' · ');
+    return { k:'carrera', ic:'⚖️', lbl:'Carrera', main:_num(String(hechas), hechas), unit:`/${subs.length} aprobadas`, vis:`<div class="mring">${_anillo(hechas / subs.length)}<span class="k-prev">${Math.round(hechas / subs.length * 100)}% de la carrera</span></div>`, sub };
+  }
+
+  const _seguro = fn => { try { return fn(); } catch(e) { return null; } };   // un tile que falla no se lleva puesta la tarjeta
+  function _hoyTiles(sec){
+    const t = [_seguro(() => _tObj(sec))];
+    if (sec === 'vida') t.push(_seguro(_tMetas), _seguro(_tRacha));
+    else if (sec === 'finanzas') t.push(_seguro(_tGasto));
+    else if (sec === 'salud') t.push(_seguro(_tEnergia), _seguro(_tAnoche));
+    else if (sec === 'conocimiento') t.push(_seguro(_tEstudio), _seguro(_tFinal), _seguro(_tCarrera));
+    t.push(_seguro(() => _tHabitos(sec)));
+    if (sec !== 'conocimiento') t.push(_seguro(() => _tTareas(sec)));   // en Conocimiento las tareas no van (pedido de Tobías)
+    return t.filter(Boolean);
+  }
+  function _tileHtml(t, i){
+    const n = t.main, num = n.to == null ? `<b>${_esc(n.txt)}</b>` : `<b class="cu" data-to="${n.to}" data-fmt="${n.fmt}"${n.post ? ` data-post="${_esc(n.post)}"` : ''}>${_esc(n.txt)}</b>`;
+    return `<div class="tile" data-k="${t.k}" style="--sd:${(-i * 1.3).toFixed(1)}s">
+      <div class="t-top"><span class="t-ic" aria-hidden="true">${t.ic}</span><span class="t-lbl">${t.lbl}</span>${t.chip ? `<span class="chip ${t.chip[0]}">${t.chip[1]}</span>` : ''}</div>
+      <div class="t-main">${num}<span>${t.unit}</span></div>
+      <div class="t-vis">${t.vis || ''}</div>
+      ${t.sub ? `<div class="t-sub">${t.sub}</div>` : ''}
+    </div>`;
+  }
+  function hoyBlock(sec){
+    const tiles = _hoyTiles(sec);
+    return `<div class="blk ic-hoy"><div class="bh"><h3>Hoy</h3></div>${tiles.length ? `<div class="ins">${tiles.map(_tileHtml).join('')}</div>` : '<div class="ic-vacio">Sin lecturas para hoy</div>'}</div>`;
   }
 
   function renderSection(sec){
     const body = document.getElementById('intel-body-' + sec); if (!body) return;
     try {
       _paintHeader(sec);
-      const ins = insights(sec).map(i => `<div class="intel-row ${i.lvl}"><span class="ii-ic">${i.ic}</span><span>${i.html}</span></div>`).join('');
-      const html = `<div class="blk"><div class="bh"><h3>Hoy</h3></div><div class="intel-insights">${ins}</div></div>` + habitsBlock(sec);
+      const html = hoyBlock(sec) + habitsBlock(sec);
       if (body.dataset.sig === html) return;   // nada cambió: no se repinta (evita reanimar la tarjeta en cada refresco)
       body.innerHTML = html; body.dataset.sig = html;
       if (!body.dataset.bound) {
         body.dataset.bound = '1';
         body.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button.hb'); if (b && body.contains(b)) _abrirCalendario(b.dataset.sec, b.dataset.hid); });
       }
-      const hb = body.querySelector('.ic-habs');
-      if (hb) _countUp(hb);
+      _countUp(body);
     } catch(e) { body.innerHTML = '<div class="intel-row info"><span class="ii-ic">◇</span><span>Análisis no disponible por ahora.</span></div>'; delete body.dataset.sig; }
   }
 
