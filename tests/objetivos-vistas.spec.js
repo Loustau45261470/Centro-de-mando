@@ -32,14 +32,15 @@ const OBJS = [
 ];
 
 test.describe('objetivos: Año como vista aparte', () => {
-  test('las pestañas quedan Año · Trim · tres meses, y Trim es la vista por defecto', async ({ cmPage }) => {
+  test('las pestañas quedan Año · Trim · tres meses · Conexiones, y Trim es la vista por defecto', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: METAS, objetivos: OBJS });
-    await expect(tabs(cmPage)).toHaveCount(5);
+    await expect(tabs(cmPage)).toHaveCount(6);
     await expect(tabs(cmPage).nth(0)).toHaveText('Año');
     await expect(tabs(cmPage).nth(1)).toHaveText('Trim');
     await expect(tabs(cmPage).nth(2)).toHaveText(/jul/i);
     await expect(tabs(cmPage).nth(3)).toHaveText(/ago/i);
     await expect(tabs(cmPage).nth(4)).toHaveText(/sep/i);
+    await expect(tabs(cmPage).nth(5)).toHaveText(/Conexiones/);
     await expect(tabs(cmPage).nth(1)).toHaveClass(/active/);
   });
 

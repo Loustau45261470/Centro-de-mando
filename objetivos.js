@@ -572,12 +572,13 @@ function _periodMonths(periodId) {
   return [0, 1, 2].map(i => `${yr}-${String(start + i + 1).padStart(2, '0')}`);
 }
 
-const _qobjActiveMonth = {}; // tabName → 'anio' | 'trim' | 'YYYY-MM'
-// Al cambiar de trimestre/período: «Año» se mantiene (no depende del trimestre); un mes vuelve a «Trim».
-function _qobjResetVistas() { Object.keys(_qobjActiveMonth).forEach(k => { _qobjActiveMonth[k] = _qobjActiveMonth[k] === 'anio' ? 'anio' : 'trim'; }); }
+const _qobjActiveMonth = {}; // tabName → 'anio' | 'trim' | 'conex' | 'YYYY-MM'
+// Al cambiar de trimestre/período: «Año» se mantiene (no depende del trimestre); un mes vuelve a «Trim». «Conexiones» se queda (dibuja el trimestre nuevo, con su entrada).
+function _qobjResetVistas() { Object.keys(_qobjActiveMonth).forEach(k => { const v = _qobjActiveMonth[k]; if (v === 'conex') _cxEntrar(k); _qobjActiveMonth[k] = v === 'anio' || v === 'conex' ? v : 'trim'; }); }
 
 function selectMonthView(tabName, view) {
   _qobjActiveMonth[tabName] = view;
+  if (view === 'conex') _cxEntrar(tabName);
   renderQObjForTab(tabName);
 }
 
@@ -672,7 +673,7 @@ function _openMonthlyGoalModal(tabName, monthKey, idx) {
     `${g ? 'Editar meta' : 'Meta'} de ${secLbl} — ${_MONTH_SHORT[parseInt(mn) - 1]} ${yr}`;
   document.getElementById('mgoal-input-text').value = g ? g.text : '';
   document.getElementById('mgoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
-  document.getElementById('mgoal-link-wrap').innerHTML = qobjLinkPickerHTML('mgoal-link', tabName, g ? g.link : null);
+  document.getElementById('mgoal-link-wrap').innerHTML = qobjLinkPickerHTML('mgoal-link', tabName, g ? g.link : null) + _cxPickerHTML(tabName, monthKey, g ? g.qobjId : null);
   openModal('modal-add-mgoal');
 }
 function openAddMonthlyGoal(tabName, monthKey) { _openMonthlyGoalModal(tabName, monthKey, null); }
@@ -688,9 +689,12 @@ function saveNewMonthlyGoal() {
   if (_mgoalEditIdx != null && goals[_mgoalEditIdx]) {
     goals[_mgoalEditIdx].text = text;
     if (link) goals[_mgoalEditIdx].link = link; else delete goals[_mgoalEditIdx].link;
+    _cxAplicarModal(goals[_mgoalEditIdx]);
   } else {
     const nextId = goals.length ? Math.max(...goals.map(g => g.id)) + 1 : 1;
-    goals.push(link ? { id: nextId, text, done: false, link } : { id: nextId, text, done: false });
+    const nueva = link ? { id: nextId, text, done: false, link } : { id: nextId, text, done: false };
+    _cxAplicarModal(nueva);
+    goals.push(nueva);
   }
   saveState();
   closeModal('modal-add-mgoal');
@@ -737,7 +741,8 @@ function renderQObjForTab(tabName) {
     ...months.map(m => {
       const label = _MONTH_SHORT[parseInt(m.split('-')[1]) - 1];
       return `<button class="qobj-month-tab${activeView===m?' active':''}" onclick="selectMonthView('${tabName}','${m}')">${label}</button>`;
-    })
+    }),
+    `<button class="qobj-month-tab ocx-tab${activeView==='conex'?' active':''}" onclick="selectMonthView('${tabName}','conex')" aria-label="Conexiones">${_CX_ICO.cx}<span class="ocx-tab-tx">Conexiones</span></button>`
   ].join('');
   const monthTabsHTML = `<div class="qobj-month-tabs">${tabs}</div>`;
 
@@ -760,6 +765,8 @@ function renderQObjForTab(tabName) {
       ? metas.map(g => `<div class="ma-grupo">${_annBlockHTML(year, g)}</div>`).join('')
       : `<div class="empty-state ma-vacio">Sin metas del año para ${year} en esta sección</div>`;
     contentHTML = `${bloques}${add}`;
+  } else if (activeView === 'conex') {
+    contentHTML = _cxVistaHTML(tabName, period);
   } else if (activeView === 'trim') {
     const objs = (period.flat && !isVida) ? []
       : period.flat ? period.objectives
@@ -818,6 +825,7 @@ function renderQObjForTab(tabName) {
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
           <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text)}</div>
+          ${_cxChipMes(tabName, monthKey, g)}
           <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
           <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}',${i})">✕</button>
           <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}',${i})" aria-label="Marcar meta mensual">
@@ -838,6 +846,7 @@ function renderQObjForTab(tabName) {
     </div>
     ${contentHTML}
   </div>`;
+  if (activeView === 'conex') _cxMontar(tabName);
 }
 
 function renderQuarterlyObjectives() {
@@ -987,6 +996,8 @@ function saveEditQObj() {
 
 function deleteQObj(periodId, objId) {
   const period = S.quarterlyObjectives.periods.find(p=>p.id===periodId);
+  const borrado = period.objectives.find(o => o.id === objId);
+  if (borrado) _cxLimpiarQobjId(period, borrado);   // los ids de trimestrales se reutilizan (max+1): las mensuales que aportaban a este no pueden quedar apuntando al próximo
   period.objectives = period.objectives.filter(o=>o.id!==objId);
   if (S.principios && S.principios.extras) delete S.principios.extras['q:'+periodId+':'+objId];
   saveState(); renderQuarterlyObjectives();
@@ -1933,3 +1944,428 @@ function _qobjPickAnnual(prefix, id) {
   document.querySelectorAll(`#${prefix}-annual .ma-chip`).forEach(b => b.classList.toggle('sel', b.dataset.id === (id || '')));
   _qobjAnnualRefreshHelp(prefix);
 }
+
+// ════════════════════════════════════════════════════════
+// CONEXIONES (vista «Conexiones» de la card de Objetivos: meta mensual → objetivo trimestral → meta del año)
+// ════════════════════════════════════════════════════════
+// Una meta mensual aporta a un trimestral con g.qobjId = id numérico del trimestral (mismo patrón que o.annualId del trimestral hacia el anual).
+//   · Se elige de una LISTA (ids), nunca texto libre: modal de la meta mensual (_cxPickerHTML) y botón «Unir» de la propia vista.
+//   · El trimestral es el del trimestre de ESE mes y de la misma sección. Un qobjId que no lo encuentra (borrado, o de otro trimestre) se trata como «suelta».
+//   · Los ids de trimestrales se reutilizan (max+1): al borrar uno (deleteQObj) se limpia el qobjId de las mensuales de ESE trimestre y ESA sección que apuntaban a él.
+//   · Campo opcional: los estados viejos sin qobjId cargan igual. No toca el sync (se persiste con saveState() como el resto).
+// Diseño: maqueta «V2 · Ramas» aprobada. Estilos en objetivos-conexiones.css (todo bajo .ocx / .ocx-*).
+const _CX_ICO = {
+  cx: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="3" cy="3" r="1.8"/><circle cx="3" cy="13" r="1.8"/><circle cx="13" cy="8" r="1.8"/><path d="M4.8 3.4C9 3.6 8 8 11.2 8M4.8 12.6C9 12.4 8 8 11.2 8"/></svg>',
+  plug: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 2v4M10 2v4M4 6h8v2a4 4 0 0 1-8 0V6zM8 12v3"/></svg>'
+};
+const _cxSt = {};        // sección → { sel, unir, nuevo, entra, toast, tt }
+const _cxModelos = {};   // sección → modelo de la última vista dibujada
+const _cxLive = {};      // sección → { root, tree, svg, parts, t0, entra, w, h }
+const _cxRO = {};        // sección → ResizeObserver del árbol
+let _cxRaf = 0, _cxModalSel;   // _cxModalSel: trimestral elegido en el modal de la meta mensual (undefined = el modal no tiene selector)
+const _cxEstado = t => _cxSt[t] || (_cxSt[t] = { sel: null, unir: null, nuevo: null, entra: false, toast: null, tt: 0 });
+const _cxRM = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const _cxKA = id => 'A:' + id, _cxKT = id => 'T:' + id, _cxKM = (mk, i) => 'M:' + mk + ':' + i;
+function _cxEntrar(tab) { const st = _cxEstado(tab); st.entra = true; st.sel = null; st.unir = null; st.toast = null; }
+
+// ── datos ──
+function _cxPeriodoActivo() {
+  const qo = S.quarterlyObjectives;
+  return qo && Array.isArray(qo.periods) ? (qo.periods.find(p => p.id === qo.activePeriod) || qo.periods[0] || null) : null;
+}
+function _cxPeriodoDeMes(mk) {   // 'YYYY-MM' → período del trimestre calendario de ese mes (t3-2026), o null
+  const m = /^(\d{4})-(\d{2})$/.exec(String(mk));
+  const id = m ? `t${Math.floor((+m[2] - 1) / 3) + 1}-${m[1]}` : '';
+  return ((S.quarterlyObjectives && S.quarterlyObjectives.periods) || []).find(p => p.id === id) || null;
+}
+// Trimestrales de una sección en un período (la misma regla que la pestaña «Trim»: un período plano solo se ve en Vida).
+function _cxTrimsDeSeccion(period, tab) {
+  if (!period || !Array.isArray(period.objectives)) return [];
+  if (period.flat) return tab === 'vida' ? period.objectives : [];
+  const cats = QOBJ_TAB_CATS[tab] || [];
+  return period.objectives.filter(o => cats.includes(o.category));
+}
+function _cxLimpiarQobjId(period, o) {   // al borrar el trimestral o del período: las mensuales de esos meses y esa sección que apuntaban a su id quedan sueltas
+  const tab = period.flat ? 'vida' : QOBJ_CAT_TO_TAB[o.category];
+  if (!tab) return;
+  _periodMonths(period.id).forEach(mk => getMonthlyGoals(tab, mk).forEach(g => { if (g && g.qobjId === o.id) delete g.qobjId; }));
+}
+function _cxProgTrim(periodId, o) {   // { pct 0-100, label, done }: hecho = 100; con medición, la de siempre; a mano sin tildar = 0
+  const p = o.link ? qobjLinkProgress(periodId, o.link, o.text) : null;
+  return { pct: o.done ? 100 : p ? Math.max(0, Math.min(100, +p.pct || 0)) : 0, label: p ? p.label : o.done ? 'Hecho' : 'A mano', done: !!o.done };
+}
+function _cxModelo(tab, period) {
+  const year = _annYearOfPeriod(period.id);
+  const objs = _cxTrimsDeSeccion(period, tab);
+  const anuales = getAnnualGoals(year).filter(g => g && g.text && _annDeSeccion(g, tab));
+  objs.forEach(o => {   // una meta del año de otra sección a la que ya aporta un trimestral de acá también se muestra
+    if (o.annualId && !anuales.some(g => g.id === o.annualId)) { const f = _annFind(o.annualId); if (f && f.year === year && f.goal && f.goal.text) anuales.push(f.goal); }
+  });
+  const A = anuales.map(g => ({ k: _cxKA(g.id), lvl: 'A', g, a: annualGoalProgress(year, g) }));
+  const T = objs.map(o => ({ k: _cxKT(o.id), lvl: 'T', o, pr: _cxProgTrim(period.id, o), par: o.annualId && anuales.some(g => g.id === o.annualId) ? _cxKA(o.annualId) : null }));
+  const M = [];
+  _periodMonths(period.id).forEach(mk => getMonthlyGoals(tab, mk).forEach((g, i) => {
+    M.push({ k: _cxKM(mk, i), lvl: 'M', mk, i, g, par: g.qobjId != null && objs.some(o => o.id === g.qobjId) ? _cxKT(g.qobjId) : null });
+  }));
+  return { tab, period, year, A, T, M, q: (/^t([1-4])-/.exec(period.id) || [])[1] || '' };
+}
+
+// ── micro-visuales ──
+function _cxAnillo(p, size, n, sw, d0) {   // anillo LED segmentado (lenguaje de holo-anillos)
+  p = Math.max(0, Math.min(1, p));
+  const c = size / 2, r = c - sw / 2 - 3, lit = Math.round(p * n), gap = 2.4, pc = Math.round(p * 100);
+  let segs = '';
+  for (let i = 0; i < n; i++) {
+    const a0 = (-90 + i * 360 / n + gap / 2) * Math.PI / 180, a1 = (-90 + (i + 1) * 360 / n - gap / 2) * Math.PI / 180;
+    segs += `<path class="sg${i < lit ? ' on' : ''}" style="--i:${i}" stroke-width="${sw}" d="M${(c + r * Math.cos(a0)).toFixed(2)} ${(c + r * Math.sin(a0)).toFixed(2)}A${r} ${r} 0 0 1 ${(c + r * Math.cos(a1)).toFixed(2)} ${(c + r * Math.sin(a1)).toFixed(2)}"/>`;
+  }
+  return `<span class="ocx-rw" style="--d0:${d0 || 300}ms;--fz:${size > 50 ? 14 : 11}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle class="spin" cx="${c}" cy="${c}" r="${c - .5}"/>${size > 50 ? `<circle class="spin2" cx="${c}" cy="${c}" r="${r - sw / 2 - 3}"/>` : ''}<circle class="core" cx="${c}" cy="${c}" r="${r - sw / 2 - 1}"/>${segs}</svg>
+    <b data-cnt="${pc}">${pc}${size > 40 ? '<small>%</small>' : ''}</b></span>`;
+}
+function _cxLed(pct, d) {
+  const p = Math.max(0, Math.min(1, pct / 100));
+  return `<div class="ocx-led${pct >= 100 ? ' okc' : p >= .6 ? '' : p >= .4 ? ' mid' : ' low'}" style="--p:${p};--d:${d || 0}ms"><u></u></div>`;
+}
+
+// ── nodos ──
+function _cxNodoA(n, delay, hijos) {
+  const a = n.a, g = n.g, rt = a.rt, p = a.p;
+  const valor = a.multi && !(a.meds.length === 1 && a.p) ? (a.conteo || a.pct + '%') : p ? _annCorto(a) : a.hitos.total ? `${a.hitos.done} / ${a.hitos.total} hitos` : (g.done ? 'Lograda' : 'A mano');
+  const est = a.done ? { c: 'ok', t: 'Lograda' } : rt ? (rt.atras ? { c: 'at', t: 'Atrás de la marca' } : { c: 'ok', t: 'Vas al día' }) : a.multi && a.tag ? { c: a.estado === 'no' || a.bajo ? 'at' : a.ok ? 'ok' : '', t: a.tag } : { c: '', t: '' };
+  const vp = Math.max(0, Math.min(1, (rt ? rt.vPct : a.pct) / 100)), r = rt ? Math.max(vp, Math.min(1, rt.f)) : null;
+  return `<div class="ocx-nd ocx-nd-a" tabindex="0" data-k="${escHtml(n.k)}" style="--nd:${delay}ms">
+    ${_cxAnillo(a.pct / 100, 62, 30, 4.5, delay + 250)}
+    <div class="ocx-body"><span class="ocx-lbl">Meta del año · ${escHtml(n.year)}</span><span class="ocx-tx">${escHtml(g.text)}</span>
+      <div class="ocx-abar" style="--p:${vp};${r != null ? `--r:${r};` : ''}--d:${delay + 200}ms"><u></u>${r != null ? '<em></em><q></q>' : ''}</div>
+      <div class="ocx-sub"><span>${escHtml(valor)}</span><span class="${est.c}">${escHtml(est.t)}</span></div>
+      <div class="ocx-sub"><span>← ${hijos} trimestral${hijos === 1 ? '' : 'es'} le aporta${hijos === 1 ? '' : 'n'}</span></div></div></div>`;
+}
+function _cxNodoT(n, delay, ms, q) {
+  const loose = !n.par, hechos = ms.filter(m => m.g.done).length;
+  const dots = ms.length ? `<span class="ocx-mdots" title="mensuales hechas">${ms.map(m => `<i class="${m.g.done ? 'on' : ''}"></i>`).join('')}</span><span>${hechos}/${ms.length} del mes</span>` : '<span>sin mensuales</span>';
+  return `<div class="ocx-nd ocx-nd-t${loose ? ' loose' : ''}" tabindex="0" data-k="${escHtml(n.k)}" style="--nd:${delay}ms">${loose ? '<i class="ocx-port"></i>' : ''}
+    ${_cxAnillo(n.pr.pct / 100, 42, 16, 3.5, delay + 250)}
+    <div class="ocx-body"><span class="ocx-lbl">Trimestral${q ? ' · T' + q : ''}</span><span class="ocx-tx">${escHtml(n.o.text)}</span>${_cxLed(n.pr.pct, delay + 150)}
+      <div class="ocx-sub"><span>${escHtml(n.pr.label)}</span><span style="display:inline-flex;gap:5px;align-items:center">${dots}</span></div>
+      ${loose ? `<div><button type="button" class="ocx-unir" data-cx-unir="${escHtml(n.k)}">${_CX_ICO.plug}Unir a una meta del año</button></div>` : ''}</div></div>`;
+}
+function _cxNodoM(n, delay) {
+  const loose = !n.par;
+  return `<div class="ocx-nd ocx-nd-m${n.g.done ? ' done' : ''}${loose ? ' loose' : ''}" tabindex="0" data-k="${escHtml(n.k)}" style="--nd:${delay}ms">${loose ? '<i class="ocx-port"></i>' : ''}
+    <span class="ocx-dot" aria-hidden="true"></span><span class="ocx-mtag">${_MONTH_SHORT[+n.mk.slice(5) - 1].toUpperCase()}</span>
+    <span class="ocx-tx">${escHtml(n.g.text)}</span>
+    ${loose ? `<button type="button" class="ocx-unir" data-cx-unir="${escHtml(n.k)}" aria-label="Unir a un trimestral">${_CX_ICO.plug}Unir</button>` : ''}
+    <input type="checkbox" class="ocx-cb" data-cx-done="${escHtml(n.k)}" ${n.g.done ? 'checked' : ''} aria-label="Meta hecha"></div>`;
+}
+
+// ── vista ──
+function _cxVistaHTML(tab, period) {
+  const st = _cxEstado(tab), mo = _cxModelo(tab, period);
+  _cxModelos[tab] = mo;
+  const entra = st.entra && !_cxRM();
+  const tc = mo.T.filter(t => t.par).length, mc = mo.M.filter(m => m.par).length, sueltos = mo.T.length - tc + mo.M.length - mc;
+  if (!mo.A.length && !mo.T.length && !mo.M.length) {
+    return `<div class="ocx" data-tab="${tab}"><div class="ocx-vacio">Todavía no hay metas del año, objetivos del trimestre ni metas del mes en esta sección para conectar.</div></div>`;
+  }
+  const dots = (n, on) => `<div class="ocx-dots">${Array.from({ length: n }, (_, i) => `<i class="${i < on ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>`;
+  const stats = `<div class="ocx-stats">
+    <div class="ocx-st"><div class="ocx-st-l">Trimestrales unidos</div><div class="ocx-st-n"><span data-cnt="${tc}">${tc}</span><small>de ${mo.T.length}</small></div>${dots(mo.T.length, tc)}</div>
+    <div class="ocx-st"><div class="ocx-st-l">Mensuales unidos</div><div class="ocx-st-n"><span data-cnt="${mc}">${mc}</span><small>de ${mo.M.length}</small></div>${dots(mo.M.length, mc)}</div>
+    <div class="ocx-st am"><div class="ocx-st-l">Sin conexión</div><div class="ocx-st-n"><span data-cnt="${sueltos}">${sueltos}</span><small>sueltos</small></div>${dots(mo.T.length + mo.M.length, sueltos)}</div></div>`;
+  const hint = `<div class="ocx-hint"><span>Tocá una meta para ver su cadena.</span><span class="ocx-leg"><span><i></i>aporta</span><span><i class="d"></i>hecha</span><span><i class="p"></i>suelta</span></span></div>`;
+  const hijosDe = t => mo.M.filter(m => m.par === t.k);
+  const tBlock = t => { const ms = hijosDe(t); return `<div class="ocx-t">${_cxNodoT(t, 160, ms, mo.q)}${ms.length ? `<div class="ocx-kids2">${ms.map(m => _cxNodoM(m, 320)).join('')}</div>` : ''}</div>`; };
+  const looseT = mo.T.filter(t => !t.par), looseM = mo.M.filter(m => !m.par);
+  const cols = mo.A.map(a => { const ts = mo.T.filter(t => t.par === a.k); return `<div class="ocx-col">${_cxNodoA(Object.assign({ year: mo.year }, a), 0, ts.length)}<div class="ocx-kids">${ts.map(tBlock).join('')}</div></div>`; }).join('');
+  const loose = looseT.length || looseM.length
+    ? `<div class="ocx-loosebox"><div class="ocx-loose-h"><i></i>Sin conexión <span>· no aportan a nada todavía</span></div>
+      <div class="ocx-kids"><div class="ocx-lgrid">${looseT.map(tBlock).join('')}${looseM.map(m => _cxNodoM(m, 380)).join('')}</div></div></div>` : '';
+  return `<div class="ocx${entra ? ' ocx-entra' : ''}" data-tab="${tab}">${stats}${hint}<div class="ocx-chain" role="status"></div>
+    <div class="ocx-tree">${mo.A.length ? `<div class="ocx-cols">${cols}</div>` : ''}${loose}<svg class="ocx-svg" aria-hidden="true"></svg></div></div>`;
+}
+
+// ── grafo (cadena al tocar una meta) ──
+const _cxNodo = (mo, k) => mo.A.find(x => x.k === k) || mo.T.find(x => x.k === k) || mo.M.find(x => x.k === k) || null;
+function _cxCadena(mo, k) {
+  const arriba = []; let c = _cxNodo(mo, k);
+  while (c) { arriba.push(c.k); c = c.par ? _cxNodo(mo, c.par) : null; }
+  const set = new Set(arriba);
+  const abajo = k2 => mo.T.concat(mo.M).filter(x => x.par === k2).forEach(x => { set.add(x.k); abajo(x.k); });
+  abajo(k);
+  return { arriba, set };
+}
+function _cxVinculos(mo) {
+  const L = [];
+  mo.T.forEach(t => { if (t.par) L.push({ p: t.par, c: t.k, lvl: 'AT' }); });
+  mo.M.forEach(m => { if (m.par) L.push({ p: m.par, c: m.k, lvl: 'TM' }); });
+  return L;
+}
+
+// ── montaje: trazos de luz, partículas, resaltado, aviso ──
+function _cxMontar(tab) {
+  const wrap = document.getElementById('qobj-wrap-' + tab), root = wrap && wrap.querySelector('.ocx'), mo = _cxModelos[tab];
+  if (!root || !mo) return;
+  const st = _cxEstado(tab), tree = root.querySelector('.ocx-tree');
+  if (!tree) return;
+  const entra = root.classList.contains('ocx-entra');
+  st.unir = null; st.entra = false;
+  _cxLive[tab] = { root, tree, svg: tree.querySelector('.ocx-svg'), parts: [], t0: performance.now(), entra, w: -1, h: -1 };
+  if (entra) _cxContar(root);
+  _cxDibujar(tab, entra);
+  st.nuevo = null;
+  _cxAplicarSel(tab);
+  if (_cxRO[tab]) _cxRO[tab].disconnect();
+  if (window.ResizeObserver) {
+    _cxRO[tab] = new ResizeObserver(() => {
+      const live = _cxLive[tab]; if (!live || live.tree !== tree || !tree.isConnected) return;
+      const w = tree.offsetWidth, h = tree.offsetHeight;
+      if (live.w === -1) { live.w = w; live.h = h; if (w) return; }   // la primera llamada solo registra el tamaño
+      if (w === live.w && h === live.h) return;
+      live.w = w; live.h = h;
+      clearTimeout(live.rz);
+      live.rz = setTimeout(() => { if (tree.isConnected) _cxDibujar(tab, performance.now() - live.t0 < 2500 && live.entra); }, 80);
+    });
+    _cxRO[tab].observe(tree);
+  }
+  if (st.toast) _cxMostrarToast(tab);
+}
+function _cxContar(root) {   // count-up de los números (entrada)
+  if (_cxRM()) return;
+  root.querySelectorAll('[data-cnt]').forEach(el => {
+    const to = +el.dataset.cnt, small = el.querySelector('small'), suf = small ? small.outerHTML : '', t0 = performance.now(), dur = 1100;
+    const f = now => { if (!el.isConnected) return; const u = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - u, 3); el.innerHTML = Math.round(to * e) + suf; if (u < 1) requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+  });
+}
+function _cxDibujar(tab, entra) {
+  const live = _cxLive[tab], mo = _cxModelos[tab];
+  if (!live || !mo || !live.tree.isConnected) return;
+  const { tree, svg } = live;
+  if (!tree.offsetWidth) return;   // pestaña oculta: se dibuja cuando se muestre (ResizeObserver)
+  const st = _cxEstado(tab), RM = _cxRM(), R = tree.getBoundingClientRect(), W = tree.scrollWidth, H = tree.scrollHeight;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.classList.toggle('entra', !!entra && !RM);
+  const els = {}; tree.querySelectorAll('.ocx-nd').forEach(e => { els[e.dataset.k] = e; });
+  let out = `<defs><filter id="ocx-blur-${tab}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter></defs>`;
+  const parts = [];
+  _cxVinculos(mo).forEach((l, i) => {
+    const P = els[l.p], C = els[l.c]; if (!P || !C) return;
+    const pr = P.getBoundingClientRect(), cr = C.getBoundingClientRect();
+    const port = Math.min(l.lvl === 'AT' ? 30 : 22, Math.max(8, cr.left - pr.left - 12));
+    const x1 = pr.left - R.left + port, y1 = pr.bottom - R.top, x2 = cr.left - R.left, y2 = cr.top + Math.min(cr.height / 2, 22) - R.top, r = 12;
+    const d = `M${x1.toFixed(1)} ${y1.toFixed(1)}V${(y2 - r).toFixed(1)}Q${x1.toFixed(1)} ${y2.toFixed(1)} ${(x1 + r).toFixed(1)} ${y2.toFixed(1)}H${x2.toFixed(1)}`;
+    const col = l.lvl === 'AT' ? 'var(--cx-a)' : 'var(--cx-t)', dl = (l.lvl === 'AT' ? 380 : 700) + i * 40, nuevo = st.nuevo === l.c;
+    out += `<g class="ocx-lk${nuevo && !RM ? ' nuevo' : ''}" data-p="${escHtml(l.p)}" data-c="${escHtml(l.c)}" style="--c:${col};--dl:${dl}ms"><path class="glow" filter="url(#ocx-blur-${tab})" d="${d}"/><path class="core" d="${d}"/><path class="flow" d="${d}"/>
+      <circle class="end" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.2"/><circle class="endp" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="3"/>
+      ${nuevo && !RM ? `<circle class="ocx-burst" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="5"/><circle class="ocx-burst b2" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4"/>` : ''}</g>`;
+    parts.push({ lvl: l.lvl, p: l.p, c: l.c, start: performance.now() + (entra ? dl + 900 : nuevo ? 1300 : 0) });
+  });
+  out += '<g class="ocx-pts"></g>';
+  svg.innerHTML = out;
+  const lks = svg.querySelectorAll('.ocx-lk');
+  lks.forEach(g => g.style.setProperty('--len', g.querySelector('.core').getTotalLength().toFixed(1)));
+  // partículas: el aporte sube (del hijo al padre). Sin movimiento (reduced-motion) no hay.
+  if (!RM) {
+    const ptsG = svg.querySelector('.ocx-pts');
+    parts.forEach((q, i) => {
+      q.path = lks[i].querySelector('.core'); q.len = q.path.getTotalLength(); q.dots = [];
+      const n = q.lvl === 'AT' ? 2 : 1;
+      for (let j = 0; j < n; j++) {
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('r', q.lvl === 'AT' ? 2.2 : 1.8); c.setAttribute('class', 'ocx-pt'); c.style.opacity = 0; ptsG.appendChild(c);
+        q.dots.push({ c, ph: j / n + i * .17 });
+      }
+    });
+  }
+  live.parts = RM ? [] : parts;
+  _cxAplicarSel(tab);
+  if (!RM && !_cxRaf) _cxRaf = requestAnimationFrame(_cxTick);
+}
+function _cxTick(now) {
+  _cxRaf = 0;
+  let vivo = false;
+  Object.keys(_cxLive).forEach(tab => {
+    const live = _cxLive[tab];
+    if (!live.svg || !live.svg.isConnected) { delete _cxLive[tab]; return; }
+    if (!live.parts.length) return;
+    vivo = true;
+    if (!live.tree.offsetWidth) return;
+    const st = _cxEstado(tab), mo = _cxModelos[tab], lit = st.sel && mo ? _cxCadena(mo, st.sel).set : null;
+    live.parts.forEach(q => {
+      const on = lit ? (lit.has(q.p) && lit.has(q.c)) : !st.unir, sp = on && lit ? .65 : .32;
+      q.dots.forEach(o => {
+        if (now < q.start || !on) { o.c.style.opacity = 0; return; }
+        const u = ((now - q.start) / 1000 * sp * (q.lvl === 'AT' ? .7 : 1) + o.ph) % 1;
+        const pt = q.path.getPointAtLength(q.len * (1 - u));   // del hijo hacia el padre
+        o.c.setAttribute('cx', pt.x); o.c.setAttribute('cy', pt.y);
+        o.c.style.opacity = Math.min(1, Math.sin(u * Math.PI) * 1.6);
+      });
+    });
+  });
+  if (vivo) _cxRaf = requestAnimationFrame(_cxTick);
+}
+function _cxAplicarSel(tab) {
+  const live = _cxLive[tab], mo = _cxModelos[tab]; if (!live || !mo) return;
+  const st = _cxEstado(tab), { root, tree, svg } = live, ch = root.querySelector('.ocx-chain');
+  if (st.sel && !_cxNodo(mo, st.sel)) st.sel = null;
+  const cad = st.sel ? _cxCadena(mo, st.sel) : null, lit = cad && cad.set;
+  tree.classList.toggle('has-sel', !!lit); svg.classList.toggle('has-sel', !!lit);
+  tree.querySelectorAll('.ocx-nd').forEach(n => { n.classList.toggle('is-lit', !!lit && lit.has(n.dataset.k)); n.classList.toggle('is-me', n.dataset.k === st.sel); });
+  svg.querySelectorAll('.ocx-lk').forEach(g => g.classList.toggle('is-lit', !!lit && lit.has(g.dataset.p) && lit.has(g.dataset.c)));
+  if (!ch) return;
+  if (!cad) { ch.classList.remove('on'); ch.innerHTML = ''; return; }
+  const col = k => ({ A: 'var(--cx-a)', T: 'var(--cx-t)', M: 'var(--cx-m)' }[k.charAt(0)]);
+  const txt = k => { const n = _cxNodo(mo, k); return n.lvl === 'A' ? n.g.text : n.lvl === 'T' ? n.o.text : n.g.text; };
+  const abajo = cad.set.size - cad.arriba.length, suelto = cad.arriba.length === 1 && st.sel.charAt(0) !== 'A';
+  ch.innerHTML = '<em>Cadena</em>' + cad.arriba.map((k, i) => `${i ? '<span class="ar">→</span>' : ''}<span class="ck${i ? '' : ' me'}" style="--a:${col(k)}">${escHtml(txt(k))}</span>`).join('')
+    + (suelto ? '<span class="ar w">· no aporta a nada</span>' : '')
+    + (abajo ? `<span class="ar s">· ${abajo} le aporta${abajo > 1 ? 'n' : ''}</span>` : '') + '<button type="button" class="x" data-cx-clear>✕ Limpiar</button>';
+  ch.classList.add('on');
+}
+
+// ── «Unir» (se elige de la lista) ──
+function _cxAbrirUnir(tab, k, btn) {
+  _cxCerrarUnir(tab);
+  const live = _cxLive[tab], mo = _cxModelos[tab], n = mo && _cxNodo(mo, k); if (!live || !n) return;
+  const st = _cxEstado(tab); st.unir = k; st.sel = null;
+  const esM = n.lvl === 'M';
+  const opts = esM ? mo.T.map(t => { const a = t.par && _cxNodo(mo, t.par); return { k: t.k, t: t.o.text, p: t.pr.pct / 100, sub: a ? '↑ ' + a.g.text : 'también suelto', w: !a }; })
+    : mo.A.map(a => ({ k: a.k, t: a.g.text, p: a.a.pct / 100, sub: 'Meta del año · ' + (a.a.p ? _annCorto(a.a) : a.a.pct + '%') }));
+  const root = live.root, pop = document.createElement('div');
+  pop.className = 'ocx-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '¿A qué aporta?');
+  pop.innerHTML = `<div class="ocx-pop-h">Unir · ¿a qué aporta?</div><div class="ocx-pop-t">«${escHtml(esM ? n.g.text : n.o.text)}»<small>${esM ? `Trimestrales de ${escHtml(mo.period.label)}` : `Metas del año ${escHtml(mo.year)}`}</small></div>
+    ${opts.length ? opts.map((o, i) => `<button type="button" class="ocx-opt" style="--i:${i}" data-cx-pick="${escHtml(o.k)}">${_cxAnillo(o.p, 32, 12, 2.6, 100)}<span class="o-b"><b>${escHtml(o.t)}</b><small class="${o.w ? 'w' : ''}">${escHtml(o.sub)}</small></span><span class="go">→</span></button>`).join('')
+      : `<div class="ocx-pop-n">${esM ? 'Todavía no hay objetivos del trimestre en esta sección.' : 'Todavía no hay metas del año en esta sección.'}</div>`}
+    <div class="ocx-pop-f"><span>Se elige de la lista</span><button type="button" data-cx-cancel>Cancelar</button></div>`;
+  root.appendChild(pop);
+  const br = btn.getBoundingClientRect(), cr = root.getBoundingClientRect();
+  let left = br.right - cr.left - pop.offsetWidth; left = Math.max(4, Math.min(left, root.clientWidth - pop.offsetWidth - 4));
+  const below = br.bottom - cr.top + 8, above = br.top - cr.top - pop.offsetHeight - 8;
+  pop.style.left = left + 'px'; pop.style.top = (below + pop.offsetHeight > root.clientHeight && above > 0 ? above : below) + 'px';
+  btn.classList.add('open');
+  live.tree.classList.add('has-cand'); live.svg.classList.add('has-cand');
+  const cand = new Set(opts.map(o => o.k));
+  live.tree.querySelectorAll('.ocx-nd').forEach(x => { x.classList.toggle('is-cand', cand.has(x.dataset.k)); x.classList.toggle('is-src', x.dataset.k === k); });
+  _cxAplicarSel(tab);
+  const first = pop.querySelector('.ocx-opt'); if (first) setTimeout(() => first.focus({ preventScroll: true }), 30);
+}
+function _cxCerrarUnir(tab) {
+  const live = _cxLive[tab]; if (!live) return;
+  const st = _cxEstado(tab); st.unir = null;
+  const p = live.root.querySelector('.ocx-pop'); if (p) p.remove();
+  live.tree.classList.remove('has-cand'); live.svg.classList.remove('has-cand');
+  live.tree.querySelectorAll('.ocx-nd').forEach(x => x.classList.remove('is-cand', 'is-src'));
+  live.root.querySelectorAll('.ocx-unir.open').forEach(b => b.classList.remove('open'));
+}
+function _cxDatoDe(tab, k) {   // clave del nodo → el objeto real de S (meta mensual / trimestral / meta del año)
+  const p = k.split(':');
+  if (p[0] === 'M') return getMonthlyGoals(tab, p[1])[+p[2]] || null;
+  if (p[0] === 'T') { const per = _cxPeriodoActivo(); return per ? (per.objectives || []).find(o => String(o.id) === p[1]) || null : null; }
+  const f = _annFind(p.slice(1).join(':')); return f ? f.goal : null;
+}
+function _cxUnir(tab, k, par) {
+  const st = _cxEstado(tab), d = _cxDatoDe(tab, k), pd = _cxDatoDe(tab, par); if (!d || !pd) return;
+  const esM = k.charAt(0) === 'M';
+  const prev = esM ? d.qobjId : d.annualId;
+  if (esM) d.qobjId = pd.id; else d.annualId = pd.id;
+  saveState();
+  _cxCerrarUnir(tab);
+  st.nuevo = k; st.sel = k; st.entra = false;
+  st.toast = { k, par, prev, txt: `«${d.text}» → «${pd.text}»` };
+  _cxRefrescar(tab);
+  const el = document.querySelector(`#qobj-wrap-${tab} .ocx-nd[data-k="${par}"]`); if (el) el.classList.add('flash');
+  clearTimeout(st.tt); st.tt = setTimeout(() => { st.toast = null; const t = document.querySelector(`#qobj-wrap-${tab} .ocx-toast`); if (t) t.remove(); }, 6000);
+}
+function _cxDeshacer(tab) {
+  const st = _cxEstado(tab), x = st.toast; if (!x) return;
+  const d = _cxDatoDe(tab, x.k);
+  if (d) { const campo = x.k.charAt(0) === 'M' ? 'qobjId' : 'annualId'; if (x.prev != null) d[campo] = x.prev; else delete d[campo]; saveState(); }
+  clearTimeout(st.tt); st.toast = null; st.sel = null; st.nuevo = null; st.entra = false;
+  _cxRefrescar(tab);
+}
+function _cxRefrescar(tab) { renderQObjForTab(tab); if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(tab); } catch (e) {} }
+function _cxMostrarToast(tab) {
+  const st = _cxEstado(tab), live = _cxLive[tab]; if (!st.toast || !live) return;
+  const t = document.createElement('div'); t.className = 'ocx-toast'; t.setAttribute('role', 'status');
+  t.innerHTML = `<b>Unido ✓</b><span>${escHtml(st.toast.txt)}</span><button type="button" data-cx-undo>Deshacer</button>`;
+  live.root.appendChild(t);
+}
+function _cxTildar(tab, k, hecha) {
+  const d = _cxDatoDe(tab, k); if (!d) return;
+  d.done = !!hecha; saveState(); _cxRefrescar(tab);
+}
+
+// ── modal de la meta mensual: «¿Aporta a un objetivo del trimestre?» (chips: se elige de la lista) ──
+function _cxPickerHTML(tab, monthKey, curId) {
+  const per = _cxPeriodoDeMes(monthKey), trims = _cxTrimsDeSeccion(per, tab);
+  if (!trims.length) { _cxModalSel = undefined; return ''; }
+  _cxModalSel = trims.some(o => o.id === curId) ? curId : null;
+  const chips = trims.map(o => {
+    const a = o.annualId ? _annFind(o.annualId) : null, pr = _cxProgTrim(per.id, o);
+    return `<button type="button" class="ma-chip${o.id === _cxModalSel ? ' sel' : ''}" data-id="${o.id}" onclick="_cxPickModal(${o.id})"><b>${escHtml(o.text)}</b><small>${pr.pct}%${a && a.goal && a.goal.text ? ' · ↑ ' + escHtml(a.goal.text) : ' · sin meta del año'}</small></button>`;
+  }).join('');
+  return `<div class="ma-sub">¿Aporta a un objetivo del trimestre?</div>
+    <div class="ma-chips" id="mgoal-q" data-tab="${tab}" data-period="${escHtml(per.id)}">${chips}<button type="button" class="ma-chip dash${_cxModalSel == null ? ' sel' : ''}" data-id="" onclick="_cxPickModal('')"><b>Ninguno</b><small>queda suelta</small></button></div>
+    <div class="ocx-ayuda" id="mgoal-q-help">${_cxAyudaModal()}</div>`;
+}
+function _cxAyudaModal() {
+  const box = document.getElementById('mgoal-q');
+  const per = box ? ((S.quarterlyObjectives.periods || []).find(p => p.id === box.dataset.period)) : null;
+  const o = per && _cxModalSel != null ? per.objectives.find(x => x.id === _cxModalSel) : null;
+  if (!o) return 'Sin unir: en «Conexiones» va a aparecer en «Sin conexión».';
+  const a = o.annualId ? _annFind(o.annualId) : null;
+  return `<svg class="ocx-mini" viewBox="0 0 58 30" aria-hidden="true"><path d="M4 26C20 26 18 4 54 4"/><circle cx="4" cy="26" r="3"/><circle cx="54" cy="4" r="3"/></svg><span>Suma a <b>${escHtml(o.text)}</b> (${_cxProgTrim(per.id, o).pct}%)${a && a.goal && a.goal.text ? `, que empuja <b>${escHtml(a.goal.text)}</b>` : ''}.</span>`;
+}
+function _cxPickModal(id) {
+  _cxModalSel = id === '' ? null : id;
+  document.querySelectorAll('#mgoal-q .ma-chip').forEach(b => b.classList.toggle('sel', b.dataset.id === String(id)));
+  const h = document.getElementById('mgoal-q-help'); if (h) h.innerHTML = _cxAyudaModal();
+}
+function _cxAplicarModal(g) {   // al guardar la meta mensual: lo elegido en el selector (sin selector en el modal = no se toca)
+  if (_cxModalSel === undefined) return;
+  if (_cxModalSel != null) g.qobjId = _cxModalSel; else delete g.qobjId;
+}
+function _cxChipMes(tab, monthKey, g) {   // chip «↑ trimestral» de la lista de un mes (solo si el trimestral existe)
+  if (g.qobjId == null) return '';
+  const per = _cxPeriodoDeMes(monthKey), o = _cxTrimsDeSeccion(per, tab).find(x => x.id === g.qobjId);
+  return o && o.text ? `<span class="ma-tag" title="${escHtml(o.text)}">↑ ${escHtml(o.text)} · ${_cxProgTrim(per.id, o).pct}%</span>` : '';
+}
+
+// ── eventos (una sola vez; todo delegado) ──
+document.addEventListener('click', e => {
+  const t = e.target; if (!t || !t.closest) return;
+  const pop = document.querySelector('.ocx-pop');
+  if (pop && !t.closest('.ocx-pop') && !t.closest('[data-cx-unir]')) { const r = pop.closest('.ocx'); if (r) { _cxCerrarUnir(r.dataset.tab); _cxAplicarSel(r.dataset.tab); } return; }   // un toque afuera solo cierra el selector
+  const root = t.closest('.ocx'); if (!root) return;
+  const tab = root.dataset.tab;
+  const un = t.closest('[data-cx-unir]');
+  if (un) { e.stopPropagation(); if (_cxEstado(tab).unir === un.dataset.cxUnir) { _cxCerrarUnir(tab); _cxAplicarSel(tab); } else _cxAbrirUnir(tab, un.dataset.cxUnir, un); return; }
+  const pk = t.closest('[data-cx-pick]'); if (pk) { _cxUnir(tab, _cxEstado(tab).unir, pk.dataset.cxPick); return; }
+  if (t.closest('[data-cx-cancel]')) { _cxCerrarUnir(tab); _cxAplicarSel(tab); return; }
+  if (t.closest('[data-cx-undo]')) { _cxDeshacer(tab); return; }
+  if (t.closest('[data-cx-clear]')) { _cxEstado(tab).sel = null; _cxAplicarSel(tab); return; }
+  if (t.closest('.ocx-cb') || t.closest('.ocx-pop')) return;
+  const st = _cxEstado(tab);
+  const nd = t.closest('.ocx-nd');
+  if (nd) { st.sel = st.sel === nd.dataset.k ? null : nd.dataset.k; _cxAplicarSel(tab); return; }
+  if (t.closest('.ocx-tree') && st.sel) { st.sel = null; _cxAplicarSel(tab); }
+});
+document.addEventListener('change', e => {
+  const cb = e.target && e.target.closest && e.target.closest('.ocx-cb'); if (!cb) return;
+  const root = cb.closest('.ocx'); if (root) _cxTildar(root.dataset.tab, cb.dataset.cxDone, cb.checked);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const pop = document.querySelector('.ocx-pop');
+    if (pop) { const r = pop.closest('.ocx'); _cxCerrarUnir(r.dataset.tab); _cxAplicarSel(r.dataset.tab); return; }
+    const root = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ocx');
+    if (root && _cxEstado(root.dataset.tab).sel) { _cxEstado(root.dataset.tab).sel = null; _cxAplicarSel(root.dataset.tab); }
+    return;
+  }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.ocx-nd')) {
+    e.preventDefault();
+    const root = e.target.closest('.ocx'), st = _cxEstado(root.dataset.tab);
+    st.sel = st.sel === e.target.dataset.k ? null : e.target.dataset.k; _cxAplicarSel(root.dataset.tab);
+  }
+});
