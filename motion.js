@@ -364,7 +364,7 @@ const CMMotion = (() => {
     const ini = r.pts.length ? r.fmt(r.pts[0].v) : '', fin = r.pts.length ? r.fmt(r.pts[r.pts.length - 1].v) : '';
     const graf = r.vacio ? `<div class="tend-vacio">${tEsc(r.vacio)}</div>`
       : `<div class="tend-graf"><canvas role="img" aria-label="${tEsc(r.lbl)}${tEsc(r.aria || '')}, ${tEsc(per)}: de ${tEsc(ini)} a ${tEsc(fin)}"></canvas></div>`;
-    return `<div class="tend-row" data-k="${r.k}" style="--tc:${r.col}"><div class="tend-txt"><div class="tend-lbl">${tEsc(r.lbl)}</div>`
+    return `<div class="tend-row" data-k="${r.k}" style="--tc:${r.col}"><div class="tend-txt"><div class="tend-lbl" title="${tEsc(r.desc)}">${tEsc(r.lbl)}</div>`
       + `<div class="tend-val">${tEsc(r.val)}${r.unidad ? `<small>${tEsc(r.unidad)}</small>` : ''}</div>${dl}</div>${graf}</div>`;
   }
 
@@ -378,8 +378,6 @@ const CMMotion = (() => {
     card.style.display = filas.length ? '' : 'none';   // sin filas (p. ej. IA sin hábitos): la tarjeta no se muestra
     box.style.setProperty('--tn', filas.length); box.dataset.n = filas.length;
     box.innerHTML = filas.map(r => tendHTML(r, r.per || cfg.per)).join('');
-    const nota = card.querySelector('.tend-nota');
-    if (nota) nota.innerHTML = filas.map(r => `<span><b>${tEsc(r.lbl)}:</b> ${tEsc(r.desc)}</span>`).join(' ');
     st.filas = filas.map((r, i) => Object.assign(r, { i, cv: box.querySelector(`.tend-row[data-k="${r.k}"] canvas`) }));
     st.t0 = animar && !reduced() ? 0 : -1;   // 0 = arranca al primer cuadro visible; -1 = completo (sin dibujo)
     st.hov = null;

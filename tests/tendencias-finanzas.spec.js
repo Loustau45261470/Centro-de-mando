@@ -45,6 +45,18 @@ const worker = async (page, resp) => {
 };
 const ir = async (page, tab) => { await page.click(`.nav-btn[data-tab="${tab}"]`); await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/); await page.waitForTimeout(400); };
 const fila = (page, k) => page.locator(`#tend-finanzas .tend-row[data-k="${k}"]`);
+// Sin nota bajo la tarjeta: cada nombre de fila lleva su explicación como tooltip nativo (title) = la descripción de esa fila.
+async function titulos(page, sec) {
+  await expect(page.locator('.tend-nota'), 'ya no hay nota bajo ninguna tarjeta').toHaveCount(0);
+  const r = await page.evaluate((k) => {
+    const card = document.getElementById('tend-' + k);
+    return [...card.querySelectorAll('.tend-lbl')].map((e, i) => ({ lbl: e.textContent, title: e.getAttribute('title'), desc: card._tend.filas[i].desc }));
+  }, sec);
+  expect(r.length).toBeGreaterThan(0);
+  for (const x of r) { expect(x.title, x.lbl + ': title no vacío').toBeTruthy(); expect(x.title, x.lbl + ': title = descripción de la fila').toBe(x.desc); }
+  return r;
+}
+
 const claves = (page) => page.evaluate(() => [...document.querySelectorAll('#tend-finanzas .tend-row')].map((r) => r.dataset.k));
 const pts = (page, k) => page.evaluate((kk) => document.getElementById('tend-finanzas')._tend.filas.find((r) => r.k === kk).pts.map((p) => ({ d: p.d, v: p.v, tip: p.tip })), k);
 
@@ -98,9 +110,10 @@ test.describe('Tendencias de Finanzas: Ingreso y Rendimiento de cartera', () => 
     // lo que ya estaba sigue ahí, sin repetir métricas, y cada una explica de dónde sale (la de rendimiento aclara «en pesos»)
     const labels = await page.evaluate(() => [...document.querySelectorAll('#tend-finanzas .tend-lbl')].map((e) => e.textContent));
     expect(labels).toEqual(['Patrimonio', 'Balance del mes', 'Ingreso', 'Gasto diario', 'Rendimiento de cartera', 'Hábitos de finanzas']);
-    const nota = await page.locator('#tend-finanzas .tend-nota').innerText();
-    for (const l of labels) expect(nota).toContain(l + ':');
-    expect(nota).toContain('en pesos');
+    const tt = await titulos(page, 'finanzas');
+    expect(tt.map((x) => x.lbl)).toEqual(labels);
+    const nota = tt.map((x) => x.title).join(' ');
+    expect(tt.find((x) => x.lbl === 'Rendimiento de cartera').title).toContain('en pesos');
     expect(nota).not.toMatch(/delta|granularidad|KPI|D5|twr/i);
     // al pasar el mouse: fecha y valor
     const cv = fila(page, 'ren').locator('canvas');

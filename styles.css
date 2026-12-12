@@ -397,10 +397,6 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
 .tend-graf { position: relative; height: 68px; min-width: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .tend-graf canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 .tend-vacio { display: flex; align-items: center; height: 68px; padding: 0 4px 0 12px; border-left: 2px dashed color-mix(in srgb, var(--tc) 40%, transparent); font-size: 12px; line-height: 1.35; color: var(--ts); }
-.tend-nota { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.4; color: var(--tt); }
-.tend-nota span { display: block; }
-.tend-nota span + span { margin-top: 3px; }
-.tend-nota b { font-weight: 600; color: var(--ts); }
 @container (max-width: 940px) {
   .tend-rows { grid-template-columns: 1fr; }
   .tend-row + .tend-row { border-left: 0; border-top: 1px solid rgba(100, 155, 220, .14); }

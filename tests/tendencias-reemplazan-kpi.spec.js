@@ -36,6 +36,18 @@ const sembrar = (page) => page.evaluate(() => {
 const ir = async (page, tab) => { await page.click(`.nav-btn[data-tab="${tab}"]`); await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/); await page.waitForTimeout(400); };
 const claves = (page, tab) => page.evaluate((t) => [...document.querySelectorAll(`#tend-${t} .tend-row`)].map((r) => r.dataset.k), tab);
 const fila = (page, tab, k) => page.locator(`#tend-${tab} .tend-row[data-k="${k}"]`);
+// Sin nota bajo la tarjeta: cada nombre de fila lleva su explicación como tooltip nativo (title) = la descripción de esa fila.
+async function titulos(page, sec) {
+  await expect(page.locator('.tend-nota'), 'ya no hay nota bajo ninguna tarjeta').toHaveCount(0);
+  const r = await page.evaluate((k) => {
+    const card = document.getElementById('tend-' + k);
+    return [...card.querySelectorAll('.tend-lbl')].map((e, i) => ({ lbl: e.textContent, title: e.getAttribute('title'), desc: card._tend.filas[i].desc }));
+  }, sec);
+  expect(r.length).toBeGreaterThan(0);
+  for (const x of r) { expect(x.title, x.lbl + ': title no vacío').toBeTruthy(); expect(x.title, x.lbl + ': title = descripción de la fila').toBe(x.desc); }
+  return r;
+}
+
 const cajas = (page, tab) => page.evaluate((t) => [...document.querySelectorAll(`#tend-${t} .tend-row`)].map((r) => { const b = r.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; }), tab);
 const sinScrollH = (page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
 
@@ -68,9 +80,9 @@ test.describe('Tendencias reemplazan a las tiras de KPIs', () => {
     const labels = await page.evaluate(() => [...document.querySelectorAll('#tend-finanzas .tend-lbl')].map((e) => e.textContent));
     expect(new Set(labels).size, 'ninguna métrica repetida').toBe(labels.length);
     expect(labels.join('|')).not.toMatch(/Gasto\/prom|^Mes$|\|Mes\|/);
-    const nota = await page.locator('#tend-finanzas .tend-nota').innerText();
-    for (const l of labels) expect(nota).toContain(l + ':');
-    expect(nota).not.toMatch(/delta|granularidad|KPI|D5/i);
+    const tt = await titulos(page, 'finanzas');
+    expect(tt.map((x) => x.lbl)).toEqual(labels);
+    expect(tt.map((x) => x.title).join(' ')).not.toMatch(/delta|granularidad|KPI|D5/i);
 
     // ── Salud: Hábitos de salud · Entrenamientos · Energía · Sueño
     await ir(page, 'salud');

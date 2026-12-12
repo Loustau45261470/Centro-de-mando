@@ -49,6 +49,18 @@ const sinScrollH = async (page, tab) => {
   expect(a.app).toBeLessThanOrEqual(0);
 };
 const fila = (page, tab, k) => page.locator(`#tend-${tab} .tend-row[data-k="${k}"]`);
+// Sin nota bajo la tarjeta: cada nombre de fila lleva su explicación como tooltip nativo (title) = la descripción de esa fila.
+async function titulos(page, sec) {
+  await expect(page.locator('.tend-nota'), 'ya no hay nota bajo ninguna tarjeta').toHaveCount(0);
+  const r = await page.evaluate((k) => {
+    const card = document.getElementById('tend-' + k);
+    return [...card.querySelectorAll('.tend-lbl')].map((e, i) => ({ lbl: e.textContent, title: e.getAttribute('title'), desc: card._tend.filas[i].desc }));
+  }, sec);
+  expect(r.length).toBeGreaterThan(0);
+  for (const x of r) { expect(x.title, x.lbl + ': title no vacío').toBeTruthy(); expect(x.title, x.lbl + ': title = descripción de la fila').toBe(x.desc); }
+  return r;
+}
+
 const pts = (page, tab, k) => page.evaluate(([t, kk]) => document.getElementById('tend-' + t)._tend.filas.find((r) => r.k === kk).pts.map((p) => ({ d: p.d, v: p.v, tip: p.tip })), [tab, k]);
 
 test.describe('Tendencias por sección', () => {
@@ -76,9 +88,9 @@ test.describe('Tendencias por sección', () => {
     await expect(fila(page, 'finanzas', 'gas').locator('.tend-dl')).toHaveClass(esp.gasBaja ? /ok/ : /mal/);
     await expect(page.locator('#tend-finanzas .tend-row[data-k="est"]')).toHaveCount(0);
     // cada tendencia dice qué cuenta y de dónde sale, sin jerga
-    const nota = await page.locator('#tend-finanzas .tend-nota').innerText();
-    expect(nota).toContain('Patrimonio:'); expect(nota).toContain('Gasto diario:');
-    expect(nota).not.toMatch(/delta|granularidad|D5/i);
+    const tt = await titulos(page, 'finanzas');
+    expect(tt.map((x) => x.lbl)).toEqual(expect.arrayContaining(['Patrimonio', 'Gasto diario']));
+    expect(tt.map((x) => x.title).join(' ')).not.toMatch(/delta|granularidad|D5/i);
     await sinScrollH(page, 'finanzas');
     // valor al pasar el mouse
     const cv = fila(page, 'finanzas', 'gas').locator('canvas');
@@ -96,7 +108,7 @@ test.describe('Tendencias por sección', () => {
     await page.waitForTimeout(2300);
     await expect(fila(page, 'conocimiento', 'est').locator('.tend-val')).toHaveText(esp.est);
     await expect(fila(page, 'conocimiento', 'est').locator('.tend-dl')).toContainText(esp.estDl);
-    expect(await page.locator('#tend-conocimiento .tend-nota').innerText()).toContain('Pomodoro');
+    expect((await titulos(page, 'conocimiento')).map((x) => x.title).join(' ')).toContain('Pomodoro');
     await sinScrollH(page, 'conocimiento');
     await foto(page, 'conocimiento', `conocimiento-${vw}`);
 
@@ -130,7 +142,7 @@ test.describe('Tendencias por sección', () => {
     expect(p.map((x) => x.v)).toEqual([100, 75, 0]);
     expect(p[1].tip).toMatch(/· 75% \(3 de 4\)$/);
     await expect(fila(page, 'vida', 'hab').locator('.tend-val')).toHaveText('58%');   // 7 de 12 en los días con hábitos programados
-    expect(await page.locator('#tend-vida .tend-nota').innerText()).toContain('% de tus hábitos de Vida del día que marcaste hechos');
+    expect((await titulos(page, 'vida')).map((x) => x.title).join(' ')).toContain('% de tus hábitos de Vida del día que marcaste hechos');
     await sinScrollH(page, 'vida');
     await foto(page, 'vida', `vida-${vw}`);
 
@@ -174,7 +186,7 @@ test.describe('Tendencias por sección', () => {
     expect(p[7].tip).toMatch(/· 3 entrenamientos$/);
     expect(p[6].tip).toMatch(/· 1 entrenamiento$/);
     await expect(fila(page, 'salud', 'ent').locator('.tend-val')).toHaveText('1,0/semana');   // 8 entrenamientos en 8 semanas
-    expect(await page.locator('#tend-salud .tend-nota').innerText()).toContain('marcaste «hecho»');
+    expect((await titulos(page, 'salud')).map((x) => x.title).join(' ')).toContain('marcaste «hecho»');
     await sinScrollH(page, 'salud');
     await foto(page, 'salud', `salud-${vw}`);
 
