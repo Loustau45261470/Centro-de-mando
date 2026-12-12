@@ -178,6 +178,10 @@ test('un scroll que mueve la celda (ej. el scroll suave tras cambiar de pestaña
   await cmPage.click('.nav-btn[data-tab="salud"]');
   const c = await celdaHoy(cmPage, null);
   await cmPage.waitForTimeout(600);   // que termine el scroll suave del cambio de pestaña, para medir limpio
+  // Con la tarjeta Análisis más alta la celda puede quedar bajo el pliegue: se la trae a la vista y se espera la animación de entrada de la tarjeta (sr-in, ~14 px) antes de medir.
+  await c.scrollIntoViewIfNeeded();
+  await cmPage.waitForTimeout(700);
+  await esperarEstable(c.locator('xpath=ancestor::*[contains(@class,"study-cal-day")][1]'));
   await c.click();
   await expect(menu(cmPage)).toHaveCount(1);
   const antes = await menu(cmPage).evaluate((m) => m.getBoundingClientRect().top);
