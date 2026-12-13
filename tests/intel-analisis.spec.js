@@ -737,9 +737,10 @@ test.describe('Análisis · un hábito nuevo no tiene «mes pasado»', () => {
     expect(await txt(n.locator('.ghost em'))).toContain('sin datos');
     await expect(n.locator('.ghost i')).toHaveCount(14);
     await expect(n.locator('.ghost i.x')).toHaveCount(0);               // ningún «sin hacer» inventado antes de empezar
-    await expect(n.locator('.ghost i.d, .ghost i.p, .ghost i.r')).toHaveCount(0);
+    await expect(n.locator('.ghost i.d, .ghost i.p')).toHaveCount(0);
+    await expect(n.locator('.ghost i.r')).toHaveCount(14);              // ALTA-1: todo el mes pasado es anterior al hábito → se pinta como descanso
     await expect(n.locator('.strip i.x')).toHaveCount(0);               // tampoco en el mes en curso, antes del 8
-    await expect(n.locator('.strip i.n')).toHaveCount(7);               // 1–7 feb: antes de empezar
+    await expect(n.locator('.strip i.r')).toHaveCount(7);               // 1–7 feb: antes de empezar = descanso (ALTA-1)
     await expect(n.locator('.strip i.d')).toHaveCount(7);               // 8–14 feb
     await expect(n.locator('.bul s')).toHaveCount(0);                   // sin marca de «mes pasado»
     expect(await n.getAttribute('aria-label')).toContain('mes pasado sin datos');
@@ -779,7 +780,7 @@ test.describe('Análisis · un hábito nuevo no tiene «mes pasado»', () => {
     await expect(t.locator('.ghost i')).toHaveCount(14);
     await expect(t.locator('.ghost i.x')).toHaveCount(1);                 // solo el 12/1; del 1 al 9 no había hábito
     await expect(t.locator('.ghost i.d')).toHaveCount(4);
-    await expect(t.locator('.ghost i.n')).toHaveCount(9);
+    await expect(t.locator('.ghost i.r')).toHaveCount(9);                 // del 1 al 9 de enero: antes de empezar = descanso (ALTA-1)
   });
 });
 
@@ -897,10 +898,10 @@ test.describe('Análisis · el hábito cuenta desde su alta, no desde su primer 
     await expect(t.locator('.pc .cu')).toHaveText('50');
     expect(await txt(t.locator('.hb-x'))).toBe('7× · antes —');
     await expect(t.locator('.strip i.x')).toHaveCount(7);        // 1–7 feb: ya existía y no lo hizo → sin hacer (real)
-    await expect(t.locator('.strip i.n')).toHaveCount(0);        // ningún día «antes de empezar»
+    await expect(t.locator('.strip i.r')).toHaveCount(0);        // ningún día «antes de empezar» (descanso, ALTA-1)
     expect(await txt(t.locator('.dl .chip'))).toBe('sin datos'); // enero: el hábito todavía no existía
     expect(await txt(t.locator('.dl .vs'))).toBe('mes pasado —');
-    await expect(t.locator('.ghost i.n')).toHaveCount(14);
+    await expect(t.locator('.ghost i.r')).toHaveCount(14);
   });
 
   test('si hay un registro ANTERIOR al alta, manda el más temprano (los datos dicen otra cosa)', async ({ cmPage: page }) => {
@@ -911,7 +912,7 @@ test.describe('Análisis · el hábito cuenta desde su alta, no desde su primer 
     await hoyEn(page, f2(14), [H]);
     const t = tile(page, 'vida', 'Registro previo');
     await expect(t.locator('.pc .cu')).toHaveText(String(Math.round(8 / 10 * 100)));   // días 5 a 14 (10 días), 8 hechos
-    await expect(t.locator('.strip i.n')).toHaveCount(4);                                 // 1–4 feb: antes de empezar
+    await expect(t.locator('.strip i.r')).toHaveCount(4);                                 // 1–4 feb: antes de empezar = descanso (ALTA-1)
   });
 
   test('ids fijos de la app (habit-estudio…) o sin hora legible caen al primer registro, como antes', async ({ cmPage: page }) => {
@@ -924,7 +925,7 @@ test.describe('Análisis · el hábito cuenta desde su alta, no desde su primer 
     for (const n of ['Id fijo', 'Id ilegible']) {
       const t = tile(page, 'vida', n);
       await expect(t.locator('.pc .cu'), n).toHaveText('100');
-      await expect(t.locator('.strip i.n'), n).toHaveCount(7);
+      await expect(t.locator('.strip i.r'), n).toHaveCount(7);
     }
   });
 });

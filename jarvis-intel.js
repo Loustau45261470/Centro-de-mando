@@ -247,9 +247,11 @@
   const _ls = d => (typeof localStr === 'function') ? localStr(d) : d.toISOString().slice(0,10);
   const _money = () => (typeof fmtMoney === 'function');
   // ── Actividad de una sección (hábitos; vida suma metas del día) ──
+  // ¿El hábito ya existía ese día? (habitInicio, habitos.js: alta del id o primer registro). Sin inicio, hoy cuenta (existe y falta marcarlo); un día pasado no (ALTA-1).
+  function _habEnabled(h, ds){ const ini = habitInicio(h); return ini == null ? ds >= _today() : ds >= ini; }
   function habCount(sec, ds){
     const hs = (S.habitTrackers && S.habitTrackers[sec]) || []; let done = 0, tot = 0;
-    hs.forEach(h => { const v = (h.days||{})[ds]; if (v==='rest') return; tot++; if (v==='done' || v==='partial') done++; });
+    hs.forEach(h => { if (!_habEnabled(h, ds)) return; const v = (h.days||{})[ds]; if (v==='rest') return; tot++; if (v==='done' || v==='partial') done++; });
     return { done, tot };
   }
   function taskStats(sec){
@@ -264,12 +266,21 @@
   }
   // Estado de una meta del mes: 'done' (tildada) | 'ok' (en camino) | 'late' (atrasada) | 'none' (sin medir).
   // Reusa qobjLinkProgress (la misma cuenta que pinta la barra de la meta). Tolerancia de 10 pts contra el % del mes.
+  // Una meta creada a mitad de mes (g.creado) se mide desde ese día: qobjLinkProgress ya cuenta desde el alta y el ritmo esperado también (ALTA-1).
+  const _altaMeta = g => (typeof _qobjAltaDe === 'function' ? _qobjAltaDe(g) : null);
+  function _elapsedDe(g, mk, elapsed){
+    const alta = _altaMeta(g), dim = _dim(mk), d = +_today().slice(8,10);
+    if (!alta || alta.slice(0,7) !== mk || +alta.slice(8,10) <= 1) return elapsed;
+    const a = +alta.slice(8,10);
+    return Math.min(100, Math.max(0, (d - a + 1) / (dim - a + 1) * 100));
+  }
   function _goalState(g, mk, elapsed){
     if (g.done) return 'done';
     if (!g.link || typeof qobjLinkProgress !== 'function') return 'none';
-    let p = null; try { p = qobjLinkProgress(mk, g.link, g.text); } catch(e) {}
+    let p = null; try { p = qobjLinkProgress(mk, g.link, g.text, _altaMeta(g)); } catch(e) {}
     if (!p) return 'none';
-    if (p.kind === 'pct') return p.meta ? (p.ok ? 'ok' : 'late') : 'none';   // tasa con meta: ok si val >= meta
+    elapsed = _elapsedDe(g, mk, elapsed);
+    if (p.kind === 'pct') return p.meta && !p.sinDias ? (p.ok ? 'ok' : 'late') : 'none';   // tasa con meta: ok si val >= meta
     if (p.exceeded != null) return (!p.exceeded && p.pct <= elapsed + 10) ? 'ok' : 'late';   // tope (gasto/gasto_total/presupuesto): no pasarse ni ir más rápido que el mes
     return p.pct >= elapsed - 10 ? 'ok' : 'late';   // acumulado (ingreso/cuenta/patrimonio/superávit/gym/estudio/materias)
   }
@@ -429,19 +440,9 @@
 
   // Estado de un día para la tira: d hecho · p medio · r descanso · x sin hacer
   function _dayCls(v){ return (v === 'done' || v === 'studied') ? 'd' : v === 'partial' ? 'p' : v === 'rest' ? 'r' : 'x'; }
-  // Un día está habilitado desde que el hábito se CREÓ (ni en el mes en curso ni en el pasado cuentan los días anteriores). No hay campo de alta, pero el id de los hábitos que crea el usuario
-  // es uid() de app.js = Date.now().toString(36) + 4 caracteres: los 8 primeros son la hora de alta. Se usa solo con 12 caracteres, fecha entre 2020 y mañana y sin guiones
-  // (los ids fijos de la app, habit-estudio…, no la tienen). Sin alta legible → el primer registro. Con las dos manda la más temprana (un registro anterior al alta: los datos dicen otra cosa).
-  // Sin alta ni registros no hay días habilitados: no hay % ni «mes pasado» que mostrar (nunca un 0% inventado).
-  const _altaDeId = h => {
-    const id = String((h && h.id) || ''); if (!/^[0-9a-z]{12}$/.test(id)) return null;
-    const ms = parseInt(id.slice(0, 8), 36);
-    return ms >= 1577836800000 && ms <= Date.now() + 864e5 ? _ls(new Date(ms)) : null;
-  };
-  const _inicio = h => {
-    const reg = Object.keys(h.days || {}).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort()[0] || null, alta = _altaDeId(h);
-    return alta && reg ? (alta < reg ? alta : reg) : (alta || reg);
-  };
+  // Un día está habilitado desde que el hábito se CREÓ: el inicio (alta leída del id o primer registro, el más temprano) lo calcula habitInicio (habitos.js), compartido con Hábitos, Objetivos y Reportes.
+  // Lo anterior se trata como descanso (ALTA-1): no cuenta en el % y en la tira se pinta como descanso. Sin alta ni registros no hay días habilitados: no hay % ni «mes pasado» que mostrar (nunca un 0% inventado).
+  const _inicio = h => habitInicio(h);
   const _antesDeEmpezar = (ini, ds) => ini == null || ds < ini;
   // Misma regla que _habitLinkProgress (objetivos.js) sobre los primeros `maxDay` días de un mes: medio = 0,5 · descanso no cuenta · sin registro e incumplido cuentan como no hecho ·
   // hoy sin registro no cuenta. Se agrega: solo desde que el hábito empezó (en hábitos más viejos que el mes da lo mismo que _habitLinkProgress; en uno nuevo, no cuenta lo anterior a existir).
@@ -491,7 +492,7 @@
       const ds = mk + '-' + String(j + 1).padStart(2,'0');
       if (j >= day) return `<i class="f" style="--d:${(.1 + j*.018).toFixed(3)}s"></i>`;
       const v = days[ds];
-      if (j !== day - 1 && _antesDeEmpezar(ini, ds)) return `<i class="n" title="${j + 1} ${MES_CORTO[_mesIdx(mk)]} · antes de empezar" style="--d:${(.1 + j*.03).toFixed(3)}s"></i>`;
+      if (j !== day - 1 && _antesDeEmpezar(ini, ds)) return `<i class="r" title="${j + 1} ${MES_CORTO[_mesIdx(mk)]} · descanso (antes de empezar)" style="--d:${(.1 + j*.03).toFixed(3)}s"></i>`;
       const cls = j === day - 1 ? (v ? _dayCls(v) : 'f') + ' t' : _dayCls(v);
       const lab = !v ? 'sin marcar' : _dayCls(v) === 'd' ? 'hecho' : _dayCls(v) === 'p' ? 'medio' : _dayCls(v) === 'r' ? 'descanso' : 'sin hacer';
       return `<i class="${cls}" title="${j + 1} ${MES_CORTO[_mesIdx(mk)]} · ${lab}" style="--d:${(.1 + j*.03).toFixed(3)}s"></i>`;
@@ -499,7 +500,7 @@
     const nGhost = Math.min(day, pdim);
     const ghost = Array.from({ length: nGhost }, (_, j) => {
       const dp = pmk + '-' + String(j + 1).padStart(2,'0'), v = days[dp];
-      if (_antesDeEmpezar(ini, dp)) return `<i class="n" style="--d:${(.55 + j*.03).toFixed(3)}s"></i>`;   // antes de que existiera el hábito: celda en blanco, no un «sin hacer»
+      if (_antesDeEmpezar(ini, dp)) return `<i class="r" title="${j + 1} ${MES_CORTO[_mesIdx(pmk)]} · descanso (antes de empezar)" style="--d:${(.55 + j*.03).toFixed(3)}s"></i>`;   // antes de que existiera el hábito: descanso, no un «sin hacer»
       return `<i class="${_dayCls(v)}" title="${j + 1} ${MES_CORTO[_mesIdx(pmk)]}" style="--d:${(.55 + j*.03).toFixed(3)}s"></i>`;
     }).join('') + `<em style="--gc:${day + 1}">◂ <b>1–${nGhost} ${MES_CORTO[_mesIdx(pmk)]}</b> · ${p.pct == null ? 'sin datos' : p.pct + '%'}</em>`;
     const pcTxt = c.pct == null ? '—' : `<span class="cu" data-to="${c.pct}">${c.pct}</span><small>%</small>`;
@@ -598,10 +599,10 @@
     const mp = _monthPace(sec); if (!mp) return null;
     const mk = _today().slice(0,7), rows = [];
     _monthGoals(sec).forEach(g => {
-      let pct = null, marca = mp.elapsed, meta = false;
+      let pct = null, marca = _elapsedDe(g, mk, mp.elapsed), meta = false;
       if (g.done) pct = 100;
       else if (g.link && typeof qobjLinkProgress === 'function') {
-        let p = null; try { p = qobjLinkProgress(mk, g.link, g.text); } catch(e) {}
+        let p = null; try { p = qobjLinkProgress(mk, g.link, g.text, _altaMeta(g)); } catch(e) {}
         if (p && isFinite(p.pct)) { pct = p.pct; if (p.kind === 'pct' && p.meta) { marca = p.meta; meta = true; } }   // los de % de días se miden contra su meta, no contra el mes
       }
       if (pct == null) return;   // sin medir: no se inventa una barra
@@ -636,7 +637,7 @@
   }
   function _tHabitos(sec){
     const hoy = _today(), { done, tot } = habCount(sec, hoy); if (!tot) return null;
-    const faltan = ((S.habitTrackers && S.habitTrackers[sec]) || []).filter(h => { const v = (h.days || {})[hoy]; return v !== 'rest' && v !== 'done' && v !== 'partial'; }).map(h => h.name || 'Hábito');
+    const faltan = ((S.habitTrackers && S.habitTrackers[sec]) || []).filter(h => { if (!_habEnabled(h, hoy)) return false; const v = (h.days || {})[hoy]; return v !== 'rest' && v !== 'done' && v !== 'partial'; }).map(h => h.name || 'Hábito');
     const sub = !faltan.length ? 'No falta ninguno' : `Falta: <b>${faltan.slice(0, 2).map(_esc).join(', ')}</b>${faltan.length > 2 ? ` y ${faltan.length - 2} más` : ''}`;
     return { k:'habitos', ic:HAB_IC[sec] || '📌', lbl:'Hábitos de hoy', chip: !faltan.length ? ['okk', '✓ Al día'] : null, main:_num(String(done), done), unit:`/${tot} marcados`, vis:`<div class="pips">${Array.from({ length: tot }, (_, j) => `<i class="${j < done ? '' : 'off'}" style="--d:${(j * .08).toFixed(2)}s"></i>`).join('')}</div>`, sub };
   }

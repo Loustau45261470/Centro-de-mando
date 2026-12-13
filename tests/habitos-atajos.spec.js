@@ -41,13 +41,13 @@ test('Completar mes llena solo vacíos hasta hoy, respeta lo existente y se desh
   await cmPage.locator('#habit-cal-salud .habit-bulk-btn').click();
   await cmPage.locator('.hdm-menu .hdm-item[data-st="rest"]').click();
   const d = await dias(cmPage);
-  expect(Object.keys(d).length).toBe(10);          // 1..10, nada futuro
+  expect(Object.keys(d).length).toBe(9);           // 2..10, nada futuro; el 1/11 es anterior a su primer registro (2/11): queda como descanso virtual y «completar» no lo marca (ALTA-1)
   expect(d['2026-11-02']).toBe('done');
   expect(d['2026-11-05']).toBe('missed');
-  expect(d['2026-11-01']).toBe('rest');
+  expect(d['2026-11-01']).toBeUndefined();
   expect(d[HOY]).toBe('rest');
   expect(d['2026-11-11']).toBeUndefined();
-  await expect(cmPage.locator('.cmundo-msg')).toHaveText('Se completaron 8 días');
+  await expect(cmPage.locator('.cmundo-msg')).toHaveText('Se completaron 7 días');
   await cmPage.locator('#cmundo-toast button').click();
   const d2 = await dias(cmPage);
   expect(d2).toEqual({ '2026-11-02': 'done', '2026-11-05': 'missed' });

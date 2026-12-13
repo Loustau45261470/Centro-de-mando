@@ -163,6 +163,9 @@ test.describe('vínculos de objetivos: UI', () => {
     const g = await cmPage.evaluate(() => S.monthlyGoals.vida['2026-11'][0]);
     expect(g.link).toEqual({ type: 'sleep', metric: 'wake_in', desde: '07:00', hasta: '07:30', target: 80 });
     expect(g.done).toBe(false);
+    expect(g.creado).toBeTruthy();   // ALTA-1: la meta nueva guarda su alta y cuenta desde ahí
+    // meta sin alta (anterior a ALTA-1): se mide desde el inicio del mes, como siempre
+    await cmPage.evaluate(() => { delete S.monthlyGoals.vida['2026-11'][0].creado; selectMonthView('vida', '2026-11'); });
     const item = cmPage.locator('#qobj-wrap-vida .monthly-goal-item').first();
     await expect(item.locator('.qobj-link-label')).toContainText('40% · meta 80%');   // 4 de 10
     await expect(item.locator('.qobj-link-bar')).toHaveAttribute('style', /width:40%/);   // la barra va al % real; la meta es una marca

@@ -5071,7 +5071,7 @@ function achGymMonthPct(y, m) {
   // Numerador   = días con 'done'.
   // Lee desde el hábito migrado; fallback al workoutCalendar original.
   const gymHabit = (S.habitTrackers?.salud || []).find(h => h.id === 'habit-entrenamientos');
-  const days = gymHabit?.days || S.workoutCalendar?.days || {};
+  const days = habitDiasEf(gymHabit?.days ? gymHabit : { days: S.workoutCalendar?.days || {} });   // lo anterior al primer registro cuenta como descanso (ALTA-1, habitos.js)
   const dim  = new Date(y, m+1, 0).getDate();
   let done = 0, total = 0;
   for (let d = 1; d <= dim; d++) {

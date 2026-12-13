@@ -49,7 +49,8 @@ test('el selector Todos / hábito cambia el mapa: intensidad vs. estados, con su
   await expect(h.locator('.hh-today')).toHaveClass(/s-done/);
   await expect(h.locator('.hh-cell.s-missed:not(.hh-leg *)')).toHaveCount(1);
   await expect(h.locator('.hh-cell.s-partial:not(.hh-leg *)')).toHaveCount(1);
-  await expect(h.locator('.hh-cell.s-rest:not(.hh-leg *)')).toHaveCount(1);
+  // 1 descanso marcado + todos los días anteriores al primer registro del hábito (ALTA-1: lo previo a su inicio se pinta como descanso)
+  await expect.poll(() => h.locator('.hh-cell.s-rest:not(.hh-leg *)').count()).toBeGreaterThan(1);
   await expect(h.locator('.hh-leg')).toContainText('Incumplido');
   await h.locator('.hh-today').click();
   await expect(h.locator('.hh-info')).toContainText('Hecho');

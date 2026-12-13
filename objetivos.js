@@ -42,12 +42,27 @@ function _periodDateRange(periodId) {
   return [months[0] + '-01', `${months[months.length - 1]}-${String(lastDay).padStart(2, '0')}`];
 }
 
-// Rango {desde,hasta,fin} de un período; `fin` = hasta recortado a hoy. Período sin fechas (p-…) → últimos 90 días.
-function _qobjRange(periodId) {
+// Alta de un objetivo (ALTA-1): el objetivo cuenta desde que se creó, lo anterior no (como un día de descanso). `creado` ('YYYY-MM-DD') lo guardan al crearse los trimestrales, mensuales y anuales
+// nuevos; las metas anuales además la llevan en el id (_annNewId = prefijo + ms en base36 + 4 caracteres, se lee como el uid() de los hábitos: entre 2020 y mañana). Sin alta legible → null
+// (se mide desde el inicio del período, sin cambios).
+function _qobjAltaDe(o) {
+  if (!o) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.creado || ''))) return o.creado;
+  const m = /^[a-z]([0-9a-z]{8})[0-9a-z]{4}$/.exec(String(o.id == null ? '' : o.id));
+  const ms = m ? parseInt(m[1], 36) : 0;
+  if (!(ms >= 1577836800000 && ms <= Date.now() + 864e5)) return null;
+  const d = new Date(ms);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// Inicio efectivo = el más tardío entre el inicio del período y el alta del objetivo. Un alta posterior al fin del período (objetivo cargado a posteriori) no recorta nada.
+function _qobjAltaEn(alta, desde, hasta) { return alta && alta > desde && alta <= hasta ? alta : desde; }
+
+// Rango {desde,hasta,fin} de un período; `fin` = hasta recortado a hoy. Período sin fechas (p-…) → últimos 90 días. Con `alta`, `desde` es el inicio efectivo (ALTA-1).
+function _qobjRange(periodId, alta) {
   const today = getActiveDate();
   let r = _periodDateRange(periodId);
   if (!r) { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - 89); r = [d.toISOString().slice(0, 10), today]; }
-  return { desde: r[0], hasta: r[1], fin: r[1] < today ? r[1] : today };
+  return { desde: _qobjAltaEn(alta, r[0], r[1]), hasta: r[1], fin: r[1] < today ? r[1] : today };
 }
 function _qobjDays(rg) {
   const out = [];
@@ -69,10 +84,10 @@ function _qobjPctResult(que, val, meta, periodId, extra) {
 }
 function _qobjCountPct(value, target) { return target ? Math.min(100, Math.max(0, Math.round(value / target * 100))) : 0; }
 
-function _sleepLinkProgress(link, periodId) {
+function _sleepLinkProgress(link, periodId, alta) {
   const C = window.CMSueno;
   if (!C) return null;
-  const rg = _qobjRange(periodId), rango = { desde: rg.desde, hasta: rg.fin };
+  const rg = _qobjRange(periodId, alta), rango = { desde: rg.desde, hasta: rg.fin };
   const D = _qobjDays(rg).length;
   const log = S.sleepLog || {};
   const ns = C.noches(log, rango);
@@ -93,16 +108,16 @@ function _sleepLinkProgress(link, periodId) {
   return _qobjPctResult(que, val, target, periodId, { reg, D });
 }
 
-function _gymLinkProgress(link, periodId) {
-  const rg = _qobjRange(periodId);
+function _gymLinkProgress(link, periodId, alta) {
+  const rg = _qobjRange(periodId, alta);
   let n = 0;
   Object.values(S.routineLog || {}).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(e => { if (e && e.date >= rg.desde && e.date <= rg.fin) n++; }));
   const target = +link.target || 0;
   return { label: `🏋 Entrenamientos · ${n}/${target} sesiones`, pct: _qobjCountPct(n, target), ritmo: target > 0 ? { v: n, t: target, u: 'sesión', up: 'sesiones' } : null };
 }
 
-function _estudioLinkProgress(link, periodId) {
-  const rg = _qobjRange(periodId);
+function _estudioLinkProgress(link, periodId, alta) {
+  const rg = _qobjRange(periodId, alta);
   const min = (S.pomodoroHistory || []).reduce((a, e) => (e && e.date >= rg.desde && e.date <= rg.fin) ? a + (+e.minutes || 0) : a, 0);
   const h = Math.round(min / 6) / 10, target = +link.target || 0;
   return { label: `📚 Estudio · ${h}/${target} h`, pct: _qobjCountPct(h, target), ritmo: target > 0 ? { v: h, t: target, u: 'h', up: 'h' } : null };
@@ -111,10 +126,11 @@ function _estudioLinkProgress(link, periodId) {
 function _habitLinkProgress(link, text) {
   const habit = (S.habitTrackers?.[link.section] || []).find(h => h.id === link.habitId);
   if (!habit) return null;
-  const days = habit.days || {};
+  const days = habitDiasEf(habit);   // lo anterior al inicio del hábito (alta del id o primer registro) es descanso, igual que en su calendario (ALTA-1)
   const today = getActiveDate();
   const range = _periodDateRange(link.periodId);
-  let start = range ? range[0] : (Object.keys(days).sort()[0] || today);
+  let start = range ? _qobjAltaEn(link.alta, range[0], range[1]) : (habitInicio(habit) || today);   // el más tardío entre el período y el alta del objetivo
+  if (!range && link.alta && link.alta > start) start = link.alta;
   let end = (range && range[1] < today) ? range[1] : today;
   // Misma regla que el calendario del hábito: parcial = medio día, descanso no cuenta, y hoy solo cuenta si ya tiene registro.
   let done = 0, total = 0;
@@ -127,13 +143,14 @@ function _habitLinkProgress(link, text) {
     else if (v !== 'rest') total++;
   }
   const meta = (+link.target > 0 ? Math.min(100, Math.round(+link.target)) : 0) || _qobjMetaDeTexto(text);
+  if (!total) return { kind: 'pct', val: 0, meta, pct: 0, done, total, sinDias: true, label: `${habit.emoji || '📌'} ${habit.name} · sin días para medir todavía${meta ? ' · meta ' + meta + '%' : ''}` };   // ningún día habilitado: no hay % (nunca un 0% inventado), ni estado, ni «por debajo»
   return _qobjPctResult(`${habit.emoji || '📌'} ${habit.name}`, total ? Math.round(done / total * 100) : 0, meta, link.periodId, { done, total });
 }
 
-function _lawLinkProgress(link, periodId) {
+function _lawLinkProgress(link, periodId, alta) {
   // Meta anual «aprobar N materias»: cuenta los finales aprobados CON fecha dentro del período (los viejos sin fecha no se pueden atribuir).
   if (link.modo === 'aprobadas') {
-    const rg = _qobjRange(periodId), target = +link.target || 0;
+    const rg = _qobjRange(periodId, alta), target = +link.target || 0;
     let n = 0;
     (S.lawProgress?.years || []).forEach(y => (y.subjects || []).forEach(sb => { if (sb.done && sb.doneAt && sb.doneAt >= rg.desde && sb.doneAt <= rg.fin) n++; }));
     return { label: `⚖ ${n}/${target} materias aprobadas`, pct: _qobjCountPct(n, target), cnt: { v: n, t: target, u: 'materia', up: 'materias' }, ritmo: target > 0 ? { v: n, t: target, u: 'materia', up: 'materias' } : null };
@@ -142,7 +159,7 @@ function _lawLinkProgress(link, periodId) {
   // Meta anual con materias ELEGIDAS de la carrera (link.modo 'elegidas', ids): aprobadas entre las elegidas / elegidas.
   // Período anual: las aprobadas hasta el fin del año (sin fecha = ya estaba aprobada). Trimestre (Mapa del año): las aprobadas con fecha dentro del trimestre.
   if (link.modo === 'elegidas') {
-    const rg = _qobjRange(periodId), anual = /^y-/.test(String(periodId));
+    const rg = _qobjRange(periodId, alta), anual = /^y-/.test(String(periodId));
     const vivas = (link.subjects || []).map(s => { const y = years.find(y => y.id === s.yearId); return y && (y.subjects || []).find(x => x.id === s.subId); }).filter(Boolean);
     const n = vivas.filter(sb => sb.done && (anual ? (!sb.doneAt || sb.doneAt <= rg.hasta) : (sb.doneAt && sb.doneAt >= rg.desde && sb.doneAt <= rg.fin))).length, t = vivas.length;
     return { label: `⚖ ${n}/${t} materias aprobadas`, pct: _qobjCountPct(n, t), cnt: { v: n, t, u: 'materia', up: 'materias' }, ritmo: t > 0 ? { v: n, t, u: 'materia', up: 'materias' } : null, elegidas: true };
@@ -156,7 +173,7 @@ function _lawLinkProgress(link, periodId) {
   return { label: `⚖ ${done}/${subs.length} finales`, pct: subs.length ? Math.round(done / subs.length * 100) : 0 };
 }
 
-function _financeLinkProgress(link, periodId) {
+function _financeLinkProgress(link, periodId, alta) {
   if (link.metric === 'patrimonio') {
     const current = calcNetWorth();
     const target = +link.target || 0;
@@ -170,7 +187,7 @@ function _financeLinkProgress(link, periodId) {
     const pct = target ? Math.round(acc.balance / target * 100) : 0;
     return { label: `${acc.icon||'🏦'} ${acc.name} · ${fmtMoney(acc.balance,acc.currency)}/${fmtMoney(target,acc.currency)}`, pct: Math.min(100, pct) };
   }
-  const range = _periodDateRange(periodId);
+  const range0 = _periodDateRange(periodId), range = range0 && [_qobjAltaEn(alta, range0[0], range0[1]), range0[1]];   // plata: solo lo ocurrido desde el alta del objetivo (ALTA-1)
   const inRange = t => !range || (t.date >= range[0] && t.date <= range[1]);
   // Reintegros (reintegros.js): nunca son ingreso; restan del gasto de su compra, en su categoría y mes. Devuelve lo que hay que restar.
   const reint = pred => {
@@ -229,32 +246,34 @@ function _financeLinkProgress(link, periodId) {
   return null;
 }
 
-function qobjLinkProgress(periodId, link, text) {
+// `alta` (opcional, 'YYYY-MM-DD' = _qobjAltaDe del objetivo): el objetivo cuenta desde ahí (ALTA-1).
+function qobjLinkProgress(periodId, link, text, alta) {
   if (!link) return null;
-  if (link.type === 'habit')   return _habitLinkProgress({ ...link, periodId }, text);
-  if (link.type === 'law')     return _lawLinkProgress(link, periodId);
-  if (link.type === 'finance') return _financeLinkProgress(link, periodId);
-  if (link.type === 'sleep')   return _sleepLinkProgress(link, periodId);
-  if (link.type === 'gym')     return _gymLinkProgress(link, periodId);
-  if (link.type === 'estudio') return _estudioLinkProgress(link, periodId);
+  if (link.type === 'habit')   return _habitLinkProgress({ ...link, periodId, alta }, text);
+  if (link.type === 'law')     return _lawLinkProgress(link, periodId, alta);
+  if (link.type === 'finance') return _financeLinkProgress(link, periodId, alta);
+  if (link.type === 'sleep')   return _sleepLinkProgress(link, periodId, alta);
+  if (link.type === 'gym')     return _gymLinkProgress(link, periodId, alta);
+  if (link.type === 'estudio') return _estudioLinkProgress(link, periodId, alta);
   return null;
 }
 
 // ── Marca de ritmo (J8) ──────────────────────────────────────────────────────────────────────────
 // Solo trimestres calendario (t4-2026): el período tiene fechas reales de inicio y fin. Hoy cuenta como día pasado (igual que _qobjRange:
 // las sesiones/horas de hoy ya suman). Fuera del período (futuro o ya cerrado) no hay marca. Se supone un ritmo parejo todo el trimestre.
-function _qobjDiasPeriodo(periodId) {
+// Con `alta` el ritmo se mide desde el inicio efectivo (el alta del objetivo, si cayó dentro del período) hasta el fin del período (ALTA-1).
+function _qobjDiasPeriodo(periodId, alta) {
   const r = /^(t[1-4]|y)-\d{4}$/.test(String(periodId)) ? _periodDateRange(periodId) : null;
   if (!r) return null;
-  const hoy = getActiveDate();
-  if (hoy < r[0] || hoy > r[1]) return null;
+  const hoy = getActiveDate(), ini = _qobjAltaEn(alta, r[0], r[1]);
+  if (hoy < ini || hoy > r[1]) return null;
   const ms = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
-  return { pasados: Math.round((ms(hoy) - ms(r[0])) / 864e5) + 1, total: Math.round((ms(r[1]) - ms(r[0])) / 864e5) + 1 };
+  return { pasados: Math.round((ms(hoy) - ms(ini)) / 864e5) + 1, total: Math.round((ms(r[1]) - ms(ini)) / 864e5) + 1 };
 }
 // Solo los objetivos que se cuentan hacia una meta dentro del período (sesiones, horas, ingresos, superávit total). Los de %, patrimonio, cuentas,
 // topes de gasto y finales no llevan marca: no suben parejo con los días o no se pueden atribuir al período.
-function _qobjRitmoDe(periodId, p) {
-  const d = p && p.ritmo ? _qobjDiasPeriodo(periodId) : null;
+function _qobjRitmoDe(periodId, p, alta) {
+  const d = p && p.ritmo ? _qobjDiasPeriodo(periodId, alta) : null;
   if (!d || !(p.ritmo.t > 0)) return null;
   const { v, t, money, u, up } = p.ritmo, f = d.pasados / d.total, esperado = f * t, dif = esperado - v;
   const atras = money ? dif >= 1000 : dif >= 1;
@@ -270,14 +289,14 @@ function _qobjRitmoDe(periodId, p) {
 }
 function qobjRitmoCabeceraHTML(periodId, objs) {
   const d = _qobjDiasPeriodo(periodId);
-  if (!d || !objs.some(o => _qobjRitmoDe(periodId, qobjLinkProgress(periodId, o.link, o.text)))) return '';
+  if (!d || !objs.some(o => _qobjRitmoDe(periodId, qobjLinkProgress(periodId, o.link, o.text, _qobjAltaDe(o)), _qobjAltaDe(o)))) return '';
   return `<div class="qobj-ritmo-sub">Pasaron <b>${d.pasados} de ${d.total} días</b> · La marca blanca = hoy · Se supone un ritmo parejo</div>`;
 }
 
-function qobjLinkHTML(periodId, link, text, conRitmo) {
-  const p = qobjLinkProgress(periodId, link, text);
+function qobjLinkHTML(periodId, link, text, conRitmo, alta) {
+  const p = qobjLinkProgress(periodId, link, text, alta);
   if (!p) return '';
-  const rt = conRitmo ? _qobjRitmoDe(periodId, p) : null;
+  const rt = conRitmo ? _qobjRitmoDe(periodId, p, alta) : null;
   if (rt) {
     const gap = rt.atras ? `<span class="qobj-gap" style="--g0:${rt.vPct}%;--g1:${rt.f * 100}%"></span>` : '';
     return `<div class="qobj-link-progress qobj-con-ritmo${p.exceeded?' led-low':''}">
@@ -290,7 +309,7 @@ function qobjLinkHTML(periodId, link, text, conRitmo) {
     const marca = p.meta ? `<span class="qobj-link-meta" style="left:${p.meta}%"></span>` : '';
     const est = p.estado ? `<span class="qobj-link-estado ${p.ok ? 'ok' : 'low'}">${p.estado}</span>` : '';
     // HUD #5: color de la barra LED según val/meta (rojo muy debajo, naranja, ámbar cerca, color de sección en meta/superada)
-    const r = p.meta ? p.val / p.meta : 1, tier = r >= 1 ? 'ok' : r >= .8 ? 'near' : r >= .5 ? 'mid' : 'low';
+    const r = p.meta ? p.val / p.meta : 1, tier = p.sinDias ? 'near' : r >= 1 ? 'ok' : r >= .8 ? 'near' : r >= .5 ? 'mid' : 'low';
     return `<div class="qobj-link-progress led-${tier}" title="Es el % de los días que ya pasaron">
     <span class="qobj-link-label">${escHtml(p.label)}</span>
     <div class="qobj-link-bar-wrap">${marca}<div class="qobj-link-bar" style="width:${p.pct}%"></div></div>${est}
@@ -307,8 +326,8 @@ function qobjAutoCerrar() {
   let changed = false;
   const evalIt = (it, periodId, hasta) => {
     if (!it || !it.link || it.autoEval || (it.link.type !== 'habit' && it.link.type !== 'sleep') || !_qobjPeriodClosed(periodId)) return;
-    const p = qobjLinkProgress(periodId, it.link, it.text);
-    if (!p || p.kind !== 'pct' || !p.meta) return;
+    const p = qobjLinkProgress(periodId, it.link, it.text, _qobjAltaDe(it));
+    if (!p || p.kind !== 'pct' || !p.meta || p.sinDias) return;
     it.autoEval = true; changed = true;
     if (p.ok && !it.done) { it.done = true; if (periodId.charAt(0) === 't') it.doneAt = hasta; }
   };
@@ -692,7 +711,7 @@ function saveNewMonthlyGoal() {
     _cxAplicarModal(goals[_mgoalEditIdx]);
   } else {
     const nextId = goals.length ? Math.max(...goals.map(g => g.id)) + 1 : 1;
-    const nueva = link ? { id: nextId, text, done: false, link } : { id: nextId, text, done: false };
+    const nueva = link ? { id: nextId, text, done: false, link, creado: getActiveDate() } : { id: nextId, text, done: false, creado: getActiveDate() };   // creado: desde ahí cuenta (ALTA-1)
     _cxAplicarModal(nueva);
     goals.push(nueva);
   }
@@ -824,7 +843,7 @@ function renderQObjForTab(tabName) {
 
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
-          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text)}</div>
+          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>
           ${_cxChipMes(tabName, monthKey, g)}
           <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
           <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}',${i})">✕</button>
@@ -894,7 +913,7 @@ function qobjItemHTML(periodId, o) {
   return `<div class="qobj-item${o.done?' done':''}">
     <div class="qobj-item-body">
       <span class="qobj-item-text">${escHtml(o.text)}</span>
-      ${qobjLinkHTML(periodId, o.link, o.text, true)}
+      ${qobjLinkHTML(periodId, o.link, o.text, true, _qobjAltaDe(o))}
     </div>
     ${chip}
     <div class="qobj-item-actions">
@@ -965,7 +984,7 @@ function saveNewQObj() {
   const cat = _qobjAddCat || (period.flat ? null : document.getElementById('qobj-input-cat').value);
   const link = qobjReadLinkFromPicker('qobj-add', _qobjAddTab);
   const aid = _qobjAnnualSel['qobj-add'];
-  period.objectives.push({ id: nextId, text, done: false, category: cat, link, ...(aid ? { annualId: aid } : {}) });
+  period.objectives.push({ id: nextId, text, done: false, category: cat, link, creado: getActiveDate(), ...(aid ? { annualId: aid } : {}) });   // creado: desde ahí cuenta (ALTA-1)
   saveState(); closeModal('modal-add-qobj'); renderQuarterlyObjectives();
 }
 
@@ -1067,12 +1086,12 @@ function _annFmtFecha(iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.
 function annualGoalProgress(year, g) {
   if (_annEsMulti(g)) return _annProgresoMulti(year, g);
   const pid = 'y-' + year;
-  const p = g.link ? qobjLinkProgress(pid, g.link, g.text) : null;
+  const alta = _qobjAltaDe(g), p = g.link ? qobjLinkProgress(pid, g.link, g.text, alta) : null;
   const ms = Array.isArray(g.milestones) ? g.milestones : [];
   const hitos = { done: ms.filter(m => m.done).length, total: ms.length };
   const pct = p ? p.pct : hitos.total ? Math.round(hitos.done / hitos.total * 100) : (g.done ? 100 : 0);
   const done = p ? (p.exceeded === undefined && p.kind !== 'pct' && pct >= 100) : hitos.total ? hitos.done === hitos.total : !!g.done;
-  return { pct, p, rt: p ? _qobjRitmoDe(pid, p) : null, hitos, done, dias: _qobjDiasPeriodo(pid) };
+  return { pct, p, rt: p ? _qobjRitmoDe(pid, p, alta) : null, hitos, done, dias: _qobjDiasPeriodo(pid, alta) };
 }
 
 // ════════════════════════════════════════════════════════
@@ -1120,12 +1139,12 @@ function _annMinTasa(link, text) {
   return t >= 1 ? Math.min(100, t) : (link.type === 'habit' ? _qobjMetaDeTexto(text) : 0) || 100;
 }
 // → { c: días cumplidos, h: días habilitados que ya pasaron } o null si lo medido no existe
-function _annTasaDe(link, pid, text) {
+function _annTasaDe(link, pid, text, alta) {
   const hoy = getActiveDate();
-  if (link.type === 'habit') { const p = _habitLinkProgress({ ...link, periodId: pid }, text); return p ? { c: p.done, h: p.total } : null; }
+  if (link.type === 'habit') { const p = _habitLinkProgress({ ...link, periodId: pid, alta }, text); return p ? { c: p.done, h: p.total } : null; }
   const C = window.CMSueno;
   if (!C || link.type !== 'sleep') return null;
-  const rg = _qobjRange(pid), rango = { desde: rg.desde, hasta: rg.fin }, log = S.sleepLog || {}, ns = C.noches(log, rango);
+  const rg = _qobjRange(pid, alta), rango = { desde: rg.desde, hasta: rg.fin }, log = S.sleepLog || {}, ns = C.noches(log, rango);
   let reg, pctReg;
   if (link.metric === 'wake_in') { reg = ns.filter(n => n.wake != null).length; pctReg = C.pctDiasLevantarEnFranja(log, rango, link.desde, link.hasta); }
   else if (link.metric === 'bed_before') { reg = ns.filter(n => n.bed != null).length; pctReg = C.pctNochesAcostarseAntes(log, rango, link.hora); }
@@ -1154,12 +1173,12 @@ const _annNombreCorto = m => String(m.nombre || '').split(' · ')[0];
 
 // Una medición de una meta del año en el año `year`. Todo número sale de acá: la card, la Brújula, el Mapa y el Cierre leen este objeto.
 // → { link, id, clase, nombre, min, prog (0-100, sin redondear), ok, bajo, sinDatos, rotulo, linea, seguidos, izq, izqCls, der, barra:{w, marca, atraso, rt}, conteo, p, rt, c, h, tasa, ritmo }
-function _annMedicion(year, link, text) {
+function _annMedicion(year, link, text, alta) {
   const pid = 'y-' + year, an = _annAnio(year), clase = _annClase(link), hoy = getActiveDate();
   const m = { link, id: link.id || '', clase, p: null, rt: null, conteo: '', der: '', linea: '', seguidos: '', izq: '', izqCls: '', barra: { w: 0, marca: null, atraso: null, rt: null } };
   const sinDatos = () => Object.assign(m, { nombre: _annMedNombre(link, _annMinTasa(link, text)), min: 0, prog: 0, ok: false, bajo: false, sinDatos: true, rotulo: '0%', linea: link.type === 'gym' ? 'Elegí el hábito: editá la meta' : 'No encuentro lo que mide (¿lo borraste?)' });
   if (clase === 'tasa') {
-    const min = _annMinTasa(link, text), tc = _annTasaDe(link, pid, text);
+    const min = _annMinTasa(link, text), tc = _annTasaDe(link, pid, text, alta);
     if (!tc) return sinDatos();
     const { c, h } = tc, tasa = h ? c / h * 100 : 0, ok = h > 0 && c * 100 >= min * h - 1e-9;
     Object.assign(m, { nombre: _annMedNombre(link, min), min, c, h, tasa, prog: h ? Math.min(100, tasa / min * 100) : 0, ok, bajo: h > 0 && !ok });
@@ -1178,9 +1197,9 @@ function _annMedicion(year, link, text) {
   }
   if (clase === 'semana') {
     if (link.type !== 'habit') return sinDatos();   // gym «por semana» viejo (plan/sesiones): hay que elegir el hábito
-    const hp = _habitLinkProgress({ ...link, periodId: pid }, text);
+    const hp = _habitLinkProgress({ ...link, periodId: pid, alta }, text);
     if (!hp) return sinDatos();
-    const min = +link.target || 0, rg = _qobjRange(pid), dias = _annDiasDe(rg).length, sem = Math.max(1, dias / 7), n = hp.done, ritmo = dias ? n / sem : 0;
+    const min = +link.target || 0, rg = _qobjRange(pid, alta), dias = _annDiasDe(rg).length, sem = Math.max(1, dias / 7), n = hp.done, ritmo = dias ? n / sem : 0;
     const ok = dias > 0 && min > 0 && ritmo >= min - 1e-9;
     Object.assign(m, { nombre: _annMedNombre(link, min), min, ritmo, prog: dias && min > 0 ? Math.min(100, ritmo / min * 100) : 0, ok, bajo: dias > 0 && !ok });
     m.rotulo = Math.round(m.prog) + '%';
@@ -1191,9 +1210,9 @@ function _annMedicion(year, link, text) {
     m.linea = dias ? `${_annNum(ritmo)} por semana (${_annNum(n)} en ${_annNum(sem)} sem.) · mínimo ${_annNum(min)}` : '';
     return m;
   }
-  const p = qobjLinkProgress(pid, link, text);
+  const p = qobjLinkProgress(pid, link, text, alta);
   if (!p) return sinDatos();
-  const tope = p.exceeded !== undefined, rt = p.ritmo ? _qobjRitmoDe(pid, p) : null, c = p.cnt || p.ritmo, cuenta = !!(c && c.t > 0);
+  const tope = p.exceeded !== undefined, rt = p.ritmo ? _qobjRitmoDe(pid, p, alta) : null, c = p.cnt || p.ritmo, cuenta = !!(c && c.t > 0);
   const ok = tope ? !p.exceeded : cuenta ? c.v >= c.t : p.pct >= 100;
   const prog = tope ? (p.exceeded ? 0 : 100) : cuenta ? Math.min(100, c.v / c.t * 100) : Math.min(100, p.pct);
   const conteo = cuenta && !c.money ? `${_annNum(c.v)} / ${_annNum(c.t)}${c.u === 'h' ? ' h' : ''}` : '';
@@ -1204,7 +1223,7 @@ function _annMedicion(year, link, text) {
   else if (an.cerrado) { m.izq = ok ? 'Lograda' : p.elegidas ? `Quedó sin aprobar ${c.t - c.v} ${c.t - c.v === 1 ? 'materia' : 'materias'}` : 'No llegó'; m.izqCls = ok ? 'ok' : 'at'; }
   else if (rt) { m.izq = rt.atras ? 'Vas atrasado' : 'Vas al día'; m.izqCls = rt.atras ? 'at' : 'ok'; }
   else if (ok) { m.izq = 'Lograda'; m.izqCls = 'ok'; }
-  m.der = cuenta && !c.money && !p.elegidas ? _annDesgloseLink(year, link, text) : p.elegidas ? _annProxFinal(link) : '';
+  m.der = cuenta && !c.money && !p.elegidas ? _annDesgloseLink(year, link, text, alta) : p.elegidas ? _annProxFinal(link) : '';
   return m;
 }
 function _annProxFinal(link) {   // «Final de Civil III · 17/12» entre las materias elegidas que faltan
@@ -1218,7 +1237,7 @@ function _annProxFinal(link) {   // «Final de Civil III · 17/12» entre las ma
 // Progreso de una meta con varias mediciones: misma forma que annualGoalProgress de siempre (pct, p, rt, hitos, done, dias) + multi, meds, ok, bajo, estado, tag, conteo, cerrado.
 function _annProgresoMulti(year, g) {
   const pid = 'y-' + year, an = _annAnio(year), ms = Array.isArray(g.milestones) ? g.milestones : [];
-  const meds = _annLinks(g).map(l => _annMedicion(year, l, g.text));
+  const alta = _qobjAltaDe(g), meds = _annLinks(g).map(l => _annMedicion(year, l, g.text, alta));
   const pct = Math.round(meds.reduce((s, m) => s + m.prog, 0) / meds.length);
   const ok = meds.every(m => m.ok), bajo = meds.filter(m => m.bajo).length, con = meds.some(m => m.clase === 'tasa' || m.clase === 'semana');
   const estado = an.cerrado ? (ok ? 'cumplida' : 'no') : (ok && !con ? 'cumplida' : 'curso');
@@ -1227,7 +1246,7 @@ function _annProgresoMulti(year, g) {
     : estado === 'no' ? `No conseguida · ${conteo ? conteo.replace(/ /g, '') : pct + '%'}`
     : bajo ? `En curso · ${bajo} bajo el mínimo` : ok ? 'En curso · todas en el mínimo' : meds.some(m => m.rt) ? 'Vas al día' : 'En curso';
   return { multi: true, meds, pct, ok, bajo, estado, tag, conteo, cerrado: an.cerrado, p: uno && uno.p || null, rt: uno && uno.rt || null,
-    hitos: { done: ms.filter(m => m.done).length, total: ms.length }, done: estado === 'cumplida', dias: _qobjDiasPeriodo(pid) };
+    hitos: { done: ms.filter(m => m.done).length, total: ms.length }, done: estado === 'cumplida', dias: _qobjDiasPeriodo(pid, alta) };
 }
 
 // Materias elegidas de una medición: grilla con el estado de cada una (aprobada · final con fecha · pendiente · sin aprobar).
@@ -1292,13 +1311,13 @@ function _annCorto(a) {
 }
 function _annMoneyCorto(v) { const a = Math.abs(v); return a >= 1e6 ? '$' + _annNum(v / 1e6) + ' M' : a >= 1e3 ? '$' + Math.round(v / 1e3) + ' k' : '$' + Math.round(v); }
 // Desglose por trimestre de lo sumado («T1 2 · T2 2 · T3 2 · T4 1»): la misma medición, trimestre por trimestre. Solo hasta el trimestre en curso.
-function _annDesglose(year, g) { return g.link ? _annDesgloseLink(year, g.link, g.text) : ''; }
-function _annDesgloseLink(year, link, text) {
+function _annDesglose(year, g) { return g.link ? _annDesgloseLink(year, g.link, g.text, _qobjAltaDe(g)) : ''; }
+function _annDesgloseLink(year, link, text, alta) {
   const hoy = getActiveDate(), yh = +hoy.slice(0, 4);
   const hasta = +year < yh ? 4 : +year > yh ? 0 : Math.floor((+hoy.slice(5, 7) - 1) / 3) + 1;
   const partes = [];
   for (let q = 1; q <= hasta; q++) {
-    const p = qobjLinkProgress(`t${q}-${year}`, link, text), c = p && (p.cnt || p.ritmo);
+    const p = qobjLinkProgress(`t${q}-${year}`, link, text, alta), c = p && (p.cnt || p.ritmo);
     if (!c) return '';
     partes.push(`T${q} ${p.ritmo && p.ritmo.money ? _annMoneyCorto(c.v) : _annNum(c.v)}`);
   }
@@ -1443,27 +1462,27 @@ function _annMapaNum(p) {   // «33 / 50», «$0,9 M / 1,4», «38 / 50 h»: lo 
   if (r.money) return r.t >= 1e6 ? `$${_annNum(r.v / 1e6)} M / ${_annNum(r.t / 1e6)}` : `${_annMoneyCorto(r.v)} / ${_annMoneyCorto(r.t)}`;
   return `${_annNum(r.v)} / ${_annNum(r.t)}${r.u === 'h' ? ' h' : ''}`;
 }
-function _annMapaSumado(link, text, periodId) {   // lo sumado por la meta en un trimestre, con su unidad («2 aprobadas», «52 sesiones», «$1,3 M»); '' si es 0 o no se cuenta
-  const p = qobjLinkProgress(periodId, link, text), c = p && (p.cnt || p.ritmo);
+function _annMapaSumado(link, text, periodId, alta) {   // lo sumado por la meta en un trimestre, con su unidad («2 aprobadas», «52 sesiones», «$1,3 M»); '' si es 0 o no se cuenta
+  const p = qobjLinkProgress(periodId, link, text, alta), c = p && (p.cnt || p.ritmo);
   if (!c || !(c.v > 0)) return '';
   if (p.ritmo && p.ritmo.money) return c.v >= 1e5 ? `$${_annNum(c.v / 1e6)} M` : _annMoneyCorto(c.v);
   if (link.type === 'law' && (link.modo === 'aprobadas' || link.modo === 'elegidas')) return `${_annNum(c.v)} ${c.v === 1 ? 'aprobada' : 'aprobadas'}`;
   return `${_annNum(c.v)} ${c.u === 'h' ? 'h' : c.v === 1 ? c.u : c.up}`;
 }
-function _annMapaMed(md, text, pid, tq) {
+function _annMapaMed(md, text, pid, tq, alta) {
   const l = md.link, corto = _annNombreCorto(md);
   if (md.clase === 'tasa') {
-    const t = _annTasaDe(l, pid, text);
+    const t = _annTasaDe(l, pid, text, alta);
     if (!t || !t.h) return null;
     const v = t.c / t.h * 100, ok = t.c * 100 >= md.min * t.h - 1e-9;
     return { k: ok ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `${corto} ${Math.round(v)}%` };
   }
   if (md.clase === 'semana') {
-    const hp = l.type === 'habit' ? _habitLinkProgress({ ...l, periodId: pid }, text) : null;
-    const dias = _annDiasDe(_qobjRange(pid)).length, r = hp && dias ? hp.done / Math.max(1, dias / 7) : 0;
+    const hp = l.type === 'habit' ? _habitLinkProgress({ ...l, periodId: pid, alta }, text) : null;
+    const dias = _annDiasDe(_qobjRange(pid, alta)).length, r = hp && dias ? hp.done / Math.max(1, dias / 7) : 0;
     return hp && dias ? { k: r >= md.min - 1e-9 ? 'y' : tq === 'pasado' ? 'n' : 'w', t: `${corto} ${_annNum(r)} por sem.` } : null;
   }
-  const s = _annMapaSumado(l, text, pid);
+  const s = _annMapaSumado(l, text, pid, alta);
   return s ? { k: 'y', t: s } : null;
 }
 function annualMapData(year) {
@@ -1481,13 +1500,13 @@ function annualMapData(year) {
       const per = pers.find(x => x && x.id === pid);
       const items = [];
       ((per && per.objectives) || []).filter(o => o && o.annualId === g.id).forEach(o => {
-        const p = o.link ? qobjLinkProgress(pid, o.link, o.text) : null, r = p && p.ritmo;
+        const p = o.link ? qobjLinkProgress(pid, o.link, o.text, _qobjAltaDe(o)) : null, r = p && p.ritmo;
         const logrado = !!o.done || !!(r && r.t > 0 && r.v >= r.t) || !!(p && o.link.type === 'law' && !r && p.pct >= 100);
         items.push({ k: logrado ? 'y' : tq === 'pasado' ? 'n' : tq === 'actual' ? 'w' : '', t: _annMapaNum(p) || o.text || 'Objetivo' });
       });
       // Meta con varias mediciones: una línea por medición con lo que hizo EN ESE trimestre (tasa del trimestre, ritmo semanal, lo sumado); ● si llegó al mínimo (o es contable y sumó),
       // ○ si el trimestre ya cerró sin llegar, ◐ si es el actual. Las acumuladas sin nada sumado no ensucian la casilla.
-      if (!items.length && tq !== 'futuro' && a.multi) a.meds.forEach(md => { const it = _annMapaMed(md, g.text, pid, tq); if (it) items.push(it); });
+      if (!items.length && tq !== 'futuro' && a.multi) a.meds.forEach(md => { const it = _annMapaMed(md, g.text, pid, tq, _qobjAltaDe(g)); if (it) items.push(it); });
       else if (!items.length && tq !== 'futuro' && g.link) { const s = _annMapaSumado(g.link, g.text, pid); if (s) items.push({ k: 'y', t: s }); }
       const hq = hitos.filter(m => m.date >= rg[0] && m.date <= rg[1]).map(m => ({ k: 'h', t: `${m.text || 'Hito'} · ${_annFmtFecha(m.date)}` }));
       if (!items.length && !hq.length && tq !== 'futuro') items.push({ k: '', t: 'Sin plan' });
@@ -1866,7 +1885,7 @@ function saveAnnualGoal() {
   } else {
     const list = _annList(_agoalYear);
     if (list.length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${_agoalYear}: es el máximo.`, 3500); return; }
-    list.push({ id: _annNewId('a'), text, area, why, link, links, done: false, milestones });
+    list.push({ id: _annNewId('a'), text, area, why, link, links, done: false, milestones, creado: getActiveDate() });   // creado: desde ahí cuenta (ALTA-1)
   }
   saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
@@ -1991,7 +2010,7 @@ function _cxLimpiarQobjId(period, o) {   // al borrar el trimestral o del perío
   _periodMonths(period.id).forEach(mk => getMonthlyGoals(tab, mk).forEach(g => { if (g && g.qobjId === o.id) delete g.qobjId; }));
 }
 function _cxProgTrim(periodId, o) {   // { pct 0-100, label, done }: hecho = 100; con medición, la de siempre; a mano sin tildar = 0
-  const p = o.link ? qobjLinkProgress(periodId, o.link, o.text) : null;
+  const p = o.link ? qobjLinkProgress(periodId, o.link, o.text, _qobjAltaDe(o)) : null;
   return { pct: o.done ? 100 : p ? Math.max(0, Math.min(100, +p.pct || 0)) : 0, label: p ? p.label : o.done ? 'Hecho' : 'A mano', done: !!o.done };
 }
 function _cxModelo(tab, period) {

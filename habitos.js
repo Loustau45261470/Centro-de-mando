@@ -26,6 +26,36 @@ function calDateStr(y, m, d) {
   return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 }
 
+// ── Un hábito cuenta desde que existe (ALTA-1) ──────────────────────────────────────────────────────────────────────────────────
+// No hay campo de alta, pero el id de los hábitos que crea el usuario es uid() de app.js = Date.now().toString(36) + 4 caracteres: los 8 primeros son la hora de alta.
+// Solo se lee con 12 caracteres [0-9a-z], fecha entre 2020 y mañana (los ids fijos de la app, habit-estudio…, no la tienen). Sin alta legible → el primer registro; con las dos manda
+// la más temprana (un registro anterior al alta: los datos dicen otra cosa). Los calendarios fijos (S.studyCalendar…) no tienen id: cuentan desde su primer registro.
+// Todo día anterior al inicio se trata como un día marcado 'rest' (no suma ni resta, no corta rachas), pero es VIRTUAL: nunca se escribe en S. Sin alta ni registros no hay días habilitados.
+function habitAlta(h) {
+  const id = String((h && h.id) || ''); if (!/^[0-9a-z]{12}$/.test(id)) return null;
+  const ms = parseInt(id.slice(0, 8), 36);
+  if (!(ms >= 1577836800000 && ms <= Date.now() + 864e5)) return null;
+  const d = new Date(ms);
+  return calDateStr(d.getFullYear(), d.getMonth(), d.getDate());
+}
+function habitInicio(h) {
+  let reg = null;
+  for (const k in ((h && h.days) || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && (reg === null || k < reg)) reg = k;
+  const alta = habitAlta(h);
+  return alta && reg ? (alta < reg ? alta : reg) : (alta || reg);
+}
+// Valor de un día: el registrado, o 'rest' si es anterior al inicio del hábito.
+function habitDiaEf(h, ds) {
+  const ini = habitInicio(h);
+  return ini == null || ds < ini ? 'rest' : ((h && h.days) || {})[ds];
+}
+// Vista de solo lectura de h.days con la misma regla (para los bucles que leen days[ds] muchas veces). Object.keys sigue devolviendo solo los registros reales;
+// leer una fecha anterior al inicio da 'rest'. El inicio se calcula al crear la vista: no guardarla, crearla en cada render.
+function habitDiasEf(h) {
+  const real = (h && h.days) || {}, ini = habitInicio(h);
+  return new Proxy(real, { get: (t, k) => (typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k) && (ini == null || k < ini)) ? 'rest' : t[k] });
+}
+
 // Racha actual de un mapa de días: hacia atrás desde hoy; hecho suma, descanso es neutro,
 // incumplido corta, y el día de hoy sin registrar no corta (todavía se puede cumplir).
 function habitCurrentStreak(days, today) {
@@ -45,7 +75,7 @@ function habitCurrentStreak(days, today) {
 }
 
 function computeCalStreaks(calKey) {
-  const days = S[calKey].days;
+  const days = habitDiasEf(S[calKey]);
   const today = getActiveDate();
   const isDone = ds => days[ds] === 'done' || days[ds] === 'studied';
 
@@ -76,7 +106,7 @@ function renderHabitCalendar(calKey, wrapId, title, labelPlural, labelSingle) {
   let startDow = new Date(y, m, 1).getDay();
   startDow = startDow === 0 ? 6 : startDow - 1; // Mon-based
 
-  const days = S[calKey].days;
+  const real = S[calKey].days, days = habitDiasEf(S[calKey]);   // days: lo anterior al primer registro se ve como descanso (ALTA-1); real: solo las marcas
   const isDone = ds => days[ds] === 'done' || days[ds] === 'studied';
   let nDone = 0, nPartial = 0, nRest = 0, nMissed = 0, nUnlogged = 0;
   for (let d = 1; d <= daysInMonth; d++) {
@@ -84,7 +114,7 @@ function renderHabitCalendar(calKey, wrapId, title, labelPlural, labelSingle) {
     if (isDone(ds))                  nDone++;
     else if (days[ds] === 'partial') nPartial++;
     else if (days[ds] === 'missed')  nMissed++;
-    else if (days[ds] === 'rest')    nRest++;
+    else if (days[ds] === 'rest')    { if (real[ds] === 'rest') nRest++; }   // «Descansos» cuenta lo marcado, no lo anterior al inicio
     else if (ds < today)             nUnlogged++;
   }
   const nPoints = nDone + nPartial * 0.5;
@@ -497,7 +527,7 @@ function renderHabitCal(section) {
 
   const cs    = habitCalState[section];
   const y = cs.year, m = cs.month;
-  const days  = habit.days || {};
+  const days  = habitDiasEf(habit);   // lo anterior al inicio del hábito se ve y cuenta como descanso (ALTA-1)
   const today = getActiveDate();
   const dim   = new Date(y, m+1, 0).getDate();
   let startDow = new Date(y, m, 1).getDay();
@@ -512,7 +542,7 @@ function renderHabitCal(section) {
     if (isDone(ds))                nDone++;
     else if (days[ds]==='partial') nPartial++;
     else if (days[ds]==='missed')  nMissed++;
-    else if (days[ds]==='rest')    nRest++;
+    else if (days[ds]==='rest')    { if ((habit.days || {})[ds] === 'rest') nRest++; }
     else if (!days[ds] && ds < today) nUnlogged++;
   }
   const nPoints = nDone + nPartial * 0.5;
@@ -650,14 +680,14 @@ function _setHabitView(section, view) {
 // ── Mapa de calor de la sección (HUD D6): un cuadradito por día, intensidad = hechos / (hábitos que aplican − descansos),
 //    usando SOLO los hábitos de esa sección. Mismos criterios que el calendario: 'done'/'studied' = 1, 'partial' = 0,5,
 //    'rest' no cuenta ni arriba ni abajo; el resto (sin registro, incumplido) cuenta en el denominador.
-//    Un hábito "aplica" desde su primer día registrado (no tiene fecha de alta) y nunca en el futuro.
+//    Un hábito "aplica" desde su inicio (habitInicio: alta leída del id o primer registro, el más temprano) y nunca en el futuro.
 //    Devuelve { n: nivel 0-4, o -1 si el día es neutro (todo en descanso / nada aplica), pts, den, rest }.
 function habitHeatDay(habits, ds, today) {
   let pts = 0, den = 0, rest = 0;
   if (ds <= today) {
     for (const h of habits) {
       const days = h.days || {}, st = days[ds];
-      const ini = Object.keys(days).sort()[0];
+      const ini = habitInicio(h);   // alta (id) o primer registro, el más temprano (ALTA-1)
       if (!ini || ds < ini) continue;
       if (st === 'rest') { rest++; continue; }
       den++;
@@ -704,6 +734,7 @@ function renderHabitHeat(section) {
   let sel = _habitHeatSel[section] || 'all';
   const hab = sel === 'all' ? null : habits.find(h => h.id === sel);
   if (sel !== 'all' && !hab) sel = _habitHeatSel[section] = 'all';
+  const habDias = hab ? habitDiasEf(hab) : null;   // lo anterior al inicio del hábito se pinta como descanso (ALTA-1)
   const today = getActiveDate();
   const t0 = new Date(today + 'T00:00:00');
   let dow = t0.getDay(); dow = dow === 0 ? 6 : dow - 1;
@@ -723,7 +754,7 @@ function renderHabitHeat(section) {
         const fecha = d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
         if (ds === today) cls += ' hh-today';
         if (hab) {
-          const st = (hab.days || {})[ds];
+          const st = habDias[ds];
           cls += ' on s-' + (_HEAT_CLS[st] || 'none');
           info = `${fecha} · ${_HEAT_ESTADO[st] || 'Sin registro'}`;
         } else {
@@ -765,7 +796,7 @@ function _renderHabitChart(section, habit) {
   const canvas = document.getElementById(`habit-chart-${section}`);
   if (!wrapEl || !canvas) return;
 
-  const now = new Date();
+  const now = new Date(), dEf = habitDiasEf(habit);
   const labels = [], data = [];
   for (let i = 5; i >= 0; i--) {
     const d   = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -774,14 +805,14 @@ function _renderHabitChart(section, habit) {
     let done = 0, denom = 0;
     for (let dd = 1; dd <= dim; dd++) {
       const ds = _dStr(y2, m2, dd);
-      const st = habit.days?.[ds];
-      if (st==='rest') continue;            // los descansos no cuentan
+      const st = dEf[ds];
+      if (st==='rest') continue;            // los descansos no cuentan (incluye lo anterior al inicio, ALTA-1)
       denom++;
       if (st==='done'||st==='studied') done++;
       else if (st==='partial')         done += 0.5;
     }
     labels.push(CAL_MONTHS[m2].slice(0,3));
-    data.push(denom ? Math.round(done / denom * 100) : 0);
+    data.push(denom ? Math.round(done / denom * 100) : null);   // sin días que cuenten: sin barra, no un 0 inventado
   }
 
   if (!data.some(v => v > 0)) { wrapEl.style.display='none'; return; }
@@ -1007,10 +1038,11 @@ function habitFillMonth(section, estado) {
   if (!habit || !HABIT_DAY_OPTS.some(o => o.st === estado)) return;
   const cs = habitCalState[section], today = getActiveDate();
   const dim = new Date(cs.year, cs.month + 1, 0).getDate();
-  const items = [];
+  const items = [], ini = habitInicio(habit);
   for (let d = 1; d <= dim; d++) {
     const ds = calDateStr(cs.year, cs.month, d);
     if (ds > today) break;
+    if (ini != null && ds < ini) continue;   // lo anterior al inicio del hábito queda como descanso: «completar» no lo marca (ALTA-1)
     if (!(habit.days || {})[ds]) items.push({ habit, ds });
   }
   if (!items.length) { showToast('No hay días vacíos para completar'); return; }

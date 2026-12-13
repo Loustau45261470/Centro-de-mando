@@ -114,10 +114,10 @@ test.describe('objetivos de porcentaje', () => {
   });
 
   test('objetivo trimestral con vínculo en %: mismo formato y recién se marca al cerrar el trimestre', async ({ cmPage }) => {
-    await prep(cmPage, { objs: [{ id: 1, text: 'Católico devoto: 60% de días rezando a primera hora', done: false, category: 'Vida', link: hab() }] });
+    await prep(cmPage, { hechos: 5, objs: [{ id: 1, text: 'Católico devoto: 60% de días rezando a primera hora', done: false, category: 'Vida', link: hab() }] });
     await cmPage.evaluate(() => selectMonthView('vida', 'trim'));
     const item = cmPage.locator('#qobj-wrap-vida .qobj-item').first();
-    await expect(item.locator('.qobj-link-label')).toHaveText('🌅 Madrugar · 25% · meta 60%');   // 11 de 44 días (hoy sin registro no cuenta) (1/10 → 14/11)... hábito solo registra noviembre
+    await expect(item.locator('.qobj-link-label')).toHaveText('🌅 Madrugar · 38% · meta 60%');   // 5 de 13 días (1/11 → 13/11; hoy sin registro no cuenta): el hábito cuenta desde su primer registro, no desde el 1/10 (ALTA-1)
     await expect(item.locator('.qobj-link-estado')).toHaveText('Por debajo');
     await expect(item.locator('.qobj-link-meta')).toHaveCount(1);
     expect(await cmPage.evaluate(() => S.quarterlyObjectives.periods.find((p) => p.id === 't4-2026').objectives[0].done)).toBe(false);
