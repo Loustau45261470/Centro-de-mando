@@ -34,6 +34,8 @@ const sembrar = (page, extra = {}) => page.evaluate(({ hoy, vida, fin, salud, co
   JARVIS_INTEL.renderCard();
 }, { hoy: HOY, vida: VIDA, fin: FIN, salud: SALUD, cono: CONO, ia: [], ...extra });
 
+// Muestrea (a cada cuadro, desde ya) el número de un selector y guarda el mínimo en window.__min: así se ve si la cuenta de la 1.ª vez arranca desde abajo.
+const minimoDe = (page, sel) => page.evaluate(sel => { window.__min = Infinity; (function f() { const el = document.querySelector(sel); if (el && /^\d+$/.test(el.textContent)) window.__min = Math.min(window.__min, +el.textContent); requestAnimationFrame(f); })(); }, sel);
 const card = (page, sec) => page.locator(`.intel-card:has(#intel-body-${sec})`);
 const tile = (page, sec, nombre) => card(page, sec).locator('button.hb', { hasText: nombre });
 const txt = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
@@ -183,9 +185,17 @@ test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
     const t = tile(page, 'vida', 'Oración');
     expect(await t.evaluate(el => el.tagName)).toBe('BUTTON');
 
-    await t.hover();                                                            // pasar el mouse NO abre nada
+    // Causa de la falla intermitente (diagnosticada con la posición del mouse y el scroll de #app): #app tiene scroll-behavior:smooth y la tarjeta tarda unos cientos de ms en quedar quieta.
+    // t.hover() la espera, la desplaza con un scroll ANIMADO y pone el mouse sintético en el centro mientras todavía se mueve; el scroll sigue, el botón se va de abajo del puntero y,
+    // sin un mousemove nuevo, el navegador no recalcula :hover → la pista queda en opacidad 0 (~1 de cada 6). Acá se la trae de golpe a la vista y se mueve el mouse real al centro
+    // ACTUAL del botón en cada intento: pasar el mouse por encima sigue siendo lo que muestra la pista.
+    await t.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await expect(t.locator('.hb-go')).toHaveText(/VER CALENDARIO/);
-    await expect.poll(() => t.locator('.hb-go').evaluate(el => +getComputedStyle(el).opacity)).toBeGreaterThan(0.5);
+    await expect.poll(async () => {
+      const b = await t.boundingBox(); if (!b) return -1;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      return t.locator('.hb-go').evaluate(el => +getComputedStyle(el).opacity);
+    }).toBeGreaterThan(0.5);
     expect(await page.evaluate(() => _habitActiveId.vida)).toBe('hm');
 
     await t.click();
@@ -231,6 +241,7 @@ test.describe('Análisis · movimiento', () => {
   test('las barras y LED terminan visibles en su estado final y la cuenta del % arranca baja', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await sembrar(page);
+    await minimoDe(page, '#intel-body-vida button.hb:first-child .pc .cu');   // la 1.ª vez que se ve, el número cuenta desde bajo (se mide el mínimo que mostró)
     await irA(page, 'vida');
     const c = card(page, 'vida');
     await c.locator('button.hb').last().scrollIntoViewIfNeeded();
@@ -239,15 +250,7 @@ test.describe('Análisis · movimiento', () => {
       const els = [...el.querySelectorAll('.strip i, .ghost i, .bul u, .bul .pv, .mled i, .ic-habs .chip')];
       return els.filter(n => +getComputedStyle(n).opacity < 0.99 && !n.matches('.mled i.t, .strip i.t')).length + els.filter(n => getComputedStyle(n).transform !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(getComputedStyle(n).transform)).length;
     }), { timeout: 6000, message: 'todo lo animado queda en su estado final' }).toBe(0);
-    // la cuenta arranca baja: se repinta la tarjeta (sin firma) y se muestrea el % mientras corre
-    const min = await page.evaluate(async () => {
-      document.getElementById('intel-body-vida').removeAttribute('data-sig'); JARVIS_INTEL.renderCard('vida');
-      const el = [...document.querySelectorAll('#intel-body-vida button.hb')].find(b => /Madrugar/.test(b.textContent)).querySelector('.cu');
-      let m = 999; const t0 = performance.now();
-      while (performance.now() - t0 < 700) { m = Math.min(m, +el.textContent); await new Promise(r => requestAnimationFrame(r)); }
-      return m;
-    });
-    expect(min).toBeLessThan(83);
+    expect(await page.evaluate(() => window.__min)).toBeLessThan(83);
     await expect(tile(page, 'vida', 'Madrugar').locator('.pc .cu')).toHaveText('83', { timeout: 5000 });
     const anim = await c.evaluate(el => ({ strip: getComputedStyle(el.querySelector('.strip i.d')).animationName, edge: getComputedStyle(el.querySelector('.ic-edge'), '::after').animationName }));
     expect(anim.strip).not.toBe('none');
@@ -659,6 +662,7 @@ test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
   test('con movimiento: las barras, anillos y LED entran animados y terminan en su estado final; los números cuentan desde bajo', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await sembrarHoy(page);
+    await minimoDe(page, '#intel-body-vida .ins > .tile[data-k="tareas"] .t-main .cu');
     await irA(page, 'vida');
     const c = card(page, 'vida');
     const anim = await c.evaluate(el => ['.pace u', 'svg circle.fg', '.leds i.on', '.pips i', '.stk i'].map(q => getComputedStyle(el.querySelector('.ic-hoy ' + q)).animationName));
@@ -667,15 +671,8 @@ test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
       const els = [...el.querySelectorAll('.ic-hoy .pace u, .ic-hoy .leds i, .ic-hoy .pips i, .ic-hoy .stk i, .ic-hoy svg circle.fg, .ic-hoy .chip')];
       return els.filter(n => !n.matches('.leds i.now') && +getComputedStyle(n).opacity < 0.99).length + els.filter(n => !(n instanceof SVGElement) && /^matrix\(0, 0, 0, 1|^matrix\(1, 0, 0, 0|scale\(0/.test(getComputedStyle(n).transform)).length;
     }), { timeout: 6000, message: 'todo lo animado queda en su estado final' }).toBe(0);
-    // la cuenta: se repinta y se muestrea el número de «Tareas pendientes» mientras corre
-    const min = await page.evaluate(async () => {
-      document.getElementById('intel-body-vida').removeAttribute('data-sig'); JARVIS_INTEL.renderCard('vida');
-      const el = document.querySelector('#intel-body-vida .ins > .tile[data-k="tareas"] .t-main .cu');
-      let m = 999; const t0 = performance.now();
-      while (performance.now() - t0 < 700) { m = Math.min(m, +el.textContent); await new Promise(r => requestAnimationFrame(r)); }
-      return m;
-    });
-    expect(min).toBeLessThan(pendientes(reparto(ARBOL.vida)));
+    // la cuenta (1.ª vez): el número de «Tareas pendientes» pasó por un valor más bajo que el final
+    expect(await page.evaluate(() => window.__min)).toBeLessThan(pendientes(reparto(ARBOL.vida)));
     await expect(tl(page, 'vida', 'tareas').locator('.t-main .cu')).toHaveText(String(pendientes(reparto(ARBOL.vida))), { timeout: 5000 });
   });
 
@@ -714,6 +711,239 @@ test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
   });
 });
 
+// ════════════════════════════════════════════════════════════════════════════════════════════════════
+// AN-FIX · hallazgos del verificador. Todo INVENTADO; cada esperado se calcula ACÁ, sin llamar a la app.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════
+const f2 = n => `2026-02-${String(n).padStart(2, '0')}`;
+const hoyEn = (page, hoy, vida) => page.evaluate(({ hoy, vida }) => { window.getActiveDate = () => hoy; S.habitTrackers.vida = vida; JARVIS_INTEL.renderCard('vida'); }, { hoy, vida });
+
+test.describe('Análisis · un hábito nuevo no tiene «mes pasado»', () => {
+  // hoy = 14/2/2026. El hábito «nuevo» empezó el 8/2: sin registros antes, en ningún mes.
+  const NUEVO = { id: 'hn', name: 'Hábito nuevo', emoji: '🆕', days: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [f2(8 + i), 'done'])) };
+  // el veterano tiene enero (1–14: 7 hechos + 1 medio, 1 descanso → 13 días contados) y febrero 1–13 (11 de 13; hoy sin marcar no cuenta)
+  const VET = { id: 'hv', name: 'Veterano', emoji: '🏅', days: { ...dias('2026-01', 'd,d,x,x,d,p,r,x,d,d,x,d,x,d'), ...dias('2026-02', 'd,d,d,x,d,d,d,d,x,d,d,d,d') } };
+  const VET_CUR = Math.round(11 / 13 * 100), VET_PREV = Math.round(7.5 / 13 * 100);
+
+  test('sin datos del mes pasado: «mes pasado —», chip «sin datos», fila fina sin celdas inventadas y fuera del promedio', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    await hoyEn(page, f2(14), [NUEVO, VET]);
+    const n = tile(page, 'vida', 'Hábito nuevo'), v = tile(page, 'vida', 'Veterano');
+    // el nuevo: 7 de 7 días desde que empezó (no 7 de 14 contando días anteriores a existir)
+    await expect(n.locator('.pc .cu')).toHaveText('100');
+    expect(await txt(n.locator('.hb-x'))).toBe('7× · antes —');
+    expect(await txt(n.locator('.dl .chip'))).toBe('sin datos');
+    expect(await txt(n.locator('.dl .vs'))).toBe('mes pasado —');
+    expect(await txt(n.locator('.ghost em'))).toContain('sin datos');
+    await expect(n.locator('.ghost i')).toHaveCount(14);
+    await expect(n.locator('.ghost i.x')).toHaveCount(0);               // ningún «sin hacer» inventado antes de empezar
+    await expect(n.locator('.ghost i.d, .ghost i.p, .ghost i.r')).toHaveCount(0);
+    await expect(n.locator('.strip i.x')).toHaveCount(0);               // tampoco en el mes en curso, antes del 8
+    await expect(n.locator('.strip i.n')).toHaveCount(7);               // 1–7 feb: antes de empezar
+    await expect(n.locator('.strip i.d')).toHaveCount(7);               // 8–14 feb
+    await expect(n.locator('.bul s')).toHaveCount(0);                   // sin marca de «mes pasado»
+    expect(await n.getAttribute('aria-label')).toContain('mes pasado sin datos');
+    // el veterano sigue con su cuenta de siempre
+    await expect(v.locator('.pc .cu')).toHaveText(String(VET_CUR));
+    expect(await txt(v.locator('.dl .chip'))).toBe(`▲ +${VET_CUR - VET_PREV} pts`);
+    expect(await txt(v.locator('.dl .vs'))).toBe(`mes pasado ${VET_PREV}%`);
+    // promedio del mes pasado: SOLO el veterano (el nuevo no entra, ni como 0)
+    const avgC = Math.round((100 + VET_CUR) / 2);
+    expect(await txt(card(page, 'vida').locator('.ic-habs .bh-r'))).toContain(`Promedio ${avgC}% ▲ +${avgC - VET_PREV} pts`);
+    // ningún hábito con datos del mes pasado → el chip del promedio es «sin datos»
+    await hoyEn(page, f2(14), [NUEVO]);
+    expect(await txt(card(page, 'vida').locator('.ic-habs .bh-r'))).toContain('Promedio 100% sin datos');
+  });
+
+  test('un hábito que ya existía el mes pasado pero no marcó nada ese mes SÍ cuenta 0% (real), con sus días sin hacer', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    const EXISTIA = { id: 'he', name: 'Existía', emoji: '📆', days: { '2025-12-20': 'done', ...dias('2026-02', 'd,d,d') } };   // su primer registro es de diciembre
+    await hoyEn(page, f2(14), [EXISTIA]);
+    const t = tile(page, 'vida', 'Existía'), cur = Math.round(3 / 13 * 100);   // feb 1–13: 3 hechos de 13 (hoy sin marcar no cuenta)
+    await expect(t.locator('.pc .cu')).toHaveText(String(cur));
+    expect(await txt(t.locator('.dl .vs'))).toBe('mes pasado 0%');
+    expect(await txt(t.locator('.dl .chip'))).toBe(`▲ +${cur} pts`);
+    await expect(t.locator('.ghost i.x')).toHaveCount(14);               // enero 1–14: todos sin hacer, y son reales
+    expect(await txt(card(page, 'vida').locator('.ic-habs .bh-r'))).toContain(`Promedio ${cur}% ▲ +${cur} pts`);
+  });
+
+  test('si el hábito empezó a mitad del mes pasado, solo cuentan los días desde su primer registro', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    const MEDIO = { id: 'hmid', name: 'A mitad', emoji: '🌓', days: { ...Object.fromEntries(['10', '11', '13', '14'].map(d => ['2026-01-' + d, 'done'])), '2026-01-12': 'missed', ...dias('2026-02', 'd,d,d,d,d,d,d,d,d,d,d,d,d') } };
+    await hoyEn(page, f2(14), [MEDIO]);
+    const t = tile(page, 'vida', 'A mitad'), prev = Math.round(4 / 5 * 100);   // 10–14 ene: 4 de 5
+    expect(await txt(t.locator('.dl .vs'))).toBe(`mes pasado ${prev}%`);
+    expect(await txt(t.locator('.dl .chip'))).toBe(`▲ +${100 - prev} pts`);
+    await expect(t.locator('.ghost i')).toHaveCount(14);
+    await expect(t.locator('.ghost i.x')).toHaveCount(1);                 // solo el 12/1; del 1 al 9 no había hábito
+    await expect(t.locator('.ghost i.d')).toHaveCount(4);
+    await expect(t.locator('.ghost i.n')).toHaveCount(9);
+  });
+});
+
+test.describe('Análisis · Gasto del mes solo suma pesos (como finanzas.js)', () => {
+  test('un gasto en USD no se suma como pesos, ni en el mes actual ni en los previos', async ({ cmPage: page }) => {
+    await sembrar(page);
+    const g = (id, date, amount, currency) => ({ id, type: 'expense', amount, currency, category: 'food', date });
+    const TX = [g('a', '2026-12-02', 70000, 'ARS'), g('u', '2026-12-09', 1000, 'USD'), g('n', '2026-11-03', 60000, 'ARS'), g('nu', '2026-11-03', 500, 'USD'),
+      g('o', '2026-10-09', 100000, 'ARS'), g('s', '2026-09-10', 140000, 'ARS'), g('au', '2026-08-04', 800, 'USD')];   // agosto: solo dólares → no es un mes previo con gasto en pesos
+    await page.evaluate(t => { S.transactions = t; JARVIS_INTEL.renderCard('finanzas'); }, TX);
+    await irA(page, 'finanzas');
+    const prom = (60000 + 100000 + 140000) / 3, dif = Math.round((70000 - prom) / prom * 100);
+    const t = tl(page, 'finanzas', 'gasto');
+    expect(await estable(t.locator('.t-main b'))).toBe(pesos(70000));
+    expect(await txt(t.locator('.chip'))).toBe(`▼ ${-dif}% abajo`);
+    expect(await txt(t.locator('.t-sub'))).toBe(`Tu promedio a esta altura: ${pesos(prom)}`);
+  });
+});
+
+test.describe('Análisis · la cuenta animada no parpadea al repintar', () => {
+  // muestrea el número del % de «Madrugar» a cada cuadro tras repintar (el primer muestreo es síncrono: lo que se pinta al repintar)
+  const repintarYMuestrear = (page, dias) => page.evaluate(async d => {
+    const get = () => [...document.querySelectorAll('#intel-body-vida button.hb')].find(b => /Madrugar/.test(b.textContent)).querySelector('.pc .cu').textContent;
+    if (d) S.habitTrackers.vida.find(h => h.id === 'hm').days = d;
+    document.getElementById('intel-body-vida').removeAttribute('data-sig'); JARVIS_INTEL.renderCard('vida');
+    const m = [get()]; const t0 = performance.now();
+    while (performance.now() - t0 < 1500) { await new Promise(r => requestAnimationFrame(r)); m.push(get()); }
+    return m;
+  }, dias);
+
+  test('repintar con el MISMO valor no anima: el número se queda en su valor final todos los cuadros', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    await tile(page, 'vida', 'Madrugar').scrollIntoViewIfNeeded();   // la cuenta solo corre con la tarjeta a la vista
+    await expect(tile(page, 'vida', 'Madrugar').locator('.pc .cu')).toHaveText('83', { timeout: 5000 });
+    await page.waitForTimeout(1200);   // que termine la 1.ª cuenta
+    const m = await repintarYMuestrear(page, null);
+    expect(m.length).toBeGreaterThan(20);
+    expect([...new Set(m)]).toEqual(['83']);
+  });
+
+  test('un valor que cambia cuenta desde el valor anterior hasta el nuevo, nunca desde 0 ni pasando por el final de golpe', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await page.evaluate(d => { S.habitTrackers.vida.find(h => h.id === 'hm').days = d; JARVIS_INTEL.renderCard('vida'); }, dias('2026-12', 'x,x,x,x,x,x,x,x,x,d'));   // 1 de 10 = 10%
+    await irA(page, 'vida');
+    await tile(page, 'vida', 'Madrugar').scrollIntoViewIfNeeded();   // la cuenta solo corre con la tarjeta a la vista
+    await expect(tile(page, 'vida', 'Madrugar').locator('.pc .cu')).toHaveText('10', { timeout: 5000 });
+    await page.waitForTimeout(1200);
+    const m = (await repintarYMuestrear(page, dias('2026-12', 'd,d,d,d,d,d,d,d,d,d'))).map(Number);   // 10 de 10 = 100%
+    expect(m[0]).toBe(10);                                     // lo primero que se pinta es el valor anterior (ni el final ni 0)
+    expect(Math.min(...m)).toBe(10);
+    expect(m.every((v, i) => i === 0 || v >= m[i - 1])).toBe(true);   // sube sin retrocesos
+    expect(m[m.length - 1]).toBe(100);                          // y termina en el valor correcto
+  });
+});
+
+test.describe('Análisis · tocar un hábito: la tarjeta del calendario queda a la vista', () => {
+  test('a 390 px, con el calendario fuera de pantalla, el clic lo trae al viewport y deja seleccionado el hábito tocado', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sembrar(page);
+    await irA(page, 'vida');
+    await page.evaluate(() => { _habitActiveId.vida = 'hm'; _habitView.vida = 'year'; renderHabitsCard('vida'); });
+    const rect = () => page.evaluate(() => { const r = document.getElementById('vida-habits-wrap').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, vh: innerHeight }; });
+    const t = tile(page, 'vida', 'Oración');
+    await t.scrollIntoViewIfNeeded();
+    const antes = await rect();
+    expect(antes.top, 'el calendario arranca fuera de pantalla (debajo)').toBeGreaterThan(antes.vh);
+    await t.click();
+    await expect(page.locator('#vida-habits-wrap .habit-tab-btn.active')).toHaveAttribute('data-id', 'ho');
+    await expect.poll(async () => { const r = await rect(); return r.top >= -2 && r.top < r.vh * 0.6 && r.bottom > 0; }, { timeout: 5000 }).toBe(true);
+  });
+});
+
+test.describe('Análisis · «Próximo final» con plan de estudio', () => {
+  test('el chip y la barra de segmentos salen de las horas del plan: al día, justo en el límite (0,5 h) y atrasado', async ({ cmPage: page }) => {
+    const SES_B = [[D(3), 180, 1], [D(6), 150, 1], [D(9), 120, 1], [D(10), 60, 1], [D(1), 30, 0]];   // la última es de otra materia: no cuenta
+    const EST = (180 + 150 + 120 + 60) / 60, SUG = 30;                                                  // 8,5 h estudiadas de 30 sugeridas
+    const lit = Math.round(EST / SUG * 20);                                                             // 6 de 20 segmentos
+    const casos = [
+      { bloques: [[D(2), 120], [D(3), 120], [D(9), 60], [D(10), 60]], esp: (120 + 120 + 60) / 60 },       // lo de hoy no cuenta: debería llevar 5 h → vas 3,5 h adelantado
+      { bloques: [[D(2), 180], [D(3), 180], [D(9), 180]], esp: 9 },                                       // 9 − 8,5 = 0,5 exacto: no es atraso
+      { bloques: [[D(2), 180], [D(3), 180], [D(9), 180], [D(8), 5]], esp: 9 + 5 / 60 },                    // 0,583 h: pasa a atrasado
+    ];
+    for (const c of casos) {
+      await sembrarHoy(page, { ses: SES_B, bloques: c.bloques });
+      await irA(page, 'conocimiento');
+      const f = tl(page, 'conocimiento', 'final');
+      const atraso = c.esp - EST;
+      expect(await txt(f.locator('.chip')), 'esp ' + c.esp).toBe(atraso > 0.5 ? `▼ ${fh(atraso)} h atrás` : '✓ Al día');
+      expect(await txt(f.locator('.t-sub'))).toBe(`Vie 18/12 · ${fh(EST)} de ${SUG} h del plan`);
+      await expect(f.locator('.segs i')).toHaveCount(20);
+      await expect(f.locator('.segs i.on')).toHaveCount(lit - 1);
+      await expect(f.locator('.segs i.hd')).toHaveCount(1);
+      expect(parseFloat(await f.locator('.segs s').evaluate(e => e.style.left))).toBeCloseTo(c.esp / SUG * 100, 2);
+      expect(await txt(f.locator('.segs-k'))).toContain(`deberías: ${fh(c.esp)} h`);
+      expect(await txt(f.locator('.segs-k'))).toContain(`${SUG} h`);
+    }
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════
+// AN-FIX2 · el hábito empieza el día que se CREÓ (el id de uid() lleva la hora de alta), no el de su 1.er registro; el insight de gasto solo suma pesos.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════
+// uid() de app.js = Date.now().toString(36) + 4 caracteres al azar → el id lleva su alta. Acá se arma igual, a las 10:00 locales del día dado.
+const idAlta = (y, m, d) => new Date(y, m - 1, d, 10, 0).getTime().toString(36) + 'k3x9';
+const marcas = (mes, desde, hasta, v = 'done') => Object.fromEntries(Array.from({ length: hasta - desde + 1 }, (_, i) => [`${mes}-${String(desde + i).padStart(2, '0')}`, v]));
+
+test.describe('Análisis · el hábito cuenta desde su alta, no desde su primer registro', () => {
+  test('creado el 1/2 y marcado recién desde el 8: % sobre los días 1 a 14 (7 de 14 = 50%), no 100%', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    const ALTA = { id: idAlta(2026, 2, 1), name: 'Alta el 1', emoji: '🗓️', days: marcas('2026-02', 8, 14) };
+    await hoyEn(page, f2(14), [ALTA]);
+    const t = tile(page, 'vida', 'Alta el 1');
+    await expect(t.locator('.pc .cu')).toHaveText('50');
+    expect(await txt(t.locator('.hb-x'))).toBe('7× · antes —');
+    await expect(t.locator('.strip i.x')).toHaveCount(7);        // 1–7 feb: ya existía y no lo hizo → sin hacer (real)
+    await expect(t.locator('.strip i.n')).toHaveCount(0);        // ningún día «antes de empezar»
+    expect(await txt(t.locator('.dl .chip'))).toBe('sin datos'); // enero: el hábito todavía no existía
+    expect(await txt(t.locator('.dl .vs'))).toBe('mes pasado —');
+    await expect(t.locator('.ghost i.n')).toHaveCount(14);
+  });
+
+  test('si hay un registro ANTERIOR al alta, manda el más temprano (los datos dicen otra cosa)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    const dias14 = { ...marcas('2026-02', 5, 5), ...marcas('2026-02', 8, 14) };   // alta el 10/2, pero hay un registro el 5/2
+    const H = { id: idAlta(2026, 2, 10), name: 'Registro previo', emoji: '⏪', days: dias14 };
+    await hoyEn(page, f2(14), [H]);
+    const t = tile(page, 'vida', 'Registro previo');
+    await expect(t.locator('.pc .cu')).toHaveText(String(Math.round(8 / 10 * 100)));   // días 5 a 14 (10 días), 8 hechos
+    await expect(t.locator('.strip i.n')).toHaveCount(4);                                 // 1–4 feb: antes de empezar
+  });
+
+  test('ids fijos de la app (habit-estudio…) o sin hora legible caen al primer registro, como antes', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'vida');
+    const dias7 = marcas('2026-02', 8, 14);
+    const FIJO = { id: 'habit-estudio', name: 'Id fijo', emoji: '📅', days: dias7 };
+    const RARO = { id: 'zzzzzzzzzzzz', name: 'Id ilegible', emoji: '❔', days: dias7 };   // 12 caracteres pero una fecha imposible (año ~ 5000)
+    await hoyEn(page, f2(14), [FIJO, RARO]);
+    for (const n of ['Id fijo', 'Id ilegible']) {
+      const t = tile(page, 'vida', n);
+      await expect(t.locator('.pc .cu'), n).toHaveText('100');
+      await expect(t.locator('.strip i.n'), n).toHaveCount(7);
+    }
+  });
+});
+
+test.describe('Análisis · el insight de gasto de Finanzas solo suma pesos', () => {
+  test('un gasto en USD no entra ni en el mes actual ni en los previos (texto y cifras)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    const g = (id, date, amount, currency) => ({ id, type: 'expense', amount, currency, category: 'food', date });
+    const TX = [g('a', '2026-12-02', 120000, 'ARS'), g('u', '2026-12-05', 5000, 'USD'),
+      g('n', '2026-11-03', 60000, 'ARS'), g('nu', '2026-11-04', 1000, 'USD'), g('o', '2026-10-09', 60000, 'ARS'), g('s', '2026-09-10', 60000, 'ARS')];
+    await page.evaluate(t => { S.transactions = t; }, TX);
+    const r = await page.evaluate(() => JARVIS_INTEL.insights('finanzas').map(x => x.html.replace(/<[^>]+>/g, '')));
+    const linea = r.find(x => /Gasto del mes/.test(x));
+    expect(linea, JSON.stringify(r)).toBeTruthy();
+    expect(linea).toMatch(/Gasto del mes 100% sobre tu promedio/);                 // 120.000 contra 60.000 (con el USD sería 125.000 contra 60.333 → 107%)
+    expect(linea.replace(/\D/g, '')).toBe('100' + '120000' + '60000');
+  });
+});
+
 // Capturas (solo si INTEL_SHOTS está definida): 5 secciones × 1280/390 + dos a mitad de animación.
 test.describe('Análisis · capturas', () => {
   test.skip(!SHOTS, 'solo con INTEL_SHOTS');
@@ -733,6 +963,17 @@ test.describe('Análisis · capturas', () => {
         await page.waitForTimeout(420);
         await card(page, sec).screenshot({ path: path.join(SHOTS, `anim2-${sec}-${w}.png`) });
       }
+    });
+    test('capturas AN-FIX: hábito nuevo + veterano + uno que ya existía, a ' + w, async ({ cmPage: page }) => {
+      await page.setViewportSize({ width: w, height: w === 390 ? 844 : 900 });
+      await sembrar(page);
+      await irA(page, 'vida');
+      const nuevo = { id: 'hn', name: 'Hábito nuevo', emoji: '🆕', days: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [f2(8 + i), 'done'])) };
+      const vet = { id: 'hv', name: 'Veterano', emoji: '🏅', days: { ...dias('2026-01', 'd,d,x,x,d,p,r,x,d,d,x,d,x,d'), ...dias('2026-02', 'd,d,d,x,d,d,d,d,x,d,d,d,d') } };
+      const exi = { id: 'he', name: 'Existía', emoji: '📆', days: { '2025-12-20': 'done', ...dias('2026-02', 'd,d,d') } };
+      await hoyEn(page, f2(14), [nuevo, vet, exi]);
+      await page.waitForTimeout(2800);
+      await card(page, 'vida').locator('.ic-habs').screenshot({ path: path.join(SHOTS, `fix-nuevo-${w}.png`) });
     });
   }
 });

@@ -314,7 +314,7 @@
   function _spendAnomaly(){
     try {
       const bm = {};
-      (S.transactions||[]).forEach(t => { if (t.type!=='expense') return; const m = (t.date||'').slice(0,7); if (m) bm[m] = (bm[m]||0)+(+t.amount||0); });
+      (S.transactions||[]).forEach(t => { if (t.type!=='expense' || !_esPeso(t)) return; const m = (t.date||'').slice(0,7); if (m) bm[m] = (bm[m]||0)+(+t.amount||0); });
       if (window.CMReintegros) Object.keys(bm).forEach(m => { bm[m] -= CMReintegros.restarMes(S, m); });   // gasto neto de reintegros
       const ms = Object.keys(bm).sort(); const cur = bm[_today().slice(0,7)]; if (cur == null) return null;
       const prev = ms.filter(m => m < _today().slice(0,7)).slice(-3); if (!prev.length) return null;
@@ -322,9 +322,11 @@
       return { cur, avg, diff: (cur-avg)/avg*100 };
     } catch(e) { return null; }
   }
+  // Solo pesos, como el resto de Finanzas (dfMonthFlow / presupuesto): un movimiento en otra moneda no se suma como si fueran pesos. Sin moneda = pesos.
+  const _esPeso = t => !t.currency || t.currency === 'ARS';
   function _monthlyFin(mk, maxDay){
     let inc = 0, exp = 0;
-    (S.transactions||[]).forEach(t => { if (!_inMonthUpToDay(t.date||'', mk, maxDay)) return; const a = +t.amount||0; if (t.refundOf) return; if (t.type==='expense') exp+=a; else if (t.type==='income') inc+=a; });
+    (S.transactions||[]).forEach(t => { if (!_inMonthUpToDay(t.date||'', mk, maxDay) || !_esPeso(t)) return; const a = +t.amount||0; if (t.refundOf) return; if (t.type==='expense') exp+=a; else if (t.type==='income') inc+=a; });
     if (window.CMReintegros) exp -= CMReintegros.partes(S).filter(p => (S.transactions||[]).some(t => t && t.id === p.txnId) && _inMonthUpToDay(p.date, mk, maxDay)).reduce((s,p) => s + p.cents, 0) / 100;   // gasto neto de reintegros
     return { inc, exp, bal: inc-exp };
   }
@@ -427,25 +429,27 @@
 
   // Estado de un día para la tira: d hecho · p medio · r descanso · x sin hacer
   function _dayCls(v){ return (v === 'done' || v === 'studied') ? 'd' : v === 'partial' ? 'p' : v === 'rest' ? 'r' : 'x'; }
-  // Misma regla que _habitLinkProgress (objetivos.js) sobre los primeros `maxDay` días de un mes ya cerrado (el mes pasado):
-  // medio = 0,5 · descanso no cuenta · sin registro e incumplido cuentan como no hecho. Para el mes en curso se usa _habitLinkProgress.
-  function _rateUpTo(habit, mk, maxDay){
-    const days = habit.days || {}; let done = 0, total = 0;
+  // Un día está habilitado desde que el hábito se CREÓ (ni en el mes en curso ni en el pasado cuentan los días anteriores). No hay campo de alta, pero el id de los hábitos que crea el usuario
+  // es uid() de app.js = Date.now().toString(36) + 4 caracteres: los 8 primeros son la hora de alta. Se usa solo con 12 caracteres, fecha entre 2020 y mañana y sin guiones
+  // (los ids fijos de la app, habit-estudio…, no la tienen). Sin alta legible → el primer registro. Con las dos manda la más temprana (un registro anterior al alta: los datos dicen otra cosa).
+  // Sin alta ni registros no hay días habilitados: no hay % ni «mes pasado» que mostrar (nunca un 0% inventado).
+  const _altaDeId = h => {
+    const id = String((h && h.id) || ''); if (!/^[0-9a-z]{12}$/.test(id)) return null;
+    const ms = parseInt(id.slice(0, 8), 36);
+    return ms >= 1577836800000 && ms <= Date.now() + 864e5 ? _ls(new Date(ms)) : null;
+  };
+  const _inicio = h => {
+    const reg = Object.keys(h.days || {}).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort()[0] || null, alta = _altaDeId(h);
+    return alta && reg ? (alta < reg ? alta : reg) : (alta || reg);
+  };
+  const _antesDeEmpezar = (ini, ds) => ini == null || ds < ini;
+  // Misma regla que _habitLinkProgress (objetivos.js) sobre los primeros `maxDay` días de un mes: medio = 0,5 · descanso no cuenta · sin registro e incumplido cuentan como no hecho ·
+  // hoy sin registro no cuenta. Se agrega: solo desde que el hábito empezó (en hábitos más viejos que el mes da lo mismo que _habitLinkProgress; en uno nuevo, no cuenta lo anterior a existir).
+  function _rate(habit, mk, maxDay){
+    const days = habit.days || {}, ini = _inicio(habit), hoy = _today(); let done = 0, total = 0;
     for (let d = 1; d <= Math.min(maxDay, _dim(mk)); d++){
-      const v = days[mk + '-' + String(d).padStart(2,'0')];
-      if (v === 'done' || v === 'studied') { done++; total++; } else if (v === 'partial') { done += .5; total++; } else if (v !== 'rest') total++;
-    }
-    return { done, total, pct: total ? Math.round(done / total * 100) : null };
-  }
-  function _rateCur(sec, habit, mk, day){
-    let p = null;
-    try { if (typeof _habitLinkProgress === 'function') p = _habitLinkProgress({ section: sec, habitId: habit.id, periodId: mk }, ''); } catch(e) {}
-    if (p && p.total != null) return { done: p.done, total: p.total, pct: p.total ? p.val : null };
-    // respaldo: la misma regla acá (hoy sin registro no cuenta)
-    const days = habit.days || {}, hoy = _today(); let done = 0, total = 0;
-    for (let d = 1; d <= day; d++){
       const ds = mk + '-' + String(d).padStart(2,'0'), v = days[ds];
-      if (ds === hoy && !v) continue;
+      if (_antesDeEmpezar(ini, ds) || (ds === hoy && !v)) continue;
       if (v === 'done' || v === 'studied') { done++; total++; } else if (v === 'partial') { done += .5; total++; } else if (v !== 'rest') total++;
     }
     return { done, total, pct: total ? Math.round(done / total * 100) : null };
@@ -482,26 +486,28 @@
   function _habitTile(sec, h, i, ctx){
     const { mk, pmk, day, dim, pdim, hoy } = ctx;
     const days = h.days || {};
-    const c = _rateCur(sec, h, mk, day), p = _rateUpTo(h, pmk, day);
+    const c = _rate(h, mk, day), p = _rate(h, pmk, day), ini = _inicio(h);
     const cells = Array.from({ length: dim }, (_, j) => {
       const ds = mk + '-' + String(j + 1).padStart(2,'0');
       if (j >= day) return `<i class="f" style="--d:${(.1 + j*.018).toFixed(3)}s"></i>`;
       const v = days[ds];
+      if (j !== day - 1 && _antesDeEmpezar(ini, ds)) return `<i class="n" title="${j + 1} ${MES_CORTO[_mesIdx(mk)]} · antes de empezar" style="--d:${(.1 + j*.03).toFixed(3)}s"></i>`;
       const cls = j === day - 1 ? (v ? _dayCls(v) : 'f') + ' t' : _dayCls(v);
       const lab = !v ? 'sin marcar' : _dayCls(v) === 'd' ? 'hecho' : _dayCls(v) === 'p' ? 'medio' : _dayCls(v) === 'r' ? 'descanso' : 'sin hacer';
       return `<i class="${cls}" title="${j + 1} ${MES_CORTO[_mesIdx(mk)]} · ${lab}" style="--d:${(.1 + j*.03).toFixed(3)}s"></i>`;
     }).join('');
     const nGhost = Math.min(day, pdim);
     const ghost = Array.from({ length: nGhost }, (_, j) => {
-      const v = days[pmk + '-' + String(j + 1).padStart(2,'0')];
+      const dp = pmk + '-' + String(j + 1).padStart(2,'0'), v = days[dp];
+      if (_antesDeEmpezar(ini, dp)) return `<i class="n" style="--d:${(.55 + j*.03).toFixed(3)}s"></i>`;   // antes de que existiera el hábito: celda en blanco, no un «sin hacer»
       return `<i class="${_dayCls(v)}" title="${j + 1} ${MES_CORTO[_mesIdx(pmk)]}" style="--d:${(.55 + j*.03).toFixed(3)}s"></i>`;
-    }).join('') + `<em style="--gc:${day + 1}">◂ <b>1–${nGhost} ${MES_CORTO[_mesIdx(pmk)]}</b> · ${p.pct == null ? '—' : p.pct + '%'}</em>`;
+    }).join('') + `<em style="--gc:${day + 1}">◂ <b>1–${nGhost} ${MES_CORTO[_mesIdx(pmk)]}</b> · ${p.pct == null ? 'sin datos' : p.pct + '%'}</em>`;
     const pcTxt = c.pct == null ? '—' : `<span class="cu" data-to="${c.pct}">${c.pct}</span><small>%</small>`;
     const bul = c.pct == null ? '' : `<div class="bul"><i class="pv" style="width:${p.pct == null ? 0 : p.pct}%"></i><u style="width:${c.pct}%"></u>${p.pct == null ? '' : `<s style="left:${p.pct}%" title="mes pasado"></s>`}</div>`;
     const nom = (h.name || 'Hábito');
     return `<button class="tile hb" type="button" data-sec="${sec}" data-hid="${_esc(h.id)}" style="--sd:${(-i * 1.1).toFixed(1)}s" aria-label="${_esc(nom)}: ${c.pct == null ? 'sin datos todavía' : c.pct + '% del mes'}, mes pasado ${p.pct == null ? 'sin datos' : p.pct + '%'}. Abrir su calendario"><span class="hb-go" aria-hidden="true">VER CALENDARIO ›</span>
       <div class="hb-n"><span class="em">${_esc(h.emoji || '📌')}</span>${_esc(nom)}</div>
-      <div class="hb-x"><b>${_f1(c.done)}×</b> · antes ${_f1(p.done)}×</div>
+      <div class="hb-x"><b>${_f1(c.done)}×</b> · antes ${p.pct == null ? '—' : _f1(p.done) + '×'}</div>
       <div class="lane" style="--day:${day};--dim:${dim}" aria-hidden="true"><span class="nowl"></span><div class="strip" style="--pw:${(day / dim * 100).toFixed(1)}%">${cells}</div><div class="ghost" style="--dim:${dim}">${ghost}</div></div>
       <div class="pc"><b>${pcTxt}</b>${bul}</div>
       <div class="dl">${_ptsChip(c.pct, p.pct)}<span class="vs">mes pasado ${p.pct == null ? '—' : p.pct + '%'}</span></div>
@@ -512,7 +518,7 @@
     if (!habits.length) return '';
     const hoy = _today(), mk = hoy.slice(0,7), pmk = _prevMonth(mk), day = +hoy.slice(8,10);
     const ctx = { mk, pmk, day, dim: _dim(mk), pdim: _dim(pmk), hoy };
-    const stats = habits.map(h => ({ c: _rateCur(sec, h, mk, day), p: _rateUpTo(h, pmk, day) }));
+    const stats = habits.map(h => ({ c: _rate(h, mk, day), p: _rate(h, pmk, day) }));
     const avgC = _avg(stats.map(s => s.c.pct)), avgP = _avg(stats.map(s => s.p.pct));
     const pn = MES_CORTO[_mesIdx(pmk)], pl = MES_LARGO[_mesIdx(pmk)], nGhost = Math.min(day, ctx.pdim);
     const leg = `<span><i class="sw-c d"></i>hecho</span><span><i class="sw-c p"></i>medio</span><span><i class="sw-c r"></i>descanso</span><span><i class="sw-c x"></i>sin hacer</span><span><i class="sw-c t"></i>hoy</span><span><i class="sw-c f"></i>por venir</span><span><i class="sw-g"></i>fila fina = 1–${nGhost} ${pn}</span>`;
@@ -525,7 +531,7 @@
       <details class="how"><summary>Cómo se calcula</summary><div class="hw">
         <p><b>% del mes:</b> días que hiciste el hábito sobre los días que tocaba hacerlo, del 1 a hoy. Medio hecho cuenta como medio día. Los días de descanso no cuentan. Hoy entra recién cuando lo marcás.</p>
         ${ex}
-        <p><b>Contra el mes pasado:</b> la misma cuenta para el 1 al ${nGhost} de ${pl} (la fila fina debajo de cada tira). La diferencia va en puntos: 75% contra 50% es <b>+25 pts</b> (no «50% más»).</p>
+        <p><b>Contra el mes pasado:</b> la misma cuenta para el 1 al ${nGhost} de ${pl} (la fila fina debajo de cada tira). La diferencia va en puntos: 75% contra 50% es <b>+25 pts</b> (no «50% más»). Un hábito cuenta desde el día que lo creaste (en los más viejos, desde su primer registro): si todavía no existía ese mes, queda «sin datos» y no entra en el promedio.</p>
         <p><b>Las veces (7,5×):</b> la suma de días hechos, con medio = 0,5. Quedan como dato chico.</p>
       </div></details>
     </div>`;
@@ -543,17 +549,28 @@
     } catch(e) {}
   }
 
-  // Cuenta animada de los números (solo cuando la tarjeta se ve; el texto ya trae el valor final, así que sin IntersectionObserver o con movimiento reducido queda igual)
+  // Cuenta animada de los números (solo cuando la tarjeta se ve; el texto ya trae el valor final, así que sin IntersectionObserver o con movimiento reducido queda igual).
+  // Cada número recuerda el último valor que mostró: la 1.ª vez cuenta desde 0; repintar con el MISMO valor no anima; si cambió, cuenta desde el anterior hasta el nuevo
+  // (y lo primero que se pinta es el valor anterior, no el final: sin el parpadeo final → 0 → final).
   const _CU = { int: v => _nf0.format(Math.round(v)), dec1: v => _f1(Math.round(v * 10) / 10), pesos: v => _pesos(v), hm: v => _hmMain(v) };
   function _countUp(root){
-    if (_reducedMotion() || typeof IntersectionObserver !== 'function') return;
-    if (root._icIo) root._icIo.disconnect();
+    if (root._icIo) { root._icIo.disconnect(); root._icIo = null; }
+    const visto = root._icVisto || (root._icVisto = new Map()), animar = !_reducedMotion() && typeof IntersectionObserver === 'function', jobs = [];
+    root.querySelectorAll('.cu[data-to]').forEach(el => {
+      const dueno = el.closest('[data-hid],[data-k]'), key = (dueno ? (dueno.dataset.hid ? 'h' + dueno.dataset.hid : 't' + dueno.dataset.k) : '') + '|' + (el.dataset.fmt || 'int');
+      const to = +el.dataset.to, conPrevio = visto.has(key), from = conPrevio ? visto.get(key) : 0;
+      visto.set(key, to);
+      if (!animar || from === to) return;
+      const fmt = _CU[el.dataset.fmt] || _CU.int, post = el.dataset.post || '';
+      jobs.push({ el, to, from, fmt, post, fin: el.textContent });
+      if (conPrevio) el.textContent = fmt(from) + post;
+    });
+    if (!jobs.length) return;
     const run = () => {
       const T = 900, t0 = performance.now();
-      const jobs = [...root.querySelectorAll('.cu[data-to]')].map(el => ({ el, to: +el.dataset.to, fmt: _CU[el.dataset.fmt] || _CU.int, post: el.dataset.post || '', fin: el.textContent }));
       const tick = now => {
         const k = Math.max(0, Math.min(1, (now - t0) / T)), e = 1 - Math.pow(1 - k, 3);   // el 1.er cuadro puede traer una marca de tiempo apenas anterior a t0: sin el piso saldría «-0»
-        jobs.forEach(j => { j.el.textContent = k >= 1 ? j.fin : j.fmt(j.to * e) + j.post; });
+        jobs.forEach(j => { j.el.textContent = k >= 1 ? j.fin : j.fmt(j.from + (j.to - j.from) * e) + j.post; });
         if (k < 1) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -647,7 +664,7 @@
   // Finanzas: gasto del mes hasta hoy contra el promedio de los 3 meses anteriores HASTA ESE MISMO DÍA (misma cuenta de siempre, _monthlyFin: gasto neto de reintegros)
   function _tGasto(){
     const hoy = _today(), mk = hoy.slice(0,7), dia = +hoy.slice(8,10), con = new Set();
-    (S.transactions || []).forEach(t => { if (t && t.type === 'expense' && /^\d{4}-\d{2}/.test(t.date || '')) con.add(t.date.slice(0,7)); });
+    (S.transactions || []).forEach(t => { if (t && t.type === 'expense' && _esPeso(t) && /^\d{4}-\d{2}/.test(t.date || '')) con.add(t.date.slice(0,7)); });
     const previos = [...con].filter(x => x < mk).sort().slice(-3); if (!previos.length) return null;
     const cur = Math.max(0, _monthlyFin(mk, dia).exp), prom = previos.reduce((a, x) => a + _monthlyFin(x, dia).exp, 0) / previos.length;
     if (!(prom > 0)) return null;
