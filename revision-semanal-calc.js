@@ -80,7 +80,9 @@
     let p = 0, n = 0;
     Object.keys(trackers || {}).forEach(sec => (trackers[sec] || []).forEach(h => {
       const days = (h && h.days) || {}, v = days[fecha];
-      const ks = Object.keys(days); if (!ks.length || fecha < ks.sort()[0]) return;
+      // «posible» desde que el hábito existe: alta leída del id o primer registro, el más temprano (habitInicio, habitos.js; ALTA-2). Sin habitos.js (Node) → el primer registro.
+      const ks = Object.keys(days).sort(), ini = typeof habitInicio === 'function' ? habitInicio(h) : (ks[0] || null);
+      if (ini == null || fecha < ini) return;
       if (v === 'rest') return;
       n++; if (v === 'done' || v === 'studied') p++; else if (v === 'partial') p += 0.5;
     }));

@@ -119,7 +119,7 @@ function _rvLeyenda() {
 
 // Un hábito: nombre, puntaje del período (hecho + medio punto por parcial), comparación y sus calendarios.
 function _rvHabito(h, tr, ctx) {
-  const days = (tr && tr.days) || {};
+  const days = habitDiasEf(tr);   // lo anterior al inicio del hábito se pinta como descanso, igual que en su calendario (ALTA-2, habitos.js)
   const per = ctx.periodo, meses = CMReportes.repMeses(ctx.rango);
   let cal;
   if (per === 'semanal') cal = _rvSemana(days, ctx.rango);

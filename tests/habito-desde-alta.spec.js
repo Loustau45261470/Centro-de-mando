@@ -186,3 +186,49 @@ test.describe('Hábitos y objetivos cuentan desde su creación (ALTA-1)', () => 
     expect(p.estado).toBeUndefined();
   });
 });
+
+test.describe('Reportes y Revisión semanal también cuentan desde la creación (ALTA-2)', () => {
+  test('Reportes: el minicalendario del hábito pinta como descanso los días previos al alta (1–9) y no inventa «rest» en S', async ({ cmPage: page }) => {
+    await page.clock.setFixedTime(new Date(2026, 10, 20, 12, 0));
+    await sembrar(page, [nuevo()]);
+    const antes = await page.evaluate(() => JSON.stringify(S.habitTrackers));
+    await page.evaluate(() => { Principios.abrir('revisiones'); ReportesVista.ver('mensual', '2026-11'); });
+    await expect(page.locator('#ov-reporte.show')).toBeVisible();
+    const hab = page.locator('#ov-reporte .rv-hab', { hasText: 'Hábito nuevo' });
+    await expect(hab.locator('.rv-mm .rv-c')).toHaveCount(30);
+    // 1..9 = descanso (antes del alta); 10, 11 y 19 sin registro; 12–16 hecho; 17 parcial; 18 incumplido
+    await expect(hab.locator('.rv-c.rv-r')).toHaveCount(9);
+    for (let n = 1; n <= 9; n++) await expect(hab.locator('.rv-c[data-d="' + d(n) + '"]'), 'día ' + n).toHaveClass(/\brv-r\b/);
+    await expect(hab.locator('.rv-c[data-d="' + d(10) + '"]')).toHaveClass(/\brv-n\b/);
+    await expect(hab.locator('.rv-c.rv-d')).toHaveCount(5);
+    await expect(hab.locator('.rv-c.rv-m')).toHaveCount(1);
+    expect(await page.evaluate(() => JSON.stringify(S.habitTrackers))).toBe(antes);
+  });
+
+  test('Revisión semanal: un objetivo con alta muestra el mismo % que la card de Objetivos (antes medía desde el inicio del período)', async ({ cmPage: page }) => {
+    await page.clock.setFixedTime(new Date(2026, 10, 20, 21, 15));
+    // hábito viejo (id fijo → primer registro el 5/10): incumplido hasta el 9/11, desde el 10/11 hecho salvo 17–19. El objetivo se creó el 10/11.
+    const dias = {};
+    for (let t = Date.UTC(2026, 9, 5); t <= Date.UTC(2026, 10, 19); t += 864e5) { const f = new Date(t).toISOString().slice(0, 10); dias[f] = f < '2026-11-10' ? 'missed' : f >= '2026-11-17' ? 'missed' : 'done'; }
+    await page.evaluate(({ hoy, dias }) => {
+      window.getActiveDate = () => hoy;
+      S.goals = {}; S.monthlyGoals = {}; S.transactions = []; S.sleepLog = {};
+      S.habitTrackers = { vida: [{ id: 'habit-viejo', name: 'Viejo', emoji: '🧓', days: dias }], finanzas: [], salud: [], conocimiento: [], ia: [] };
+      const qo = S.quarterlyObjectives;
+      let per = qo.periods.find((p) => p.id === 't4-2026');
+      if (!per) { per = { id: 't4-2026', label: 'T4 2026', flat: false, note: null, objectives: [] }; qo.periods.push(per); }
+      per.objectives = [{ id: 'ob1', text: 'Cumplir el hábito viejo', category: QOBJ_TAB_CATS.vida[0], done: false, creado: '2026-11-10', link: { type: 'habit', section: 'vida', habitId: 'habit-viejo' } }];
+      qo.activePeriod = 't4-2026';
+    }, { hoy: HOY, dias });
+    await irA(page, 'vida');
+    await page.evaluate(() => renderQuarterlyObjectives());
+    // card de Objetivos: desde el 10/11 hasta el 19/11 = 10 días, 7 hechos
+    const card = page.locator('#qobj-wrap-vida .qobj-link-label', { hasText: 'Viejo' });
+    await expect(card).toHaveText('🧓 Viejo · 70% de los días');
+    await page.evaluate(() => abrirRevisionSemanalVista());
+    await expect(page.locator('#ov-revision-semana.show')).toBeVisible();
+    const fila = page.locator('#ov-revision-semana .rsm-desk .rsm-ob', { hasText: 'Cumplir el hábito viejo' });
+    await expect(fila.locator('.v')).toHaveText('70%');
+    await expect(fila.locator('.t small')).toHaveText('🧓 Viejo · 70% de los días');
+  });
+});

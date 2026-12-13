@@ -458,7 +458,7 @@
       } else if (l && typeof qobjLinkProgress === 'function') {
         let p = null;
         const sembrada = S.txnCategoriesSeeded, cats = S.txnCategories;   // qobjLinkProgress de plata siembra las categorías: al abrir no se toca S
-        try { p = qobjLinkProgress(per.id, l, o.text); } catch (e) { p = null; }
+        try { p = qobjLinkProgress(per.id, l, o.text, typeof _qobjAltaDe === 'function' ? _qobjAltaDe(o) : null); } catch (e) { p = null; }
         if (!sembrada && S.txnCategoriesSeeded) { S.txnCategoriesSeeded = sembrada; if (cats === undefined) delete S.txnCategories; else S.txnCategories = cats; }
         if (p) {
           Object.assign(f, { kind: p.kind === 'pct' ? 'pct' : 'acum', pct: p.pct, meta: p.meta, ritmo: ritmo && ritmo.pct, vtxt: p.kind === 'pct' ? p.val + '%' : '', sub: p.label });
