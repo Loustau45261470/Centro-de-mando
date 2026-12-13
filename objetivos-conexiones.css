@@ -236,3 +236,50 @@
   .ocx *, .ocx *::before, .ocx *::after, .ocx-tab::after, .ocx-ayuda *, .ocx-mini * { animation: none !important; transition: none !important; }
   .ocx-svg .ocx-lk .flow { opacity: 0; }
 }
+
+/* ════════ Ventana aparte (#ov-conexiones · CMOverlay, como Crédito en Finanzas · CX-OV) ════════
+   «Conexiones» ya no cambia la card: abre esta ventana a pantalla completa. El marco es el HUD de las otras ventanas
+   (halo del acento, cuadrícula y entrada del panel de overlay-core.css) + esquinas con luz que laten y un barrido de luz arriba al abrir. */
+#ov-conexiones { --cm-accent: #0FB9D6; overflow: hidden; }
+#ov-conexiones .cm-panel { max-width: min(1500px, 96vw); }
+#ov-conexiones .cm-ov-body { padding: 8px 4px 40px; }
+#ov-conexiones .cm-ov-head { padding-right: 56px; }
+#ov-conexiones .cm-ov-eyebrow { overflow-wrap: anywhere; }
+/* esquinas HUD con luz */
+#ov-conexiones .cm-panel::before { content: ''; position: absolute; inset: 8px; z-index: 4; pointer-events: none; border-radius: 14px; --k: var(--cm-accent);
+  background:
+    linear-gradient(var(--k), var(--k)) 0 0/24px 2px no-repeat, linear-gradient(var(--k), var(--k)) 0 0/2px 24px no-repeat,
+    linear-gradient(var(--k), var(--k)) 100% 0/24px 2px no-repeat, linear-gradient(var(--k), var(--k)) 100% 0/2px 24px no-repeat,
+    linear-gradient(var(--k), var(--k)) 0 100%/24px 2px no-repeat, linear-gradient(var(--k), var(--k)) 0 100%/2px 24px no-repeat,
+    linear-gradient(var(--k), var(--k)) 100% 100%/24px 2px no-repeat, linear-gradient(var(--k), var(--k)) 100% 100%/2px 24px no-repeat;
+  filter: drop-shadow(0 0 6px var(--k)); opacity: .9; }
+#ov-conexiones.show .cm-panel::before { animation: ocx-ov-marco .8s var(--cx-ease, cubic-bezier(.25,1,.5,1)) both, ocx-ov-latido 4.6s ease-in-out 1s infinite; }
+@keyframes ocx-ov-marco { from { inset: 34px; opacity: 0; } to { inset: 8px; opacity: .9; } }
+@keyframes ocx-ov-latido { 50% { opacity: .5; filter: drop-shadow(0 0 12px var(--cm-accent)); } }
+/* barrido de luz sobre el borde de arriba al abrir */
+#ov-conexiones::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; opacity: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--cm-accent), #fff, var(--cm-accent), transparent); box-shadow: 0 0 18px var(--cm-accent); }
+#ov-conexiones.show::after { animation: ocx-ov-barrido .9s ease-out .15s both; }
+@keyframes ocx-ov-barrido { 0% { opacity: 1; transform: translateX(-100%); } 100% { opacity: 0; transform: translateX(100%); } }
+/* el espacio grande: más columnas de ramas, estadísticas más holgadas, sin recortes */
+#ov-conexiones .ocx-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 26px; }
+#ov-conexiones .ocx-lgrid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+#ov-conexiones .ocx-stats { gap: 12px; margin-bottom: 16px; }
+#ov-conexiones .ocx-st { padding: 14px 16px 15px; }
+#ov-conexiones .ocx-st-l { font-size: 10.5px; }
+#ov-conexiones .ocx-st-n { font-size: 30px; margin: 7px 0 10px; }
+#ov-conexiones .ocx-st-n small { font-size: 12.5px; }
+#ov-conexiones .ocx-hint { font-size: 12.5px; margin-bottom: 14px; }
+#ov-conexiones .ocx-tx { font-size: 14.5px; }
+#ov-conexiones .ocx-nd-m .ocx-tx { font-size: 13.5px; }
+#ov-conexiones .ocx-nd-a .ocx-tx { font-size: 16px; }
+/* el aviso «Unido» queda fijo abajo: el árbol puede ser más alto que la pantalla */
+#ov-conexiones .ocx-toast { position: fixed; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 960; }
+@container (max-width: 500px) {
+  #ov-conexiones .ocx-st-n { font-size: 20px; }
+  #ov-conexiones .ocx-st-l { font-size: 8.5px; }
+}
+@media (max-width: 480px) { #ov-conexiones .cm-panel { padding-left: 10px; padding-right: 10px; } #ov-conexiones .cm-panel::before { inset: 4px; } }
+@media (prefers-reduced-motion: reduce) {
+  #ov-conexiones.show .cm-panel::before, #ov-conexiones.show::after { animation: none !important; }
+}

@@ -1,4 +1,5 @@
-// Objetivos · vista «Conexiones» (V2 · Ramas): meta mensual → objetivo trimestral (g.qobjId) → meta del año (o.annualId).
+// Objetivos · «Conexiones» (V2 · Ramas): meta mensual → objetivo trimestral (g.qobjId) → meta del año (o.annualId).
+// Se abre en una ventana aparte (#ov-conexiones, CMOverlay, como Crédito en Finanzas) desde el botón «Conexiones» de la card (CX-OV).
 // Datos inventados. Reloj fijo: jueves 2 de julio de 2026 (T3 2026: jul, ago, sep).
 'use strict';
 const { test, expect } = require('./support/fixtures');
@@ -37,12 +38,18 @@ async function sembrar(page, { metas = METAS, objetivos = OBJS, mensuales = MENS
   await page.evaluate(() => { Object.keys(_qobjActiveMonth).forEach((k) => delete _qobjActiveMonth[k]); renderQuarterlyObjectives(); });
 }
 
-const wrap = (page) => page.locator('#qobj-wrap-vida');
-const tabs = (page) => wrap(page).locator('.qobj-month-tab');
+const card = (page) => page.locator('#qobj-wrap-vida');                       // la card de Objetivos (su vista no cambia)
+const tabs = (page) => card(page).locator('.qobj-month-tab');
+const wrap = (page) => page.locator('#ov-conexiones');                         // la ventana de Conexiones
 const nd = (page, k) => wrap(page).locator(`.ocx-nd[data-k="${k}"]`);
 async function abrirConex(page) {
-  await wrap(page).locator('.ocx-tab').click();
+  await card(page).locator('.ocx-tab').click();
+  await expect(wrap(page)).toHaveClass(/show/);
   await expect(wrap(page).locator('.ocx')).toBeVisible();
+}
+async function cerrarConex(page) {
+  await wrap(page).locator('.cm-ov-close').click();
+  await expect(wrap(page)).not.toHaveClass(/show/);
 }
 const mensual = (page, mk, i) => page.evaluate(([mk, i]) => JSON.parse(JSON.stringify(S.monthlyGoals.vida[mk][i])), [mk, i]);
 
@@ -86,10 +93,10 @@ test.describe('objetivos · modal de la meta mensual: ¿Aporta a un objetivo del
   test('la lista del mes muestra el chip «↑ trimestral» solo en la que aporta (y escapa el texto)', async ({ cmPage }) => {
     await sembrar(cmPage, { objetivos: [obj(1, '<b>Leer</b> "mucho"', 'Vida')], mensuales: { vida: { '2026-07': [mg(1, 'Uno', { qobjId: 1 }), mg(2, 'Dos'), mg(3, 'Tres', { qobjId: 77 })] } } });
     await tabs(cmPage).nth(2).click();                                // jul
-    const chips = wrap(cmPage).locator('.monthly-goal-item .ma-tag');
+    const chips = card(cmPage).locator('.monthly-goal-item .ma-tag');
     await expect(chips).toHaveCount(1);
     await expect(chips).toContainText('↑ <b>Leer</b> "mucho"');
-    await expect(wrap(cmPage).locator('.monthly-goal-item .ma-tag b')).toHaveCount(0);
+    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag b')).toHaveCount(0);
   });
 });
 
@@ -102,7 +109,11 @@ test.describe('objetivos · vista Conexiones', () => {
     await expect(tabs(cmPage).nth(5)).toHaveText(/Conexiones/);
     await expect(tabs(cmPage).nth(1)).toHaveClass(/active/);
     await abrirConex(cmPage);
-    await expect(tabs(cmPage).nth(5)).toHaveClass(/active/);
+    // la card no cambia de vista: sigue «Trim» activa, «Conexiones» no se marca y no hay árbol adentro
+    await expect(tabs(cmPage).nth(1)).toHaveClass(/active/);
+    await expect(tabs(cmPage).nth(5)).not.toHaveClass(/active/);
+    await expect(card(cmPage).locator('.ocx')).toHaveCount(0);
+    await expect(card(cmPage).locator('.qobj-progress-row')).toBeVisible();
   });
 
   test('árbol: metas del año con sus trimestrales y mensuales, lo suelto aparte, y un trazo por vínculo', async ({ cmPage, consoleErrors }) => {
@@ -180,7 +191,10 @@ test.describe('objetivos · vista Conexiones', () => {
     await expect(wrap(cmPage).locator('.ocx-pop')).toBeVisible();
     await cmPage.keyboard.press('Escape');
     await expect(wrap(cmPage).locator('.ocx-pop')).toHaveCount(0);
+    await expect(wrap(cmPage)).toHaveClass(/show/);                                  // el primer Esc solo cierra el selector, la ventana sigue
     expect('qobjId' in (await mensual(cmPage, '2026-07', 2))).toBe(false);
+    await cmPage.keyboard.press('Escape');                                           // el segundo cierra la ventana
+    await expect(wrap(cmPage)).not.toHaveClass(/show/);
   });
 
   test('tildar una mensual desde Conexiones la marca hecha y se guarda', async ({ cmPage }) => {
@@ -239,8 +253,9 @@ test.describe('objetivos · datos raros', () => {
     await expect(nd(cmPage, 'M:2026-07:1')).toHaveClass(/loose/);
     await expect(wrap(cmPage).locator('.ocx-loosebox .ocx-nd-m')).toHaveCount(2);
     await expect(wrap(cmPage).locator('.ocx-svg .ocx-lk')).toHaveCount(0);
+    await cerrarConex(cmPage);
     await tabs(cmPage).nth(2).click();                                // la lista de julio tampoco muestra chip
-    await expect(wrap(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(0);
+    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -267,11 +282,12 @@ test.describe('objetivos · Conexiones en el celular y con movimiento reducido',
     await abrirConex(cmPage);
     await expect(wrap(cmPage).locator('.ocx-svg .ocx-lk')).toHaveCount(5);
     const m = await cmPage.evaluate(() => {
-      const root = document.querySelector('#qobj-wrap-vida .ocx'), r = root.getBoundingClientRect();
+      const root = document.querySelector('#ov-conexiones .ocx'), r = root.getBoundingClientRect(), body = document.querySelector('#ov-conexiones .cm-ov-body');
       const fuera = [...root.querySelectorAll('.ocx-nd, .ocx-st, .ocx-hint, .ocx-loosebox')].filter((e) => { const b = e.getBoundingClientRect(); return b.right > r.right + 1 || b.left < r.left - 1; }).length;
-      return { rootScroll: root.scrollWidth, rootClient: root.clientWidth, doc: document.documentElement.scrollWidth, win: window.innerWidth, fuera };
+      return { rootScroll: root.scrollWidth, rootClient: root.clientWidth, bodyScroll: body.scrollWidth, bodyClient: body.clientWidth, doc: document.documentElement.scrollWidth, win: window.innerWidth, fuera };
     });
     expect(m.rootScroll).toBeLessThanOrEqual(m.rootClient + 1);
+    expect(m.bodyScroll).toBeLessThanOrEqual(m.bodyClient + 1);
     expect(m.doc).toBeLessThanOrEqual(m.win);
     expect(m.fuera).toBe(0);
     // en el celular las metas van una debajo de otra
@@ -283,16 +299,16 @@ test.describe('objetivos · Conexiones en el celular y con movimiento reducido',
     await sembrar(cmPage);
     await abrirConex(cmPage);
     const anim = () => cmPage.evaluate(() => {
-      const g = (sel) => { const e = document.querySelector('#qobj-wrap-vida ' + sel); return e ? getComputedStyle(e).animationName : 'falta'; };
-      return { anillo: g('.ocx-rw .spin'), punto: g('.ocx-dot'), puerto: g('.ocx-port'), entra: !!document.querySelector('#qobj-wrap-vida .ocx.ocx-entra'), traza: !!document.querySelector('#qobj-wrap-vida .ocx-svg.entra') };
+      const g = (sel) => { const e = document.querySelector('#ov-conexiones ' + sel); return e ? getComputedStyle(e).animationName : 'falta'; };
+      return { anillo: g('.ocx-rw .spin'), punto: g('.ocx-dot'), puerto: g('.ocx-port'), entra: !!document.querySelector('#ov-conexiones .ocx.ocx-entra'), traza: !!document.querySelector('#ov-conexiones .ocx-svg.entra') };
     });
     const normal = await anim();
     expect(normal.anillo).not.toBe('none');
     expect(normal.puerto).not.toBe('none');
     expect(normal.entra).toBe(true);
     await cmPage.emulateMedia({ reducedMotion: 'reduce' });
-    await cmPage.evaluate(() => selectMonthView('vida', 'trim'));
-    await cmPage.evaluate(() => selectMonthView('vida', 'conex'));
+    await cerrarConex(cmPage);
+    await abrirConex(cmPage);
     await expect(wrap(cmPage).locator('.ocx-svg .ocx-lk')).toHaveCount(5);
     const quieto = await anim();
     expect(quieto).toEqual({ anillo: 'none', punto: 'none', puerto: 'none', entra: false, traza: false });
@@ -305,6 +321,7 @@ test.describe('objetivos · Conexiones en el celular y con movimiento reducido',
 test.describe('objetivos · capturas de Conexiones', () => {
   test.skip(!process.env.OBJ_CAPTURAS, 'solo con OBJ_CAPTURAS');
   test('1280 y 390: a mitad de animación, quieta, resaltada y con el selector «Unir»', async ({ cmPage }) => {
+    test.setTimeout(120000);
     const metas = [
       meta('a1', 'Correr una media maratón', 'vida', { link: { type: 'gym', metric: 'sesiones', target: 100 } }),
       meta('a2', 'Leer 24 libros', 'vida'),
@@ -326,23 +343,29 @@ test.describe('objetivos · capturas de Conexiones', () => {
       await cmPage.setViewportSize({ width: w, height: h });
       await sembrar(cmPage, { metas, objetivos, mensuales, periodos });
       await cmPage.evaluate(() => { S.quarterlyObjectives.activePeriod = 't4-2026'; _qobjActiveMonth.vida = 'trim'; renderQuarterlyObjectives(); });
-      await cmPage.evaluate(() => selectMonthView('vida', 'conex'));
-      await cmPage.waitForTimeout(700);
-      await wrap(cmPage).locator('.card').screenshot({ path: `${dir}/app-conex-${w}-mitad.png` });
-      await cmPage.waitForTimeout(3000);
-      await wrap(cmPage).locator('.card').screenshot({ path: `${dir}/app-conex-${w}.png` });
+      await cmPage.waitForTimeout(300);
+      await card(cmPage).screenshot({ path: `${dir}/ov-card-${w}.png` });                      // la card antes de abrir: su vista no cambia
+      await cmPage.evaluate(() => _cxAbrirOv('vida'));
+      await cmPage.waitForTimeout(450);
+      await cmPage.screenshot({ path: `${dir}/ov-${w}-mitad.png` });
+      await cmPage.waitForTimeout(3200);
+      await cmPage.screenshot({ path: `${dir}/ov-${w}.png` });
       await nd(cmPage, 'M:2026-10:0').click();
       await cmPage.waitForTimeout(900);
-      await wrap(cmPage).locator('.card').screenshot({ path: `${dir}/app-conex-${w}-resaltado.png` });
-      await cmPage.keyboard.press('Escape');
+      await cmPage.screenshot({ path: `${dir}/ov-${w}-resaltado.png` });
+      await nd(cmPage, 'M:2026-10:0').click();
       await nd(cmPage, 'M:2026-12:1').locator('.ocx-unir').click();
       await cmPage.waitForTimeout(800);
-      await wrap(cmPage).locator('.card').screenshot({ path: `${dir}/app-conex-${w}-unir.png` });
+      await cmPage.screenshot({ path: `${dir}/ov-${w}-unir.png` });
       await wrap(cmPage).locator('.ocx-pop .ocx-opt').first().click();
       await cmPage.waitForTimeout(1500);
-      await wrap(cmPage).locator('.card').screenshot({ path: `${dir}/app-conex-${w}-unido-animando.png` });
+      await cmPage.screenshot({ path: `${dir}/ov-${w}-unido-animando.png` });
+      await cmPage.keyboard.press('Escape');
+      await cmPage.waitForTimeout(500);
+      await card(cmPage).screenshot({ path: `${dir}/ov-card-${w}-despues.png` });
     }
     await cmPage.setViewportSize({ width: 1280, height: 1100 });
+    await cmPage.evaluate(() => { if (document.querySelector('#ov-conexiones.show')) CMOverlay.close('ov-conexiones'); });
     await cmPage.evaluate(() => openEditMonthlyGoal('vida', '2026-12', 0));
     await cmPage.waitForTimeout(400);
     await cmPage.screenshot({ path: `${dir}/app-modal-mensual-1280.png` });

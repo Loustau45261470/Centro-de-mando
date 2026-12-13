@@ -592,12 +592,11 @@ function _periodMonths(periodId) {
 }
 
 const _qobjActiveMonth = {}; // tabName → 'anio' | 'trim' | 'conex' | 'YYYY-MM'
-// Al cambiar de trimestre/período: «Año» se mantiene (no depende del trimestre); un mes vuelve a «Trim». «Conexiones» se queda (dibuja el trimestre nuevo, con su entrada).
-function _qobjResetVistas() { Object.keys(_qobjActiveMonth).forEach(k => { const v = _qobjActiveMonth[k]; if (v === 'conex') _cxEntrar(k); _qobjActiveMonth[k] = v === 'anio' || v === 'conex' ? v : 'trim'; }); }
+// Al cambiar de trimestre/período: «Año» se mantiene (no depende del trimestre); un mes vuelve a «Trim». «Conexiones» ya no es una vista de la card: abre su propia ventana (_cxAbrirOv).
+function _qobjResetVistas() { Object.keys(_qobjActiveMonth).forEach(k => { const v = _qobjActiveMonth[k]; _qobjActiveMonth[k] = v === 'anio' ? v : 'trim'; }); }
 
 function selectMonthView(tabName, view) {
   _qobjActiveMonth[tabName] = view;
-  if (view === 'conex') _cxEntrar(tabName);
   renderQObjForTab(tabName);
 }
 
@@ -761,7 +760,7 @@ function renderQObjForTab(tabName) {
       const label = _MONTH_SHORT[parseInt(m.split('-')[1]) - 1];
       return `<button class="qobj-month-tab${activeView===m?' active':''}" onclick="selectMonthView('${tabName}','${m}')">${label}</button>`;
     }),
-    `<button class="qobj-month-tab ocx-tab${activeView==='conex'?' active':''}" onclick="selectMonthView('${tabName}','conex')" aria-label="Conexiones">${_CX_ICO.cx}<span class="ocx-tab-tx">Conexiones</span></button>`
+    `<button class="qobj-month-tab ocx-tab" onclick="_cxAbrirOv('${tabName}')" aria-label="Conexiones" aria-haspopup="dialog">${_CX_ICO.cx}<span class="ocx-tab-tx">Conexiones</span></button>`
   ].join('');
   const monthTabsHTML = `<div class="qobj-month-tabs">${tabs}</div>`;
 
@@ -784,8 +783,6 @@ function renderQObjForTab(tabName) {
       ? metas.map(g => `<div class="ma-grupo">${_annBlockHTML(year, g)}</div>`).join('')
       : `<div class="empty-state ma-vacio">Sin metas del año para ${year} en esta sección</div>`;
     contentHTML = `${bloques}${add}`;
-  } else if (activeView === 'conex') {
-    contentHTML = _cxVistaHTML(tabName, period);
   } else if (activeView === 'trim') {
     const objs = (period.flat && !isVida) ? []
       : period.flat ? period.objectives
@@ -865,7 +862,6 @@ function renderQObjForTab(tabName) {
     </div>
     ${contentHTML}
   </div>`;
-  if (activeView === 'conex') _cxMontar(tabName);
 }
 
 function renderQuarterlyObjectives() {
@@ -1987,6 +1983,66 @@ const _cxRM = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion:
 const _cxKA = id => 'A:' + id, _cxKT = id => 'T:' + id, _cxKM = (mk, i) => 'M:' + mk + ':' + i;
 function _cxEntrar(tab) { const st = _cxEstado(tab); st.entra = true; st.sel = null; st.unir = null; st.toast = null; }
 
+// ── ventana aparte (#ov-conexiones) ──
+// El botón «Conexiones» de la card ya no cambia su vista: abre esta ventana a pantalla completa (CMOverlay, el mismo mecanismo que Crédito en Finanzas).
+// Adentro vive la vista de siempre (_cxVistaHTML + _cxMontar), con el mismo trimestre y sección de la card. Al cerrar, la card se repinta si hubo cambios.
+let _cxOvTab = null, _cxOvOpener = null, _cxOvCambio = false;   // sección abierta · quién la abrió (el foco vuelve ahí) · ¿se unió/tildó algo? (la card se repinta al cerrar)
+const _cxOvHost = () => document.getElementById('ocx-host');
+function _cxEnsureOv() {
+  if (typeof CMOverlay === 'undefined') return null;
+  const { overlay, body } = CMOverlay.build({ id: 'ov-conexiones', accent: '#0FB9D6', onClose: _cxOvAlCerrar });
+  if (!overlay._cxBuilt) {
+    overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Conexiones');
+    overlay.inert = true;
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow" id="ocx-eyebrow"></div><div class="cm-ov-title">Conexiones</div></div><div id="ocx-host"></div>`;
+    overlay.addEventListener('click', e => { if (e.target === overlay) CMOverlay.close(overlay); });   // tocar afuera cierra
+    overlay.addEventListener('keydown', e => {   // foco atrapado: Tab y Shift+Tab dan la vuelta dentro de la ventana
+      if (e.key !== 'Tab') return;
+      const f = [...overlay.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(el => !el.disabled && el.getClientRects().length);
+      if (!f.length) return;
+      const a = document.activeElement;
+      if (!overlay.contains(a) || (e.shiftKey && a === f[0])) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+      else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    overlay._cxBuilt = true;
+  }
+  return overlay;
+}
+function _cxAbrirOv(tab) {
+  const ov = _cxEnsureOv(), period = _cxPeriodoActivo();
+  if (!ov || !period) return;
+  if (!ov.classList.contains('show')) _cxOvOpener = document.activeElement;
+  _cxOvTab = tab; _cxOvCambio = false;
+  _cxEntrar(tab);
+  ov.querySelector('#ocx-eyebrow').textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${period.label}`;
+  _cxPintarOv();
+  ov.inert = false;
+  CMOverlay.open(ov);
+  const x = ov.querySelector('.cm-ov-close'); if (x) x.focus({ preventScroll: true });
+}
+function _cxPintarOv() {   // dibuja (o redibuja) la vista adentro de la ventana, sin perder el scroll
+  const tab = _cxOvTab, host = _cxOvHost(), period = _cxPeriodoActivo();
+  if (!tab || !host || !period) return;
+  const body = host.closest('.cm-ov-body'), y = body ? body.scrollTop : 0;
+  host.innerHTML = _cxVistaHTML(tab, period);
+  _cxMontar(tab);
+  if (body) body.scrollTop = y;
+}
+function _cxOvAlCerrar(ov) {
+  ov.inert = true;
+  const tab = _cxOvTab, cambio = _cxOvCambio, op = _cxOvOpener;
+  _cxOvTab = null; _cxOvCambio = false; _cxOvOpener = null;
+  if (tab) {
+    const st = _cxEstado(tab); clearTimeout(st.tt); st.toast = null; st.unir = null; st.sel = null; st.nuevo = null;
+    if (_cxRO[tab]) { _cxRO[tab].disconnect(); delete _cxRO[tab]; }
+    delete _cxLive[tab];   // sin árbol vivo el reloj de partículas se apaga solo
+    const h = _cxOvHost(); if (h) h.innerHTML = '';
+    if (cambio) renderQObjForTab(tab);   // la card (chips «↑ trimestral», progresos) refleja lo que se unió o tildó
+  }
+  const b = op && op.isConnected ? op : (tab && document.querySelector('#qobj-wrap-' + tab + ' .ocx-tab'));
+  if (b && typeof b.focus === 'function') b.focus();
+}
+
 // ── datos ──
 function _cxPeriodoActivo() {
   const qo = S.quarterlyObjectives;
@@ -2123,7 +2179,7 @@ function _cxVinculos(mo) {
 
 // ── montaje: trazos de luz, partículas, resaltado, aviso ──
 function _cxMontar(tab) {
-  const wrap = document.getElementById('qobj-wrap-' + tab), root = wrap && wrap.querySelector('.ocx'), mo = _cxModelos[tab];
+  const host = _cxOvHost(), root = host && host.querySelector('.ocx'), mo = _cxModelos[tab];
   if (!root || !mo) return;
   const st = _cxEstado(tab), tree = root.querySelector('.ocx-tree');
   if (!tree) return;
@@ -2163,6 +2219,7 @@ function _cxDibujar(tab, entra) {
   const { tree, svg } = live;
   if (!tree.offsetWidth) return;   // pestaña oculta: se dibuja cuando se muestre (ResizeObserver)
   const st = _cxEstado(tab), RM = _cxRM(), R = tree.getBoundingClientRect(), W = tree.scrollWidth, H = tree.scrollHeight;
+  const kx = (R.width / tree.offsetWidth) || 1, ky = (R.height / tree.offsetHeight) || 1;   // la ventana entra con un scale mínimo: sin esto los trazos quedan corridos
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.classList.toggle('entra', !!entra && !RM);
   const els = {}; tree.querySelectorAll('.ocx-nd').forEach(e => { els[e.dataset.k] = e; });
@@ -2171,8 +2228,8 @@ function _cxDibujar(tab, entra) {
   _cxVinculos(mo).forEach((l, i) => {
     const P = els[l.p], C = els[l.c]; if (!P || !C) return;
     const pr = P.getBoundingClientRect(), cr = C.getBoundingClientRect();
-    const port = Math.min(l.lvl === 'AT' ? 30 : 22, Math.max(8, cr.left - pr.left - 12));
-    const x1 = pr.left - R.left + port, y1 = pr.bottom - R.top, x2 = cr.left - R.left, y2 = cr.top + Math.min(cr.height / 2, 22) - R.top, r = 12;
+    const port = Math.min(l.lvl === 'AT' ? 30 : 22, Math.max(8, (cr.left - pr.left) / kx - 12));
+    const x1 = (pr.left - R.left) / kx + port, y1 = (pr.bottom - R.top) / ky, x2 = (cr.left - R.left) / kx, y2 = (cr.top - R.top) / ky + Math.min(cr.height / ky / 2, 22), r = 12;
     const d = `M${x1.toFixed(1)} ${y1.toFixed(1)}V${(y2 - r).toFixed(1)}Q${x1.toFixed(1)} ${y2.toFixed(1)} ${(x1 + r).toFixed(1)} ${y2.toFixed(1)}H${x2.toFixed(1)}`;
     const col = l.lvl === 'AT' ? 'var(--cx-a)' : 'var(--cx-t)', dl = (l.lvl === 'AT' ? 380 : 700) + i * 40, nuevo = st.nuevo === l.c;
     out += `<g class="ocx-lk${nuevo && !RM ? ' nuevo' : ''}" data-p="${escHtml(l.p)}" data-c="${escHtml(l.c)}" style="--c:${col};--dl:${dl}ms"><path class="glow" filter="url(#ocx-blur-${tab})" d="${d}"/><path class="core" d="${d}"/><path class="flow" d="${d}"/>
@@ -2262,6 +2319,7 @@ function _cxAbrirUnir(tab, k, btn) {
   let left = br.right - cr.left - pop.offsetWidth; left = Math.max(4, Math.min(left, root.clientWidth - pop.offsetWidth - 4));
   const below = br.bottom - cr.top + 8, above = br.top - cr.top - pop.offsetHeight - 8;
   pop.style.left = left + 'px'; pop.style.top = (below + pop.offsetHeight > root.clientHeight && above > 0 ? above : below) + 'px';
+  if (pop.scrollIntoView) pop.scrollIntoView({ block: 'nearest' });   // el árbol de la ventana puede ser más alto que la pantalla
   btn.classList.add('open');
   live.tree.classList.add('has-cand'); live.svg.classList.add('has-cand');
   const cand = new Set(opts.map(o => o.k));
@@ -2293,8 +2351,8 @@ function _cxUnir(tab, k, par) {
   st.nuevo = k; st.sel = k; st.entra = false;
   st.toast = { k, par, prev, txt: `«${d.text}» → «${pd.text}»` };
   _cxRefrescar(tab);
-  const el = document.querySelector(`#qobj-wrap-${tab} .ocx-nd[data-k="${par}"]`); if (el) el.classList.add('flash');
-  clearTimeout(st.tt); st.tt = setTimeout(() => { st.toast = null; const t = document.querySelector(`#qobj-wrap-${tab} .ocx-toast`); if (t) t.remove(); }, 6000);
+  const el = document.querySelector(`#ov-conexiones .ocx-nd[data-k="${par}"]`); if (el) el.classList.add('flash');
+  clearTimeout(st.tt); st.tt = setTimeout(() => { st.toast = null; const t = document.querySelector('#ov-conexiones .ocx-toast'); if (t) t.remove(); }, 6000);
 }
 function _cxDeshacer(tab) {
   const st = _cxEstado(tab), x = st.toast; if (!x) return;
@@ -2303,7 +2361,7 @@ function _cxDeshacer(tab) {
   clearTimeout(st.tt); st.toast = null; st.sel = null; st.nuevo = null; st.entra = false;
   _cxRefrescar(tab);
 }
-function _cxRefrescar(tab) { renderQObjForTab(tab); if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(tab); } catch (e) {} }
+function _cxRefrescar(tab) { _cxOvCambio = true; if (_cxOvTab === tab) _cxPintarOv(); else renderQObjForTab(tab); if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(tab); } catch (e) {} }
 function _cxMostrarToast(tab) {
   const st = _cxEstado(tab), live = _cxLive[tab]; if (!st.toast || !live) return;
   const t = document.createElement('div'); t.className = 'ocx-toast'; t.setAttribute('role', 'status');
@@ -2374,14 +2432,12 @@ document.addEventListener('change', e => {
   const cb = e.target && e.target.closest && e.target.closest('.ocx-cb'); if (!cb) return;
   const root = cb.closest('.ocx'); if (root) _cxTildar(root.dataset.tab, cb.dataset.cxDone, cb.checked);
 });
+document.addEventListener('keydown', e => {   // en captura: con el selector abierto, Esc cierra solo el selector y la ventana (CMOverlay) no se entera
+  if (e.key !== 'Escape') return;
+  const pop = document.querySelector('.ocx-pop');
+  if (pop) { e.stopImmediatePropagation(); const r = pop.closest('.ocx'); _cxCerrarUnir(r.dataset.tab); _cxAplicarSel(r.dataset.tab); }
+}, true);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    const pop = document.querySelector('.ocx-pop');
-    if (pop) { const r = pop.closest('.ocx'); _cxCerrarUnir(r.dataset.tab); _cxAplicarSel(r.dataset.tab); return; }
-    const root = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ocx');
-    if (root && _cxEstado(root.dataset.tab).sel) { _cxEstado(root.dataset.tab).sel = null; _cxAplicarSel(root.dataset.tab); }
-    return;
-  }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.ocx-nd')) {
     e.preventDefault();
     const root = e.target.closest('.ocx'), st = _cxEstado(root.dataset.tab);
