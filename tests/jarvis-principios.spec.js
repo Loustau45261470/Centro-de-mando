@@ -154,6 +154,10 @@ test.describe('Jarvis y principios en el navegador', () => {
   test('voz de la campanita: una sola vez por aviso por día; no habla con la pestaña oculta ni con Jarvis apagado', async ({ cmPage }) => {
     const aviso = prin({ id: 'a', enunciado: 'Dormir antes de las 23', disparo: { tipo: 'datos', regla: { plantilla: 'sueno_menos', horas: 7 } } });
     await poner(cmPage, [aviso], { sleepLog: { '2026-11-12': { hours: 5 } } });
+    // Guardar de verdad lo sembrado: el visibilitychange de abajo dispara _syncOnFocus, que sin un guardado propio previo trae el estado de la nube y pisa
+    // lo puesto a mano en S (antes lo tapaba un guardado accidental al arrancar, que hacía la tarjeta de Análisis al crear secciones vacías de objetivos).
+    await cmPage.evaluate(() => saveState());
+    await expect.poll(() => cmPage.evaluate(() => _lastWriteId !== null && !_fbSaveTid && !_fbSaveInProgress), { timeout: 10000 }).toBe(true);
     await reloj(cmPage, 9);
     await mockJarvis(cmPage);
     // pestaña oculta: no habla y NO consume la firma
