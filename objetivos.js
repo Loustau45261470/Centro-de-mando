@@ -1994,7 +1994,7 @@ function _cxEnsureOv() {
   if (!overlay._cxBuilt) {
     overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Conexiones');
     overlay.inert = true;
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow" id="ocx-eyebrow"></div><div class="cm-ov-title">Conexiones</div></div><div id="ocx-host"></div>`;
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow" id="ocx-eyebrow"></div><div class="cm-ov-title">Conexiones</div><div class="ocx-qnav" id="ocx-qnav"></div></div><div id="ocx-host"></div>`;
     overlay.addEventListener('click', e => { if (e.target === overlay) CMOverlay.close(overlay); });   // tocar afuera cierra
     overlay.addEventListener('keydown', e => {   // foco atrapado: Tab y Shift+Tab dan la vuelta dentro de la ventana
       if (e.key !== 'Tab') return;
@@ -2014,7 +2014,6 @@ function _cxAbrirOv(tab) {
   if (!ov.classList.contains('show')) _cxOvOpener = document.activeElement;
   _cxOvTab = tab; _cxOvCambio = false;
   _cxEntrar(tab);
-  ov.querySelector('#ocx-eyebrow').textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${period.label}`;
   _cxPintarOv();
   ov.inert = false;
   CMOverlay.open(ov);
@@ -2024,9 +2023,23 @@ function _cxPintarOv() {   // dibuja (o redibuja) la vista adentro de la ventana
   const tab = _cxOvTab, host = _cxOvHost(), period = _cxPeriodoActivo();
   if (!tab || !host || !period) return;
   const body = host.closest('.cm-ov-body'), y = body ? body.scrollTop : 0;
+  const ov = host.closest('#ov-conexiones'), eb = ov && ov.querySelector('#ocx-eyebrow'), qn = ov && ov.querySelector('#ocx-qnav');
+  if (eb) eb.textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${period.label}`;
+  if (qn) {   // selector de trimestre: las mismas flechas que la card (navQPeriod); deshabilitadas si el período no es un trimestre calendario
+    const ok = !!_adjacentQuarterId(period.id, 1), b = (d, tx, t) => `<button class="ocx-qnav-b" type="button" aria-label="${t}" title="${ok ? t : 'Este período no es un trimestre calendario'}"${ok ? '' : ' disabled'} onclick="_cxNavQ(${d})">${tx}</button>`;
+    qn.innerHTML = `${b(-1, '‹', 'Trimestre anterior')}<span class="ocx-qnav-l" aria-live="polite">${period.label}</span>${b(1, '›', 'Trimestre siguiente')}`;
+  }
   host.innerHTML = _cxVistaHTML(tab, period);
   _cxMontar(tab);
   if (body) body.scrollTop = y;
+}
+function _cxNavQ(dir) {   // cambia el trimestre desde la ventana: el mismo camino que las flechas de la card (guarda y repinta la card) y redibuja las ramas
+  const tab = _cxOvTab; if (!tab) return;
+  navQPeriod(dir);
+  _cxEntrar(tab);
+  _cxPintarOv();
+  const h = _cxOvHost(), body = h && h.closest('.cm-ov-body'); if (body) body.scrollTop = 0;
+  const qn = document.getElementById('ocx-qnav'); if (qn) qn.classList.add('cambia');   // destello del rótulo (el innerHTML nuevo lo vuelve a disparar en cada cambio)
 }
 function _cxOvAlCerrar(ov) {
   ov.inert = true;

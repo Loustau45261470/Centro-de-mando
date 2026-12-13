@@ -149,4 +149,28 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     await expect(ov(cmPage)).not.toHaveClass(/show/);
     expect(consoleErrors).toEqual([]);
   });
+
+  test('adentro de la ventana se cambia de trimestre con ‹ ›, y la card queda en el mismo', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage);
+    await cmPage.evaluate(() => {   // un T2 con un solo objetivo, antes del T3
+      S.quarterlyObjectives.periods.unshift({ id: 't2-2026', label: 'T2 2026', flat: false, note: null, objectives: [{ id: 9, text: 'Objetivo del segundo trimestre', category: 'Vida', done: false, link: null }] });
+      renderQuarterlyObjectives();
+    });
+    await boton(cmPage).click();
+    await expect(ov(cmPage)).toHaveClass(/show/);
+    const nav = ov(cmPage).locator('.ocx-qnav');
+    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T3 2026');
+    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
+    await nav.getByRole('button', { name: 'Trimestre anterior' }).click();
+    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T2 2026');
+    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toContainText('T2 2026');
+    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(1);
+    await expect(ov(cmPage)).toHaveClass(/show/);                                     // sigue abierta
+    expect(await cmPage.evaluate(() => S.quarterlyObjectives.activePeriod)).toBe('t2-2026');
+    await expect(card(cmPage).locator('.qobj-period-trigger')).toContainText('T2 2026');   // la card acompaña
+    await nav.getByRole('button', { name: 'Trimestre siguiente' }).click();
+    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T3 2026');
+    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
+    expect(consoleErrors).toEqual([]);
+  });
 });
