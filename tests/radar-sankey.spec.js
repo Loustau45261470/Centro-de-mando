@@ -38,7 +38,9 @@ const flujo = (T, anio, historia) => RN.flujo(historia || D.historia(T), anio, {
 async function sankey(page, T) {
   await pane(page).locator(`#rda .rda-fr button[data-t="${T}"]`).click();
   await expect(pane(page).locator('#rda .rda-id .rda-sub .rda-tag').first()).toHaveText(T);
-  await pane(page).locator('.rda-it .rda-sw button', { hasText: 'Resumen' }).click();
+  const tabRes = pane(page).locator('.rda-it .rda-sw button', { hasText: 'Resumen' });
+  await tabRes.evaluate((e) => e.scrollIntoView({ block: 'center' }));   // a 390 la barra fija (.rda-fhs, sticky) tapa lo que queda pegado al borde de arriba: se lo centra, como lo haría un dedo
+  await tabRes.click();
   const s = pane(page).locator('[data-extra="res"] [data-sk]');
   await expect(s).toBeVisible();
   await s.scrollIntoViewIfNeeded();
@@ -69,7 +71,8 @@ async function foto(loc, nombre, espera = 450) {
 }
 
 test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
-  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); cmPage.on('dialog', (d) => d.accept()); });
+  // V7 = la forma de ESCRITORIO (≥640 px). En el proyecto de 390 px el gráfico sería el vertical (V8, más abajo), con otras medidas y rótulos: estos tests fijan el escritorio.
+  test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); await cmPage.setViewportSize({ width: 1280, height: 900 }); cmPage.on('dialog', (d) => d.accept()); });
 
   test('KAEL: 5 columnas, años y cintas son los de flujo(); lo que entra a un nodo es lo que sale; segmentos = un solo nodo + FUENTE PENDIENTE', async ({ cmPage: page }) => {
     const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
@@ -349,6 +352,7 @@ test.describe('ficha v3 · Sankey vertical y panel de detalle (V8)', () => {
   }
 
   test('si la ventana cruza los 640 px el gráfico cambia de forma (escritorio ⇄ vertical)', async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });   // parte de escritorio también en el proyecto de 390 px
     await abrir(page);
     const s = await sankey(page, 'KAEL');
     await expect(s.locator('svg.rda-sk')).not.toHaveClass(/rda-sk-v/);
@@ -423,7 +427,8 @@ test.describe('ficha v3 · Sankey vertical y panel de detalle (V8)', () => {
     await expect(s.locator('.rda-skpn')).toHaveCount(0);
   });
 
-  test('la cuenta con signos, «Ver en tabla» y «Cómo leer» salen de flujo()', async ({ cmPage: page }) => {
+  for (const [ancho, alto, sentido] of [[1280, 900, 'izquierda a derecha'], [390, 1700, 'arriba hacia abajo']]) test(`${ancho}: la cuenta con signos, «Ver en tabla» y «Cómo leer» salen de flujo()`, async ({ cmPage: page }) => {
+    await page.setViewportSize({ width: ancho, height: alto });
     await abrir(page);
     const s = await sankey(page, 'KAEL');
     const r = flujo('KAEL', 2025);
@@ -443,7 +448,7 @@ test.describe('ficha v3 · Sankey vertical y panel de detalle (V8)', () => {
     }
     await expect(s.locator('[data-leer] summary')).toHaveText('Cómo leer este gráfico');
     await s.locator('[data-leer] summary').click();
-    await expect(s.locator('[data-leer]')).toContainText('Se lee de izquierda a derecha');
+    await expect(s.locator('[data-leer]')).toContainText('Se lee de ' + sentido);
     await expect(s.locator('[data-leer]')).toContainText('El servicio');
   });
 

@@ -16,7 +16,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const REGLA = { mult: 'pe', ventana: '5A', tramo: 'alto', desde: '2026-12-10' };   // «Optimista»: el valor justo queda por encima del precio de hoy (LEDs verdes)
 const TENENCIAS = { generado: '2026-12-08T12:00:00Z', tenencias: [{ simbolo: 'KAEL', valorizado: 30000 }, { simbolo: 'NOVA', valorizado: 10000 }, { simbolo: 'ZZZZ', valorizado: 60000 }] };   // KAEL 30 %, NOVA 10 %
 
-// opciones: regla (regla de KAEL), archivos (pisa archivos), falla (archivos que dan 500), demora (ms que tarda mercado-*.json)
+// opciones: regla (regla de KAEL), archivos (pisa archivos), falla (archivos que dan 500), demora (ms que tarda mercado-*.json), puerta (promesa: mercado-*.json no responde hasta que se resuelve)
 async function abrir(page, o = {}) {
   const ctl = { archivos: Object.assign({ 'tenencias.json': TENENCIAS }, D.archivos(o.archivos)), falla: new Set(o.falla || []), llamadas: [] };
   await page.route('**/cdn.jsdelivr.net/npm/simple-icons@*/icons/*.svg', (r) => r.fulfill({ status: 404, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: 'no' }));
@@ -29,6 +29,7 @@ async function abrir(page, o = {}) {
     if (m) {
       ctl.llamadas.push(m[1]);
       if (o.demora && /^mercado-/.test(m[1])) await new Promise((x) => setTimeout(x, o.demora));
+      if (o.puerta && /^mercado-/.test(m[1])) await o.puerta;
       if (ctl.falla.has(m[1])) return json(500, { error: 'boom' });
       return ctl.archivos[m[1]] !== undefined ? json(200, ctl.archivos[m[1]]) : json(404, { error: 'not_found', message: 'Ese archivo no existe.' });
     }
@@ -178,10 +179,14 @@ test.describe('ficha v3 · esqueleto y cabecera (V1)', () => {
   });
 
   test('estados: cargando, error de lectura (con Reintentar) y sin datos', async ({ cmPage: page }) => {
-    // cargando: mercado tarda; mientras tanto se ve el placeholder HUD
-    await abrir(page, { demora: 1500 });
-    await emp(page, 'KAEL').click();
-    await expect(pane(page).locator('#rda .rd-ficha .hud-load')).toBeVisible();
+    // cargando: mercado no responde hasta que el test lo suelta; mientras tanto se ve el placeholder HUD.
+    // (Una demora fija de 1500 ms no sirve a 390: el click tarda ~2 s en volver y el placeholder ya pasó.)
+    let soltar; const puerta = new Promise((ok) => { soltar = ok; });
+    await abrir(page, { puerta });
+    try {
+      await emp(page, 'KAEL').click();
+      await expect(pane(page).locator('#rda .rd-ficha .hud-load')).toBeVisible();
+    } finally { soltar(); }
     await expect(pane(page).locator('#rda .rda-fh h2')).toHaveText('Kael Pagos', { timeout: 15000 });
   });
   test('estado de error: los tres archivos fallan → aviso con Reintentar', async ({ cmPage: page }) => {
@@ -404,6 +409,8 @@ test.describe('ficha v3 · datos clave (V2)', () => {
       await expect(kx(page, id).locator('.rda-ec')).toBeAttached();                          // esquina inferior; la superior es ::before
       await expect(kx(page, id).locator('i.rda-edge').first()).toBeAttached();               // brillo que recorre el borde (fxBind)
     }
+    // fuera de pantalla las animaciones se pausan a propósito (rda-idle, batería): a 390 Datos clave queda bajo el pliegue, así que se lo lleva a la vista antes de medir
+    await page.evaluate(() => document.querySelector('#rda .rda-kxw').scrollIntoView({ block: 'center' }));
     await expect.poll(() => page.evaluate(() => [...new Set(document.querySelectorAll('#rda .rda-kxw').length ? document.getElementById('rda').getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect.target.closest('.rda-kxw')).map((a) => a.animationName) : [])].sort()))
       .toEqual(expect.arrayContaining(['rda-draw', 'rda-ledIn', 'rda-needle', 'rda-spin']));
   });
