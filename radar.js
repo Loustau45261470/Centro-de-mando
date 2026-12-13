@@ -248,12 +248,13 @@ const Radar = (() => {
     const variac = ok && (it.tt || it.aa) ? `<span class="rd-k-d">${it.tt ? `<span title="Contra el trimestre anterior">t/t <b>${esc(it.tt)}</b></span>` : ''}${it.aa ? `<span title="Contra el mismo trimestre del año anterior">a/a <b>${esc(it.aa)}</b></span>` : ''}</span>` : '';
     const sp = ok ? spark(it) : '';
     const desde = ok && it.desde ? `<span class="rd-k-desde">${esc(it.desde)}</span>` : '';
+    const spDesde = sp || desde ? `<span class="rd-k-s">${sp}${desde}</span>` : '';
     const badge = ult ? `<span class="rd-badge rd-b-${esc(ult.estado)}" title="${esc(ult.resolucion || '')}">${ult.estado === 'en_revision' ? 'en revisión' : ult.estado === 'corregido' ? 'corregido ' + esc(String(ult.resolucion || '').split(':')[0]) : ult.estado === 'confirmado' ? 'confirmado' : esc(ult.estado)}</span>` : '';
     const rep = ok && it.tri ? `<button type="button" class="rd-rep" data-act="rep" aria-label="Reportar este número: ${esc(it.nombre)}" title="Reportar un número que parece mal">reportar</button>` : '';
     return `<div class="rd-kpi rd-e-${it.estado}" data-k="${esc(key)}">
       <div class="rd-k-row">
         <span class="rd-k-n">${esc(it.nombre)}${it.proxy ? ' <span class="rd-tag">proxy</span>' : ''}${it.periodo ? `<small>${esc(it.periodo)}</small>` : ''}</span>
-        <span class="rd-k-vb">${vBtn}${badge}</span>${variac}${sp || ''}${desde}${rep}
+        <span class="rd-k-vb">${vBtn}${badge}</span>${variac}${spDesde}${rep}
       </div>
       <div class="rd-k-f"${abierto ? '' : ' hidden'}>${abierto ? panelHtml(key, it) : ''}</div>
     </div>`;

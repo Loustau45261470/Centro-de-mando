@@ -268,6 +268,25 @@ test.describe('pestaña Radar de Cartera (lista de indicadores, estado de los da
     await expect(largo.locator('.rd-largo')).toContainText('Se discute un tope a las comisiones');
   });
 
+  test('D1: en una fila con sparkline y «datos desde», las dos piezas se apilan sin pisarse (1280 y 390)', async ({ cmPage: page }) => {
+    await abrir(page);
+    await elegir(page, 'ACME');
+    const v = kpi(page, 'ACME', 'volumen_de_pagos');
+    await expect(v.locator('.rd-sp')).toHaveCount(1); await expect(v.locator('.rd-k-desde')).toHaveCount(1);
+    for (const [w, h] of [[1280, 800], [390, 844]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await v.scrollIntoViewIfNeeded();
+      const r = await v.evaluate((e) => {
+        const a = e.querySelector('.rd-sp').getBoundingClientRect(), b = e.querySelector('.rd-k-desde').getBoundingClientRect();
+        const inter = Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
+        return { inter, sp: [a.left, a.top, a.right, a.bottom], desde: [b.left, b.top, b.right, b.bottom] };
+      });
+      expect(r.inter, `a ${w}px .rd-sp y .rd-k-desde se superponen: ${JSON.stringify(r)}`).toBe(false);
+      expect(r.desde[1], `a ${w}px «datos desde» va debajo de la sparkline`).toBeGreaterThanOrEqual(r.sp[3] - 0.5);
+      await fotoEl(v, 'd1-' + w);
+    }
+  });
+
   test('reportar un número: formulario chico a la derecha, POST /radar/reportar y queda "en revisión"', async ({ cmPage: page, consoleErrors }) => {
     const ctl = await abrir(page);
     await elegir(page, 'ACME');
