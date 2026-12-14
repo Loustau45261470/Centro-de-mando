@@ -2861,7 +2861,7 @@ function _pendientesCalc() {
   const out = [];
   Object.keys(S.goals || {}).filter(f => /^\d{4}-\d\d-\d\d$/.test(f) && f < hoy && f >= desde).sort().forEach(f => {
     (S.goals[f] || []).forEach((g, idx) => {
-      if (!g || g.done || g.repId || g.fromTask || String(g.id || '').startsWith('rep:')) return;
+      if (!g || g.done || g.archived || g.repId || g.fromTask || String(g.id || '').startsWith('rep:')) return;   // archived: la archivó la Revisión semanal
       if (g.id && idsHoy.has(g.id)) return;   // ya está hoy (otro dispositivo la movió): no se muestra dos veces
       out.push({ date: f, idx, g });
     });
@@ -2890,14 +2890,24 @@ function _aHoySiPasada(date, idx) {
   const m = _pendMover(date, idx, hoy);
   return m ? { date: hoy, idx: m.idx } : null;
 }
+// Botón de una lista vieja (otra parte de la app ya movió la tarea): avisar y repintar en vez de no hacer nada.
+function _pendNoEsta() { renderPendientes(); showToast('Esa tarea ya no estaba pendiente — actualicé la lista'); }
 function pendConfirmar(date, id) {
-  if (!_pendMoverId(date, id, getActiveDate())) return;
+  if (!_pendMoverId(date, id, getActiveDate())) { _pendNoEsta(); return; }
   saveState(); renderGoals();
   showToast('Tarea confirmada para hoy');
 }
+function pendConfirmarTodas() {
+  const hoy = getActiveDate();
+  let n = 0;
+  _pendientesCalc().forEach(p => { const idx = (S.goals[p.date] || []).indexOf(p.g); if (idx >= 0 && _pendMover(p.date, idx, hoy)) n++; });
+  if (!n) { _pendNoEsta(); return; }
+  saveState(); renderGoals();
+  showToast(n === 1 ? '1 tarea confirmada para hoy' : n + ' tareas confirmadas para hoy');
+}
 let _pendRepro = null;   // { date, id }
 function pendReprogramar(date, id) {
-  const g = (S.goals[date] || []).find(x => x && x.id === id); if (!g) return;
+  const g = (S.goals[date] || []).find(x => x && x.id === id); if (!g) { _pendNoEsta(); return; }
   _pendRepro = { date, id };
   document.getElementById('pendReproText').textContent = g.text;
   const inp = document.getElementById('pendReproFecha');
@@ -2911,13 +2921,13 @@ function pendReproGuardar() {
   const { date, id } = _pendRepro;
   _pendRepro = null;
   closeModal('modal-pend-repro');
-  if (!_pendMoverId(date, id, f)) return;
+  if (!_pendMoverId(date, id, f)) { _pendNoEsta(); return; }
   saveState(); renderGoals();
   showToast('Tarea reprogramada');
 }
 function pendDescartar(date, id) {
   const arr = S.goals[date] || [];
-  const idx = arr.findIndex(g => g && g.id === id); if (idx < 0) return;
+  const idx = arr.findIndex(g => g && g.id === id); if (idx < 0) { _pendNoEsta(); return; }
   if (!confirm('¿Descartar esta tarea? Se borra y no vuelve.')) return;
   arr.splice(idx, 1);
   saveState(); renderGoals();
@@ -2925,6 +2935,7 @@ function pendDescartar(date, id) {
 }
 function _pendHtml(lista, conAcceso) {
   return `<div class="pend-head"><span class="pend-tit">Pendientes</span><span class="gs-count">${lista.length}</span>`
+    + (lista.length > 1 ? '<button type="button" class="pend-btn pend-confirmar pend-todas" onclick="pendConfirmarTodas()">Confirmar todas</button>' : '')
     + (conAcceso ? '<button type="button" class="pend-btn pend-acceso" onclick="plannerOverlayOpen()">Abrir planificación</button>' : '') + '</div>'
     + lista.map(p => {
       const a = `'${escHtml(p.date)}','${escHtml(p.g.id || '')}'`;

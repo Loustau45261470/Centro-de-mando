@@ -149,6 +149,7 @@
     const entry = _rsEntry(_rsInfo.entryWeekKey, true);
     entry.movidas.push({ id, text: found.goal.text || '', from: date, to: newDate });
     saveState();
+    if (typeof renderGoals === 'function') renderGoals();   // repinta la lista del día y «Pendientes» de atrás (si no, quedaban con botones muertos)
     _rsRemoveGoalRow(date, id);
     if (typeof showToast === 'function') showToast('Meta movida a la semana que viene');
   }
@@ -158,6 +159,7 @@
     const entry = _rsEntry(_rsInfo.entryWeekKey, true);
     entry.archivadas.push({ id, text: found.goal.text || '', date });
     saveState();
+    if (typeof renderGoals === 'function') renderGoals();
     _rsRemoveGoalRow(date, id);
     if (typeof showToast === 'function') showToast('Meta archivada');
   }

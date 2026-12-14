@@ -7641,6 +7641,8 @@ body:has(#pushdead-banner) #avisos-app{top:max(var(--av-top,0px),calc(env(safe-a
 .pend-confirmar { color: var(--accent); border-color: var(--accent); }
 .pend-descartar:hover, .pend-descartar:focus-visible { color: var(--danger); border-color: var(--danger); }
 .pend-acceso { margin-left: auto; }
+.pend-todas { margin-left: auto; }
+.pend-todas + .pend-acceso { margin-left: 0; }
 
 /* ── Pestaña Principios (principios.js) ── */
 #principios-root { padding-bottom: 12px; }

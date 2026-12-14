@@ -897,6 +897,13 @@
       "desc": "Registros: botón «Unir…» en el formulario para juntar categorías duplicadas (propias y fijas) en todas las respuestas, con confirmación y Deshacer; las fijas de origen se ocultan en reg_principal.catOcultas.",
       "file": "registros.js",
       "marker": "function rgUnirPlan("
+    },
+    {
+      "id": "revision-semanal-repinta-pendientes",
+      "fecha": "2026-12-14",
+      "desc": "Revisión semanal: «Mover a la semana que viene»/«Archivar» guardaban sin repintar → Pendientes quedaba viejo y sus botones no hacían nada. Ahora repinta (renderGoals) y Pendientes avisa si la tarea ya no está.",
+      "file": "revision-semanal.js",
+      "marker": "repinta la lista del día y «Pendientes» de atrás"
     }
   ]
 }
