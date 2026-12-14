@@ -606,7 +606,42 @@ function _esVersionVieja(d) {
   const w = d && d._wid, sa = d && d._savedAt;
   if (w && w === _widActual) return false;
   if (w && _widsVistos.has(w)) return true;
+  if (typeof _versionPropia === 'function' && _versionPropia(d) === 'vieja') return true;   // propia sin confirmar pero ya superada
   return _lastSyncedSavedAt != null && sa != null && sa < _lastSyncedSavedAt - 600000;
+}
+// Escrituras que ESTE dispositivo mandó a la nube (wid → _savedAt), hayan confirmado o no. Con señal mala la escritura
+// llega pero su confirmación no (timeout 15 s): esa versión vuelve después como si fuera de otro equipo y el merge
+// 3 vías, con un ancestro anterior, deshacía lo hecho (reabría la sesión de gym, 14/12/2026). Se guarda en localStorage
+// para que también se reconozca después de una recarga. Lo local siempre es igual o más nuevo que lo que este equipo escribió.
+// Es POR VENTANA (id en sessionStorage, que sobrevive a la recarga): dos ventanas abiertas en la misma PC comparten
+// localStorage, y una no puede tomar como propio lo que escribió la otra (su estado no lo contiene).
+const _widsKey = (() => {
+  let t = null;
+  try { t = sessionStorage.getItem('_cmVentana'); if (!t) { t = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('_cmVentana', t); } } catch (e) { t = Math.random().toString(36).slice(2, 10); }
+  try {   // limpieza: listas de ventanas que no se usan hace más de 7 días
+    for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith('_widsPropios:') && k !== '_widsPropios:' + t) { const v = JSON.parse(localStorage.getItem(k) || '{}'); if (!(v.t > Date.now() - 7 * 864e5)) localStorage.removeItem(k); } }
+  } catch (e) {}
+  return '_widsPropios:' + t;
+})();
+const _widsPropios = (() => { try { return new Map((JSON.parse(localStorage.getItem(_widsKey) || '{}').w) || []); } catch (e) { return new Map(); } })();
+function _anotarWidPropio(w, sa) {
+  _widsPropios.set(w, sa);
+  try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
+}
+// 'nueva' = versión propia más nueva que la confirmada (su confirmación no llegó) · 'vieja' = propia ya superada · null = no es propia.
+// Compara horas del MISMO reloj (las dos las puso este equipo).
+function _versionPropia(d) {
+  const w = d && d._wid;
+  if (!w || w === _widActual || !_widsPropios.has(w)) return null;
+  const sa = d._savedAt ?? _widsPropios.get(w);
+  return (_lastSyncedSavedAt == null || sa > _lastSyncedSavedAt) ? 'nueva' : 'vieja';
+}
+// Una versión propia 'nueva' que trae la nube = la confirmación que no llegó: pasa a ser el ancestro (sin tocar S, que ya la contiene).
+function _adoptarPropia(d, raw) {
+  _lastSyncedSavedAt = d._savedAt ?? _widsPropios.get(d._wid);
+  try { _lastSyncedState = JSON.parse(raw); localStorage.setItem('_lastSyncedStateStr', raw); } catch (e) {}
+  _marcarWid(d._wid);
+  _syncEv('propia-sin-confirmar-adoptada', { savedAt: _lastSyncedSavedAt });
 }
 let _lastSyncedSavedAt = null;  // _savedAt del estado que tenemos en mano (de la nube); null = cargado de localStorage sin confirmar nube
 let _lastSyncedState = null;    // copia del último estado sincronizado (ancestro común para el merge 3-vías)
@@ -987,6 +1022,9 @@ function _mergeStates(base, local, cloud) {
     const localChanged = !_eq(local?.[k], base[k]);
     const cloudChanged = !_eq(cloud?.[k], base[k]);
     if (localChanged && !cloudChanged) out[k] = local[k];
+    // La sesión de gym en curso es UNA pieza: las series no tienen id y mezclarlas generaba series fantasma (14/12/2026).
+    // Si cambió en los dos lados, gana el dispositivo que la está usando (el que guarda ahora).
+    else if (localChanged && cloudChanged && k === 'activeRtnSession') { if (local[k] === undefined) delete out[k]; else out[k] = local[k]; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k]); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   return out;
@@ -1009,7 +1047,9 @@ const _fbDoSave = async (opts = {}) => {
         // En flush (cierre/ocultado de la app) se lee la caché local: resuelve al instante.
         // Un GET al servidor puede no completar antes de que el SO congele la PWA y el
         // write nunca llegaría a emitirse. La caché la mantiene fresca el onSnapshot.
-        const snap = _isFlush ? await _DOC().get({ source: 'cache' }) : await _DOC().get();
+        // Con señal mala el get() podía quedar colgado minutos con el guardado trabado y sin aviso: tope de 12 s → queda pendiente.
+        const snap = _isFlush ? await _DOC().get({ source: 'cache' })
+          : await Promise.race([_DOC().get(), new Promise((_, rej) => setTimeout(() => rej(new Error('lectura-lenta')), 12000))]);
         cloudFromCache = !!(snap.metadata && snap.metadata.fromCache);
         if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data()); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
       } catch (e) { cloudReadFailed = true; }
@@ -1032,6 +1072,10 @@ const _fbDoSave = async (opts = {}) => {
         _dgRes = 'pendiente-' + (cloudReadFailed ? 'lectura-fallo' : 'cache');
         return;
       }
+
+      // La nube trae una escritura PROPIA cuya confirmación no llegó (señal mala): es el ancestro correcto y lo local ya
+      // la contiene → se adopta como confirmada y no hay merge (antes, el merge con el ancestro anterior reabría la sesión).
+      if (sessionConfirmed && cloudData && cloudRaw && !cloudFromCache && _versionPropia(cloudData) === 'nueva') _adoptarPropia(cloudData, cloudRaw);
 
       // ── Detección de divergencia con la nube (anti-pisada) ──────────────────
       // Disparador por CONTENIDO (no por _savedAt, que puede faltar en el doc):
@@ -1065,18 +1109,31 @@ const _fbDoSave = async (opts = {}) => {
       // Sigue de largo; la transacción ve que el servidor no está en esta versión y reintenta con la real (cm-stale).
       const _leidaYaSuperada = !!(cloudData && _esVersionVieja(cloudData));
       if (_leidaYaSuperada) _syncEv('lectura-ya-superada', { leida: _baseSavedAt, lastSynced: _lastSyncedSavedAt });
+      // Si la COMBINACIÓN falla, no se escribe: subir lo local entero pisaría lo del otro dispositivo (queda pendiente y se
+      // avisa). Un error posterior (redibujar, localStorage lleno) no frena el guardado, como siempre.
+      let _falloMerge = null;
+      const _combinar = fn => { try { return fn(); } catch (e) { _falloMerge = e; throw e; } };
+      const _siFalloMerge = (e, rama) => {
+        if (!_falloMerge) { console.warn('[sync ' + rama + ']', e); return false; }
+        console.warn('[sync merge]', e);
+        localStorage.setItem('_pendingCloudSave', '1');
+        _dgRes = 'merge-fallo'; _syncEv('merge-fallo', { rama, msg: String((e && e.message) || e).slice(0, 120) });
+        showToast('⚠️ No pude combinar tus cambios con la nube. Quedan guardados en este dispositivo; reintento solo.', 10000);
+        return true;
+      };
       if (cloudRaw && _cloudDiverged && !_forceSaveOnce && !_leidaYaSuperada) {
         try {
           const cloudObj = JSON.parse(cloudRaw);
           // Merge profundo con ancestro real: ya incluye las altas locales. _rescueLocal acá re-agregaba lo que el otro
           // dispositivo había borrado (sondeo 22/11/2026).
-          toSave = _mergeStates(_lastSyncedState, localObj, cloudObj);
+          toSave = _combinar(() => _mergeStates(_lastSyncedState, localObj, cloudObj));
           _writeBranch = 'merge3way';
           S = toSave;
           localStorage.setItem('lifedash_v2', JSON.stringify(S));
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
+          if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
-        } catch (e) { console.warn('[sync merge]', e); }
+        } catch (e) { if (_siFalloMerge(e, 'merge3way')) return; }
       }
 
       if (cloudRaw && !_forceSaveOnce && !sessionConfirmed) {
@@ -1093,7 +1150,7 @@ const _fbDoSave = async (opts = {}) => {
             // Nube con bastante más que local: SIEMPRE unión (_rescueLocal, ahora también con las claves objeto). No merge 3 vías acá:
             // con un ancestro más nuevo que local (dos pestañas que comparten localStorage) tomaría como bajas lo que local aún no tiene
             // y achicaría la nube (verificación ciega 24/11). Trade-off aceptado: algo borrado en otro dispositivo puede reaparecer.
-            toSave = _rescueLocal(cloudObj, localObj);
+            toSave = _combinar(() => _rescueLocal(cloudObj, localObj));
             _writeBranch = 'rescue-unconfirmed';
             S = toSave;
             localStorage.setItem('lifedash_v2', JSON.stringify(S));
@@ -1106,14 +1163,14 @@ const _fbDoSave = async (opts = {}) => {
           } else {
             // Arranque sin nube (offline) y después se guarda: antes se subía lo local entero y pisaba lo que el otro
             // dispositivo hizo. Ahora merge 3 vías con el último estado sincronizado de este dispositivo (o rescate).
-            toSave = (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj);
+            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj));
             _writeBranch = 'merge-sin-confirmar';
             S = toSave;
             localStorage.setItem('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
             _reRenderAll();
           }
-        } catch (e) {}
+        } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
       }
 
       // Sin nada propio que subir no se reescribe la nube. Al arrancar (sesión sin confirmar, S todavía vacío)
@@ -1206,6 +1263,7 @@ const _fbDoSave = async (opts = {}) => {
       const wid = Math.random().toString(36).slice(2);
       _lastWriteId = wid;
       const savedAt = Date.now();
+      _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
         _marcarWid(wid);
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
@@ -1515,6 +1573,8 @@ function _startFirestoreSync() {
     if (snap.data()._wid && snap.data()._wid === _lastWriteId) return;  // eco propio
     // Hay cambios propios sin subir: no se aplica lo remoto encima (los pisaba). Se guarda y el merge 3 vías junta ambos.
     if (localStorage.getItem('_pendingCloudSave')) { _syncEv('snapshot-con-pendiente', { savedAt: snap.data()._savedAt }); _fbSave(); return; }
+    // Escritura propia cuya confirmación no llegó: lo local ya la contiene → se toma como confirmada, sin pisar S.
+    if (_versionPropia(snap.data()) === 'nueva') { try { _adoptarPropia(snap.data(), await _docStateRaw(snap.data())); } catch (e) {} return; }
     // Versión más vieja que la que ya tenemos (la caché del iPhone entrega primero copias de horas/días atrás):
     // no se aplica. En el peor caso (relojes desfasados) solo demora la vista; al guardar, la transacción mergea.
     if (_esVersionVieja(snap.data())) {
@@ -1559,6 +1619,7 @@ async function _syncOnFocus() {
     if (snap.data()._wid && snap.data()._wid === _lastWriteId) { _syncEv('sync-fin', Object.assign({ res: 'sin-cambios-eco-propio' }, _dgInfo)); return; }  // ya tenemos este estado
     // Cambios propios sin subir → no pisarlos: guardar y que el merge 3 vías junte ambos.
     if (localStorage.getItem('_pendingCloudSave')) { _syncEv('sync-fin', Object.assign({ res: 'pendiente-propio-guardo' }, _dgInfo)); _fbSave(); return; }
+    if (_versionPropia(snap.data()) === 'nueva') { _adoptarPropia(snap.data(), await _docStateRaw(snap.data())); _syncEv('sync-fin', Object.assign({ res: 'propia-sin-confirmar-adoptada' }, _dgInfo)); return; }
     // Versión más vieja que la conocida (la lectura cayó a la caché del iPhone): no se aplica.
     if (_esVersionVieja(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'version-vieja-ignorada' }, _dgInfo)); return; }
     const _seq = ++_snapApplySeq;
@@ -1592,12 +1653,13 @@ async function _leerServidor() {
 }
 
 async function loadState() {
-  let _loadSrc = '?', _loadErr = null;
+  let _loadSrc = '?', _loadErr = null, _cargaPropia = false;
   try {
     const snap = await _leerServidor();
     if (snap.exists && _docTieneEstado(snap.data())) {
       const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
       S = JSON.parse(_rawCarga);
+      _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
       _marcarWid(snap.data()._wid);
       _lastSyncedState = JSON.parse(_rawCarga);
@@ -1624,6 +1686,9 @@ async function loadState() {
       if (localObj && JSON.stringify(localObj) !== JSON.stringify(S)) {
         let base = null;
         try { base = JSON.parse(localStorage.getItem('_lastSyncedStateStr') || 'null'); } catch (e) {}
+        // La versión de la nube la escribió este equipo (su confirmación no llegó antes de cerrar/recargar): lo local la
+        // contiene y es más nuevo → ese es el ancestro. Con el ancestro viejo, el merge deshacía lo hecho después.
+        if (_cargaPropia) base = JSON.parse(JSON.stringify(S));
         // Copia local mucho más chica que lo último sincronizado (o que la nube) = restos de un arranque, no ediciones:
         // se descarta. Mergearla como si fueran bajas vació la nube el 22/11/2026 08:13.
         const _refLen = Math.max(base ? JSON.stringify(base).length : 0, JSON.stringify(S).length);

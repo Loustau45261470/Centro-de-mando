@@ -46,7 +46,9 @@ test('merge offline al azar (120 casos): nada propio se pierde, nada borrado vue
     for (let it = 0; it < N; it++) {
       const base = clone(base0), nube = clone(base0), local = clone(base0);
       const opsN = editar(nube, 'N'), opsL = editar(local, 'L');
-      await _DOC().set({ state: JSON.stringify(nube), _wid: 'otro', _savedAt: 2000 + it, _dev: 'PC' });
+      // wid ÚNICO por versión, como en la app (cada escritura tiene el suyo): reusar 'otro' hacía que, tras combinarla una vez,
+      // la siguiente versión «otro» se tomara como ya vista (vieja) y no se mezclara.
+      await _DOC().set({ state: JSON.stringify(nube), _wid: 'otro-' + it, _savedAt: 2000 + it, _dev: 'PC' });
       window.__cmLecturaVieja = null;
       _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base); S = clone(local);
       await _fbDoSave();

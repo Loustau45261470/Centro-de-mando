@@ -918,6 +918,27 @@
       "desc": "Finalizar dos veces la misma sesión (reabierta por la sync o doble toque) duplicaba routineLog y exerciseHistory. Ahora el id es ses-<inicio> y se reemplaza.",
       "file": "rutinas.js",
       "marker": "id: 'ses-' + startedAt, date,"
+    },
+    {
+      "id": "sync-escritura-propia-sin-confirmar",
+      "fecha": "2026-12-14",
+      "desc": "Señal mala: una escritura propia llegaba a la nube sin confirmación y volvía como si fuera de otro equipo; el merge con el ancestro anterior reabría la sesión/deshacía ediciones (también al recargar). Ahora se reconoce por wid propio (por ventana) y se adopta como confirmada.",
+      "file": "app.js",
+      "marker": "function _versionPropia(d)"
+    },
+    {
+      "id": "sync-merge-falla-no-pisa",
+      "fecha": "2026-12-14",
+      "desc": "Si la combinación con la nube fallaba, se subía lo local entero y se pisaba lo del otro dispositivo. Ahora queda pendiente y avisa (un error de pantalla no frena el guardado).",
+      "file": "app.js",
+      "marker": "const _combinar = fn =>"
+    },
+    {
+      "id": "sync-sesion-gym-una-pieza",
+      "fecha": "2026-12-14",
+      "desc": "Las series sin id se mezclaban como conjunto y aparecían series fantasma; activeRtnSession se combina como una pieza (gana el equipo que guarda).",
+      "file": "app.js",
+      "marker": "k === 'activeRtnSession') { if (local[k] === undefined)"
     }
   ]
 }
