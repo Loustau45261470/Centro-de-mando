@@ -36,13 +36,13 @@ window.CMHistorial = (() => {
     const nuevos = [];
     for (const [pre, fin] of [['snap_', 'snap`'], ['bak_', 'bak`']]) {
       const q = await col().where(docId, '>=', pre).where(docId, '<', fin).get();
-      q.docs.forEach(x => {
-        if (!x.id.startsWith(pre) || tengo.has(x.id)) return;
+      for (const x of q.docs) {
+        if (!x.id.startsWith(pre) || tengo.has(x.id)) continue;
         const v = x.data() || {};
         const t = pre === 'snap_' ? (parseInt(x.id.slice(5)) || v.savedAt || 0) : (v.savedAt || Date.parse(x.id.slice(4) + 'T12:00:00') || 0);
-        let n = 0; try { n = metrica(JSON.parse(v.state)); } catch (e) {}
+        let n = 0; try { n = metrica(JSON.parse(await _docStateRaw(v))); } catch (e) {}   // state o stateZ (comprimido)
         nuevos.push({ id: x.id, t, dev: v._dev || '', n });
-      });
+      }
     }
     const upd = { rebuilt: true };
     if (nuevos.length) upd.items = FV().arrayUnion(...nuevos);
@@ -175,7 +175,7 @@ window.CMHistorial = (() => {
     let ver = null, raw = null;
     try {
       const d = await col().doc(e.id).get();
-      raw = d.exists && d.data() ? d.data().state : null;
+      raw = d.exists && d.data() ? await _docStateRaw(d.data()) : null;   // state o stateZ (comprimido)
       ver = raw ? JSON.parse(raw) : null;
     } catch (err) { console.warn('[historial]', err.code || err.message); body.innerHTML = errAmable() + '<button type="button" class="sdiag-btn sdiag-btn-sec hv-back">← Volver a la lista</button>'; body.querySelector('.hv-back').addEventListener('click', pintarLista); return; }
     if (!ver) {

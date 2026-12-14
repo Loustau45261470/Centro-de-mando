@@ -189,7 +189,7 @@ async function _cmLoginHash(txt) {
           // pisar — loadState() y el sync con merge se encargan; así un device recién
           // abierto no borra los cambios del otro. Siempre con _savedAt + merge.
           const snap = await _DOC().get();
-          if (!(snap.exists && snap.data() && snap.data().state)) {
+          if (!(snap.exists && _docTieneEstado(snap.data()))) {   // state o stateZ: con cualquiera de los dos la nube NO está vacía
             await _DOC().set({ state: localRaw, _savedAt: Date.now() }, { merge: true });
           }
         } catch(e) {
@@ -232,7 +232,7 @@ async function _cmLoginHash(txt) {
       // Mismo guard que el login normal: bootstrap solo si la nube está vacía.
       try {
         const snap = await _DOC().get();
-        if (!(snap.exists && snap.data() && snap.data().state)) {
+        if (!(snap.exists && _docTieneEstado(snap.data()))) {   // state o stateZ: con cualquiera de los dos la nube NO está vacía
           await _DOC().set({ state: localRaw, _savedAt: Date.now() }, { merge: true });
         }
       } catch(e) {

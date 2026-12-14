@@ -640,6 +640,36 @@ function _syncEv(tipo, extra) {
     localStorage.setItem('_syncEvents', JSON.stringify(log.slice(0, 300)));
   } catch (e) {}
 }
+// ── Formato del estado en la nube (paso A del guardado comprimido: SOLO lectura) ─────────────────────────
+// Un doc trae `state` (JSON en texto, el de siempre) o `stateZ` (+ `fmt: 2`): base64 de los bytes gzip del JSON UTF-8 de S.
+// Si hay stateZ se descomprime; si no, state. TODO lector del campo pasa por _docStateRaw. Lo que se ESCRIBE sigue siendo `state`.
+function _docTieneEstado(d) { return !!(d && (d.stateZ || d.state)); }   // "la nube no está vacía" (no descomprime)
+// Devuelve el JSON en texto (o null si no hay estado). stateZ sin DecompressionStream o ilegible → registra, avisa y LANZA:
+// nunca se confunde con "nube vacía"; cada lector ya sabe qué hacer ante una lectura que falla (no aplica, no escribe).
+async function _docStateRaw(d) {
+  if (!d) return null;
+  if (!d.stateZ) return d.state || null;
+  if (typeof DecompressionStream !== 'function') {
+    _syncEv('stateZ-sin-soporte', {});
+    showToast('⚠️ Este navegador no puede leer el guardado nuevo: actualizá el sistema', 15000);
+    const e = new Error('stateZ-sin-soporte'); e.code = 'stateZ-sin-soporte'; throw e;
+  }
+  try {
+    const bin = atob(d.stateZ), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  } catch (err) {
+    _syncEv('stateZ-ilegible', { msg: String((err && err.name) || 'Error') });
+    const e = new Error('stateZ-ilegible'); e.code = 'stateZ-ilegible'; throw e;
+  }
+}
+// Inversa (paso B la usará para escribir; todavía NO se llama desde ningún guardado): JSON en texto → base64 de gzip.
+async function _comprimirEstado(raw) {
+  const bytes = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 // Primeras funciones de la app que llamaron (stack recortado): "fn archivo:línea < fn archivo:línea".
 function _dgOrigin() {
   try {
@@ -981,7 +1011,7 @@ const _fbDoSave = async (opts = {}) => {
         // write nunca llegaría a emitirse. La caché la mantiene fresca el onSnapshot.
         const snap = _isFlush ? await _DOC().get({ source: 'cache' }) : await _DOC().get();
         cloudFromCache = !!(snap.metadata && snap.metadata.fromCache);
-        if (snap.exists && snap.data()?.state) { cloudRaw = snap.data().state; cloudData = snap.data(); }
+        if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data()); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
       } catch (e) { cloudReadFailed = true; }
       // Versión de la nube sobre la que se calcula este guardado. La escritura (transacción) solo procede si el
       // servidor sigue en esta versión: el iPhone llegó a leer como "del servidor" copias de su caché de días atrás.
@@ -1190,7 +1220,7 @@ const _fbDoSave = async (opts = {}) => {
         const _setP = _forzado ? _DOC().set(_payload, { merge: true }) : _db.runTransaction(async tx => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
-          const srvRaw = d.exists ? (d.data().state || null) : null;
+          const srvRaw = d.exists ? await _docStateRaw(d.data()) : null;
           if (srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
@@ -1347,11 +1377,12 @@ window.restaurarSnap = async function (snapRef) {
   const id = String(snapRef).startsWith('snap_') ? snapRef : 'snap_' + snapRef;
   const d = await _db.collection('appdata').doc(id).get();
   if (!d.exists) { showToast('No existe ese snap: ' + id, 6000); return; }
-  if (!d.data()?.state) { showToast('⚠️ El snap ' + id + ' existe pero está corrupto (sin state) — probá con otro', 8000); return; }
+  if (!_docTieneEstado(d.data())) { showToast('⚠️ El snap ' + id + ' existe pero está corrupto (sin state) — probá con otro', 8000); return; }
+  let rawSnap; try { rawSnap = await _docStateRaw(d.data()); } catch (e) { showToast('⚠️ No se pudo leer el snap ' + id + ' (' + e.code + ')', 8000); return; }
   const fechaSnap = new Date(parseInt(id.slice(5))).toLocaleString('es-AR');
   if (!confirm('Esto reemplaza el estado actual por el snap del ' + fechaSnap + '. Lo no guardado se pierde. ¿Continuar?')) return;
   _forceSaveOnce = true;
-  _applyRemoteState(d.data().state, Date.now());
+  _applyRemoteState(rawSnap, Date.now());
   saveState();
   showToast('✅ Restaurado snap ' + fechaSnap, 8000);
 };
@@ -1367,10 +1398,11 @@ window.restaurarBackup = async function (fecha) {
   const id = String(fecha || '').startsWith('bak_') ? fecha : 'bak_' + fecha;
   const d = await _db.collection('appdata').doc(id).get();
   if (!d.exists) { showToast('No existe ese backup: ' + id, 6000); return; }
-  if (!d.data()?.state) { showToast('⚠️ El backup ' + id + ' existe pero está corrupto (sin state) — probá con otro', 8000); return; }
+  if (!_docTieneEstado(d.data())) { showToast('⚠️ El backup ' + id + ' existe pero está corrupto (sin state) — probá con otro', 8000); return; }
+  let rawBak; try { rawBak = await _docStateRaw(d.data()); } catch (e) { showToast('⚠️ No se pudo leer el backup ' + id + ' (' + e.code + ')', 8000); return; }
   if (!confirm('Esto reemplaza el estado actual por el backup del ' + fecha + '. Lo no guardado se pierde. ¿Continuar?')) return;
   _forceSaveOnce = true;
-  _applyRemoteState(d.data().state, Date.now());
+  _applyRemoteState(rawBak, Date.now());
   saveState();
   showToast('✅ Restaurado backup ' + id, 8000);
 };
@@ -1461,6 +1493,7 @@ function _applyRemoteState(raw, savedAt) {
 // ── Real-time Firestore listener ──────────────────────────
 // Si el listener muere por un error que no es de red (permisos, sesión), se reconecta solo al volver a la app.
 let _listenerVivo = false;
+let _snapApplySeq = 0;   // numera los snapshots que llegan al apply: uno que espera la descompresión no pisa a uno más nuevo
 function _reanudarListener() {
   if (_listenerVivo || !_estadoCargado || !(_auth && _auth.currentUser)) return;
   _syncEv('listener-reanudado', {});
@@ -1468,12 +1501,12 @@ function _reanudarListener() {
 }
 function _startFirestoreSync() {
   _listenerVivo = true;
-  _DOC().onSnapshot(snap => {
+  _DOC().onSnapshot(async snap => {   // async: solo un doc con stateZ espera (descomprimir); con `state` todo corre síncrono como siempre
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
     if (typeof pushDeadAviso === 'function') pushDeadAviso(snap.exists ? snap.data().pushDead : null, snap.exists ? snap.data().pushHealth : null);  // solo visibilidad: aviso de avisos caídos
     if (typeof avisosNubeSet === 'function' && snap.exists) avisosNubeSet(snap.data().notifiedReminders);  // solo lectura: lo que el push ya avisó no se repite en la app
     if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }  // save en vuelo — descarta update remoto
-    if (!snap.exists || !snap.data()?.state) return;
+    if (!snap.exists || !_docTieneEstado(snap.data())) return;
     if (snap.data()._wid && snap.data()._wid === _lastWriteId) return;  // eco propio
     // Hay cambios propios sin subir: no se aplica lo remoto encima (los pisaba). Se guarda y el merge 3 vías junta ambos.
     if (localStorage.getItem('_pendingCloudSave')) { _syncEv('snapshot-con-pendiente', { savedAt: snap.data()._savedAt }); _fbSave(); return; }
@@ -1484,8 +1517,16 @@ function _startFirestoreSync() {
       return;
     }
     if (snap.data()._wid && snap.data()._wid === _widActual) return;   // ya es la versión que tenemos
+    const _seq = ++_snapApplySeq;
+    let _rawSnap = snap.data().state;
+    if (snap.data().stateZ) {
+      try { _rawSnap = await _docStateRaw(snap.data()); } catch (e) { return; }   // sin soporte / ilegible: ya registrado y avisado; no se aplica nada
+      // Mientras se descomprimía pudo empezar un guardado propio o llegar un snapshot más nuevo: se descarta (mismas reglas de arriba).
+      if (_seq !== _snapApplySeq) return;
+      if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }
+    }
     window._applySrc = 'onSnapshot';   // visibilidad: quién pidió el apply (solo registro)
-    _applyRemoteState(snap.data().state, snap.data()._savedAt);
+    _applyRemoteState(_rawSnap, snap.data()._savedAt);
     _marcarWid(snap.data()._wid);
   }, err => {
     // Los errores de red los reintenta el SDK solo. Cualquier otro (permission-denied,
@@ -1509,14 +1550,21 @@ async function _syncOnFocus() {
     if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }  // empezó un guardado mientras se leía
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
     const _dgInfo = { dev: snap.exists ? (snap.data()._dev || null) : null, cloudSavedAt: snap.exists ? (snap.data()._savedAt || null) : null, lastSynced: _lastSyncedSavedAt, cache: !!(snap.metadata && snap.metadata.fromCache), ms: Date.now() - _dgT0 };
-    if (!snap.exists || !snap.data()?.state) { _syncEv('sync-fin', Object.assign({ res: 'sin-documento' }, _dgInfo)); return; }
+    if (!snap.exists || !_docTieneEstado(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'sin-documento' }, _dgInfo)); return; }
     if (snap.data()._wid && snap.data()._wid === _lastWriteId) { _syncEv('sync-fin', Object.assign({ res: 'sin-cambios-eco-propio' }, _dgInfo)); return; }  // ya tenemos este estado
     // Cambios propios sin subir → no pisarlos: guardar y que el merge 3 vías junte ambos.
     if (localStorage.getItem('_pendingCloudSave')) { _syncEv('sync-fin', Object.assign({ res: 'pendiente-propio-guardo' }, _dgInfo)); _fbSave(); return; }
     // Versión más vieja que la conocida (la lectura cayó a la caché del iPhone): no se aplica.
     if (_esVersionVieja(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'version-vieja-ignorada' }, _dgInfo)); return; }
+    const _seq = ++_snapApplySeq;
+    let _rawFoco = snap.data().state;
+    if (snap.data().stateZ) {
+      _rawFoco = await _docStateRaw(snap.data());   // sin soporte / ilegible: lanza → el catch de abajo lo registra y no se aplica nada
+      if (_seq !== _snapApplySeq) { _syncEv('sync-fin', Object.assign({ res: 'descartado-llego-otro-mas-nuevo' }, _dgInfo)); return; }
+      if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }
+    }
     window._applySrc = 'syncOnFocus';   // visibilidad: quién pidió el apply (solo registro)
-    _applyRemoteState(snap.data().state, snap.data()._savedAt);
+    _applyRemoteState(_rawFoco, snap.data()._savedAt);
     _marcarWid(snap.data()._wid);
     _syncEv('sync-fin', Object.assign({ res: 'aplicado' }, _dgInfo));
   } catch(e) { _syncEv('sync-fin', { res: 'error', msg: String((e && (e.code || e.message)) || e).slice(0, 120), ms: Date.now() - _dgT0 }); }
@@ -1542,11 +1590,12 @@ async function loadState() {
   let _loadSrc = '?', _loadErr = null;
   try {
     const snap = await _leerServidor();
-    if (snap.exists && snap.data()?.state) {
-      S = JSON.parse(snap.data().state);
+    if (snap.exists && _docTieneEstado(snap.data())) {
+      const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
+      S = JSON.parse(_rawCarga);
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
       _marcarWid(snap.data()._wid);
-      _lastSyncedState = JSON.parse(snap.data().state);
+      _lastSyncedState = JSON.parse(_rawCarga);
       _loadSrc = (snap.metadata && snap.metadata.fromCache) ? 'cloud-cache' : 'cloud';
     } else {
       try { S = JSON.parse(localStorage.getItem('lifedash_v2')) || {}; } catch { S = {}; }

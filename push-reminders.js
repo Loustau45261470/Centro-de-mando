@@ -130,7 +130,8 @@ async function run(deps) {
   // Todo el estado (recordatorios, proyectos, finales, cursada…) vive DENTRO del
   // campo state (JSON serializado del objeto S de la app).
   let state = {};
-  try { state = data.state ? JSON.parse(data.state) : {}; }
+  // `state` (texto, formato viejo) o `stateZ` (base64 de gzip del mismo JSON, fmt 2): stateZ manda si están los dos.
+  try { state = data.stateZ ? JSON.parse(require('zlib').gunzipSync(Buffer.from(data.stateZ, 'base64')).toString('utf8')) : (data.state ? JSON.parse(data.state) : {}); }
   catch (e) { console.error('[push] state ilegible:', e.message); return 0; }
 
   wp.setVapidDetails(VAPID_SUBJECT, vapid.pubKey, vapid.sigKey);
