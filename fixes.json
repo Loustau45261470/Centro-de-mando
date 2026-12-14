@@ -936,9 +936,9 @@
     {
       "id": "sync-sesion-gym-una-pieza",
       "fecha": "2026-12-14",
-      "desc": "Las series sin id se mezclaban como conjunto y aparecían series fantasma; activeRtnSession se combina como una pieza (gana el equipo que guarda).",
+      "desc": "Las series sin id se mezclaban como conjunto y aparecían series fantasma; activeRtnSession se combina serie por serie por posición (_mergeSesion).",
       "file": "app.js",
-      "marker": "k === 'activeRtnSession') { if (local[k] === undefined)"
+      "marker": "function _mergeSesion(b, l, c)"
     }
   ]
 }
