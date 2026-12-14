@@ -276,18 +276,15 @@
   #ov-conexiones .ocx-st-l { font-size: 8.5px; }
 }
 @media (max-width: 480px) { #ov-conexiones .cm-panel { padding-left: 10px; padding-right: 10px; } #ov-conexiones .cm-panel::before { inset: 4px; } }
-/* selector de trimestre (‹ T3 2026 ›): pastilla HUD con borde de luz, flechas que brillan y destello del rótulo al cambiar */
-#ov-conexiones .ocx-qnav { display: inline-flex; align-items: center; gap: 2px; margin-top: 10px; padding: 3px; position: relative; overflow: hidden; border: 1px solid color-mix(in srgb, var(--cm-accent) 45%, transparent); border-radius: 10px;
-  background: radial-gradient(120% 140% at 50% 0%, color-mix(in srgb, var(--cm-accent) 16%, transparent), transparent 70%), rgba(4,10,18,.6); box-shadow: 0 0 14px color-mix(in srgb, var(--cm-accent) 22%, transparent), inset 0 0 10px color-mix(in srgb, var(--cm-accent) 10%, transparent); }
-#ov-conexiones .ocx-qnav::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent); transform: translateX(-110%); animation: ocx-tabsh 5s cubic-bezier(.25,1,.5,1) infinite 1.2s; }
-#ov-conexiones .ocx-qnav-b { min-width: 36px; min-height: 36px; border: 0; border-radius: 7px; background: none; color: var(--cm-accent); font: 700 20px/1 var(--cx-mono, var(--mono)); cursor: pointer; transition: background .15s, text-shadow .15s; }
-#ov-conexiones .ocx-qnav-b:hover:not(:disabled) { background: color-mix(in srgb, var(--cm-accent) 16%, transparent); text-shadow: 0 0 10px var(--cm-accent); }
-#ov-conexiones .ocx-qnav-b:focus-visible { outline: 2px solid var(--cm-accent); outline-offset: -2px; }
-#ov-conexiones .ocx-qnav-b:disabled { opacity: .3; cursor: default; }
-#ov-conexiones .ocx-qnav-l { min-width: 92px; padding: 0 8px; text-align: center; font: 700 13px var(--cx-mono, var(--mono)); letter-spacing: .14em; text-transform: uppercase; color: var(--tp); text-shadow: 0 0 12px color-mix(in srgb, var(--cm-accent) 60%, transparent); }
-#ov-conexiones .ocx-qnav.cambia .ocx-qnav-l { animation: ocx-qnav-flash .6s var(--cx-ease, cubic-bezier(.25,1,.5,1)) both; }
-@keyframes ocx-qnav-flash { 0% { opacity: 0; transform: translateY(5px); color: var(--cm-accent); text-shadow: 0 0 22px var(--cm-accent); } 100% { opacity: 1; transform: none; } }
+/* rótulo de trimestre dentro de cada meta del año (T1 · ene – mar): línea de luz que se dibuja + punto con halo */
+.ocx-qsep { position: relative; display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px; font: 600 10px var(--cx-mono, var(--mono)); letter-spacing: .16em; text-transform: uppercase; color: var(--ts); }
+.ocx-qsep:first-child { margin-top: 0; }
+.ocx-qsep i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--cx-t); box-shadow: 0 0 9px var(--cx-t), 0 0 2px #fff inset; animation: ocx-blink 2.4s ease-in-out infinite; }
+.ocx-qsep b { color: var(--cx-t); font-weight: 700; text-shadow: 0 0 10px color-mix(in srgb, var(--cx-t) 70%, transparent); }
+.ocx-qsep span { letter-spacing: .08em; }
+.ocx-qsep::after { content: ''; flex: 1; height: 1px; transform-origin: left; background: linear-gradient(90deg, color-mix(in srgb, var(--cx-t) 55%, transparent), transparent); box-shadow: 0 0 6px color-mix(in srgb, var(--cx-t) 35%, transparent); animation: ocx-qsep-in .9s var(--cx-ease, cubic-bezier(.25,1,.5,1)) both .2s; }
+@keyframes ocx-qsep-in { from { transform: scaleX(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   #ov-conexiones.show .cm-panel::before, #ov-conexiones.show::after { animation: none !important; }
-  #ov-conexiones .ocx-qnav::after, #ov-conexiones .ocx-qnav.cambia .ocx-qnav-l { animation: none !important; }
+  .ocx-qsep i, .ocx-qsep::after { animation: none !important; }
 }

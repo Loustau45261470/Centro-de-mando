@@ -171,12 +171,12 @@ test.describe('objetivos · vista Conexiones', () => {
   test('Unir un trimestral suelto a una meta del año y Deshacer', async ({ cmPage }) => {
     await sembrar(cmPage);
     await abrirConex(cmPage);
-    await nd(cmPage, 'T:3').locator('.ocx-unir').click();
+    await nd(cmPage, 'T:t3-2026:3').locator('.ocx-unir').click();
     const opts = wrap(cmPage).locator('.ocx-pop .ocx-opt');
     await expect(opts).toHaveCount(2);
     await opts.filter({ hasText: 'Correr una media maratón' }).click();
     expect(await cmPage.evaluate(() => S.quarterlyObjectives.periods[0].objectives.find((o) => o.id === 3).annualId)).toBe('a2');
-    await expect(nd(cmPage, 'T:3')).not.toHaveClass(/loose/);
+    await expect(nd(cmPage, 'T:t3-2026:3')).not.toHaveClass(/loose/);
     await expect(wrap(cmPage).locator('.ocx-nd.loose')).toHaveCount(1);
     await wrap(cmPage).locator('[data-cx-undo]').click();
     expect(await cmPage.evaluate(() => 'annualId' in S.quarterlyObjectives.periods[0].objectives.find((o) => o.id === 3))).toBe(false);

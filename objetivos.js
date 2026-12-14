@@ -1976,12 +1976,12 @@ const _cxRO = {};        // sección → ResizeObserver del árbol
 let _cxRaf = 0, _cxModalSel;   // _cxModalSel: trimestral elegido en el modal de la meta mensual (undefined = el modal no tiene selector)
 const _cxEstado = t => _cxSt[t] || (_cxSt[t] = { sel: null, unir: null, nuevo: null, entra: false, toast: null, tt: 0 });
 const _cxRM = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-const _cxKA = id => 'A:' + id, _cxKT = id => 'T:' + id, _cxKM = (mk, i) => 'M:' + mk + ':' + i;
+const _cxKA = id => 'A:' + id, _cxKT = (pid, id) => 'T:' + pid + ':' + id, _cxKM = (mk, i) => 'M:' + mk + ':' + i;
 function _cxEntrar(tab) { const st = _cxEstado(tab); st.entra = true; st.sel = null; st.unir = null; st.toast = null; }
 
 // ── ventana aparte (#ov-conexiones) ──
 // El botón «Conexiones» de la card ya no cambia su vista: abre esta ventana a pantalla completa (CMOverlay, el mismo mecanismo que Crédito en Finanzas).
-// Adentro vive la vista de siempre (_cxVistaHTML + _cxMontar), con el mismo trimestre y sección de la card. Al cerrar, la card se repinta si hubo cambios.
+// Adentro vive la vista (_cxVistaHTML + _cxMontar) de la sección de la card, con TODOS los trimestres del año del período activo. Al cerrar, la card se repinta si hubo cambios.
 let _cxOvTab = null, _cxOvOpener = null, _cxOvCambio = false;   // sección abierta · quién la abrió (el foco vuelve ahí) · ¿se unió/tildó algo? (la card se repinta al cerrar)
 const _cxOvHost = () => document.getElementById('ocx-host');
 function _cxEnsureOv() {
@@ -1990,7 +1990,7 @@ function _cxEnsureOv() {
   if (!overlay._cxBuilt) {
     overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Conexiones');
     overlay.inert = true;
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow" id="ocx-eyebrow"></div><div class="cm-ov-title">Conexiones</div><div class="ocx-qnav" id="ocx-qnav"></div></div><div id="ocx-host"></div>`;
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow" id="ocx-eyebrow"></div><div class="cm-ov-title">Conexiones</div></div><div id="ocx-host"></div>`;
     overlay.addEventListener('click', e => { if (e.target === overlay) CMOverlay.close(overlay); });   // tocar afuera cierra
     overlay.addEventListener('keydown', e => {   // foco atrapado: Tab y Shift+Tab dan la vuelta dentro de la ventana
       if (e.key !== 'Tab') return;
@@ -2019,23 +2019,11 @@ function _cxPintarOv() {   // dibuja (o redibuja) la vista adentro de la ventana
   const tab = _cxOvTab, host = _cxOvHost(), period = _cxPeriodoActivo();
   if (!tab || !host || !period) return;
   const body = host.closest('.cm-ov-body'), y = body ? body.scrollTop : 0;
-  const ov = host.closest('#ov-conexiones'), eb = ov && ov.querySelector('#ocx-eyebrow'), qn = ov && ov.querySelector('#ocx-qnav');
-  if (eb) eb.textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${period.label}`;
-  if (qn) {   // selector de trimestre: las mismas flechas que la card (navQPeriod); deshabilitadas si el período no es un trimestre calendario
-    const ok = !!_adjacentQuarterId(period.id, 1), b = (d, tx, t) => `<button class="ocx-qnav-b" type="button" aria-label="${t}" title="${ok ? t : 'Este período no es un trimestre calendario'}"${ok ? '' : ' disabled'} onclick="_cxNavQ(${d})">${tx}</button>`;
-    qn.innerHTML = `${b(-1, '‹', 'Trimestre anterior')}<span class="ocx-qnav-l" aria-live="polite">${period.label}</span>${b(1, '›', 'Trimestre siguiente')}`;
-  }
+  const ov = host.closest('#ov-conexiones'), eb = ov && ov.querySelector('#ocx-eyebrow');
+  if (eb) eb.textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${/^t[1-4]-\d{4}$/.test(period.id) ? _annYearOfPeriod(period.id) : period.label}`;   // trimestre calendario: se ve TODO el año; período plano o a medida: solo ese período
   host.innerHTML = _cxVistaHTML(tab, period);
   _cxMontar(tab);
   if (body) body.scrollTop = y;
-}
-function _cxNavQ(dir) {   // cambia el trimestre desde la ventana: el mismo camino que las flechas de la card (guarda y repinta la card) y redibuja las ramas
-  const tab = _cxOvTab; if (!tab) return;
-  navQPeriod(dir);
-  _cxEntrar(tab);
-  _cxPintarOv();
-  const h = _cxOvHost(), body = h && h.closest('.cm-ov-body'); if (body) body.scrollTop = 0;
-  const qn = document.getElementById('ocx-qnav'); if (qn) qn.classList.add('cambia');   // destello del rótulo (el innerHTML nuevo lo vuelve a disparar en cada cambio)
 }
 function _cxOvAlCerrar(ov) {
   ov.inert = true;
@@ -2078,20 +2066,30 @@ function _cxProgTrim(periodId, o) {   // { pct 0-100, label, done }: hecho = 100
   const p = o.link ? qobjLinkProgress(periodId, o.link, o.text, _qobjAltaDe(o)) : null;
   return { pct: o.done ? 100 : p ? Math.max(0, Math.min(100, +p.pct || 0)) : 0, label: p ? p.label : o.done ? 'Hecho' : 'A mano', done: !!o.done };
 }
+// Trimestre calendario (t1-2026…t4-2026) → el modelo es el del AÑO entero: los 4 trimestres y los 12 meses. Período plano o a medida → solo ese período.
+// Los ids de trimestrales se repiten entre períodos (cada uno cuenta desde 1): la clave del nodo lleva el período (T:<período>:<id>).
 function _cxModelo(tab, period) {
-  const year = _annYearOfPeriod(period.id);
-  const objs = _cxTrimsDeSeccion(period, tab);
+  const year = _annYearOfPeriod(period.id), cal = /^t[1-4]-\d{4}$/.test(period.id);
+  const pers = cal
+    ? ((S.quarterlyObjectives && S.quarterlyObjectives.periods) || []).filter(p => { const m = /^t([1-4])-(\d{4})$/.exec(p.id); return m && m[2] === year; }).sort((a, b) => +a.id[1] - +b.id[1])
+    : [period];
+  const trims = [];
+  pers.forEach(p => _cxTrimsDeSeccion(p, tab).forEach(o => trims.push({ o, p })));
   const anuales = getAnnualGoals(year).filter(g => g && g.text && _annDeSeccion(g, tab));
-  objs.forEach(o => {   // una meta del año de otra sección a la que ya aporta un trimestral de acá también se muestra
+  trims.forEach(({ o }) => {   // una meta del año de otra sección a la que ya aporta un trimestral de acá también se muestra
     if (o.annualId && !anuales.some(g => g.id === o.annualId)) { const f = _annFind(o.annualId); if (f && f.year === year && f.goal && f.goal.text) anuales.push(f.goal); }
   });
   const A = anuales.map(g => ({ k: _cxKA(g.id), lvl: 'A', g, a: annualGoalProgress(year, g) }));
-  const T = objs.map(o => ({ k: _cxKT(o.id), lvl: 'T', o, pr: _cxProgTrim(period.id, o), par: o.annualId && anuales.some(g => g.id === o.annualId) ? _cxKA(o.annualId) : null }));
+  const T = trims.map(({ o, p }) => ({ k: _cxKT(p.id, o.id), lvl: 'T', o, per: p, q: (/^t([1-4])-/.exec(p.id) || [])[1] || '', pr: _cxProgTrim(p.id, o), par: o.annualId && anuales.some(g => g.id === o.annualId) ? _cxKA(o.annualId) : null }));
   const M = [];
-  _periodMonths(period.id).forEach(mk => getMonthlyGoals(tab, mk).forEach((g, i) => {
-    M.push({ k: _cxKM(mk, i), lvl: 'M', mk, i, g, par: g.qobjId != null && objs.some(o => o.id === g.qobjId) ? _cxKT(g.qobjId) : null });
-  }));
-  return { tab, period, year, A, T, M, q: (/^t([1-4])-/.exec(period.id) || [])[1] || '' };
+  (cal ? _periodMonths('y-' + year) : _periodMonths(period.id)).forEach(mk => {
+    const per = cal ? _cxPeriodoDeMes(mk) : period;   // un mensual solo se une a trimestrales de SU trimestre
+    getMonthlyGoals(tab, mk).forEach((g, i) => {
+      const t = g.qobjId != null && per ? T.find(x => x.per.id === per.id && x.o.id === g.qobjId) : null;
+      M.push({ k: _cxKM(mk, i), lvl: 'M', mk, i, g, per, par: t ? t.k : null });
+    });
+  });
+  return { tab, period, year, cal, A, T, M };
 }
 
 // ── micro-visuales ──
@@ -2125,7 +2123,8 @@ function _cxNodoA(n, delay, hijos) {
       <div class="ocx-sub"><span>${escHtml(valor)}</span><span class="${est.c}">${escHtml(est.t)}</span></div>
       <div class="ocx-sub"><span>← ${hijos} trimestral${hijos === 1 ? '' : 'es'} le aporta${hijos === 1 ? '' : 'n'}</span></div></div></div>`;
 }
-function _cxNodoT(n, delay, ms, q) {
+function _cxNodoT(n, delay, ms) {
+  const q = n.q;
   const loose = !n.par, hechos = ms.filter(m => m.g.done).length;
   const dots = ms.length ? `<span class="ocx-mdots" title="mensuales hechas">${ms.map(m => `<i class="${m.g.done ? 'on' : ''}"></i>`).join('')}</span><span>${hechos}/${ms.length} del mes</span>` : '<span>sin mensuales</span>';
   return `<div class="ocx-nd ocx-nd-t${loose ? ' loose' : ''}" tabindex="0" data-k="${escHtml(n.k)}" style="--nd:${delay}ms">${loose ? '<i class="ocx-port"></i>' : ''}
@@ -2159,9 +2158,11 @@ function _cxVistaHTML(tab, period) {
     <div class="ocx-st am"><div class="ocx-st-l">Sin conexión</div><div class="ocx-st-n"><span data-cnt="${sueltos}">${sueltos}</span><small>sueltos</small></div>${dots(mo.T.length + mo.M.length, sueltos)}</div></div>`;
   const hint = `<div class="ocx-hint"><span>Tocá una meta para ver su cadena.</span><span class="ocx-leg"><span><i></i>aporta</span><span><i class="d"></i>hecha</span><span><i class="p"></i>suelta</span></span></div>`;
   const hijosDe = t => mo.M.filter(m => m.par === t.k);
-  const tBlock = t => { const ms = hijosDe(t); return `<div class="ocx-t">${_cxNodoT(t, 160, ms, mo.q)}${ms.length ? `<div class="ocx-kids2">${ms.map(m => _cxNodoM(m, 320)).join('')}</div>` : ''}</div>`; };
+  const tBlock = t => { const ms = hijosDe(t); return `<div class="ocx-t">${_cxNodoT(t, 160, ms)}${ms.length ? `<div class="ocx-kids2">${ms.map(m => _cxNodoM(m, 320)).join('')}</div>` : ''}</div>`; };
   const looseT = mo.T.filter(t => !t.par), looseM = mo.M.filter(m => !m.par);
-  const cols = mo.A.map(a => { const ts = mo.T.filter(t => t.par === a.k); return `<div class="ocx-col">${_cxNodoA(Object.assign({ year: mo.year }, a), 0, ts.length)}<div class="ocx-kids">${ts.map(tBlock).join('')}</div></div>`; }).join('');
+  const qSep = q => `<div class="ocx-qsep" aria-hidden="true"><i></i><b>T${q}</b><span>${_MONTH_SHORT[(q - 1) * 3]} – ${_MONTH_SHORT[(q - 1) * 3 + 2]}</span></div>`;   // rótulo discreto de trimestre dentro de cada meta del año
+  const porQ = ts => mo.cal ? ts.map((t, i) => (i && ts[i - 1].q === t.q ? '' : qSep(t.q)) + tBlock(t)).join('') : ts.map(tBlock).join('');
+  const cols = mo.A.map(a => { const ts = mo.T.filter(t => t.par === a.k); return `<div class="ocx-col">${_cxNodoA(Object.assign({ year: mo.year }, a), 0, ts.length)}<div class="ocx-kids">${porQ(ts)}</div></div>`; }).join('');
   const loose = looseT.length || looseM.length
     ? `<div class="ocx-loosebox"><div class="ocx-loose-h"><i></i>Sin conexión <span>· no aportan a nada todavía</span></div>
       <div class="ocx-kids"><div class="ocx-lgrid">${looseT.map(tBlock).join('')}${looseM.map(m => _cxNodoM(m, 380)).join('')}</div></div></div>` : '';
@@ -2315,11 +2316,11 @@ function _cxAbrirUnir(tab, k, btn) {
   const live = _cxLive[tab], mo = _cxModelos[tab], n = mo && _cxNodo(mo, k); if (!live || !n) return;
   const st = _cxEstado(tab); st.unir = k; st.sel = null;
   const esM = n.lvl === 'M';
-  const opts = esM ? mo.T.map(t => { const a = t.par && _cxNodo(mo, t.par); return { k: t.k, t: t.o.text, p: t.pr.pct / 100, sub: a ? '↑ ' + a.g.text : 'también suelto', w: !a }; })
+  const opts = esM ? mo.T.filter(t => n.per && t.per.id === n.per.id).map(t => { const a = t.par && _cxNodo(mo, t.par); return { k: t.k, t: t.o.text, p: t.pr.pct / 100, sub: a ? '↑ ' + a.g.text : 'también suelto', w: !a }; })
     : mo.A.map(a => ({ k: a.k, t: a.g.text, p: a.a.pct / 100, sub: 'Meta del año · ' + (a.a.p ? _annCorto(a.a) : a.a.pct + '%') }));
   const root = live.root, pop = document.createElement('div');
   pop.className = 'ocx-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '¿A qué aporta?');
-  pop.innerHTML = `<div class="ocx-pop-h">Unir · ¿a qué aporta?</div><div class="ocx-pop-t">«${escHtml(esM ? n.g.text : n.o.text)}»<small>${esM ? `Trimestrales de ${escHtml(mo.period.label)}` : `Metas del año ${escHtml(mo.year)}`}</small></div>
+  pop.innerHTML = `<div class="ocx-pop-h">Unir · ¿a qué aporta?</div><div class="ocx-pop-t">«${escHtml(esM ? n.g.text : n.o.text)}»<small>${esM ? `Trimestrales de ${escHtml(n.per ? n.per.label : 'este trimestre')}` : `Metas del año ${escHtml(mo.year)}`}</small></div>
     ${opts.length ? opts.map((o, i) => `<button type="button" class="ocx-opt" style="--i:${i}" data-cx-pick="${escHtml(o.k)}">${_cxAnillo(o.p, 32, 12, 2.6, 100)}<span class="o-b"><b>${escHtml(o.t)}</b><small class="${o.w ? 'w' : ''}">${escHtml(o.sub)}</small></span><span class="go">→</span></button>`).join('')
       : `<div class="ocx-pop-n">${esM ? 'Todavía no hay objetivos del trimestre en esta sección.' : 'Todavía no hay metas del año en esta sección.'}</div>`}
     <div class="ocx-pop-f"><span>Se elige de la lista</span><button type="button" data-cx-cancel>Cancelar</button></div>`;
@@ -2347,12 +2348,13 @@ function _cxCerrarUnir(tab) {
 function _cxDatoDe(tab, k) {   // clave del nodo → el objeto real de S (meta mensual / trimestral / meta del año)
   const p = k.split(':');
   if (p[0] === 'M') return getMonthlyGoals(tab, p[1])[+p[2]] || null;
-  if (p[0] === 'T') { const per = _cxPeriodoActivo(); return per ? (per.objectives || []).find(o => String(o.id) === p[1]) || null : null; }
+  if (p[0] === 'T') { const pid = p.slice(1, -1).join(':'), per = ((S.quarterlyObjectives && S.quarterlyObjectives.periods) || []).find(x => x.id === pid); return per ? (per.objectives || []).find(o => String(o.id) === p[p.length - 1]) || null : null; }
   const f = _annFind(p.slice(1).join(':')); return f ? f.goal : null;
 }
 function _cxUnir(tab, k, par) {
   const st = _cxEstado(tab), d = _cxDatoDe(tab, k), pd = _cxDatoDe(tab, par); if (!d || !pd) return;
   const esM = k.charAt(0) === 'M';
+  if (esM) { const mo = _cxModelos[tab], nm = mo && _cxNodo(mo, k), nt = mo && _cxNodo(mo, par); if (!nm || !nt || !nm.per || !nt.per || nm.per.id !== nt.per.id) return; }   // un mensual solo aporta a un trimestral de SU trimestre
   const prev = esM ? d.qobjId : d.annualId;
   if (esM) d.qobjId = pd.id; else d.annualId = pd.id;
   saveState();

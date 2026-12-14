@@ -39,7 +39,7 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     await boton(cmPage).click();
     await expect(ov(cmPage)).toHaveClass(/show/);
     await expect(ov(cmPage).locator('.cm-ov-title')).toHaveText('Conexiones');
-    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toContainText('T3 2026');
+    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toHaveText('OBJETIVOS · VIDA · 2026');
     await expect(ov(cmPage).locator('.ocx-nd-a')).toHaveCount(2);
     await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
     await expect(ov(cmPage).locator('.ocx-nd-m')).toHaveCount(4);
@@ -104,7 +104,7 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     await ov(cmPage).locator('.ocx-nd[data-k="M:2026-07:2"] .ocx-cb').check();      // tildar también se guarda
     expect((await mensual(cmPage, '2026-07', 2)).done).toBe(true);
     // deshacer dentro de la misma sesión de la ventana
-    await ov(cmPage).locator('.ocx-nd[data-k="T:3"] .ocx-unir').click();
+    await ov(cmPage).locator('.ocx-nd[data-k="T:t3-2026:3"] .ocx-unir').click();
     await ov(cmPage).locator('.ocx-pop .ocx-opt').filter({ hasText: 'Correr una media maratón' }).click();
     await ov(cmPage).locator('[data-cx-undo]').click();
     expect(await cmPage.evaluate(() => 'annualId' in S.quarterlyObjectives.periods[0].objectives.find((o) => o.id === 3))).toBe(false);
@@ -151,27 +151,108 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('adentro de la ventana se cambia de trimestre con ‹ ›, y la card queda en el mismo', async ({ cmPage, consoleErrors }) => {
-    await sembrar(cmPage);
-    await cmPage.evaluate(() => {   // un T2 con un solo objetivo, antes del T3
-      S.quarterlyObjectives.periods.unshift({ id: 't2-2026', label: 'T2 2026', flat: false, note: null, objectives: [{ id: 9, text: 'Objetivo del segundo trimestre', category: 'Vida', done: false, link: null }] });
-      renderQuarterlyObjectives();
+  // ── ticket CX-ANIO: la ventana muestra TODOS los trimestres del año, no solo el activo ──
+  // Se suma un T1 (activo = T3). Los ids se repiten a propósito: el objetivo 1 de T1 y el 1 de T3 son distintos.
+  async function conT1(page) {
+    await sembrar(page);
+    await page.evaluate(() => {
+      S.quarterlyObjectives.periods.unshift({ id: 't1-2026', label: 'T1 2026', flat: false, note: null, objectives: [{ id: 1, text: 'Armar el fondo de emergencia', category: 'Vida', done: false, link: null, annualId: 'a1' }] });
+      S.monthlyGoals.vida['2026-02'] = [{ id: 1, text: 'Ahorrar el primer sueldo', done: false, qobjId: 1 }, { id: 2, text: 'Revisar los gastos de febrero', done: false }];
+      S.monthlyGoals.vida['2026-09'] = [{ id: 1, text: 'Cerrar el trimestre', done: false }];
+      saveState(); renderQuarterlyObjectives();
     });
+  }
+
+  test('sin selector ‹ ›: el rótulo lleva el año y se ven trimestrales de T1 y T3 a la vez', async ({ cmPage, consoleErrors }) => {
+    await conT1(cmPage);
     await boton(cmPage).click();
     await expect(ov(cmPage)).toHaveClass(/show/);
-    const nav = ov(cmPage).locator('.ocx-qnav');
-    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T3 2026');
-    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
-    await nav.getByRole('button', { name: 'Trimestre anterior' }).click();
-    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T2 2026');
-    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toContainText('T2 2026');
-    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(1);
-    await expect(ov(cmPage)).toHaveClass(/show/);                                     // sigue abierta
-    expect(await cmPage.evaluate(() => S.quarterlyObjectives.activePeriod)).toBe('t2-2026');
-    await expect(card(cmPage).locator('.qobj-period-trigger')).toContainText('T2 2026');   // la card acompaña
-    await nav.getByRole('button', { name: 'Trimestre siguiente' }).click();
-    await expect(nav.locator('.ocx-qnav-l')).toHaveText('T3 2026');
-    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
+    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toContainText('2026');
+    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).not.toContainText('T3');
+    await expect(ov(cmPage).locator('.ocx-qnav')).toHaveCount(0);
+    await expect(ov(cmPage).getByRole('button', { name: /Trimestre (anterior|siguiente)/ })).toHaveCount(0);
+    await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(4);                       // 3 de T3 + 1 de T1
+    await expect(ov(cmPage).locator('.ocx-nd-t[data-k="T:t1-2026:1"] .ocx-lbl')).toHaveText('Trimestral · T1');
+    await expect(ov(cmPage).locator('.ocx-nd-t[data-k="T:t3-2026:1"] .ocx-lbl')).toHaveText('Trimestral · T3');
+    // (a) bajo la MISMA meta del año (Leer doce libros) cuelgan trimestrales de dos trimestres, agrupados T1 → T3
+    const col = ov(cmPage).locator('.ocx-col').first();
+    await expect(col.locator('.ocx-nd-a')).toContainText('Leer doce libros');
+    await expect(col.locator('.ocx-t')).toHaveCount(2);
+    await expect(col.locator('.ocx-qsep')).toHaveText([/T1\s*ene – mar/i, /T3\s*jul – sep/i]);
+    await expect(col.locator('.ocx-nd-t').first()).toContainText('Armar el fondo de emergencia');
+    await expect(col.locator('.ocx-nd-t').last()).toContainText('Terminar el libro de historia');
+    // 7 mensuales (3 jul + 1 ago + 2 feb + 1 sep), 4 trimestrales; los trazos suman T1→meta y feb→T1
+    await expect(ov(cmPage).locator('.ocx-nd-m')).toHaveCount(7);
+    await expect(ov(cmPage).locator('.ocx-svg .ocx-lk')).toHaveCount(7);
+    const nums = ov(cmPage).locator('.ocx-st-n');
+    await expect(nums.nth(0)).toHaveText(/3\s*de 4/);
+    await expect(nums.nth(1)).toHaveText(/4\s*de 7/);
+    await expect(nums.nth(2)).toHaveText(/4\s*sueltos/);
+    expect(await cmPage.evaluate(() => S.quarterlyObjectives.activePeriod)).toBe('t3-2026');   // abrir la ventana no mueve el trimestre de la card
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('(b) «Unir» un mensual de un mes de T3 lista solo trimestrales de T3 (y uno de T1, solo los de T1)', async ({ cmPage, consoleErrors }) => {
+    await conT1(cmPage);
+    await boton(cmPage).click();
+    await ov(cmPage).locator('.ocx-nd[data-k="M:2026-09:0"] .ocx-unir').click();
+    const opts = ov(cmPage).locator('.ocx-pop .ocx-opt');
+    await expect(ov(cmPage).locator('.ocx-pop-t small')).toHaveText('Trimestrales de T3 2026');
+    await expect(opts).toHaveCount(3);
+    await expect(ov(cmPage).locator('.ocx-pop')).not.toContainText('Armar el fondo de emergencia');
+    await expect(ov(cmPage).locator('.ocx-nd.is-cand')).toHaveCount(3);
+    await opts.filter({ hasText: 'Ordenar el escritorio' }).click();
+    expect((await mensual(cmPage, '2026-09', 0)).qobjId).toBe(3);
+    // el mensual suelto de febrero (T1): solo el trimestral de T1, y se guarda contra el id de ESE trimestral
+    await ov(cmPage).locator('.ocx-nd[data-k="M:2026-02:1"] .ocx-unir').click();
+    await expect(ov(cmPage).locator('.ocx-pop .ocx-opt')).toHaveCount(1);
+    await expect(ov(cmPage).locator('.ocx-pop .ocx-opt')).toContainText('Armar el fondo de emergencia');
+    await ov(cmPage).locator('.ocx-pop .ocx-opt').click();
+    expect((await mensual(cmPage, '2026-02', 1)).qobjId).toBe(1);
+    await expect(ov(cmPage).locator('.ocx-nd[data-k="M:2026-02:1"]')).not.toHaveClass(/loose/);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('(c) tildar un mensual de otro trimestre (T1, con T3 activo) persiste en S', async ({ cmPage, consoleErrors }) => {
+    await conT1(cmPage);
+    await boton(cmPage).click();
+    await ov(cmPage).locator('.ocx-nd[data-k="M:2026-02:0"] .ocx-cb').check();
+    expect((await mensual(cmPage, '2026-02', 0)).done).toBe(true);
+    await expect(ov(cmPage).locator('.ocx-nd[data-k="M:2026-02:0"]')).toHaveClass(/done/);
+    await ov(cmPage).locator('.ocx-nd[data-k="M:2026-02:0"] .ocx-cb').uncheck();
+    expect((await mensual(cmPage, '2026-02', 0)).done).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('un trimestral suelto de T1 se une a una meta del año: escribe annualId en el período de T1', async ({ cmPage }) => {
+    await conT1(cmPage);
+    await cmPage.evaluate(() => { delete S.quarterlyObjectives.periods.find((p) => p.id === 't1-2026').objectives[0].annualId; renderQuarterlyObjectives(); });
+    await boton(cmPage).click();
+    await ov(cmPage).locator('.ocx-nd[data-k="T:t1-2026:1"] .ocx-unir').click();
+    await ov(cmPage).locator('.ocx-pop .ocx-opt').filter({ hasText: 'Correr una media maratón' }).click();
+    expect(await cmPage.evaluate(() => S.quarterlyObjectives.periods.find((p) => p.id === 't1-2026').objectives[0].annualId)).toBe('a2');
+    expect(await cmPage.evaluate(() => S.quarterlyObjectives.periods.find((p) => p.id === 't3-2026').objectives.find((o) => o.id === 1).annualId)).toBe('a1');   // el 1 de T3 no se toca
+  });
+
+  // Capturas (solo con OBJ_CAPTURAS=<carpeta>): año completo con T1, T2 y T3, a mitad de animación y quieto.
+  test('capturas del año completo', async ({ cmPage }) => {
+    test.skip(!process.env.OBJ_CAPTURAS, 'solo con OBJ_CAPTURAS');
+    test.setTimeout(90000);
+    const dir = process.env.OBJ_CAPTURAS;
+    for (const [w, h] of [[1280, 1500], [390, 3200]]) {
+      await cmPage.setViewportSize({ width: w, height: h });
+      await conT1(cmPage);
+      await cmPage.evaluate(() => {
+        S.quarterlyObjectives.periods.splice(1, 0, { id: 't2-2026', label: 'T2 2026', flat: false, note: null, objectives: [{ id: 1, text: 'Correr 10 km sin parar', category: 'Vida', done: true, link: null, annualId: 'a2' }, { id: 2, text: 'Terminar la mitad del libro', category: 'Vida', done: false, link: null, annualId: 'a1' }] });
+        S.monthlyGoals.vida['2026-05'] = [{ id: 1, text: 'Correr tres veces por semana', done: true, qobjId: 1 }];
+        saveState(); renderQuarterlyObjectives();
+      });
+      await boton(cmPage).click();
+      await cmPage.waitForTimeout(500);
+      await cmPage.screenshot({ path: `${dir}/cx-anio-${w}-mitad.png` });
+      await cmPage.waitForTimeout(3200);
+      await cmPage.screenshot({ path: `${dir}/cx-anio-${w}.png` });
+      await cmPage.keyboard.press('Escape');
+    }
   });
 });
