@@ -78,7 +78,7 @@ test('guardado real (_fbDoSave) con ancestro: la nube y S terminan con los items
     S.planEntreno.fijo[0].l1 = { uid: 'l1', o: 1, tipo: 'actividad', clave: 'boxeo' };
     S.planEntreno.fijo[4] = { l2: R('l2', 'legs') };
     await _fbDoSave();
-    return { nube: JSON.parse((await _DOC().get()).data().state).planEntreno, local: clone(S.planEntreno) };
+    return { nube: JSON.parse(await _docStateRaw((await _DOC().get()).data())).planEntreno, local: clone(S.planEntreno) };
   });
   for (const pl of [r.nube, r.local]) {
     expect(Object.keys(pl.fijo[0]).sort()).toEqual(['c1', 'l1', 'u1']);

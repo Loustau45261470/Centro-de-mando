@@ -24,7 +24,7 @@ async function nubeNuevaYLecturaVieja(page, { confirmada }) {
 const leerNube = (page) => page.evaluate(async () => {
   window.__cmLecturaVieja = null;
   const d = (await _DOC().get()).data();
-  return { savedAt: d._savedAt, dev: d._dev, tx: JSON.parse(d.state).transactions.map(t => t.id) };
+  return { savedAt: d._savedAt, dev: d._dev, tx: JSON.parse(await _docStateRaw(d)).transactions.map(t => t.id) };
 });
 const eventos = (page, tipo) => page.evaluate(t => JSON.parse(localStorage.getItem('_syncEvents') || '[]').filter(e => e.tipo === t), tipo);
 
@@ -144,7 +144,7 @@ test('lectura de una versión propia más vieja que la confirmada: no deshace lo
     S.notaX = 'cambio posterior';
     await _fbDoSave();
     window.__cmLecturaVieja = null;
-    const nube = JSON.parse((await _DOC().get()).data().state);
+    const nube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { localLog: S.routineLog.rtn_x, localSes: S.activeRtnSession, nubeLog: nube.routineLog.rtn_x, nubeSes: nube.activeRtnSession, nubeNota: nube.notaX };
   }, { PATH });
   expect(r.localLog, 'la sesión finalizada sigue en el dispositivo').toEqual([{ date: '2026-12-14', sets: 2 }]);

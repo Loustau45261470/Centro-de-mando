@@ -133,7 +133,7 @@ test.describe('diagnóstico de sincronización', () => {
     await cmPage.evaluate(async () => {
       const otro = JSON.parse(JSON.stringify(_lastSyncedState));
       otro.sleepLog = { ...(otro.sleepLog || {}), '2026-10-26': { hours: 9, quality: 5, fromOtherDevice: true } };
-      await _DOC().set({ state: JSON.stringify(otro), _wid: 'otro-dispositivo', _savedAt: Date.now(), _dev: 'PC de prueba' }, { merge: true });
+      await _DOC().set({ stateZ: await _comprimirEstado(JSON.stringify(otro)), fmt: 2, state: firebase.firestore.FieldValue.delete(), _wid: 'otro-dispositivo', _savedAt: Date.now(), _dev: 'PC de prueba' }, { merge: true });   // otro dispositivo, ya con el guardado comprimido
     });
     await guardarNota(cmPage, 'cambio local durante la divergencia', 'n-diag-m2');
 

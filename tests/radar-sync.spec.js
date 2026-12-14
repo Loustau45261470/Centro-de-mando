@@ -71,7 +71,7 @@ test('dos dispositivos, reglas de empresas distintas, por el guardado real (_fbD
     await _DOC().set({ state: JSON.stringify(nube), _wid: 'otro', _savedAt: 2000, _dev: 'PC' });
     _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base); S = clone(local);
     await _fbDoSave();
-    return { nube: JSON.parse((await _DOC().get()).data().state).radar, S: clone(S.radar) };
+    return { nube: JSON.parse(await _docStateRaw((await _DOC().get()).data())).radar, S: clone(S.radar) };
   }, [REGLA_K, REGLA_Z]);
   for (const r of [fin.nube, fin.S]) {
     expect(r.reglas.KAEL).toEqual(REGLA_K);

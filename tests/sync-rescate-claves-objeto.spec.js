@@ -69,7 +69,7 @@ async function correrRescateSinConfirmar(cmPage, { conAncestro, nubeBorra }) {
     S = JSON.parse(JSON.stringify(local));
     await _fbDoSave();
     const rama = (JSON.parse(localStorage.getItem('_saveDiag') || '[]')[0] || {}).branch;
-    const enNube = JSON.parse((await _DOC().get()).data().state);
+    const enNube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { rama, faltanNube: faltan(enNube), faltanS: faltan(S), nubeTx: enNube.transactions.map(t => t.id), nubeCom: Object.keys(enNube.comidas.registro), nubeRem: enNube.reminders.vida.map(r => r.id) };
   }, { armarSrc: armar.toString(), faltanSrc, conAncestro, nubeBorra });
 }
@@ -109,7 +109,7 @@ test('loadState con cambios pendientes y SIN ancestro: conserva las claves objet
   }, { armarSrc: armar.toString(), faltanSrc });
   expect(r.faltanS).toEqual([]);
   await cmPage.waitForTimeout(3200); await idle(cmPage);
-  const enNube = await cmPage.evaluate(async src => eval('(' + src + ')')(JSON.parse((await _DOC().get()).data().state)), faltanSrc);
+  const enNube = await cmPage.evaluate(async src => eval('(' + src + ')')(JSON.parse(await _docStateRaw((await _DOC().get()).data()))), faltanSrc);
   expect(enNube, 'faltan en la nube tras subir el merge').toEqual([]);
 });
 
@@ -124,12 +124,12 @@ test('(a) ida y vuelta entre dos dispositivos: ninguno pierde nada', async ({ cm
     // 1) iPhone reconecta sin ancestro y sube.
     _lastSyncedSavedAt = null; _lastSyncedState = null; S = clone(local);
     await _fbDoSave();
-    const tras1 = JSON.parse((await _DOC().get()).data().state);
+    const tras1 = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     // 2) La PC (confirmada, con su estado anterior) hace un cambio nuevo en otra clave objeto y guarda: junta lo del iPhone.
     _lastSyncedSavedAt = 2000; _lastSyncedState = clone(cloud);
     S = clone(cloud); S.comidas.registro['2026-11-21'] = { merienda: { al1: { ok: true, cant: 30 } } };
     await _fbDoSave();
-    const tras2 = JSON.parse((await _DOC().get()).data().state);
+    const tras2 = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     // 3) El iPhone recibe lo de la PC (carga limpia desde la nube).
     await loadState();
     return { faltan1: faltan(tras1), faltan2: faltan(tras2), pcCambio: !!(tras2.comidas.registro['2026-11-21']), faltanIphone: faltan(S), iphoneVePc: !!(S.comidas.registro['2026-11-21']) };
@@ -183,7 +183,7 @@ async function sembrarDocumentoGrande(cmPage) {
 const estadoFinal = (cmPage) => cmPage.evaluate(async src => {
   const faltan = eval('(' + src + ')');
   const ev = JSON.parse(localStorage.getItem('_syncEvents') || '[]');
-  const enNube = JSON.parse((await _DOC().get()).data().state);
+  const enNube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
   return { carga: (JSON.parse(localStorage.getItem('_loadDiag') || '{}')).src, rama: (JSON.parse(localStorage.getItem('_saveDiag') || '[]')[0] || {}).branch,
            faltanS: faltan(S), faltanNube: faltan(enNube), nTx: enNube.transactions.length, achique: ev.some(e => e.tipo === 'bloqueado-achique') };
 }, faltanSrc);
@@ -255,7 +255,7 @@ test('_localChico: un estado local mucho más chico que el ancestro NO toma baja
     _lastSyncedSavedAt = null; _lastSyncedState = null;
     S = { _savedAt: 1 };                                      // arranque con valores de fábrica (< 50 % del ancestro)
     await _fbDoSave();
-    const enNube = JSON.parse((await _DOC().get()).data().state);
+    const enNube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     const ev = JSON.parse(localStorage.getItem('_syncEvents') || '[]');
     return { tx: enNube.transactions.length, txCloud: cloud.transactions.length, com: Object.keys((enNube.comidas || {}).registro || {}).length, achique: ev.some(e => e.tipo === 'bloqueado-achique') };
   }, { armarSrc: armar.toString() });

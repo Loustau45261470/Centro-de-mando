@@ -14,8 +14,13 @@ const conTexto = (page, texto) => page.evaluate((t) => {
   S.notas = [{ id: 'n-bytes', categoria: 'aprendizaje', titulo: 'Nota grande', texto: t, fecha: '2026-11-04' }];
 }, texto);
 
-test.describe('guard de tamaño en bytes (R7)', () => {
+// Desde el paso B el guardado va comprimido y el tope mide el stateZ (ver sync-escribe-comprimido.spec.js). Estos dos tests siguen
+// cubriendo el conteo en BYTES UTF-8 del camino SIN compresión (navegador sin CompressionStream), que es donde importa la diferencia.
+const sinCompresion = (page) => page.evaluate(() => { delete window.CompressionStream; });
+
+test.describe('guard de tamaño en bytes (R7) — camino sin compresión', () => {
   test('con tildes: pocos caracteres pero más de 900000 bytes → queda bloqueado', async ({ cmPage }) => {
+    await sinCompresion(cmPage);
     // 520000 "ñ" = 520000 caracteres (< 900000) pero ~1.04 MB en UTF-8.
     await conTexto(cmPage, 'ñ'.repeat(520000));
     const medidas = await cmPage.evaluate(() => {
@@ -31,6 +36,7 @@ test.describe('guard de tamaño en bytes (R7)', () => {
   });
 
   test('con emojis (4 bytes cada uno) también se bloquea', async ({ cmPage }) => {
+    await sinCompresion(cmPage);
     await conTexto(cmPage, '😀'.repeat(250000));   // 500000 caracteres UTF-16, ~1 MB en UTF-8
     expect(await guardarYEsperar(cmPage)).toBe('bloqueado-tamano');
   });

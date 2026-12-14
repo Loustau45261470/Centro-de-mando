@@ -70,7 +70,7 @@ test.describe('quitar «+ Período» y borrar período manual', () => {
       S = clone(base);
       borrarPeriodo(PID);
       await _fbDoSave();
-      const fin = JSON.parse((await _DOC().get()).data().state);
+      const fin = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
       return { periodoEnNube: fin.quarterlyObjectives.periods.some((p) => p.id === PID), altaDeLaNube: (fin.transactions || []).some((t) => t.id === 'tx-nube'), local: S.quarterlyObjectives.periods.some((p) => p.id === PID) };
     }, PID);
     expect(r).toEqual({ periodoEnNube: false, altaDeLaNube: true, local: false });

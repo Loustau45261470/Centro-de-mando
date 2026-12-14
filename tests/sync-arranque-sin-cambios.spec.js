@@ -14,7 +14,7 @@ async function prepararNube(page, extra) {
     S = ex ? { transactions: [{ id: 't-local-nueva', date: '2026-11-22', name: 'y', type: 'expense', amount: 2 }] } : {};
     await _fbDoSave();
     const d = (await _DOC().get()).data();
-    const ds = JSON.parse(d.state); return { savedAt: d._savedAt, dev: d._dev, notas: (ds.notas || []).map(n => n.id), tx: (ds.transactions || []).map(t => t.id), S: (S.notas || []).map(n => n.id) };
+    const ds = JSON.parse(await _docStateRaw(d)); return { savedAt: d._savedAt, dev: d._dev, notas: (ds.notas || []).map(n => n.id), tx: (ds.transactions || []).map(t => t.id), S: (S.notas || []).map(n => n.id) };
   }, extra);
 }
 

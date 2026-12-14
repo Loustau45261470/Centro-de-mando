@@ -21,9 +21,11 @@
 (function () {
   'use strict';
 
+  // Los tres topes se miden contra lo que REALMENTE se escribe en el documento: el `stateZ` (gzip + base64) cuando el
+  // guardado va comprimido, o los bytes UTF-8 del JSON si no se puede comprimir (ver medirEscrito y _fbDoSave en app.js).
   const LIMITE  = 1048576;   // techo duro de Firestore por documento
   const AVISO   = 0.63;      // desde acá conviene archivar (misma proporción al bloqueo que antes: 0.70 de 1 000 000)
-  const BLOQUEO = 900000;    // BYTES desde acá no se escribe: el write fallaría y perderíamos el cambio (margen bajo el 1 MiB real)
+  const BLOQUEO = 900000;    // BYTES ESCRITOS desde acá no se escribe: el write fallaría y perderíamos el cambio (margen bajo el 1 MiB real)
 
   // Claves históricas: append-only, de alto volumen y que casi nunca se leen enteras.
   // Deliberadamente NO se archivan los calendarios ni los días de hábitos (pesan
@@ -81,6 +83,8 @@
   }
 
   // ── Medición ───────────────────────────────────────────────────────────────
+  // medir(): reparto CRUDO (JSON sin comprimir, bytes UTF-8) — sirve para ver qué clave ocupa lugar. El % que decide avisos
+  // y bloqueos es el de medirEscrito().
   function medir() {
     if (!listo()) return null;
     const total = pesar(S);
@@ -89,6 +93,20 @@
       .sort((a, b) => b.bytes - a.bytes);
     return { total, pct: total / LIMITE, limite: LIMITE, porClave };
   }
+
+  // Lo que ocupa de verdad el estado en el documento (comprimido si el guardado va comprimido). Es la base del % que se
+  // le muestra al usuario y del banner; el bloqueo de escritura mide lo mismo en _fbDoSave.
+  async function medirEscrito() {
+    const m = medir();
+    if (!m) return null;
+    let z = null;
+    try { if (typeof _estadoZ === 'function') z = await _estadoZ(JSON.stringify(S)); } catch (e) {}
+    const total = z ? z.length : m.total;   // stateZ es base64: 1 byte por carácter
+    return { total, pct: total / LIMITE, limite: LIMITE, crudo: m.total, comprimido: !!z, porClave: m.porClave };
+  }
+
+  // Cuánto del peso crudo ocupa de verdad en el documento (escrito / crudo; 1 si no se comprime).
+  async function _factorEscrito() { const m = await medirEscrito(); return m && m.crudo ? m.total / m.crudo : 1; }
 
   // Años con datos archivables, del más viejo al más nuevo. Nunca el año en curso.
   function aniosArchivables() {
@@ -138,12 +156,13 @@
     }
     const prev = vistaPrevia(anio);
     if (!prev || !prev.items) return { ok: false, motivo: 'sin-datos' };
+    const k = await _factorEscrito();   // lo que se libera EN EL DOCUMENTO es menos que los bytes crudos cuando el guardado va comprimido
 
     if (!opts.sinConfirmar) {
       const lineas = prev.detalle.map(d => '· ' + d.n + ' ' + d.label).join('\n');
       if (!confirm(
         'Guardar ' + anio + ' en el archivo:\n' + lineas + '\n\n' +
-        'Son ' + fmtKB(prev.bytes) + ' que salen del documento principal.\n' +
+        'Son unos ' + fmtKB(prev.bytes * k) + ' que salen del documento principal.\n' +
         'Los datos NO se borran: quedan guardados aparte y se pueden consultar.\n\n¿Seguimos?'
       )) return { ok: false, motivo: 'cancelado' };
     }
@@ -225,9 +244,9 @@
     if (typeof _forceSaveOnce !== 'undefined') _forceSaveOnce = true;
     if (typeof saveState === 'function') saveState();
 
-    const despues = medir();
+    const despues = await medirEscrito();
     if (typeof showToast === 'function') {
-      showToast('✅ ' + anio + ' guardado en el archivo · ' + fmtKB(prev.bytes) + ' liberados', 7000);
+      showToast('✅ ' + anio + ' guardado en el archivo · ' + fmtKB(prev.bytes * k) + ' liberados', 7000);
     }
     console.log('[archivo] ' + anio + ' archivado:', prev.items, 'registros,', fmtKB(prev.bytes),
                 '→ documento ahora en', despues ? Math.round(despues.pct * 100) + '%' : '?');
@@ -297,8 +316,8 @@
     return _banner;
   }
 
-  function _pintarBanner(critico) {
-    const m = medir();
+  async function _pintarBanner(critico) {
+    const m = await medirEscrito();   // el % es sobre lo que se escribe (comprimido), no sobre el JSON crudo
     if (!m) return;
     if (!critico && (m.pct < AVISO || _descartado)) {
       if (_banner) _banner.classList.remove('abierto');
@@ -323,7 +342,7 @@
       const prev = vistaPrevia(anio);
       b.innerHTML = '<div class="ab-txt">' + cabeza +
         'Puedo mover ' + (prev ? prev.items : 0) + ' registros de ' + anio + ' al archivo y liberar ' +
-        (prev ? fmtKB(prev.bytes) : '') + '. No se borra nada.</div>' +
+        (prev ? fmtKB(prev.bytes * (m.crudo ? m.total / m.crudo : 1)) : '') + '. No se borra nada.</div>' +
         '<button type="button">Archivar ' + anio + '</button>' +
         '<button class="ab-x" type="button">Ahora no</button>';
       b.querySelector('button').onclick = () => { archivar(anio); };
@@ -346,16 +365,17 @@
   }, 1000);
 
   window.CMArchivo = {
-    medir, aniosArchivables, vistaPrevia, archivar, cargar, obtener,
+    medir, medirEscrito, aniosArchivables, vistaPrevia, archivar, cargar, obtener,
     aniosArchivados, revisarUmbral, alertaCritica, LIMITE, BLOQUEO, CLAVES,
   };
 
   // Consola: espacio() muestra qué ocupa lugar, de mayor a menor.
-  window.espacio = function () {
-    const m = medir();
+  window.espacio = async function () {
+    const m = await medirEscrito();
     if (!m) { console.warn('El estado todavía no cargó.'); return; }
-    console.log('Documento: ' + fmtKB(m.total) + ' de ' + fmtKB(LIMITE) + ' (' + Math.round(m.pct * 100) + '%)');
-    console.table(m.porClave.slice(0, 15).map(x => ({ clave: x.clave, peso: fmtKB(x.bytes) })));
+    console.log('Documento: ' + fmtKB(m.total) + ' de ' + fmtKB(LIMITE) + ' (' + Math.round(m.pct * 100) + '%)' +
+                (m.comprimido ? ' — comprimido; sin comprimir son ' + fmtKB(m.crudo) : ''));
+    console.table(m.porClave.slice(0, 15).map(x => ({ clave: x.clave, 'peso sin comprimir': fmtKB(x.bytes) })));
     console.log('Años que se pueden archivar:', aniosArchivables().join(', ') || 'ninguno');
     return m;
   };

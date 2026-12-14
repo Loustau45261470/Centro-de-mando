@@ -681,9 +681,15 @@ function _syncEv(tipo, extra) {
 function _docTieneEstado(d) { return !!(d && (d.stateZ || d.state)); }   // "la nube no está vacía" (no descomprime)
 // Devuelve el JSON en texto (o null si no hay estado). stateZ sin DecompressionStream o ilegible → registra, avisa y LANZA:
 // nunca se confunde con "nube vacía"; cada lector ya sabe qué hacer ante una lectura que falla (no aplica, no escribe).
+// Memos stateZ ↔ JSON: leer un stateZ ya conocido no usa streams. Importa en el flush del cierre (pagehide): un await de stream ahí
+// no termina antes de que la página muera (verificado), y con el memo todo se resuelve en microtareas. _zMemo = lo último que ESCRIBIÓ
+// _fbDoSave (no lo pisa ninguna lectura: el historial lee snaps/backups viejos y dejaba el flush sin memo); _zLeido = lo último descomprimido.
+let _zMemo = null, _zLeido = null;
 async function _docStateRaw(d) {
   if (!d) return null;
   if (!d.stateZ) return d.state || null;
+  if (_zMemo && _zMemo.z === d.stateZ) return _zMemo.raw;
+  if (_zLeido && _zLeido.z === d.stateZ) return _zLeido.raw;
   if (typeof DecompressionStream !== 'function') {
     _syncEv('stateZ-sin-soporte', {});
     showToast('⚠️ Este navegador no puede leer el guardado nuevo: actualizá el sistema', 15000);
@@ -692,18 +698,35 @@ async function _docStateRaw(d) {
   try {
     const bin = atob(d.stateZ), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const raw = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    _zLeido = { z: d.stateZ, raw };
+    return raw;
   } catch (err) {
     _syncEv('stateZ-ilegible', { msg: String((err && err.name) || 'Error') });
     const e = new Error('stateZ-ilegible'); e.code = 'stateZ-ilegible'; throw e;
   }
 }
-// Inversa (paso B la usará para escribir; todavía NO se llama desde ningún guardado): JSON en texto → base64 de gzip.
+// Inversa: JSON en texto → base64 de gzip.
 async function _comprimirEstado(raw) {
   const bytes = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+// ── Paso B: la ESCRITURA va comprimida ───────────────────────────────────────────────────────────────────
+// _estadoZ(raw): el stateZ a escribir, o null si NO se puede (sin CompressionStream, o la compresión falló → se escribe `state` en texto como antes).
+async function _estadoZ(raw) {
+  if (typeof CompressionStream !== 'function') return null;
+  try { return await _comprimirEstado(raw); }
+  catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.name) || 'Error') }); return null; }
+}
+// Campos de estado de un doc. `conBorrados` = el doc se escribe con merge:true y hay que borrar el formato que NO se usa:
+// con stateZ se borra `state` (un cliente viejo leería un `state` desactualizado); con `state` se borran `stateZ`/`fmt`
+// (un stateZ viejo le ganaría al `state` nuevo en _docStateRaw). Sin merge (snap_*, bak_*: docs nuevos) no hay nada que borrar.
+function _camposEstado(raw, z, conBorrados) {
+  const FV = firebase.firestore.FieldValue;
+  if (z) return conBorrados ? { stateZ: z, fmt: 2, state: FV.delete() } : { stateZ: z, fmt: 2 };
+  return conBorrados ? { state: raw, stateZ: FV.delete(), fmt: FV.delete() } : { state: raw };
 }
 // Primeras funciones de la app que llamaron (stack recortado): "fn archivo:línea < fn archivo:línea".
 function _dgOrigin() {
@@ -832,7 +855,8 @@ async function _maybeBackup(cloudStateRaw) {
   const today = new Date().toISOString().slice(0, 10);
   if (localStorage.getItem('_lastBackupDay') === today) return;
   try {
-    await _db.collection('appdata').doc('bak_' + today).set({ state: cloudStateRaw, savedAt: Date.now() });
+    const _zBak = await _estadoZ(cloudStateRaw);
+    await _db.collection('appdata').doc('bak_' + today).set(Object.assign(_camposEstado(cloudStateRaw, _zBak, false), { savedAt: Date.now() }));
     localStorage.setItem('_lastBackupDay', today);
     // Índice liviano (appdata/snapidx) para listar versiones sin bajar los documentos: ver historial-versiones.js
     try {
@@ -1237,6 +1261,13 @@ const _fbDoSave = async (opts = {}) => {
       const _forzado = _forceSaveOnce;
       _forceSaveOnce = false;
       const _stateStr = JSON.stringify(toSave);
+      // Paso B: lo que se escribe es el stateZ (gzip+base64); null = se escribe `state` en texto (sin CompressionStream).
+      // Todo lo de abajo (merge, comparaciones, _lastSyncedState, red de achique) sigue trabajando con el JSON en memoria.
+      // En flush (pagehide / app que pasa a segundo plano) NO se comprime: la compresión es asíncrona y la página puede congelarse o
+      // morir antes de que salga el write (verificado: con el await, el flush del cierre dejaba de completarse). Ahí se escribe `state`
+      // en texto como siempre (y se borra stateZ/fmt); el próximo guardado normal vuelve a stateZ.
+      const _z = _isFlush ? null : await _estadoZ(_stateStr);
+      if (_z) _zMemo = { z: _z, raw: _stateStr };   // lo que vamos a escribir: el flush del cierre lo lee de acá sin streams (NO lo setean el backup ni los snaps: pisarían este par con uno viejo)
 
       // ── Guard de tamaño ──────────────────────────────────────────────
       // Firestore rechaza cualquier documento de más de 1 MiB, y lo mide en BYTES
@@ -1245,13 +1276,14 @@ const _fbDoSave = async (opts = {}) => {
       // guardado. Frenar acá es mejor: el estado ya está en localStorage, queda
       // marcado como pendiente, y el usuario ve por qué y cómo liberar espacio.
       // forzarGuardado() lo saltea (borrados grandes legítimos).
+      // Se mide lo que REALMENTE se escribe: el largo del stateZ si va comprimido, los bytes UTF-8 del texto si no.
       const _TECHO = (window.CMArchivo && window.CMArchivo.BLOQUEO) || 900000;
-      const _stateBytes = new TextEncoder().encode(_stateStr).length;
+      const _stateBytes = _z ? _z.length : new TextEncoder().encode(_stateStr).length;   // stateZ es base64 (1 byte por carácter); en texto, bytes UTF-8 (tildes 2, emojis 4)
       if (_stateBytes > _TECHO && !_forzado) {
         localStorage.setItem('_pendingCloudSave', '1');
         _dgRes = 'bloqueado-tamano';
-        console.error('[fbSave] BLOQUEADO: el estado pesa ' + Math.round(_stateBytes / 1024) +
-                      ' KB y el límite de Firestore es 1024 KB. Archivá un año (CMArchivo) o forzarGuardado().');
+        console.error('[fbSave] BLOQUEADO: el estado pesa ' + Math.round(_stateBytes / 1024) + (_z ? ' KB comprimido' : ' KB') +
+                      ' y el límite de Firestore es 1024 KB. Archivá un año (CMArchivo) o forzarGuardado().');
         showToast('⚠️ No se pudo guardar en la nube: el espacio está lleno. Tus datos siguen en este dispositivo.', 10000);
         if (window.CMArchivo && typeof window.CMArchivo.alertaCritica === 'function') window.CMArchivo.alertaCritica();
         return;
@@ -1294,12 +1326,13 @@ const _fbDoSave = async (opts = {}) => {
         _lastSyncedState = JSON.parse(_stateStr);
         try { localStorage.setItem('_lastSyncedStateStr', _stateStr); } catch (e) {}
         if (!_fbSaveOtraVez && !_fbSaveTid && JSON.stringify(S) === _stateStr) localStorage.removeItem('_pendingCloudSave');   // con otro cambio en espera, sigue pendiente
-        _saveSnap(_stateStr, savedAt);
+        _saveSnap(_stateStr, savedAt, _z);
       };
       // Pendiente ANTES de escribir: si iOS congela la app a mitad, el próximo arranque mergea lo local (loadState).
       localStorage.setItem('_pendingCloudSave', '1');
       try {
-        const _payload = { state: _stateStr, _wid: wid, _savedAt: savedAt, _dev: _devInfo() };
+        // stateZ+fmt 2 (y `state` borrado) o `state` (y stateZ/fmt borrados): con merge:true el campo del otro formato quedaría.
+        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo() });
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
         // forzarGuardado()/restaurar escriben directo (pisar es la intención).
@@ -1383,10 +1416,11 @@ function _fbFlush() {
 }
 
 // Guarda un snapshot post-write (fire-and-forget). Mantiene los últimos 20.
-async function _saveSnap(stateStr, savedAt) {
+async function _saveSnap(stateStr, savedAt, z) {   // z: el stateZ ya calculado por _fbDoSave (undefined → se calcula acá; null → texto)
   try {
     const _col = _db.collection('appdata'), _FV = firebase.firestore.FieldValue, _dev = _devInfo();
-    await _col.doc('snap_' + savedAt).set({ state: stateStr, savedAt, _dev });  // _dev: solo informativo (qué dispositivo escribió el snap)
+    if (z === undefined) z = await _estadoZ(stateStr);
+    await _col.doc('snap_' + savedAt).set(Object.assign(_camposEstado(stateStr, z, false), { savedAt, _dev }));  // _dev: solo informativo (qué dispositivo escribió el snap)
     // Índice liviano (appdata/snapidx): la pantalla "Historial y restaurar" lista versiones sin bajar los documentos.
     try {
       let n = 0; try { n = _dataMetric(JSON.parse(stateStr)); } catch (e) {}

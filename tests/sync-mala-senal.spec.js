@@ -23,12 +23,12 @@ test('un guardado propio sin confirmar no reabre la sesión finalizada ni deshac
     try { await _fbDoSave(); } finally { _db.runTransaction = origTx; window.setTimeout = origST; }
     await new Promise(r => setTimeout(r, 50));
     const w1 = (await _DOC().get()).data();
-    if (!JSON.parse(w1.state).activeRtnSession.exSets.e1[1].done) throw new Error('precondición: W1 no llegó a la nube');
+    if (!JSON.parse(await _docStateRaw(w1)).activeRtnSession.exSets.e1[1].done) throw new Error('precondición: W1 no llegó a la nube');
     // el usuario finaliza la sesión (en este dispositivo) y se guarda
     S.routineLog.rtn_x = [{ id: 'ses-1', date: '2026-12-14', sets: 2 }];
     S.activeRtnSession = null;
     await _fbDoSave();
-    const nube = JSON.parse((await _DOC().get()).data().state);
+    const nube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { localSes: S.activeRtnSession, localLog: S.routineLog.rtn_x, nubeSes: nube.activeRtnSession ?? null, nubeLog: nube.routineLog && nube.routineLog.rtn_x };
   });
   expect(r.localSes, 'la rutina no vuelve a abrirse en el dispositivo').toBeNull();
@@ -45,7 +45,7 @@ test('una versión de otro dispositivo ya combinada y superada no se vuelve a me
     S.transactions = [];
     await _fbDoSave();                                                  // v0 propio
     // v1: otro dispositivo (PC) agrega una transacción
-    const st = JSON.parse((await _DOC().get()).data().state);
+    const st = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     st.transactions = [{ id: 't-pc', date: '2026-12-14', name: 't-pc', type: 'expense', amount: 1 }, ...(st.transactions || [])];
     await new Promise(r => setTimeout(r, 20));
     const v1 = { state: JSON.stringify(st), _wid: 'pc', _savedAt: Date.now(), _dev: 'PC' };
@@ -54,13 +54,13 @@ test('una versión de otro dispositivo ya combinada y superada no se vuelve a me
     S.transactions = [{ id: 't-local', date: '2026-12-14', name: 't-local', type: 'expense', amount: 1 }, ...(S.transactions || [])];
     await new Promise(r => setTimeout(r, 20));
     await _fbDoSave();
-    const v2 = JSON.parse((await _DOC().get()).data().state).transactions.map(t => t.id).sort();
+    const v2 = JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.map(t => t.id).sort();
     // el próximo get() devuelve la v1 (caché vieja del iPhone, fromCache=false); cambio local en otra clave
     window.__cmLecturaVieja = { 'appdata/lifedash_v2': v1 };
     S.notaH2 = 'cambio posterior';
     await _fbDoSave();
     window.__cmLecturaVieja = null;
-    const nube = JSON.parse((await _DOC().get()).data().state);
+    const nube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { v2, tx: (nube.transactions || []).map(t => t.id).sort(), nota: nube.notaH2, localTx: (S.transactions || []).map(t => t.id).sort() };
   });
   expect(r.v2, 'precondición: la v2 combinada tiene las dos').toEqual(['t-local', 't-pc']);
@@ -104,7 +104,7 @@ test('listener en vivo: una escritura propia sin confirmar no hace retroceder lo
     await cb({ exists: true, metadata: { fromCache: false }, data: () => w1 });
     const propia = { nota: S.notaDespues, tx: S.transactions.map(t => t.id), last: _lastSyncedSavedAt, w1sa: w1._savedAt };
     // otra versión, de OTRO equipo, con hora 1 min anterior: se aplica
-    const st = JSON.parse(w1.state); st.transactions = [{ id: 't-pc', date: '2026-12-14', name: 't-pc', type: 'expense', amount: 1 }, ...st.transactions];
+    const st = JSON.parse(await _docStateRaw(w1)); st.transactions = [{ id: 't-pc', date: '2026-12-14', name: 't-pc', type: 'expense', amount: 1 }, ...st.transactions];
     await cb({ exists: true, metadata: { fromCache: false }, data: () => ({ state: JSON.stringify(st), _savedAt: _lastSyncedSavedAt - 60000, _wid: 'pc-reloj-atrasado', _dev: 'PC' }) });
     return { propia, otraAplicada: (S.transactions || []).some(t => t.id === 't-pc') };
   });
@@ -122,7 +122,7 @@ test('si el merge falla, no se pisa la nube: lo del otro dispositivo se conserva
   const r = await cmPage.evaluate(async () => {
     S.transactions = [];
     await _fbDoSave();                                                  // v0 propio, confirmado
-    const st = JSON.parse((await _DOC().get()).data().state);
+    const st = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     st.transactions = [{ id: 't-otro-disp', date: '2026-12-14', name: 't-otro-disp', type: 'expense', amount: 1 }, ...(st.transactions || [])];
     await new Promise(r => setTimeout(r, 20));
     await _DOC().set({ state: JSON.stringify(st), _wid: 'otro-disp', _savedAt: Date.now(), _dev: 'PC' });   // la nube divergió
@@ -130,7 +130,7 @@ test('si el merge falla, no se pisa la nube: lo del otro dispositivo se conserva
     const orig = window._mergeStates;
     window._mergeStates = function () { throw new Error('merge roto (prueba)'); };
     try { await _fbDoSave(); } finally { window._mergeStates = orig; }
-    const nube = JSON.parse((await _DOC().get()).data().state);
+    const nube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { tx: (nube.transactions || []).map(t => t.id).sort(), pendiente: localStorage.getItem('_pendingCloudSave') };
   });
   expect(avisos.some(a => a.includes('[sync merge]')), 'precondición: el merge roto se ejecutó y fue tragado por el catch').toBe(true);

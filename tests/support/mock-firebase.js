@@ -24,7 +24,7 @@ function buildInitScript(fixtureObj) {
       var out = Object.assign({}, data);
       Object.keys(out).forEach(function (k) {
         var v = out[k];
-        if (v && v.__fv) {
+        if (v && v.__fv && v.__fv !== 'delete') {
           var cur = Array.isArray(prev && prev[k]) ? prev[k].slice() : [];
           var ser = function (x) { return JSON.stringify(x); };
           if (v.__fv === 'union') v.els.forEach(function (e) { if (!cur.some(function (c) { return ser(c) === ser(e); })) cur.push(e); });
@@ -33,6 +33,12 @@ function buildInitScript(fixtureObj) {
         }
       });
       return out;
+    }
+
+    // FieldValue.delete(): el campo desaparece del doc (en set con merge, en set sin merge y en update).
+    function quitarBorrados(doc, data) {
+      Object.keys(data).forEach(function (k) { if (data[k] && data[k].__fv === 'delete') delete doc[k]; });
+      return doc;
     }
 
     function docRef(path) {
@@ -54,12 +60,13 @@ function buildInitScript(fixtureObj) {
           var prev = STORE.get(path);
           data = aplicarCentinelas(prev, data);
           var merged = (options && options.merge && prev) ? Object.assign({}, prev, data) : Object.assign({}, data);
-          STORE.set(path, merged);
+          STORE.set(path, quitarBorrados(merged, data));
           return Promise.resolve();
         },
         update: function (data) {
           var prev = STORE.get(path) || {};
-          STORE.set(path, Object.assign({}, prev, aplicarCentinelas(prev, data)));
+          var upd = aplicarCentinelas(prev, data);
+          STORE.set(path, quitarBorrados(Object.assign({}, prev, upd), upd));
           return Promise.resolve();
         },
         delete: function () { STORE.delete(path); return Promise.resolve(); },

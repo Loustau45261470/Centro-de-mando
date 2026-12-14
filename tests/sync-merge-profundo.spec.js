@@ -52,7 +52,7 @@ test('merge offline al azar (120 casos): nada propio se pierde, nada borrado vue
       window.__cmLecturaVieja = null;
       _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base); S = clone(local);
       await _fbDoSave();
-      const fin = JSON.parse((await _DOC().get()).data().state);
+      const fin = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
       const tocadosN = new Set(opsN.map(o => o.k + ':' + o.id)), tocadosL = new Set(opsL.map(o => o.k + ':' + o.id));
       for (const [ops, otro, quien] of [[opsN, tocadosL, 'nube'], [opsL, tocadosN, 'local']]) {
         // solo la ÚLTIMA op por ítem cuenta
@@ -80,7 +80,7 @@ test('merge offline al azar (120 casos): nada propio se pierde, nada borrado vue
 });
 
 // ── Hallazgos del análisis (22/11/2026), confirmados con estos tests antes del arreglo ──
-const nube = page => page.evaluate(async () => JSON.parse((await _DOC().get()).data().state).transactions.map(t => t.id));
+const nube = page => page.evaluate(async () => JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.map(t => t.id));
 const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 20000 });
 
 test('H1: cambio sin subir (pendiente) + llega versión de otro dispositivo → no se pierde', async ({ cmPage }) => {
@@ -187,7 +187,7 @@ test('guardado temprano al arrancar con S vacío y nube chica: no borra nada de 
     localStorage.setItem('_lastSyncedStateStr', JSON.stringify(nubeSt));
     _lastSyncedSavedAt = null; _lastSyncedState = null; S = {};
     await _fbDoSave();
-    const st = JSON.parse((await _DOC().get()).data().state);
+    const st = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     return { notas: (st.notas || []).length, tx: (st.transactions || []).length };
   });
   expect(r).toEqual({ notas: 30, tx: 1 });
@@ -204,7 +204,7 @@ test('red de seguridad: un dispositivo no puede achicar la nube a menos de la mi
     S = JSON.parse(JSON.stringify(grande)); S.transactions = [];          // copia vieja/incompleta
     await _fbDoSave();
     const d = (await _DOC().get()).data();
-    return { savedAt: d._savedAt, tx: JSON.parse(d.state).transactions.length, pend: localStorage.getItem('_pendingCloudSave'),
+    return { savedAt: d._savedAt, tx: JSON.parse(await _docStateRaw(d)).transactions.length, pend: localStorage.getItem('_pendingCloudSave'),
              ev: JSON.parse(localStorage.getItem('_syncEvents') || '[]').some(e => e.tipo === 'bloqueado-achique') };
   });
   expect(r).toEqual({ savedAt: 5000, tx: 600, pend: '1', ev: true });
@@ -219,7 +219,7 @@ test('red de seguridad: forzarGuardado (borrado grande intencional) sí puede ac
     _lastSyncedSavedAt = 5000; _lastSyncedState = JSON.parse(JSON.stringify(grande));
     S = JSON.parse(JSON.stringify(grande)); S.transactions = [];
     _forceSaveOnce = true; await _fbDoSave();
-    return JSON.parse((await _DOC().get()).data().state).transactions.length;
+    return JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.length;
   });
   expect(tx).toBe(0);
 });
@@ -240,7 +240,7 @@ test('recargar: los valores de fábrica que quedaron como pendientes no vacían 
   });
   expect(r).toEqual({ s: 600, pend: null });
   await cmPage.waitForTimeout(3000); await idle(cmPage);
-  const n = await cmPage.evaluate(async () => JSON.parse((await _DOC().get()).data().state).transactions.length);
+  const n = await cmPage.evaluate(async () => JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.length);
   expect(n).toBe(600);
 });
 
@@ -272,7 +272,7 @@ test('red de seguridad: si el borrado grande fue a propósito, al confirmarlo se
     await _fbDoSave();
   });
   await cmPage.waitForTimeout(500); await idle(cmPage);
-  const tx = await cmPage.evaluate(async () => JSON.parse((await _DOC().get()).data().state).transactions.length);
+  const tx = await cmPage.evaluate(async () => JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.length);
   expect(texto).toContain('A PROPÓSITO');
   expect(tx).toBe(0);
 });
@@ -289,6 +289,6 @@ test('red de seguridad: si no fue a propósito, se vuelve a cargar lo de la nube
     await _fbDoSave();
   });
   await cmPage.waitForTimeout(500);
-  const r = await cmPage.evaluate(async () => ({ s: S.transactions.length, n: JSON.parse((await _DOC().get()).data().state).transactions.length, pend: localStorage.getItem('_pendingCloudSave') }));
+  const r = await cmPage.evaluate(async () => ({ s: S.transactions.length, n: JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.length, pend: localStorage.getItem('_pendingCloudSave') }));
   expect(r).toEqual({ s: 600, n: 600, pend: null });
 });

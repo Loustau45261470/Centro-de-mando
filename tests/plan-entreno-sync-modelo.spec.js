@@ -100,7 +100,7 @@ test('guardado real (_fbDoSave) con ancestro: corrida de la nube + actividad hec
     S.actividadesHechas = P.marcarActividad(S.actividadesHechas, { fecha: '2026-11-24', clave: 'jiujitsu', franja: 'noche' }).registro;
     S.planEntreno = P.cambiarPermanente(S.planEntreno, { op: 'agregar', dia: 3, item: { tipo: 'actividad', clave: 'sprint' }, uid: 's1' });
     await _fbDoSave();
-    const nube = JSON.parse((await _DOC().get()).data().state);
+    const nube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     const resumen = st => ({ corr: Object.keys(st.planEntreno.corridas), jue: Object.keys(st.planEntreno.fijo[3] || {}), hechas: [...P.hechasDe(st.actividadesHechas, '2026-11-24')] });
     return { nube: resumen(nube), local: resumen(S) };
   }, armarBase.toString());

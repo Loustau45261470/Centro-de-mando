@@ -1,5 +1,5 @@
 // Paso A del guardado comprimido: TODO lector entiende el campo `stateZ` (base64 de gzip del JSON UTF-8 de S,
-// junto con `fmt: 2`) además del `state` de siempre. La escritura NO cambió (eso es el paso B).
+// junto con `fmt: 2`) además del `state` de siempre. (La escritura comprimida del paso B se prueba en sync-escribe-comprimido.spec.js.)
 // Datos inventados; Firestore es el mock en memoria de los fixtures.
 'use strict';
 const zlib = require('zlib');
@@ -76,7 +76,7 @@ test('_syncOnFocus y restaurarSnap leen stateZ', async ({ cmPage, consoleErrors 
   expect(consoleErrors).toEqual([]);
 });
 
-test('guardar con la nube en stateZ: el merge ve lo de la nube y se sigue escribiendo state', async ({ cmPage, consoleErrors }) => {
+test('guardar con la nube en stateZ: el merge ve lo de la nube (y desde el paso B se vuelve a escribir stateZ)', async ({ cmPage, consoleErrors }) => {
   const st = estadoNube();
   const r = await cmPage.evaluate(async ({ z }) => {
     await _DOC().set({ stateZ: z, fmt: 2, _savedAt: 9000, _wid: 'pc-z', _dev: 'PC' });
@@ -84,10 +84,11 @@ test('guardar con la nube en stateZ: el merge ve lo de la nube y se sigue escrib
     S = { transactions: [{ id: 't-local-nueva', date: '2026-12-02', name: 'y', type: 'expense', amount: 2 }] };   // arranque con un cambio propio real: rescate + merge
     await _fbDoSave();
     const d = (await _DOC().get()).data();
-    const ds = d.state ? JSON.parse(d.state) : null;
-    return { tieneState: typeof d.state, notas: ds && (ds.notas || []).map(n => n.id), tx: ds && (ds.transactions || []).map(t => t.id) };
+    const ds = d.stateZ ? JSON.parse(await _docStateRaw(d)) : null;
+    return { tieneState: typeof d.state, tieneZ: typeof d.stateZ, notas: ds && (ds.notas || []).map(n => n.id), tx: ds && (ds.transactions || []).map(t => t.id) };
   }, { z: aZ(st) });
-  expect(r.tieneState, 'la escritura sigue siendo state').toBe('string');
+  expect(r.tieneZ, 'la escritura es stateZ (paso B)').toBe('string');
+  expect(r.tieneState, 'y el state viejo ya no está').toBe('undefined');
   expect(r.notas, 'lo de la nube (comprimido) no se perdió').toContain('n-comprimida');
   expect(r.tx).toEqual(expect.arrayContaining(['t-z-0', 't-local-nueva']));
   expect(consoleErrors).toEqual([]);
@@ -164,7 +165,7 @@ test('sin DecompressionStream y doc solo stateZ: no se aplica nada, hay aviso vi
   consoleErrors.length = 0;   // el aviso es esperado; lo que importa es lo de arriba
 });
 
-test('doc viejo (state): todo igual que antes', async ({ cmPage, consoleErrors }) => {
+test('doc viejo (state): se lee y se mergea igual que antes; al guardar migra a stateZ (paso B)', async ({ cmPage, consoleErrors }) => {
   const st = estadoNube();
   const r = await cmPage.evaluate(async ({ st }) => {
     await _DOC().set({ state: JSON.stringify(st), _savedAt: 4000, _wid: 'pc', _dev: 'PC' });
@@ -172,10 +173,11 @@ test('doc viejo (state): todo igual que antes', async ({ cmPage, consoleErrors }
     S = { transactions: [{ id: 't-local-nueva', date: '2026-12-02', name: 'y', type: 'expense', amount: 2 }] };
     await _fbDoSave();
     const d = (await _DOC().get()).data();
-    const ds = JSON.parse(d.state);
-    return { z: typeof d.stateZ, notas: (ds.notas || []).map(n => n.id), tx: (ds.transactions || []).map(t => t.id) };
+    const ds = JSON.parse(await _docStateRaw(d));
+    return { z: typeof d.stateZ, st: typeof d.state, notas: (ds.notas || []).map(n => n.id), tx: (ds.transactions || []).map(t => t.id) };
   }, { st });
-  expect(r.z, 'no se escribe stateZ todavía').toBe('undefined');
+  expect(r.z, 'migra a stateZ').toBe('string');
+  expect(r.st, 'sin state').toBe('undefined');
   expect(r.notas).toContain('n-comprimida');
   expect(r.tx).toEqual(expect.arrayContaining(['t-z-0', 't-local-nueva']));
   expect(consoleErrors).toEqual([]);
