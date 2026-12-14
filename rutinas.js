@@ -2043,8 +2043,10 @@ function finishRtnSession(det) {
     if ((s.reps || 0) > 0) { vol += (s.weight || 0) * s.reps; totalSets++; }
   }));
   if (!S.routineLog[routineId]) S.routineLog[routineId] = [];
+  // Id fijo por sesión (su inicio): si la misma sesión se finaliza dos veces (reabierta por la sync con mala señal, o doble toque),
+  // la segunda reemplaza a la primera en vez de duplicarla (gym 14/12/2026: quedaron dos sesiones iguales).
   const entry = {
-    id: uid(), date,
+    id: 'ses-' + startedAt, date,
     exSets: JSON.parse(JSON.stringify(exSets)),
     vol, sets: totalSets, duration
   };
@@ -2061,16 +2063,19 @@ function finishRtnSession(det) {
   }
   // Notas, medidas por ejercicio y nombres de los ejercicios de la sesión (campos nuevos, aditivos).
   if (window.EntrenoNotas) Object.assign(entry, EntrenoNotas.volcar(sess, exMeta));
-  S.routineLog[routineId].push(entry);
+  const _yaEsta = S.routineLog[routineId].findIndex(e => e.id === entry.id);
+  if (_yaEsta >= 0) S.routineLog[routineId][_yaEsta] = entry; else S.routineLog[routineId].push(entry);
   // Historial GLOBAL por ejercicio: cada instancia (incluidos swaps) loguea a su libId.
   if (!S.exerciseHistory) S.exerciseHistory = {};
+  // Misma sesión finalizada otra vez: se quitan sus registros previos (por inicio) y se vuelven a cargar.
+  Object.keys(S.exerciseHistory).forEach(k => { if ((S.exerciseHistory[k] || []).some(h => h.ses === startedAt)) S.exerciseHistory[k] = S.exerciseHistory[k].filter(h => h.ses !== startedAt); });
   Object.entries(exSets).forEach(([instId, sets]) => {
     const libId = exMeta && exMeta[instId] && exMeta[instId].libId;
     if (!libId) return;
     const cleanSets = sets.filter(s => (s.reps || 0) > 0).map(s => ({ weight: s.weight || 0, reps: s.reps }));
     if (!cleanSets.length) return;
     if (!S.exerciseHistory[libId]) S.exerciseHistory[libId] = [];
-    S.exerciseHistory[libId].push({ date, routineId, sets: cleanSets });
+    S.exerciseHistory[libId].push({ date, routineId, sets: cleanSets, ses: startedAt });
   });
   _rtnSessionStop();
   S.activeRtnSession = null;

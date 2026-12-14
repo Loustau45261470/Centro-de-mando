@@ -911,6 +911,13 @@
       "desc": "Entreno con señal mala: un guardado confirmaba tarde y el siguiente leía del servidor una versión propia anterior; el merge 3 vías tomaba lo del ancestro más nuevo como borrado (sesión finalizada desaparecía, series volvían atrás). Ahora esa lectura no se mergea y la transacción reintenta con la versión real.",
       "file": "app.js",
       "marker": "const _leidaYaSuperada = !!(cloudData && _esVersionVieja(cloudData));"
+    },
+    {
+      "id": "rutina-finalizar-idempotente",
+      "fecha": "2026-12-14",
+      "desc": "Finalizar dos veces la misma sesión (reabierta por la sync o doble toque) duplicaba routineLog y exerciseHistory. Ahora el id es ses-<inicio> y se reemplaza.",
+      "file": "rutinas.js",
+      "marker": "id: 'ses-' + startedAt, date,"
     }
   ]
 }
