@@ -95,6 +95,7 @@ window.CMSyncDiag = (() => {
           (e.kPisadas && e.kPisadas.length ? ' · PISÓ cambios locales sin subir en: ' + secs(e.kPisadas, 4) : '') +
           (e.items ? ' · datos ' + e.items.antes + ' → ' + e.items.despues : '');
       case 'apply-error': return 'Falló al aplicar cambios recibidos: ' + (e.msg || '?');
+      case 'caja-negra-error': return 'La copia de seguridad local falló (' + (e.donde || '?') + '): ' + (e.msg || '?');
       default: return e.tipo || '?';
     }
   }
@@ -156,6 +157,41 @@ window.CMSyncDiag = (() => {
       '</dl>';
   }
 
+  // ── Copias locales de recuperación (caja-negra.js): lista y envío de UNA copia a appdata/rescate_<ts>. No restaura nada.
+  const MOTIVO = {
+    remoto: 'antes de recibir cambios de la nube', 'merge3way': 'antes de combinar', 'rescue-unconfirmed': 'antes de combinar',
+    'merge-sin-confirmar': 'antes de combinar', 'merge-pendientes': 'antes de combinar', periodica: 'copia periódica',
+  };
+  const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  const MAX_VER = 25, MAX_DOC = 900000;
+
+  async function pintarCopias() {
+    const ul = ov && ov.querySelector('.sdiag-copias'); if (!ul) return;
+    if (!window.CMCajaNegra) { ul.innerHTML = '<li class="sdiag-item sdiag-muted">Las copias locales no están disponibles en esta versión.</li>'; return; }
+    let l = [];
+    try { l = await CMCajaNegra.listar(); } catch (e) { ul.innerHTML = '<li class="sdiag-item sdiag-muted">No se pudieron leer las copias de este dispositivo.</li>'; return; }
+    if (!l.length) { ul.innerHTML = '<li class="sdiag-item sdiag-muted">Todavía no hay copias en este dispositivo.</li>'; return; }
+    ul.innerHTML = l.slice(0, MAX_VER).map(m =>
+      '<li class="sdiag-item sdiag-copia-fila"><div class="sdiag-row"><span class="sdiag-time">' + esc(fechaHora(m.ts)) + '</span><span class="sdiag-what">' + esc(MOTIVO[m.motivo] || m.motivo || '?') + '</span></div>' +
+      '<div class="sdiag-sub">' + esc(kb(m.size || 0)) + '</div>' +
+      '<button type="button" class="sdiag-btn sdiag-btn-sec sdiag-copia-enviar" data-id="' + esc(m.id) + '">Enviar a Claude</button></li>'
+    ).join('') + (l.length > MAX_VER ? '<li class="sdiag-item sdiag-muted">+' + (l.length - MAX_VER) + ' copias más antiguas guardadas.</li>' : '');
+  }
+
+  async function enviarCopia(id) {
+    if (typeof _db === 'undefined' || !_db) { aviso('Sin conexión con la nube: no se puede enviar la copia.'); return; }
+    aviso('Enviando la copia…');
+    try {
+      const r = await CMCajaNegra.paraEnviar(id), m = r.meta;
+      const doc = { dev: dispositivo(), t: m.ts, enviado: Date.now(), motivo: m.motivo };
+      if (r.z) doc.z = r.z; else doc.state = r.state;
+      const tam = (r.z || r.state || '').length;
+      if (tam > MAX_DOC) { aviso('Esa copia pesa ' + kb(tam) + ' y no entra en un documento de la nube (máx. 900 KB).'); return; }
+      await _db.collection('appdata').doc('rescate_' + m.ts).set(doc);
+      aviso('Copia enviada (' + kb(tam) + '). Avisale a Claude.');
+    } catch (e) { aviso('No se pudo enviar la copia (' + (e.code || e.message || 'error') + '). Probá de nuevo.'); }
+  }
+
   let ov = null, ta = null, msgEl = null;
 
   function pintar() {
@@ -163,6 +199,7 @@ window.CMSyncDiag = (() => {
     const guardados = arr('_saveDiag').slice(0, 15), eventos = arr('_syncEvents').slice(0, 30);
     ov.querySelector('.sdiag-resumen').innerHTML = resumenHtml();
     ov.querySelector('.sdiag-guardados').innerHTML = guardados.length ? guardados.map(filaGuardado).join('') : '<li class="sdiag-item sdiag-muted">Todavía no hay guardados registrados en este dispositivo.</li>';
+    pintarCopias();
     ov.querySelector('.sdiag-eventos').innerHTML = eventos.length ? eventos.map(filaEvento).join('') : '<li class="sdiag-item sdiag-muted">Todavía no hay eventos registrados.</li>';
   }
 
@@ -224,6 +261,7 @@ window.CMSyncDiag = (() => {
         '<div class="sdiag-actions"><button type="button" class="sdiag-btn sdiag-enviar">Enviar a Claude</button><button type="button" class="sdiag-btn sdiag-btn-sec sdiag-copiar">Copiar todo</button><button type="button" class="sdiag-btn sdiag-btn-sec sdiag-act">Actualizar</button></div>' +
         '<div class="sdiag-msg" role="status" aria-live="polite"></div>' +
         '<textarea class="sdiag-copia" id="sdiag-copia" readonly hidden aria-label="Texto para copiar"></textarea>' +
+        '<h3 class="sdiag-h">Copias de este dispositivo</h3><p class="sdiag-sub">Respaldo local automático. Si algo se pierde, enviá la copia de antes y Claude la compara; no se restaura nada solo.</p><ul class="sdiag-list sdiag-copias"></ul>' +
         '<h3 class="sdiag-h">Este dispositivo</h3><div class="sdiag-resumen"></div>' +
         '<h3 class="sdiag-h">Últimos guardados</h3><ul class="sdiag-list sdiag-guardados"></ul>' +
         '<h3 class="sdiag-h">Últimos eventos</h3><ul class="sdiag-list sdiag-eventos"></ul>' +
@@ -233,6 +271,7 @@ window.CMSyncDiag = (() => {
     ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
     ov.querySelector('.sdiag-x').addEventListener('click', cerrar);
     ov.querySelector('.sdiag-enviar').addEventListener('click', enviar);
+    ov.querySelector('.sdiag-copias').addEventListener('click', e => { const b = e.target.closest && e.target.closest('.sdiag-copia-enviar'); if (b) enviarCopia(Number(b.dataset.id)); });
     ov.querySelector('.sdiag-copiar').addEventListener('click', copiarTodo);
     ov.querySelector('.sdiag-act').addEventListener('click', () => { pintar(); aviso('Actualizado.'); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && ov.classList.contains('open')) cerrar(); });

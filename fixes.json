@@ -939,6 +939,13 @@
       "desc": "Las series sin id se mezclaban como conjunto y aparecían series fantasma; activeRtnSession se combina serie por serie por posición (_mergeSesion).",
       "file": "app.js",
       "marker": "function _mergeSesion(b, l, c)"
+    },
+    {
+      "id": "caja-negra-copias-locales",
+      "fecha": "2026-12-14",
+      "desc": "Caja negra: copia local (IndexedDB) del estado antes de que el sync lo reemplace (apply remoto, merges de guardado y de pendientes de carga) y copia periódica cada 3 min; enviables desde el diagnóstico a appdata/rescate_<ts>. Solo respaldo, no cambia el sync.",
+      "file": "app.js",
+      "marker": "CMCajaNegra.antes('remoto')"
     }
   ]
 }

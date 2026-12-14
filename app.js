@@ -1148,6 +1148,7 @@ const _fbDoSave = async (opts = {}) => {
           // dispositivo había borrado (sondeo 22/11/2026).
           toSave = _combinar(() => _mergeStates(_lastSyncedState, localObj, cloudObj));
           _writeBranch = 'merge3way';
+          window.CMCajaNegra && CMCajaNegra.antes('merge3way');   // caja negra: copia local del estado antes de reemplazarlo (solo respaldo)
           S = toSave;
           localStorage.setItem('lifedash_v2', JSON.stringify(S));
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
@@ -1172,6 +1173,7 @@ const _fbDoSave = async (opts = {}) => {
             // y achicaría la nube (verificación ciega 24/11). Trade-off aceptado: algo borrado en otro dispositivo puede reaparecer.
             toSave = _combinar(() => _rescueLocal(cloudObj, localObj));
             _writeBranch = 'rescue-unconfirmed';
+            window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
             S = toSave;
             localStorage.setItem('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt;
@@ -1185,6 +1187,7 @@ const _fbDoSave = async (opts = {}) => {
             // dispositivo hizo. Ahora merge 3 vías con el último estado sincronizado de este dispositivo (o rescate).
             toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj));
             _writeBranch = 'merge-sin-confirmar';
+            window.CMCajaNegra && CMCajaNegra.antes('merge-sin-confirmar');   // caja negra
             S = toSave;
             localStorage.setItem('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
@@ -1541,6 +1544,7 @@ function _applyRemoteState(raw, savedAt) {
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
+    window.CMCajaNegra && CMCajaNegra.antes('remoto');   // caja negra: copia local del estado antes de reemplazarlo por el de la nube
     S = incoming;
     if (savedAt != null) {
       _lastSyncedSavedAt = savedAt; _lastSyncedState = JSON.parse(raw);
@@ -1716,6 +1720,7 @@ async function loadState() {
           localStorage.removeItem('_pendingCloudSave');
           _syncEv('pendiente-descartado-chico', { local: JSON.stringify(localObj).length, ref: _refLen });
         } else {
+          window.CMCajaNegra && CMCajaNegra.antes('merge-pendientes', localObj);   // caja negra: lo local sin subir (S ahora es lo de la nube)
           S = base ? _mergeStates(base, localObj, S) : _rescueLocal(_mergeStates(base, localObj, S), localObj);   // sin ancestro: rescate (no se sabe qué se borró)
           console.warn('[load] merge de cambios offline pendientes');
           setTimeout(() => showToast('🔀 Recuperando cambios hechos sin conexión…', 6000), 1500);
@@ -1858,6 +1863,7 @@ function saveState() {
   try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {}
   try { localStorage.setItem('lifedash_v2', JSON.stringify(S)); }
   catch (e) { console.warn('[saveState] localStorage:', e && e.name); showToast('⚠️ La memoria del dispositivo está llena: el cambio se sube a la nube igual, pero no queda copia local', 8000); }
+  window.CMCajaNegra && CMCajaNegra.tick();   // caja negra: copia periódica (máx. 1 cada 3 min, solo si hubo cambios)
   _fbSave();   // siempre, aunque localStorage falle (QuotaExceeded)
 }
 

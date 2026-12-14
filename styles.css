@@ -7491,6 +7491,7 @@ input:focus, select:focus, textarea:focus {
 .sdiag-sub { margin-top: 4px; font-size: var(--fs-12-5); color: var(--ts); line-height: 1.5; }
 .sdiag-chip { display: inline-block; margin: 0 4px 3px 0; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border); background: rgba(56,189,248,0.10); font-size: var(--fs-12); color: var(--tp); }
 .sdiag-muted { color: var(--tt); font-size: var(--fs-12-5); }
+.sdiag-copia-fila .sdiag-btn { margin-top: 8px; min-height: 40px; padding: 8px 14px; font-size: var(--fs-13); }
 .sdiag-ev-apply .sdiag-what, .sdiag-ev-snapshot-descartado .sdiag-what { color: var(--warn); }
 /* El panel de ajustes (◐) crece con cada botón y en un iPhone chico no entraba: sin scroll el botón del diagnóstico quedaba fuera de pantalla. */
 #theme-panel-inner { max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
