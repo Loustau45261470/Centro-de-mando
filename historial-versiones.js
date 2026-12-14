@@ -224,7 +224,9 @@ window.CMHistorial = (() => {
   async function aplicar(modo, ver, raw, cuando) {
     const t = Date.now(), id = 'snap_' + t;
     const actualStr = JSON.stringify(S);
-    await col().doc(id).set({ state: actualStr, savedAt: t, _dev: 'antes de restaurar' });
+    // Comprimida como el resto de las copias (en texto, cuando el estado pase 1 MB no entraría y no se podría restaurar).
+    const z = typeof _estadoZ === 'function' ? await _estadoZ(actualStr) : null;
+    await col().doc(id).set(Object.assign(typeof _camposEstado === 'function' ? _camposEstado(actualStr, z, false) : { state: actualStr }, { savedAt: t, _dev: 'antes de restaurar' }));
     await col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(S) }) }, { merge: true });
     const nuevo = modo === 'falta' ? JSON.stringify(_merge3(undefined, ver, JSON.parse(actualStr))) : raw;
     _forceSaveOnce = true;

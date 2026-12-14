@@ -946,6 +946,13 @@
       "desc": "Caja negra: copia local (IndexedDB) del estado antes de que el sync lo reemplace (apply remoto, merges de guardado y de pendientes de carga) y copia periódica cada 3 min; enviables desde el diagnóstico a appdata/rescate_<ts>. Solo respaldo, no cambia el sync.",
       "file": "app.js",
       "marker": "CMCajaNegra.antes('remoto')"
+    },
+    {
+      "id": "guardado-comprimido-escritura",
+      "fecha": "2026-12-14",
+      "desc": "Paso B: el estado se escribe comprimido (stateZ gzip+base64, fmt 2) y se borra state; topes de espacio miden lo escrito. El flush de cierre escribe texto (comprimir no llegaba antes de que muriera la página).",
+      "file": "app.js",
+      "marker": "_camposEstado(_stateStr, _z, true)"
     }
   ]
 }

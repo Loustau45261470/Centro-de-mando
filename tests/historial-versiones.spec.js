@@ -126,7 +126,7 @@ test.describe('historial y restaurar', () => {
       const q = await _db.collection('appdata').get();
       const d = q.docs.filter(x => x.id.startsWith('snap_') && x.data()._dev === 'antes de restaurar');
       const idx = (await _db.collection('appdata').doc('snapidx').get()).data();
-      return { n: d.length, state: d[0] && d[0].data().state, enIndice: idx.items.filter(i => i.dev === 'antes de restaurar').length };
+      return { n: d.length, state: d[0] ? await _docStateRaw(d[0].data()) : undefined, enIndice: idx.items.filter(i => i.dev === 'antes de restaurar').length };
     });
     expect(copia.n).toBe(1);
     expect(copia.enIndice).toBe(1);

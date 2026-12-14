@@ -46,7 +46,15 @@
     let bytes = 0;
     try { bytes = (typeof S !== 'undefined' && S) ? JSON.stringify(S).length : 0; } catch (e) {}
     if (bytes < 1024) return null;  // loadState() async aún no pobló S: no cachear el valor trivial
-    _sizeCache = bytes; _sizeLastCalc = now;
+    _sizeLastCalc = now;
+    // El guardado va comprimido: el % tiene que ser sobre lo que se escribe de verdad (el mismo número que el aviso de espacio
+    // y el bloqueo), no sobre el JSON crudo (marcaba ~71 % con ~14 % real). Se mide en segundo plano; sin medición, el crudo.
+    const A = window.CMArchivo;
+    if (A && typeof A.medirEscrito === 'function') {
+      A.medirEscrito().then(m => { if (m && m.total) _sizeCache = m.total; }).catch(() => { _sizeCache = bytes; });
+      return _sizeCache;
+    }
+    _sizeCache = bytes;
     return bytes;
   }
 

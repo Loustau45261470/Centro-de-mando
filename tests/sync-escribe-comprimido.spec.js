@@ -257,3 +257,18 @@ test.describe('los topes de tamaño miden lo que se escribe (comprimido)', () =>
     expect(consoleErrors).toEqual([]);
   });
 });
+
+// El indicador de tamaño de la barra de estado (#tk-size) muestra lo que ocupa de verdad (comprimido), no el JSON crudo.
+test('indicador de tamaño: muestra lo escrito comprimido, no el crudo', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(90000);   // el indicador recalcula cada 30 s
+  const m = await cmPage.evaluate(async () => {
+    S.relleno = Array.from({ length: 4000 }, (_, i) => ({ id: 'r' + i, texto: 'repetido repetido repetido ' + (i % 7) }));
+    saveState(); await new Promise(r => setTimeout(r, 2500)); while (_fbSaveInProgress) await new Promise(r => setTimeout(r, 100));
+    const x = await CMArchivo.medirEscrito();
+    return { crudo: x.crudo, total: x.total };
+  });
+  expect(m.total).toBeLessThan(m.crudo / 3);
+  const kb = n => Math.round(n / 1024) + 'K';
+  await expect.poll(() => cmPage.locator('#tk-size').textContent(), { timeout: 40000 }).toBe(kb(m.total));
+  expect(consoleErrors).toEqual([]);
+});
