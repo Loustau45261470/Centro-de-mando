@@ -1012,6 +1012,26 @@ function _merge3(base, local, cloud) {
   return cloud;
 }
 
+// Sesión de gym cambiada en los dos lados. Terminada o empezada de cero en un lado → gana el que guarda (local).
+// Misma sesión (mismo startedAt) → campos: lo que cambió local, si no lo de la nube; series de cada ejercicio por posición.
+function _mergeSesion(b, l, c) {
+  if (!l || !c || typeof l !== 'object' || typeof c !== 'object' || l.startedAt !== c.startedAt || !b || b.startedAt !== l.startedAt) return l;
+  const out = {};
+  new Set([...Object.keys(l), ...Object.keys(c)]).forEach(k => { if (k !== 'exSets') out[k] = !_eq(l[k], b[k]) ? l[k] : c[k]; });
+  const bs = b.exSets || {}, ls = l.exSets || {}, cs = c.exSets || {};
+  out.exSets = {};
+  new Set([...Object.keys(ls), ...Object.keys(cs)]).forEach(id => {
+    const bA = bs[id] || [], lA = ls[id], cA = cs[id];
+    if (!Array.isArray(lA) || !Array.isArray(cA)) { out.exSets[id] = lA !== undefined ? lA : cA; return; }
+    if (lA.length < bA.length) { out.exSets[id] = lA; return; }   // acá se borró una serie: se respeta la lista local
+    const r = [];
+    for (let i = 0; i < bA.length; i++) r.push(_eq(lA[i], bA[i]) && i < cA.length ? cA[i] : lA[i]);   // cada serie: la que se tocó
+    out.exSets[id] = r.concat(lA.slice(bA.length), cA.slice(bA.length));   // series agregadas en cada lado
+    return;
+  });
+  return out;
+}
+
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   base = base || {};
@@ -1022,9 +1042,9 @@ function _mergeStates(base, local, cloud) {
     const localChanged = !_eq(local?.[k], base[k]);
     const cloudChanged = !_eq(cloud?.[k], base[k]);
     if (localChanged && !cloudChanged) out[k] = local[k];
-    // La sesión de gym en curso es UNA pieza: las series no tienen id y mezclarlas generaba series fantasma (14/12/2026).
-    // Si cambió en los dos lados, gana el dispositivo que la está usando (el que guarda ahora).
-    else if (localChanged && cloudChanged && k === 'activeRtnSession') { if (local[k] === undefined) delete out[k]; else out[k] = local[k]; }
+    // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
+    // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
+    else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k]); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   return out;

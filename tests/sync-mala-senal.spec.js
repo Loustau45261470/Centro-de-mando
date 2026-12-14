@@ -176,3 +176,21 @@ test('lo escrito por otra ventana del mismo equipo no se toma como escritura pro
   expect(r.clave).not.toBe('_widsPropios:otraventana');
   expect(consoleErrors).toEqual([]);
 });
+
+// Misma sesión de gym tocada en la PC y en el iPhone a la vez (verificación 14/12): cada equipo conserva lo suyo.
+test('sesión de gym en dos equipos: cada serie tocada se conserva; las agregadas en cada lado quedan; finalizar gana', async ({ cmPage, consoleErrors }) => {
+  const r = await cmPage.evaluate(() => {
+    const s = (w, r2, d) => ({ weight: w, reps: r2, done: d });
+    const ses = (sets) => ({ activeRtnSession: { routineId: 'rtn_x', startedAt: 77, exSets: { e1: sets } } });
+    const base = ses([s(0, 0, false), s(0, 0, false)]);
+    const pc = ses([s(50, 10, true), s(0, 0, false)]), iph = ses([s(0, 0, false), s(40, 12, true)]);
+    const dos = _mergeStates(base, iph, pc).activeRtnSession.exSets.e1;
+    const agrega = _mergeStates(base, ses([s(0, 0, false), s(0, 0, false), s(30, 5, true)]), ses([s(0, 0, false), s(0, 0, false), s(20, 6, true)])).activeRtnSession.exSets.e1;
+    const fin = _mergeStates(base, { activeRtnSession: null }, pc).activeRtnSession;
+    return { dos, agrega, fin };
+  });
+  expect(r.dos, 'la serie de la PC y la del iPhone quedan las dos').toEqual([{ weight: 50, reps: 10, done: true }, { weight: 40, reps: 12, done: true }]);
+  expect(r.agrega).toHaveLength(4);
+  expect(r.fin, 'finalizada en el equipo que guarda: queda cerrada').toBeNull();
+  expect(consoleErrors).toEqual([]);
+});
