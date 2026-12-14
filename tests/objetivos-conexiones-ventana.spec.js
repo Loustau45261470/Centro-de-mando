@@ -87,7 +87,8 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
   test('«Unir» y «Deshacer» dentro de la ventana persisten; al cerrar, la card se repinta con el cambio', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage);
     await tabs(cmPage).nth(2).click();                                               // la card en «Jul»
-    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(2);
+    await expect(card(cmPage).locator('.monthly-goal-item').first()).toBeVisible();
+    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(0);   // las mensuales unidas no llevan chip azul
     await boton(cmPage).click();
     await ov(cmPage).locator('.ocx-nd[data-k="M:2026-07:2"] .ocx-unir').click();
     await ov(cmPage).locator('.ocx-pop .ocx-opt').filter({ hasText: 'Ordenar el escritorio' }).click();
@@ -95,7 +96,7 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     await expect(ov(cmPage).locator('.ocx-toast')).toContainText('Cambiar las zapatillas');
     await expect(ov(cmPage)).toHaveClass(/show/);                                    // sigue abierta tras unir
     await ov(cmPage).locator('.cm-ov-close').click();
-    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(3);  // la card ya muestra el nuevo «↑ trimestral»
+    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(0);  // la unión queda guardada, sin chip en la card
     // reabrir: deshacer ya no está (el aviso se va con la ventana), pero el dato quedó guardado
     await boton(cmPage).click();
     await expect(ov(cmPage).locator('.ocx-toast')).toHaveCount(0);

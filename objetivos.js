@@ -840,9 +840,7 @@ function renderQObjForTab(tabName) {
 
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
-          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>
-          ${_cxChipMes(tabName, monthKey, g)}
-          <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
+          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>          <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
           <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}',${i})">✕</button>
           <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}',${i})" aria-label="Marcar meta mensual">
         </div>`).join('')
@@ -904,14 +902,12 @@ function toggleQObjCat(bodyId, rowEl) {
 }
 
 function qobjItemHTML(periodId, o) {
-  const meta = o.annualId ? _annFind(o.annualId) : null;   // meta del año a la que aporta (si todavía existe)
-  const chip = meta && meta.goal && meta.goal.text ? `<span class="ma-tag" title="${escHtml(meta.goal.text)}">↑ ${escHtml(meta.goal.text)}</span>` : '';
+  // Sin chip «↑ meta del año» (14/12: amontonaba el texto del objetivo); la unión se ve en la ventana Conexiones.
   return `<div class="qobj-item${o.done?' done':''}">
     <div class="qobj-item-body">
       <span class="qobj-item-text">${escHtml(o.text)}</span>
       ${qobjLinkHTML(periodId, o.link, o.text, true, _qobjAltaDe(o))}
     </div>
-    ${chip}
     <div class="qobj-item-actions">
       <button class="qobj-act-btn" onclick="openEditQObj('${periodId}',${o.id})" title="Editar">✎</button>
       <button class="qobj-act-btn" onclick="deleteQObj('${periodId}',${o.id})" title="Eliminar">✕</button>
@@ -2415,11 +2411,6 @@ function _cxPickModal(id) {
 function _cxAplicarModal(g) {   // al guardar la meta mensual: lo elegido en el selector (sin selector en el modal = no se toca)
   if (_cxModalSel === undefined) return;
   if (_cxModalSel != null) g.qobjId = _cxModalSel; else delete g.qobjId;
-}
-function _cxChipMes(tab, monthKey, g) {   // chip «↑ trimestral» de la lista de un mes (solo si el trimestral existe)
-  if (g.qobjId == null) return '';
-  const per = _cxPeriodoDeMes(monthKey), o = _cxTrimsDeSeccion(per, tab).find(x => x.id === g.qobjId);
-  return o && o.text ? `<span class="ma-tag" title="${escHtml(o.text)}">↑ ${escHtml(o.text)} · ${_cxProgTrim(per.id, o).pct}%</span>` : '';
 }
 
 // ── eventos (una sola vez; todo delegado) ──

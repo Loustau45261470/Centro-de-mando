@@ -90,13 +90,11 @@ test.describe('objetivos · modal de la meta mensual: ¿Aporta a un objetivo del
     expect('qobjId' in g).toBe(false);
   });
 
-  test('la lista del mes muestra el chip «↑ trimestral» solo en la que aporta (y escapa el texto)', async ({ cmPage }) => {
+  test('la lista del mes no muestra chip «↑ trimestral» (ni en la unida ni en la de trimestral inexistente)', async ({ cmPage }) => {
     await sembrar(cmPage, { objetivos: [obj(1, '<b>Leer</b> "mucho"', 'Vida')], mensuales: { vida: { '2026-07': [mg(1, 'Uno', { qobjId: 1 }), mg(2, 'Dos'), mg(3, 'Tres', { qobjId: 77 })] } } });
     await tabs(cmPage).nth(2).click();                                // jul
-    const chips = card(cmPage).locator('.monthly-goal-item .ma-tag');
-    await expect(chips).toHaveCount(1);
-    await expect(chips).toContainText('↑ <b>Leer</b> "mucho"');
-    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag b')).toHaveCount(0);
+    await expect(card(cmPage).locator('.monthly-goal-item')).toHaveCount(3);
+    await expect(card(cmPage).locator('.monthly-goal-item .ma-tag')).toHaveCount(0);
   });
 });
 

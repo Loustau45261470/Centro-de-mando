@@ -57,7 +57,7 @@ test.describe('objetivos: Año como vista aparte', () => {
     await expect(wrap(cmPage)).not.toContainText('Sin meta anual');
   });
 
-  test('Trim: trimestrales sin bloques del año ni «Sin meta anual», con chip «↑ meta» en el que aporta', async ({ cmPage }) => {
+  test('Trim: trimestrales sin bloques del año ni «Sin meta anual», sin chip «↑ meta»', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: METAS, objetivos: OBJS });
     await expect(wrap(cmPage).locator('.ma-grupo')).toHaveCount(0);
     await expect(wrap(cmPage).locator('.ma-annual')).toHaveCount(0);
@@ -65,19 +65,14 @@ test.describe('objetivos: Año como vista aparte', () => {
     await expect(wrap(cmPage).locator('.ma-add')).toHaveCount(0);
     await expect(wrap(cmPage).locator('.qobj-item')).toHaveCount(3);
     await expect(wrap(cmPage).locator('.qobj-progress-row')).toHaveCount(1);
-    const chips = wrap(cmPage).locator('.qobj-item .ma-tag');
-    await expect(chips).toHaveCount(1);
-    await expect(chips).toHaveText('↑ Leer 12 libros');
-    await expect(chips).toHaveAttribute('title', 'Leer 12 libros');
-    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Terminar el libro de historia' }).locator('.ma-tag')).toHaveCount(1);
+    await expect(wrap(cmPage).locator('.qobj-item .ma-tag')).toHaveCount(0);   // sin chip azul (14/12)
+    await expect(wrap(cmPage).locator('.qobj-item', { hasText: 'Terminar el libro de historia' })).toHaveCount(1);
   });
 
-  test('Trim: el chip escapa el texto de la meta y no aparece si la meta ya no existe', async ({ cmPage }) => {
+  test('Trim: un trimestral unido a una meta (existente o borrada) se dibuja sin chip y sin romper', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: [meta('a1', '<b>Leer</b> "mucho"', 'vida')], objetivos: [obj(1, 'Uno', 'Vida', { annualId: 'a1' }), obj(2, 'Dos', 'Vida', { annualId: 'borrada' })] });
-    const chips = wrap(cmPage).locator('.qobj-item .ma-tag');
-    await expect(chips).toHaveCount(1);
-    await expect(chips).toHaveText('↑ <b>Leer</b> "mucho"');
-    await expect(wrap(cmPage).locator('.qobj-item .ma-tag b')).toHaveCount(0);
+    await expect(wrap(cmPage).locator('.qobj-item')).toHaveCount(2);
+    await expect(wrap(cmPage).locator('.qobj-item .ma-tag')).toHaveCount(0);
   });
 
   test('Año sin metas: estado vacío con el botón para agregar', async ({ cmPage }) => {

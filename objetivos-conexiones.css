@@ -227,10 +227,6 @@
 .ocx-mini path { fill: none; stroke: var(--hud-bright); stroke-width: 1.5; stroke-dasharray: 3 4; animation: ocx-flow 1s linear infinite reverse; filter: drop-shadow(0 0 3px var(--hud-bright)); }
 .ocx-mini circle { fill: var(--hud-bright); filter: drop-shadow(0 0 3px var(--hud-bright)); }
 
-/* chip «↑ trimestral» en la lista de un mes */
-.monthly-goal-item .ma-tag { --c2: var(--card-accent, var(--hud)); max-width: min(46%, 260px); min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; box-shadow: 0 0 10px -4px var(--c2); }
-.monthly-goal-item.done .ma-tag { opacity: .55; }
-@media (max-width: 480px) { .monthly-goal-item .ma-tag { max-width: 30%; } }
 
 @media (prefers-reduced-motion: reduce) {
   .ocx *, .ocx *::before, .ocx *::after, .ocx-tab::after, .ocx-ayuda *, .ocx-mini * { animation: none !important; transition: none !important; }
