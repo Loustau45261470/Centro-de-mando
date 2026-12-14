@@ -1060,7 +1060,12 @@ const _fbDoSave = async (opts = {}) => {
       // Anti-pisada: la nube divergió de nuestro ancestro → NO sobrescribir.
       // Merge 3-vías por clave top-level (cada lado conserva lo que tocó) + rescate
       // de ítems nuevos que solo tenga local. forzarGuardado() lo saltea.
-      if (cloudRaw && _cloudDiverged && !_forceSaveOnce) {
+      // Lectura de una versión propia ya superada (un guardado lento confirmó tarde y el servidor todavía entrega la de antes):
+      // no se mergea (tomaba como «borrado en la nube» lo del ancestro más nuevo y deshacía la sesión de gym, 14/12/2026).
+      // Sigue de largo; la transacción ve que el servidor no está en esta versión y reintenta con la real (cm-stale).
+      const _leidaYaSuperada = !!(cloudData && _esVersionVieja(cloudData));
+      if (_leidaYaSuperada) _syncEv('lectura-ya-superada', { leida: _baseSavedAt, lastSynced: _lastSyncedSavedAt });
+      if (cloudRaw && _cloudDiverged && !_forceSaveOnce && !_leidaYaSuperada) {
         try {
           const cloudObj = JSON.parse(cloudRaw);
           // Merge profundo con ancestro real: ya incluye las altas locales. _rescueLocal acá re-agregaba lo que el otro

@@ -127,3 +127,30 @@ test('un cambio hecho mientras otro guardado está en vuelo también llega a la 
   expect(r.tx).toEqual(expect.arrayContaining(['t-primero', 't-durante']));
   expect(consoleErrors).toEqual([]);
 });
+
+// Regresión 14/12/2026 (entreno con señal mala): un guardado lento termina tarde, el siguiente lee del servidor una
+// versión PROPIA anterior a la que ya confirmó, y el merge 3 vías tomaba como «borrado en la nube» lo que el ancestro
+// (más nuevo) tenía: la sesión finalizada desaparecía y la rutina volvía a estar abierta con series de antes.
+test('lectura de una versión propia más vieja que la confirmada: no deshace lo ya guardado', async ({ cmPage, consoleErrors }) => {
+  const r = await cmPage.evaluate(async ({ PATH }) => {
+    S.routineLog = S.routineLog || {};
+    S.activeRtnSession = { rtnId: 'rtn_x', sets: [{ ok: true }, { ok: false }] };
+    await _fbDoSave();                                            // versión 1: sesión abierta (vista y confirmada)
+    const v1 = (await _DOC().get()).data();
+    S.routineLog.rtn_x = [{ date: '2026-12-14', sets: 2 }];      // finalizar la sesión
+    S.activeRtnSession = null;
+    await _fbDoSave();                                            // versión 2: sesión finalizada (confirmada)
+    window.__cmLecturaVieja = { [PATH]: v1 };                     // el próximo get() devuelve la versión 1
+    S.notaX = 'cambio posterior';
+    await _fbDoSave();
+    window.__cmLecturaVieja = null;
+    const nube = JSON.parse((await _DOC().get()).data().state);
+    return { localLog: S.routineLog.rtn_x, localSes: S.activeRtnSession, nubeLog: nube.routineLog.rtn_x, nubeSes: nube.activeRtnSession, nubeNota: nube.notaX };
+  }, { PATH });
+  expect(r.localLog, 'la sesión finalizada sigue en el dispositivo').toEqual([{ date: '2026-12-14', sets: 2 }]);
+  expect(r.localSes, 'la rutina no vuelve a abrirse').toBeNull();
+  expect(r.nubeLog, 'la sesión finalizada sigue en la nube').toEqual([{ date: '2026-12-14', sets: 2 }]);
+  expect(r.nubeSes).toBeNull();
+  expect(r.nubeNota).toBe('cambio posterior');
+  expect(consoleErrors).toEqual([]);
+});
