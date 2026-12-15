@@ -1037,6 +1037,13 @@
       "desc": "Todo script/css local de index.html lleva ?v=N (test tests/index-versionado.spec.js): sin version la URL no cambia entre despliegues y una pestaña/PWA sigue con el archivo viejo.",
       "file": "tests/index-versionado.spec.js",
       "marker": "locales llevan ?v=N"
+    },
+    {
+      "id": "ventana-unica-por-dispositivo",
+      "fecha": "2026-12-15",
+      "desc": "Una sola ventana activa por dispositivo: candado navigator.locks 'cm-ventana-activa'. La que no lo tiene queda en espera (aviso + 'Usar acá'): _initApp no carga ni guarda, y saveState/_fbSave/_fbDoSave/onSnapshot/_syncOnFocus/_applyRemoteState salen con window._ventanaEspera. Antes dos pestañas compartían localStorage y una pisaba lo guardado por la otra.",
+      "file": "app.js",
+      "marker": "if (window.CMVentana && !(await CMVentana.iniciar())) return;"
     }
   ]
 }

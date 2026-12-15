@@ -1121,6 +1121,7 @@ function _mergeStates(base, local, cloud) {
 }
 
 const _fbDoSave = async (opts = {}) => {
+    if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js): no escribe nada
     if (_corteVersion) return;   // versión vieja cortada: no escribe el estado (queda pendiente en localStorage)
     if (_fbSaveInProgress) { _fbSaveOtraVez = true; return; }
     _fbSaveInProgress = true;
@@ -1469,7 +1470,7 @@ function _warnCloudSavePending(reason) {
 }
 
 function _fbSave() {
-  if (_corteVersion) return;
+  if (_corteVersion || window._ventanaEspera) return;   // _ventanaEspera: otra ventana tiene el Centro (ventana-unica.js) — esta no guarda
   clearTimeout(_fbSaveTid);
   _fbSaveTid = setTimeout(() => { _fbSaveTid = null; _fbDoSave(); }, 2000);
 }
@@ -1642,6 +1643,7 @@ function _reRenderAll() {
 
 // ── Apply incoming remote state safely ───────────────────
 function _applyRemoteState(raw, savedAt) {
+  if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
@@ -1690,6 +1692,7 @@ function _reanudarListener() {
 function _startFirestoreSync() {
   _listenerVivo = true;
   _DOC().onSnapshot(async snap => {   // async: solo un doc con stateZ espera (descomprimir); con `state` todo corre síncrono como siempre
+    if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js): no aplica nada de la nube
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
     if (snap.exists) _vigiaCorte(snap.data());
     if (typeof pushDeadAviso === 'function') pushDeadAviso(snap.exists ? snap.data().pushDead : null, snap.exists ? snap.data().pushHealth : null);  // solo visibilidad: aviso de avisos caídos
@@ -1733,6 +1736,7 @@ function _startFirestoreSync() {
 
 // ── On visibility restore (iOS kills WS in background) ───
 async function _syncOnFocus() {
+  if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   const _dgT0 = Date.now();   // visibilidad: inicio/fin y resultado (solo registro)
   _syncEv('sync-inicio', { timer: !!_fbSaveTid, vuelo: _fbSaveInProgress, conf: _lastSyncedSavedAt !== null, lastSynced: _lastSyncedSavedAt });
   if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: 0 }); return; }
@@ -1960,6 +1964,7 @@ function _migrateQToT() {
   return changed;
 }
 function saveState() {
+  if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js): no escribe localStorage ni nube
   _syncEvSave();   // visibilidad: quién llamó y cuándo (solo registro)
   if (!_estadoCargado) return;   // S todavía son los valores de fábrica: no se guarda ni se marca nada (ver _estadoCargado)
   // Pendiente en el acto: si iOS congela/mata la app antes de que el guardado llegue a la nube, el próximo arranque
@@ -5836,6 +5841,8 @@ function showSparkle(x, y) {
 // ════════════════════════════════════════════════════════
 async function _initApp() {
 if (window.CMMotion) CMMotion.quiet(2500);   // el primer render de la app no anima altas de lista
+// Una sola ventana activa por dispositivo (ventana-unica.js): si otra ya tiene el Centro, esta no carga ni guarda nada y muestra el aviso.
+if (window.CMVentana && !(await CMVentana.iniciar())) return;
 await loadState();
 _startFirestoreSync();
 if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
