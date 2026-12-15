@@ -2178,7 +2178,7 @@ function _ccReadCharge() {
   if (mode === 'advance') ch.toAccountId = v('ccChToAcc');
   if (disc && !refund) { ch.discountPct = pct; ch.amountOriginal = total; }
   if (refund) ch.refund = _refundFromForm(pct, total);
-  if (_coverOn()) ch.cover = { accountId: '', who: v('ccCoverWho').trim(), periods: _coverRowsRead().map(r => ({ month: r.month, amount: r.amount, collected: 0 })) };   // accountId se resuelve al guardar
+  if (_coverOn()) ch.cover = { ..._coverWhoRead(), periods: _coverRowsRead().map(r => ({ month: r.month, amount: r.amount, collected: 0 })) };   // accountId vacío = persona nueva: la cuenta se crea al guardar
   return ch;
 }
 
@@ -2725,6 +2725,10 @@ function _ccRemoveCharge(ch, acc) {
 // (materializeCardExpenses la saltea) y lo que esa persona debe queda como saldo de la cuenta `prestamo` "A cobrar · <quién>".
 // Cada cobro se guarda en S.coverCollections; la parte aplicada baja el saldo a cobrar y el resto entra como ingreso `Extra · <quién>`.
 const _COVER_ACC_PREFIX = 'A cobrar · ';
+// Personas elegibles = las cuentas "A cobrar · <nombre>" que ya existen (el selector guarda su id, no un nombre escrito).
+const _coverPeople = () => (S.accounts || []).filter(a => a && a.type === 'prestamo' && String(a.name).startsWith(_COVER_ACC_PREFIX));
+const _COVER_NEW = '__new__';
+const _coverNorm = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();   // «Papa» = «papá»
 const _COVER_EDIT_MSG = 'Esta compra ya tiene cobros registrados: no se puede editar. Deshacé los cobros primero.';
 const _coverCents = (n) => Math.round(n * 100);
 const _ccMonthShort = (mk) => { const m = _CC_MONTHS[+mk.slice(5, 7) - 1]; return `${m.charAt(0).toUpperCase()}${m.slice(1, 3)} ${mk.slice(0, 4)}`; };
@@ -2737,13 +2741,15 @@ function _coverWho(ch) {
   return a ? a.name.replace(_COVER_ACC_PREFIX, '') : 'otra persona';
 }
 const _coverCollectedAny = (ch) => !!(ch && ch.cover && (ch.cover.periods || []).some(p => (+p.collected || 0) > 0));
+// Solo para datos viejos (compras que guardaron el nombre y no el id): enlaza por nombre, sin distinguir mayúsculas.
 function _coverAccountByWho(who) {
   const name = (_COVER_ACC_PREFIX + who).toLowerCase();
   return (S.accounts || []).find(a => a.type === 'prestamo' && String(a.name).toLowerCase() === name);
 }
 // Alta: la deuda de la persona sube por el total de la compra (crea la cuenta "A cobrar · <quién>" si no existe).
 function _coverApply(ch) {
-  let acc = _coverAccountByWho(ch.cover.who);
+  let acc = ch.cover.accountId ? (S.accounts || []).find(a => a.id === ch.cover.accountId && a.type === 'prestamo') : null;   // lo elegido de la lista
+  if (!acc) acc = _coverAccountByWho(ch.cover.who);   // dato viejo sin id
   if (!acc) { acc = { id: uid(), name: _COVER_ACC_PREFIX + ch.cover.who, type: 'prestamo', balance: 0, currency: 'ARS', icon: '🤝' }; S.accounts.push(acc); }
   ch.cover.accountId = acc.id;
   acc.balance = _ccRound(acc.balance + ch.amount);
@@ -2759,6 +2765,26 @@ function _coverRevert(ch) {
 function _coverOn() {
   const el = document.getElementById('ccChCover');
   return !!el && el.checked && !!_txnPayCardId() && document.getElementById('ccChMode').value !== 'advance';
+}
+// Arma el selector «Quién»: las personas que ya existen + «+ Nueva persona». `selId` = cuenta elegida; vacío = la primera (o nueva si no hay ninguna).
+function _coverWhoFill(selId, nuevoNombre) {
+  const sel = document.getElementById('ccCoverWho'), people = _coverPeople();
+  sel.innerHTML = people.map(a => `<option value="${escHtml(a.id)}">${escHtml(a.name.slice(_COVER_ACC_PREFIX.length))}</option>`).join('')
+    + `<option value="${_COVER_NEW}">+ Nueva persona</option>`;
+  sel.value = people.some(a => a.id === selId) ? selId : selId === '' && people.length ? people[0].id : _COVER_NEW;
+  document.getElementById('ccCoverNew').value = sel.value === _COVER_NEW ? (nuevoNombre || 'Papá') : 'Papá';
+  _coverNewSync();
+}
+function _coverNewSync() {
+  document.getElementById('ccCoverNewRow').style.display = document.getElementById('ccCoverWho').value === _COVER_NEW ? '' : 'none';
+}
+function onCoverWhoChange() { _coverNewSync(); updateCardChargePreview(); }
+// Lo elegido en el formulario: cuenta existente (id + nombre) o persona nueva (sin id, con el nombre escrito).
+function _coverWhoRead() {
+  const v = document.getElementById('ccCoverWho').value;
+  const a = v === _COVER_NEW ? null : _coverPeople().find(x => x.id === v);
+  return a ? { accountId: a.id, who: a.name.slice(_COVER_ACC_PREFIX.length) }
+           : { accountId: '', who: document.getElementById('ccCoverNew').value.trim() };
 }
 function _coverRowsSet(periods) {
   const el = document.getElementById('ccCoverRows');
@@ -2776,7 +2802,7 @@ function _coverRowsRead() {
 function _coverReset() {
   const g = (id) => document.getElementById(id);
   g('ccChCover').checked = false;
-  g('ccCoverWho').value = 'Papá';
+  _coverWhoFill('');
   g('ccCoverRows').innerHTML = '';
   _coverAuto = true;
   _coverSyncUi();
@@ -2831,7 +2857,9 @@ function removeCoverRow(btn) {
 function _coverLoad(ch) {
   document.getElementById('ccChCover').checked = !!ch.cover;
   if (!ch.cover) return;
-  document.getElementById('ccCoverWho').value = _coverWho(ch);
+  // El id manda; una compra vieja que solo guardó el nombre se enlaza a su cuenta por nombre (único uso del criterio viejo).
+  const acc = (S.accounts || []).find(a => a.id === ch.cover.accountId) || _coverAccountByWho(_coverWho(ch));
+  _coverWhoFill(acc ? acc.id : _COVER_NEW, _coverWho(ch));
   _coverRowsSet(ch.cover.periods);
   _coverAuto = false;
 }
@@ -2847,8 +2875,9 @@ function _coverSumHint(ch) {
 }
 function _coverError(ch) {
   const c = ch.cover;
-  if (!c.who) return 'Escribí quién cubre la compra.';
+  if (!c.who) return 'Escribí el nombre de quién cubre la compra.';
   if (c.who.length > 40) return 'El nombre puede tener hasta 40 caracteres.';
+  if (!c.accountId && _coverPeople().some(a => _coverNorm(a.name.slice(_COVER_ACC_PREFIX.length)) === _coverNorm(c.who))) return `Ya existe «${c.who}» en la lista: elegila en vez de escribirla.`;   // evita una segunda cuenta por «Papa» vs «Papá»
   if (ch.mode === 'advance') return 'La plata de un tercero no se combina con "La cubre otra persona".';
   if (ch.discountPct || ch.refund) return 'Una compra que cubre otra persona no lleva descuento ni reintegro.';
   if (!c.periods.length) return 'Agregá al menos un mes que cubre.';

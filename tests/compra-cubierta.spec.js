@@ -255,7 +255,7 @@ test('9) editar una compra cubierta sin cobros: precarga los meses y el saldo a 
   await cmPage.locator('#cardChargeList .cc-chg').first().getByRole('button', { name: 'Editar compra' }).click();
   await expect(modal(cmPage)).toHaveClass(/open/);
   await expect(cmPage.locator('#ccChCover')).toBeChecked();
-  await expect(cmPage.locator('#ccCoverWho')).toHaveValue('Papá');
+  await expect(cmPage.locator('#ccCoverWho option:checked')).toHaveText('Papá');
   await expect(cmPage.locator('#ccCoverRows .cc-cover-row')).toHaveCount(2);
   await expect(cmPage.locator('#ccCoverRows .cc-cover-a').first()).toHaveValue('320000');
 
@@ -290,7 +290,8 @@ test('10) validaciones y exclusiones del formulario: la suma de los meses tiene 
 
   // Al marcarla: una fila con el mes de la compra y el total, "Quién" = Papá, y la fila sigue al monto.
   await cmPage.check('#ccChCover');
-  await expect(cmPage.locator('#ccCoverWho')).toHaveValue('Papá');
+  await expect(cmPage.locator('#ccCoverWho')).toHaveValue('__new__');   // sin cuentas «A cobrar» todavía: persona nueva, con «Papá» de nombre sugerido
+  await expect(cmPage.locator('#ccCoverNew')).toHaveValue('Papá');
   const fila = cmPage.locator('#ccCoverRows .cc-cover-row');
   await expect(fila).toHaveCount(1);
   await expect(fila.locator('.cc-cover-m')).toHaveValue('2026-10');
@@ -344,7 +345,8 @@ test('11) un texto raro en "Quién" se escapa y crea su propia cuenta a cobrar; 
   await abrirCompraDesdeMovimientos(cmPage);
   await llenarCompra(cmPage, { monto: 5000, nombre: 'Tercera', fecha: '2026-10-16' });
   await cmPage.check('#ccChCover');
-  await cmPage.fill('#ccCoverWho', '<b>Tío</b>');
+  await cmPage.selectOption('#ccCoverWho', '__new__');
+  await cmPage.fill('#ccCoverNew', '<b>Tío</b>');
   await guardarCompra(cmPage);
   expect(await cmPage.evaluate(() => S.accounts.filter((a) => a.type === 'prestamo').map((a) => a.name).sort())).toEqual(['A cobrar · <b>Tío</b>', 'A cobrar · Papá']);
   await abrirTarjetas(cmPage, 'compras');

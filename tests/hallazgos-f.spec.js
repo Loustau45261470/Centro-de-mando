@@ -189,9 +189,9 @@ test('F4) escribir en «Nueva persona» un nombre que ya existe (Papa / papá) n
   await preparar(cmPage);
   await abrirCubierta(cmPage);
   await cmPage.selectOption('#ccCoverWho', '__new__');
-  await cmPage.fill('#ccCoverNew', 'papá');
-  await expect(cmPage.locator('#ccChErr')).toContainText('Ya existe');
+  await cmPage.fill('#ccCoverNew', 'papa');
   await cmPage.click('#modal-add-txn .btn-primary');
+  await expect(cmPage.locator('#ccChErr')).toContainText('Ya existe');
   await expect(cmPage.locator('#modal-add-txn')).toHaveClass(/open/);
   expect((await cuentas(cmPage)).length).toBe(4);
   expect(await cmPage.evaluate(() => S.cardCharges.length)).toBe(0);

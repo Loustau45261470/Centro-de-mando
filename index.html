@@ -1806,7 +1806,11 @@
         <div class="cc-hint" id="ccCoverHint" style="display:none">No se puede combinar con descuento ni reintegro. Elegí "Sin descuento" para usarla.</div>
         <div id="ccCoverBox" style="display:none">
           <label for="ccCoverWho">Quién</label>
-          <input class="inp" id="ccCoverWho" maxlength="40" value="Papá" oninput="updateCardChargePreview()">
+          <select class="inp" id="ccCoverWho" onchange="onCoverWhoChange()"></select>
+          <div id="ccCoverNewRow" style="display:none">
+            <label for="ccCoverNew">Nombre de la persona</label>
+            <input class="inp" id="ccCoverNew" maxlength="40" value="Papá" oninput="updateCardChargePreview()">
+          </div>
           <label id="ccCoverMonthsLbl">Meses que cubre</label>
           <div id="ccCoverRows" role="group" aria-labelledby="ccCoverMonthsLbl"></div>
           <button type="button" class="btn btn-sm btn-cover" id="ccCoverAdd" onclick="addCoverRow()">+ otro mes</button>

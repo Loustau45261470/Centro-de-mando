@@ -1114,6 +1114,13 @@
       "desc": "Objetivos financieros: la fecha se elige con selector de mes (type=month) y la etiqueta («Jul 26») se deriva de ella; los objetivos viejos (date MM/AA + label escrita) se abren y muestran igual y solo se reescriben al guardarlos.",
       "file": "app.js",
       "marker": "const date     = mm[2] + '/' + mm[1].slice(2);"
+    },
+    {
+      "id": "cubierta-quien-se-elige-por-id",
+      "fecha": "2026-12-15",
+      "desc": "Compra cubierta por otra persona: «Quién» se elige de un selector de las cuentas «A cobrar · X» (por id) o «+ Nueva persona»; un nombre nuevo que ya existe (Papa/papá) se rechaza en vez de crear una segunda cuenta. El enlace por nombre queda solo para compras viejas sin id.",
+      "file": "finanzas.js",
+      "marker": "function _coverWhoRead()"
     }
   ]
 }
