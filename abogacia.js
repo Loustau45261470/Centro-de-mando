@@ -487,7 +487,6 @@ function openAddMilestone() {
   document.getElementById('lmModalTitle').textContent = 'Nuevo Punto';
   document.getElementById('lmId').value       = '';
   document.getElementById('lmDate').value     = '';
-  document.getElementById('lmLabel').value    = '';
   document.getElementById('lmReal').value     = '';
   document.getElementById('lmExpected').value = '';
   openModal('modal-law-milestone');
@@ -499,7 +498,6 @@ function openEditMilestone(id) {
   document.getElementById('lmModalTitle').textContent = 'Editar Punto';
   document.getElementById('lmId').value       = id;
   document.getElementById('lmDate').value     = _msDateToISO(m.date);
-  document.getElementById('lmLabel').value    = m.label;
   document.getElementById('lmReal').value     = m.real !== null ? m.real : '';
   document.getElementById('lmExpected').value = m.expected;
   openModal('modal-law-milestone');
@@ -507,11 +505,12 @@ function openEditMilestone(id) {
 
 function saveMilestone() {
   const id       = document.getElementById('lmId').value;
-  const date     = _msDateFromISO(document.getElementById('lmDate').value);
-  const label    = document.getElementById('lmLabel').value.trim();
+  const iso      = document.getElementById('lmDate').value;
+  const date     = _msDateFromISO(iso);
+  const label    = date ? _etiquetaMes(+iso.slice(5, 7), +iso.slice(0, 4)) : '';   // se deriva de la fecha; las etiquetas viejas escritas a mano se muestran igual hasta que se guarda ese punto
   const realRaw  = document.getElementById('lmReal').value.trim();
   const expRaw   = document.getElementById('lmExpected').value.trim();
-  if (!date || !label) { showToast('Completa fecha y etiqueta'); return; }
+  if (!date) { showToast('Elegí la fecha del punto'); return; }
   const real     = realRaw === '' ? null : parseInt(realRaw) || 0;
   const expected = parseInt(expRaw) || 0;
   if (id) {
