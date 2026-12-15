@@ -1157,7 +1157,10 @@ const _fbDoSave = async (opts = {}) => {
       // Lectura de una versión propia ya superada (un guardado lento confirmó tarde y el servidor todavía entrega la de antes):
       // no se mergea (tomaba como «borrado en la nube» lo del ancestro más nuevo y deshacía la sesión de gym, 14/12/2026).
       // Sigue de largo; la transacción ve que el servidor no está en esta versión y reintenta con la real (cm-stale).
-      const _leidaYaSuperada = !!(cloudData && _esVersionVieja(cloudData));
+      // Solo con evidencia que NO depende del reloj (wid ya visto, o propia ya superada). La regla por hora de _esVersionVieja (−10 min) decide
+      // no aplicar lecturas en onSnapshot/foco, pero acá, ante la duda, se combina: con un reloj adelantado la versión de otro dispositivo parecía «vieja»
+      // y se subía S sin ella. Merge 3 vías con una versión realmente vieja es seguro (lo que no cambió queda; la transacción aborta y reintenta).
+      const _leidaYaSuperada = !!(cloudData && cloudData._wid !== _widActual && ((cloudData._wid && _widsVistos.has(cloudData._wid)) || _versionPropia(cloudData) === 'vieja'));   // sin-reloj-en-guardado
       if (_leidaYaSuperada) _syncEv('lectura-ya-superada', { leida: _baseSavedAt, lastSynced: _lastSyncedSavedAt });
       // Si la COMBINACIÓN falla, no se escribe: subir lo local entero pisaría lo del otro dispositivo (queda pendiente y se
       // avisa). Un error posterior (redibujar, localStorage lleno) no frena el guardado, como siempre.

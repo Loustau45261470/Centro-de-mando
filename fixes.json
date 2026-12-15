@@ -974,6 +974,13 @@
       "desc": "Rama rescue-unconfirmed de _fbDoSave: ahora fija _lastSyncedState = nube leida (y su copia en localStorage). Sin eso, si la escritura del rescate fallaba, el siguiente guardado tenia sesion confirmada sin ancestro, _cloudDiverged daba false y se subia lo local sin merge pisando lo de otro dispositivo.",
       "file": "app.js",
       "marker": "_lastSyncedState = cloudObj;   // ancestro-tras-rescue"
+    },
+    {
+      "id": "sync-a3-guardado-sin-regla-de-reloj",
+      "fecha": "2026-12-14",
+      "desc": "_fbDoSave ya no saltea el merge por la regla de hora de _esVersionVieja (reloj desfasado: una PC adelantada tomaba lo del iPhone por version vieja y subia su S sin ello). Solo se saltea con evidencia sin reloj: wid ya visto o version propia ya superada.",
+      "file": "app.js",
+      "marker": "/ sin-reloj-en-guardado"
     }
   ]
 }
