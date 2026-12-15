@@ -76,3 +76,57 @@ test.describe('D2-3: conflictos visibles (solo visibilidad: gana la nube como si
     await expect(p.locator('#sdiag-overlay.open .sdiag-eventos')).toContainText('Choque: metas.x cambió en los dos equipos; quedó lo de la nube');
   });
 });
+
+test.describe('D2-4: puntaje del modo juego (appdata/playerstate) — combinar, no pisar', () => {
+  // GM de un equipo: logros, vínculos manuales, claims del árbol y snapshots son estado propio; skills/cats/misiones se recalculan de S.
+  const gmA = () => ({ nivel_general: 3, ultima_actualizacion: '2026-12-10', cats: { fisico: { xp: 500, nivel: 5 } }, skills: { combate: { xp: 300, nivel: 4 } }, dia_perfecto_count: 9,
+    logros: { l1: { desbloqueado: true, progreso: 10, meta: 10, fecha: '2026-12-09' }, l2: { desbloqueado: false, progreso: 3, meta: 10, fecha: null } },
+    espiritu_vinculos_log: { '2026-12-10': { mision: true } }, tree: { unlocked: ['n1'], claimed: ['c1'] }, snapshots: [{ fecha: '2026-11-02', cats: { fisico: 4 } }],
+    config: { animaciones: false, voz_jarvis_levelup: false } });
+  const gmB = () => ({ nivel_general: 2, ultima_actualizacion: '2026-12-12', cats: { fisico: { xp: 400, nivel: 4 }, mente: { xp: 90, nivel: 2 } }, skills: { combate: { xp: 350, nivel: 4 } }, dia_perfecto_count: 7,
+    logros: { l1: { desbloqueado: false, progreso: 8, meta: 10, fecha: null }, l2: { desbloqueado: true, progreso: 10, meta: 10, fecha: '2026-12-11' } },
+    espiritu_vinculos_log: { '2026-12-10': { lectura: true }, '2026-12-11': { reflexion: true } }, tree: { unlocked: ['n2'], claimed: ['c2'] }, snapshots: [{ fecha: '2026-12-01', cats: { fisico: 5 } }],
+    config: { animaciones: true, voz_jarvis_levelup: true } });
+
+  async function cargar(p, { local, nube, pendiente }) {
+    return p.evaluate(async ([l, n, pend]) => {
+      localStorage.setItem(_GM_KEY, JSON.stringify(l));
+      if (pend) localStorage.setItem('_gmPending', '1'); else localStorage.removeItem('_gmPending');
+      window._GM_DOC = () => ({ get: async () => ({ exists: true, data: () => ({ state: JSON.stringify(n) }) }), set: () => Promise.resolve() });
+      GM = null; await gmLoad(); return GM;
+    }, [local, nube, !!pendiente]);
+  }
+
+  test('con cambios propios sin subir: unión de logros/vínculos/claims/snapshots y XP al máximo', async ({ cmPage: p }) => {
+    const g = await cargar(p, { local: gmA(), nube: gmB(), pendiente: true });
+    expect(g.logros.l1.desbloqueado && g.logros.l2.desbloqueado, 'lo desbloqueado en cualquiera queda desbloqueado').toBe(true);
+    expect(g.logros.l1.fecha).toBe('2026-12-09'); expect(g.logros.l2.fecha).toBe('2026-12-11');
+    expect(g.espiritu_vinculos_log['2026-12-10']).toEqual({ mision: true, lectura: true });
+    expect(g.espiritu_vinculos_log['2026-12-11']).toEqual({ reflexion: true });
+    expect([...g.tree.claimed].sort()).toEqual(['c1', 'c2']); expect([...g.tree.unlocked].sort()).toEqual(['n1', 'n2']);
+    expect(g.snapshots.map(s => s.fecha)).toEqual(['2026-11-02', '2026-12-01']);
+    expect(g.cats.fisico.xp).toBe(500); expect(g.cats.mente.xp).toBe(90); expect(g.skills.combate.xp).toBe(350);
+    expect(g.dia_perfecto_count).toBe(9); expect(g.ultima_actualizacion).toBe('2026-12-12');
+    expect(g.config.animaciones, 'config: lo local gana').toBe(false);
+  });
+
+  test('sin cambios propios pendientes: gana la nube, como siempre', async ({ cmPage: p }) => {
+    const g = await cargar(p, { local: gmA(), nube: gmB(), pendiente: false });
+    expect(g.logros.l1.desbloqueado).toBe(false);
+    expect(g.cats.fisico.xp).toBe(400);
+    expect(g.espiritu_vinculos_log['2026-12-10']).toEqual({ lectura: true });
+  });
+
+  test('gmSave marca pendiente y la marca se borra cuando la nube confirma', async ({ cmPage: p }) => {
+    const r = await p.evaluate(async () => {
+      let ok; window._GM_DOC = () => ({ set: () => new Promise(res => { ok = res; }) });
+      gmSave();
+      const marcada = localStorage.getItem('_gmPending');
+      await new Promise(r => setTimeout(r, 1800));   // pasa el debounce de 1,5 s: el set queda en vuelo
+      const enVuelo = localStorage.getItem('_gmPending');
+      ok(); await new Promise(r => setTimeout(r, 50));
+      return { marcada, enVuelo, final: localStorage.getItem('_gmPending') };
+    });
+    expect(r).toEqual({ marcada: '1', enVuelo: '1', final: null });
+  });
+});

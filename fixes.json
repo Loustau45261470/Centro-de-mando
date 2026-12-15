@@ -1086,6 +1086,13 @@
       "desc": "Cuando el mismo dato cambio distinto en local y nube, _merge3 registra _syncEv('conflicto') (solo visibilidad; gana la nube como siempre) y el diagnostico lo muestra.",
       "file": "app.js",
       "marker": "_syncEv('conflicto'"
+    },
+    {
+      "id": "gamemode-combinar-con-pendiente",
+      "fecha": "2026-12-15",
+      "desc": "gmLoad con cambios propios sin subir (marca _gmPending) combina local+nube (logros/vinculos/claims/snapshots por union, XP al maximo) en vez de preferir la nube.",
+      "file": "gamemode.js",
+      "marker": "function gmCombinar(local, nube)"
     }
   ]
 }

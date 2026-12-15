@@ -239,20 +239,63 @@ function gmMergeDefault(g) {
 
 // ── Persistencia (doc aislado appdata/playerstate) ───────────────────────
 function _GM_DOC() { return _db.collection('appdata').doc('playerstate'); }
-let _gmSaveTid = null;
+let _gmSaveTid = null, _gmSaveSeq = 0;
+const _GM_PEND = '_gmPending';   // D2-4: hay cambios propios del modo juego sin confirmar en la nube
 function gmSave() {
-  try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); } catch (e) {}
+  try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); localStorage.setItem(_GM_PEND, '1'); } catch (e) {}
   clearTimeout(_gmSaveTid);
+  const mio = ++_gmSaveSeq;
   _gmSaveTid = setTimeout(() => {
-    try { if (typeof _db !== 'undefined' && _db) _GM_DOC().set({ state: JSON.stringify(GM), _savedAt: Date.now() }, { merge: true }).catch(() => {}); } catch (e) {}
+    try {
+      if (typeof _db !== 'undefined' && _db) _GM_DOC().set({ state: JSON.stringify(GM), _savedAt: Date.now() }, { merge: true })
+        .then(() => { if (mio === _gmSaveSeq) { try { localStorage.removeItem(_GM_PEND); } catch (e) {} } }).catch(() => {});   // solo la última escritura limpia la marca
+    } catch (e) {}
   }, 1500);
+}
+// D2-4: dos equipos con el modo juego distinto (último que escribe gana + gmLoad prefería la nube) se perdían logros, vínculos y XP del otro.
+// Con cambios propios sin subir, al cargar se COMBINA lo local con la nube. Solo se combina estado propio; skills/cats/misiones/buffs/título
+// se recalculan de S en cada gmRunEngine (de la nube se toma lo que ya hay; XP y nivel al máximo para no falsear el aviso de nivel).
+function gmCombinar(local, nube) {
+  const out = Object.assign({}, nube);
+  const mx = (a, b) => (a == null ? b : b == null ? a : (a > b ? a : b));
+  out.logros = Object.assign({}, nube.logros);
+  Object.keys(local.logros || {}).forEach(id => {
+    const l = local.logros[id], c = out.logros[id];
+    if (!c) { out.logros[id] = l; return; }
+    const fechas = [l.fecha, c.fecha].filter(Boolean).sort();
+    out.logros[id] = Object.assign({}, c, { desbloqueado: !!(l.desbloqueado || c.desbloqueado), progreso: mx(l.progreso, c.progreso), fecha: fechas[0] || null });
+  });
+  out.espiritu_vinculos_log = {};
+  new Set([...Object.keys(nube.espiritu_vinculos_log || {}), ...Object.keys(local.espiritu_vinculos_log || {})]).forEach(d => {
+    const a = (nube.espiritu_vinculos_log || {})[d] || {}, b = (local.espiritu_vinculos_log || {})[d] || {}, o = {};
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { o[k] = a[k] || b[k]; });
+    out.espiritu_vinculos_log[d] = o;
+  });
+  const uni = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+  out.tree = { unlocked: uni(nube.tree && nube.tree.unlocked, local.tree && local.tree.unlocked), claimed: uni(nube.tree && nube.tree.claimed, local.tree && local.tree.claimed) };
+  const meses = new Map();
+  [...(local.snapshots || []), ...(nube.snapshots || [])].forEach(sn => { if (sn && sn.fecha) meses.set(sn.fecha.slice(0, 7), sn); });   // misma fecha-mes: queda el de la nube
+  out.snapshots = [...meses.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1)).slice(-36);
+  ['cats', 'skills'].forEach(k => {
+    out[k] = Object.assign({}, nube[k]);
+    Object.keys(local[k] || {}).forEach(id => { const l = local[k][id], c = out[k][id]; if (!c || (l && +l.xp > +c.xp)) out[k][id] = l; });
+  });
+  out.nivel_general = mx(local.nivel_general, nube.nivel_general);
+  out.dia_perfecto_count = mx(local.dia_perfecto_count, nube.dia_perfecto_count);
+  out.ultima_actualizacion = mx(local.ultima_actualizacion, nube.ultima_actualizacion);
+  out.config = Object.assign({}, nube.config, local.config);   // ajustes: lo de este equipo
+  return out;
 }
 async function gmLoad() {
   try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); } catch (e) {}
   try {
     if (typeof _db !== 'undefined' && _db) {
       const snap = await _GM_DOC().get();
-      if (snap.exists && snap.data() && snap.data().state) GM = JSON.parse(snap.data().state);
+      if (snap.exists && snap.data() && snap.data().state) {
+        const loc = GM, nube = JSON.parse(snap.data().state);
+        let pend = false; try { pend = !!localStorage.getItem(_GM_PEND); } catch (e) {}
+        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube)) : nube;   // D2-4
+      }
     }
   } catch (e) {}
   if (!GM) GM = gmDefault();
