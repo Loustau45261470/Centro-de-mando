@@ -116,7 +116,12 @@ test.describe('aviso de avisos caídos (pushDead)', () => {
         getSubscription: async () => ({ unsubscribe: async () => { window.__unsub++; } }),
         subscribe: async () => ({ endpoint: 'https://push.nuevo/abc', keys: { p256dh: 'p', auth: 'a' } }),
       } };
-      window._getOrCreateVapidKeys = async () => ({ pubKey: 'AAAA' });
+      // La tarea de arranque _asegurarPushDispositivo (app.js, setTimeout 4 s tras el login) también llama a _subscribePush(nueva) si encuentra
+      // este mock (suscripción sin endpoint = «no coincide»): dependiendo del momento sumaba un 2º unsubscribe y el test fallaba 6 de 8 veces.
+      // Las claves VAPID se entregan una sola vez, tras el clic en el aviso (pushDeadReactivar las pide en el mismo despacho del clic); fuera de ahí la tarea de arranque corta con «sin claves».
+      window.__tocando = false;
+      document.addEventListener('click', () => { window.__tocando = true; }, true);
+      window._getOrCreateVapidKeys = async () => { if (!window.__tocando) return null; window.__tocando = false; return { pubKey: 'AAAA' }; };   // una sola vez: la pide el manejador del clic, primero en la fila
     });
     await snapConPushDead(cmPage, { at: '2026-11-04T12:00:00.000Z', code: 410 });
     await cmPage.locator('#pushdead-banner').click();
