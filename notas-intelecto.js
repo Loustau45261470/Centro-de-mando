@@ -134,7 +134,7 @@ function _ntRenderHome() {
   }).join('');
   const estudioCard = (typeof estudioHomeCardHTML === 'function') ? estudioHomeCardHTML(NOTAS_CAT_KEYS.length) : '';
   return `<div class="nt-head">
-    <div class="nt-head-eyebrow">INTELECTO · ARCHIVO</div>
+    <div class="nt-head-eyebrow">CONOCIMIENTO · NOTAS</div>
     <div class="nt-home-title">Notas</div>
   </div><div class="nt-rects">${cards}${estudioCard}</div>`;
 }

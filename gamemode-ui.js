@@ -71,7 +71,7 @@ function gmRenderCatBlock(cat) {
     const si = gmLevelInfo(st.xp);
     const noTrack = !st.hasTracker;
     return `<div class="gm-skill${noTrack ? ' gm-skill-off' : ''}">
-      <div class="gm-skill-top"><span class="gm-skill-name">${_gmEsc(s.name)}</span>${noTrack ? '<span class="gm-skill-tag">sin tracker</span>' : `<span class="gm-skill-lv">Nv ${st.nivel}</span>`}</div>
+      <div class="gm-skill-top"><span class="gm-skill-name">${_gmEsc(s.name)}</span>${noTrack ? '<span class="gm-skill-tag" title="Todavía no hay nada registrado para esta habilidad">sin datos aún</span>' : `<span class="gm-skill-lv">Nv ${st.nivel}</span>`}</div>
       <div class="gm-bar gm-bar-sm"><div class="gm-bar-fill" style="width:${noTrack ? 0 : Math.round(si.pct * 100)}%"></div></div>
     </div>`;
   }).join('');

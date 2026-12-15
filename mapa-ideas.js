@@ -378,11 +378,13 @@ function miSaveEdit(id) {
   _miDetailMode = 'view';
   _miRender();
 }
+// Sección desde la que se abrió el Mapa de Ideas (vive en Conocimiento y en IA)
+function _miSeccion() { return (typeof currentTab !== 'undefined' && currentTab === 'conocimiento') ? 'CONOCIMIENTO' : 'IA'; }
 function miToggleDebate(on) {
   _miEnsureState();
   S.mapaIdeas.debateMode = !!on;
   saveState();
-  if (typeof showToast === 'function') showToast(on ? '🗣️ Modo debate ON (piloto)' : '🗣️ Modo debate OFF');
+  if (typeof showToast === 'function') showToast(on ? '🗣️ Modo debate activado' : '🗣️ Modo debate desactivado');
   _miRender();
 }
 // Re-render reemplaza el innerHTML (y con él, el propio input) — sin esto se pierde
@@ -427,7 +429,7 @@ function _miRenderListHtml() {
     </button>`).join('') || `<div class="mi-empty">${_miSearchQ ? 'Sin resultados para esa búsqueda.' : 'Todavía no hay ideas guardadas. Usá el botón + para empezar.'}</div>`;
 
   return `<div class="cm-ov-head">
-      <div class="cm-ov-eyebrow">IA · MAPA DE IDEAS</div>
+      <div class="cm-ov-eyebrow">${_miSeccion()} · MAPA DE IDEAS</div>
       <div class="cm-ov-title">Mapa de Ideas</div>
     </div>
     ${iddHtml}
@@ -438,10 +440,10 @@ function _miRenderListHtml() {
       </div>
       <input class="inp mi-search" placeholder="Buscar por texto o tag…" value="${_miEsc(_miSearchQ)}" oninput="miSetSearch(this.value)">
     </div>
-    <label class="mi-debate-toggle" title="Piloto: Jarvis argumenta en contra de una postura guardada, usando tus propias notas como restricción">
+    <label class="mi-debate-toggle" title="Jarvis argumenta en contra de una postura guardada, usando tus propias notas como restricción">
       <input type="checkbox" ${S.mapaIdeas.debateMode ? 'checked' : ''} onchange="miToggleDebate(this.checked)">
       <span class="mi-debate-slider"></span>
-      <span class="mi-debate-label">🗣️ Modo debate (piloto) — ${S.mapaIdeas.debateMode ? 'ON' : 'OFF'}</span>
+      <span class="mi-debate-label">🗣️ Modo debate — ${S.mapaIdeas.debateMode ? 'Activado' : 'Desactivado'}</span>
     </label>
     <div class="mi-grid">${cards}</div>
     <div id="mi-quickcap" class="mi-quickcap${_miQuickOpen ? ' show' : ''}">
@@ -500,7 +502,7 @@ function _miRenderDetailHtml(note) {
 function _miRenderGraphShell() {
   return `<button class="po-back" onclick="miBackToList()">◂ Volver</button>
     <div class="cm-ov-head" style="margin-top:8px">
-      <div class="cm-ov-eyebrow">IA · MAPA DE IDEAS</div>
+      <div class="cm-ov-eyebrow">${_miSeccion()} · MAPA DE IDEAS</div>
       <div class="cm-ov-title">Grafo</div>
     </div>
     <div id="mi-graph-host" class="mi-graph-host"></div>`;
