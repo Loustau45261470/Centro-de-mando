@@ -1,7 +1,5 @@
-// Cierre del año y arranque del siguiente — UNO POR SECCIÓN (maqueta .foreman/maqueta-cierre-anual-v2.html): una card «Cierre YYYY → YYYY+1» a ancho completo arriba de
-// la card de Objetivos de cada sección (Vida, Economía, Salud, Conocimiento, IA), solo del 15/12 al 15/1 y solo si la sección tiene metas del año que se cierra o sugerencias.
-// Cabecera «Reactor» + pasos «De a uno» (Anterior / Siguiente). Datos de ejemplo: 8 materias 8/8 (Conocimiento), Entrenar 200 veces 184 (Salud), Superávit $5 M con $5,1 M
-// (Economía), 7:00 el 80 % con 76 % (Vida).
+// Cierre del año y arranque del siguiente (M4 de la maqueta de metas anuales): card «✦ Cierre YYYY → YYYY+1» en Vida, arriba de la Brújula,
+// solo del 15/12 al 15/1. Datos de ejemplo = los de la maqueta (8 materias 8/8, Entrenar 200 veces 184, Superávit $5 M con $5,1 M, 7:00 el 80% con 76%).
 'use strict';
 const { test, expect, waitForBoot, completeLoginOverlay } = require('./support/fixtures');
 
@@ -17,13 +15,11 @@ const METAS = () => [
 ];
 
 // hoy: el reloj fijo (por defecto 2/1/2027 = FASE ENERO: balance final + arrastre; la fase diciembre se prueba con D(2026, 12, 15)). datos: false = sin ningún dato real (todo vacío).
-async function sembrar(page, { hoy = D(2027, 1, 2), metas = METAS(), datos = true, libros = 17, sesiones = 184, y1 = [], cierre, tab = 'vida' } = {}) {
+async function sembrar(page, { hoy = D(2027, 1, 2), metas = METAS(), datos = true, libros = 17, sesiones = 184, y1 = [], cierre } = {}) {
   await page.clock.setFixedTime(hoy);
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
-  // abrir cada pestaña ANTES de sembrar: la primera vez crea rutinas de ejemplo con sesiones que ensuciarían la cuenta
-  for (const s of ['salud', 'finanzas', 'conocimiento', 'ia', 'vida']) await page.evaluate((s) => switchTab(s, document.querySelector(`.nav-btn[data-tab="${s}"]`)), s);
   await page.evaluate(({ metas, datos, libros, sesiones, y1, cierre, noches }) => {
-    _cieDraft = {};   // el arranque con el reloj real (dentro de la ventana) pudo armar un borrador antes de sembrar
+    _cieDraft = null;   // el arranque con el reloj real (dentro de la ventana) pudo armar un borrador vacío antes de sembrar
     S.annualGoals = { '2026': metas };
     if (y1.length) S.annualGoals['2027'] = y1;
     S.annualClosings = cierre || {};
@@ -45,365 +41,210 @@ async function sembrar(page, { hoy = D(2027, 1, 2), metas = METAS(), datos = tru
     }
     saveState();
   }, { metas, datos, libros, sesiones, y1, cierre, noches: hoy.getFullYear() > 2026 ? 277 : 265 });
-  await abrir(page, tab);
-}
-const abrir = async (page, sec) => {
-  await page.evaluate((s) => switchTab(s, document.querySelector(`.nav-btn[data-tab="${s}"]`)), sec);
+  await page.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
   await page.evaluate(() => renderQuarterlyObjectives());
-};
-const card = (page, sec = 'vida') => page.locator('#cierre-anual-' + sec);
+}
+const card = (page) => page.locator('#cierre-anual');
 const refrescar = (page) => page.evaluate(() => renderQuarterlyObjectives());
-const paso = (page, sec, n) => card(page, sec).locator('.cax-stp button').nth(n - 1).click();
-const pan = (page, sec, n) => card(page, sec).locator('.cax-pan').nth(n - 1);
-const siguiente = (page, sec) => card(page, sec).locator('.cax-btn', { hasText: 'Siguiente' }).click();
-const confirmar = (page, sec) => card(page, sec).locator('.cax-btn', { hasText: 'Confirmar' });
-const estado = (page) => page.evaluate(() => S.annualClosings['2026']);
 
-test.describe('cierre del año por sección', () => {
+test.describe('cierre del año', () => {
   test('aparece solo del 15/12 al 15/1 (inclusive), cerrando el año correcto; fuera de la ventana no existe en el DOM', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage, { hoy: D(2026, 12, 14) });
-    await expect(cmPage.locator('[id^="cierre-anual-"]')).toHaveCount(0);
-    for (const fecha of [D(2026, 12, 15), D(2026, 12, 31), D(2027, 1, 1), D(2027, 1, 15)]) {
+    await expect(card(cmPage)).toHaveCount(0);
+    const casos = [[D(2026, 12, 15), '2026 → 2027'], [D(2026, 12, 31), '2026 → 2027'], [D(2027, 1, 1), '2026 → 2027'], [D(2027, 1, 15), '2026 → 2027']];
+    for (const [fecha, txt] of casos) {
       await cmPage.clock.setFixedTime(fecha); await refrescar(cmPage);
       await expect(card(cmPage)).toBeVisible();
-      await expect(card(cmPage).locator('.cax-cie-k')).toHaveText('Cierre del año · Vida');
-      await expect(card(cmPage).locator('.cax-cie-yr')).toContainText('2026');
-      await expect(card(cmPage).locator('.cax-cie-yr')).toContainText('2027');
+      await expect(card(cmPage).locator('.brj-ttl')).toContainText('✦ Cierre ' + txt);
     }
     await cmPage.clock.setFixedTime(D(2027, 1, 16)); await refrescar(cmPage);
-    await expect(cmPage.locator('[id^="cierre-anual-"]')).toHaveCount(0);
+    await expect(card(cmPage)).toHaveCount(0);
     await cmPage.clock.setFixedTime(D(2026, 12, 14)); await refrescar(cmPage);
-    await expect(cmPage.locator('[id^="cierre-anual-"]')).toHaveCount(0);
+    await expect(card(cmPage)).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });
 
-  test('una card por sección con metas o sugerencias; IA (sin nada) no tiene; a ANCHO COMPLETO y arriba de la card de Objetivos', async ({ cmPage }) => {
+  test('queda arriba de la Brújula, en Vida', async ({ cmPage }) => {
     await sembrar(cmPage);
-    for (const sec of ['vida', 'finanzas', 'salud', 'conocimiento']) {
-      await abrir(cmPage, sec);
-      await expect(card(cmPage, sec)).toBeVisible();
-      await expect(card(cmPage, sec).locator('.cax-cie-k')).toHaveText('Cierre del año · ' + { vida: 'Vida', finanzas: 'Economía', salud: 'Salud', conocimiento: 'Conocimiento' }[sec]);
-      const r = await cmPage.evaluate((s) => {
-        const c = document.getElementById('cierre-anual-' + s), sig = c.nextElementSibling, w = document.getElementById('qobj-wrap-' + s), ref = w.closest('.fin-cols') || w;
-        const bc = c.getBoundingClientRect(), br = ref.getBoundingClientRect();
-        return { ancho: Math.round(bc.width), ref: Math.round(br.width), arriba: bc.bottom <= br.top + 1, sigOk: sig === ref };
-      }, sec);
-      expect(r.sigOk).toBe(true);
-      expect(r.arriba).toBe(true);
-      expect(Math.abs(r.ancho - r.ref)).toBeLessThanOrEqual(2);   // mismo ancho que la fila de la sección (no media columna)
-      expect(r.ancho).toBeGreaterThan(900);
-    }
-    await abrir(cmPage, 'ia');
-    await expect(card(cmPage, 'ia')).toHaveCount(0);
+    const orden = await cmPage.evaluate(() => document.getElementById('cierre-anual').nextElementSibling.id);
+    expect(orden).toBe('brujula-anual');
+    await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 1 de 3');
   });
 
-  test('Vida no muestra las metas de las otras secciones (ni sus sugerencias)', async ({ cmPage }) => {
+  test('paso 1 · balance: una línea por meta con el número final; logradas en verde con ✓, no logradas en rojo con lo alcanzado', async ({ cmPage }) => {
     await sembrar(cmPage);
-    await paso(cmPage, 'vida', 1);
-    await expect(pan(cmPage, 'vida', 1).locator('.cax-mrow')).toHaveCount(1);
-    await expect(pan(cmPage, 'vida', 1)).toContainText('7:00 el 80%');
-    for (const ajena of ['Superávit', 'Entrenar', 'materias', 'Recibirme', 'Leer']) await expect(card(cmPage, 'vida')).not.toContainText(ajena);
-    // una meta «General» sí es de Vida, con su marca
-    await cmPage.evaluate(() => { S.annualGoals['2026'].push({ id: 'gg', text: 'Cuidar la salud', area: 'general', why: '', link: null, done: false, milestones: [] }); renderQuarterlyObjectives(); });
-    await expect(pan(cmPage, 'vida', 1).locator('.cax-mrow')).toHaveCount(2);
-    await expect(pan(cmPage, 'vida', 1).locator('.cax-chip')).toHaveText('General');
-    await abrir(cmPage, 'salud');
-    await expect(card(cmPage, 'salud')).not.toContainText('Cuidar la salud');
+    const lns = card(cmPage).locator('.cie-stp').nth(0).locator('.cie-ln');
+    await expect(lns).toHaveCount(4);
+    await expect(lns.nth(0)).toContainText('8 materias'); await expect(lns.nth(0).locator('em')).toHaveText('8 / 8 ✓'); await expect(lns.nth(0).locator('em')).toHaveClass(/ok/);
+    await expect(lns.nth(1)).toContainText('Entrenar 200 veces'); await expect(lns.nth(1).locator('em')).toHaveText('184'); await expect(lns.nth(1).locator('em')).toHaveClass(/no/);
+    await expect(lns.nth(2).locator('em')).toHaveText('$5,1 M ✓'); await expect(lns.nth(2).locator('em')).toHaveClass(/ok/);
+    await expect(lns.nth(3).locator('em')).toHaveText('76%'); await expect(lns.nth(3).locator('em')).toHaveClass(/no/);
   });
 
-  test('paso 1 · balance: una fila por meta con medidor, estado y el número final («de X»); lograda en verde con ✓, no lograda con lo alcanzado', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'conocimiento' });
-    const m1 = pan(cmPage, 'conocimiento', 1).locator('.cax-mrow').first();
-    await expect(m1).toContainText('8 materias'); await expect(m1.locator('.cax-mv b')).toHaveText('8'); await expect(m1.locator('.cax-mv small')).toHaveText('de 8');
-    await expect(m1.locator('.cax-ms-l .cax-ok')).toHaveText('Lograda ✓'); await expect(m1.locator('.cax-gz .cax-ck')).toBeVisible();
-    await abrir(cmPage, 'salud');
-    const m2 = pan(cmPage, 'salud', 1).locator('.cax-mrow').first();
-    await expect(m2.locator('.cax-mn')).toHaveText('Entrenar 200 veces'); await expect(m2.locator('.cax-mv b')).toHaveText('184'); await expect(m2.locator('.cax-mv small')).toHaveText('de 200');
-    await expect(m2.locator('.cax-ms-l .cax-no')).toHaveText('No conseguida · 92%');
-    expect(await m2.locator('.cax-gz .cax-sg').count()).toBe(26);
-    await abrir(cmPage, 'finanzas');
-    const m3 = pan(cmPage, 'finanzas', 1).locator('.cax-mrow').first();
-    await expect(m3.locator('.cax-mv b')).toHaveText('$5,1 M'); await expect(m3.locator('.cax-mv small')).toHaveText('de $5 M'); await expect(m3.locator('.cax-ms-l .cax-ok')).toBeVisible();
-    await abrir(cmPage, 'vida');
-    const m4 = pan(cmPage, 'vida', 1).locator('.cax-mrow').first();
-    await expect(m4.locator('.cax-mv b')).toHaveText('76%'); await expect(m4.locator('.cax-ms-l .cax-no')).toContainText('No conseguida');
-  });
-
-  test('de a uno: Anterior / Siguiente navegan los 3 pasos, el indicador dice «paso N de 3», solo se ve el paso activo y Confirmar aparece recién en el 3', async ({ cmPage }) => {
-    await sembrar(cmPage);
-    const c = card(cmPage, 'vida');
-    await expect(c.locator('.cax-pn')).toHaveText('paso 1 de 3');
-    await expect(c.locator('.cax-pan.cax-act')).toHaveCount(1);
-    await expect(pan(cmPage, 'vida', 1)).toBeVisible(); await expect(pan(cmPage, 'vida', 2)).toBeHidden(); await expect(pan(cmPage, 'vida', 3)).toBeHidden();
-    await expect(c.locator('.cax-btn', { hasText: 'Anterior' })).toBeDisabled();
-    await expect(confirmar(cmPage, 'vida')).toHaveCount(0);
-    await siguiente(cmPage, 'vida');
-    await expect(c.locator('.cax-pn')).toHaveText('paso 2 de 3');
-    await expect(pan(cmPage, 'vida', 2)).toBeVisible(); await expect(pan(cmPage, 'vida', 1)).toBeHidden();
-    await expect(pan(cmPage, 'vida', 2).locator('input[type=number]')).toHaveValue('80');
-    await expect(confirmar(cmPage, 'vida')).toHaveCount(0);
-    await siguiente(cmPage, 'vida');
-    await expect(c.locator('.cax-pn')).toHaveText('paso 3 de 3');
-    await expect(pan(cmPage, 'vida', 3)).toBeVisible();
-    await expect(confirmar(cmPage, 'vida')).toHaveText('Confirmar 1 meta');
-    await expect(c.locator('.cax-btn', { hasText: 'Siguiente' })).toHaveCount(0);
-    await c.locator('.cax-btn', { hasText: 'Anterior' }).click();
-    await expect(c.locator('.cax-pn')).toHaveText('paso 2 de 3');
-    await paso(cmPage, 'vida', 1);   // los nodos del indicador también navegan
-    await expect(c.locator('.cax-pn')).toHaveText('paso 1 de 3');
-    await expect(c.locator('.cax-stp button.cax-cur')).toHaveCount(1);
-  });
-
-  test('sin metas del año: lo dice, arranca en el paso 3 con las sugerencias de SU sección y no hay card donde no hay nada', async ({ cmPage }) => {
-    await sembrar(cmPage, { metas: [], sesiones: 171, tab: 'salud' });
-    await expect(card(cmPage, 'salud').locator('.cax-pn')).toHaveText('paso 3 de 3');
-    await paso(cmPage, 'salud', 1);
-    await expect(pan(cmPage, 'salud', 1)).toContainText('No cargaste metas para 2026');
-    await abrir(cmPage, 'vida');
-    await expect(card(cmPage, 'vida')).toHaveCount(0);   // Vida no tiene metas ni sugerencias
+  test('sin metas del año: lo dice y no inventa nada; el indicador va directo al paso 3', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: [], datos: false });
-    await expect(cmPage.locator('[id^="cierre-anual-"]')).toHaveCount(0);   // sin metas ni datos no hay nada que cerrar
+    await expect(card(cmPage).locator('.cie-stp').nth(0)).toContainText('No cargaste metas para 2026');
+    await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 3 de 3');
+    await expect(card(cmPage).locator('.cie-sug')).toHaveCount(0);
+    await expect(card(cmPage).locator('.cie-btn')).toBeDisabled();
   });
 
-  test('paso 2 · arrastrar: la no lograda con objetivo sugerido con datos reales (200 → 190), editable con su barra, y se puede quitar', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'salud' });
-    await siguiente(cmPage, 'salud');
-    const fila = pan(cmPage, 'salud', 2).locator('.cax-drow');
-    await expect(fila).toHaveCount(1);
-    await expect(fila).toContainText('Entrenar 200 veces'); await expect(fila).toContainText('Hiciste 184'); await expect(fila).toContainText('200 →');
-    await expect(fila.locator('input[type=number]')).toHaveValue('190');
-    await expect(fila.locator('.cax-cbx input')).toBeChecked();
-    // la casilla es chica y va a la derecha
-    const pos = await fila.evaluate((f) => { const a = f.getBoundingClientRect(), b = f.querySelector('.cax-cbx input').getBoundingClientRect(); return { derecha: b.left > a.left + a.width * 0.75, chica: b.width <= 20 }; });
-    expect(pos).toEqual({ derecha: true, chica: true });
-    // al tipear, el marcador nuevo de la barra se mueve (sin redibujar el campo)
-    const antes = await fila.locator('.cax-mk.cax-new').evaluate((e) => e.style.left);
-    await fila.locator('input[type=number]').fill('185');
-    expect(await fila.locator('.cax-mk.cax-new').evaluate((e) => e.style.left)).not.toBe(antes);
-    await expect(fila.locator('input[type=number]')).toBeFocused();
-    await fila.locator('.cax-cbx input').uncheck();
-    await expect(pan(cmPage, 'salud', 2).locator('.cax-drow')).toHaveClass(/cax-off/);
-    await siguiente(cmPage, 'salud');
-    await expect(confirmar(cmPage, 'salud')).toHaveText('Confirmar 0 metas'); await expect(confirmar(cmPage, 'salud')).toBeDisabled();
+  test('paso 2 · arrastrar: las no logradas con objetivo sugerido con datos reales (200 → 190, 80% → 80%) y se pueden quitar', async ({ cmPage }) => {
+    await sembrar(cmPage);
+    const lns = card(cmPage).locator('.cie-stp').nth(1).locator('.cie-ln');
+    await expect(lns).toHaveCount(2);
+    await expect(lns.nth(0)).toContainText('Entrenar 200 veces'); await expect(lns.nth(0).locator('em')).toContainText('200 →');
+    await expect(lns.nth(0).locator('input.cie-in')).toHaveValue('190');
+    await expect(lns.nth(1).locator('input.cie-in')).toHaveValue('80');
+    await expect(lns.nth(1).locator('em')).toContainText('80% →');
+    await expect(card(cmPage).locator('.cie-stp').nth(1)).toContainText('Las lograste: quedan en el historial del año.');
+    await lns.nth(1).locator('input.cie-cb').uncheck();
+    await expect(card(cmPage).locator('.cie-stp').nth(1).locator('.cie-ln').nth(1)).toHaveClass(/off/);
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar 4 metas');
   });
 
-  test('paso 3 · sugerencias de cada sección con el dato real y la curva del año; el botón cuenta arrastradas + elegidas', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'conocimiento' });
-    await paso(cmPage, 'conocimiento', 3);
-    const sugs = pan(cmPage, 'conocimiento', 3).locator('.cax-sug');
-    await expect(sugs).toHaveCount(2);
+  test('paso 3 · sugerencias con el dato real de cada una; el botón cuenta arrastradas + elegidas (5 con los datos de la maqueta)', async ({ cmPage }) => {
+    await sembrar(cmPage);
+    const sugs = card(cmPage).locator('.cie-sug');
+    await expect(sugs).toHaveCount(3);
     await expect(sugs.nth(0)).toContainText('Recibirme: 8 materias'); await expect(sugs.nth(0)).toContainText('Llevás 7 por año en promedio');
     await expect(sugs.nth(1)).toContainText('Leer 20 libros'); await expect(sugs.nth(1)).toContainText('En 2026 leíste 17');
-    await expect(sugs.nth(1).locator('svg.cax-spk path.cax-ln')).toHaveCount(1);
-    await expect(confirmar(cmPage, 'conocimiento')).toHaveText('Confirmar 2 metas');
-    await abrir(cmPage, 'finanzas'); await paso(cmPage, 'finanzas', 3);
-    const s = pan(cmPage, 'finanzas', 3).locator('.cax-sug');
-    await expect(s).toHaveCount(1);
-    await expect(s).toContainText('Superávit $6 M'); await expect(s).toContainText('Tu superávit de 2026 fue $5,1 M');
-    await expect(confirmar(cmPage, 'finanzas')).toHaveText('Confirmar 1 meta');
+    await expect(sugs.nth(2)).toContainText('Superávit $6 M'); await expect(sugs.nth(2)).toContainText('Tu superávit de 2026 fue $5,1 M');
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar 5 metas');
   });
 
-  test('sugerencias solo con datos y por sección: sin libros ni estudio no sugiere libros ni horas; con sesiones y sin meta de gym, Salud sugiere «entrenaste N veces → ¿M?»', async ({ cmPage }) => {
-    await sembrar(cmPage, { metas: [], libros: 0, sesiones: 171, tab: 'salud' });
-    await paso(cmPage, 'salud', 3);
-    await expect(pan(cmPage, 'salud', 3).locator('.cax-sug').filter({ hasText: 'Entrenar 190 veces' })).toContainText('Entrenaste 171 veces → ¿190?');
-    await abrir(cmPage, 'conocimiento'); await paso(cmPage, 'conocimiento', 3);
-    await expect(card(cmPage, 'conocimiento').locator('.cax-sug').filter({ hasText: 'Leer' })).toHaveCount(0);
-    await expect(card(cmPage, 'conocimiento').locator('.cax-sug').filter({ hasText: 'Estudiar' })).toHaveCount(0);
-    await expect(card(cmPage, 'conocimiento').locator('.cax-sug').filter({ hasText: 'Entrenar' })).toHaveCount(0);   // la de gym es de Salud
+  test('sugerencias solo con datos: sin libros ni estudio no sugiere libros ni horas; con sesiones sin meta de gym sugiere «entrenaste N veces → ¿M?»', async ({ cmPage }) => {
+    await sembrar(cmPage, { metas: [], libros: 0, sesiones: 171 });
+    const sugs = card(cmPage).locator('.cie-sug');
+    await expect(sugs.filter({ hasText: 'Leer' })).toHaveCount(0);
+    await expect(sugs.filter({ hasText: 'Estudiar' })).toHaveCount(0);
+    await expect(sugs.filter({ hasText: 'Entrenar 190 veces' })).toContainText('Entrenaste 171 veces → ¿190?');
+    // sin ningún dato: ninguna sugerencia
+    await sembrar(cmPage, { metas: [], datos: false });
+    await expect(card(cmPage).locator('.cie-sug')).toHaveCount(0);
+    await expect(card(cmPage)).toContainText('No hay datos de 2026 para sugerir metas.');
   });
 
-  test('nada se crea sin confirmar; confirmar en una sección crea en el año nuevo con el número editado, el texto actualizado y fromId, y muestra el «Listo»', async ({ cmPage, consoleErrors }) => {
-    await sembrar(cmPage, { tab: 'salud' });
-    await siguiente(cmPage, 'salud');
-    await pan(cmPage, 'salud', 2).locator('input[type=number]').fill('185');
+  test('nada se crea sin confirmar; confirmar crea en el año nuevo con el número editado, el texto actualizado y fromId', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage);
+    const entrenar = card(cmPage).locator('.cie-stp').nth(1).locator('.cie-ln').nth(0).locator('input.cie-in');
+    await entrenar.fill('185');
+    await card(cmPage).locator('.cie-sug').nth(1).locator('input.cie-cb').uncheck();   // sin libros
     expect(await cmPage.evaluate(() => (S.annualGoals['2027'] || []).length)).toBe(0);
-    await siguiente(cmPage, 'salud');
-    await confirmar(cmPage, 'salud').click();
+    await card(cmPage).locator('.cie-btn').click();
     const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'], c: S.annualClosings['2026'], y0: S.annualGoals['2026'].length }));
     expect(r.y0).toBe(4);   // el año cerrado queda intacto (historial)
-    expect(r.y1.map(g => g.text)).toEqual(['Entrenar 185 veces']);
-    expect(r.y1[0]).toMatchObject({ area: 'salud', done: false, milestones: [], fromId: 'g2', link: { type: 'gym', metric: 'sesiones', target: 185 } });
-    expect(r.y1[0].id).toBeTruthy(); expect(r.y1[0].id).not.toBe('g2');
-    expect(r.c.secciones.salud).toMatchObject({ paso: 3, creadas: 1 }); expect(r.c.secciones.salud.confirmadoAt).toBeTruthy();
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste 1 meta para 2027');
-    await expect(card(cmPage, 'salud').locator('.cax-nl .cax-tag')).toHaveText('arrastrada');
+    expect(r.y1.map(g => g.text)).toEqual(['Entrenar 185 veces', '7:00 el 80%', 'Recibirme: 8 materias', 'Superávit $6 M']);
+    const e = r.y1[0];
+    expect(e).toMatchObject({ area: 'salud', done: false, milestones: [], fromId: 'g2', link: { type: 'gym', metric: 'sesiones', target: 185 } });
+    expect(e.id).toBeTruthy(); expect(e.id).not.toBe('g2');
+    expect(r.y1[1]).toMatchObject({ fromId: 'g4', link: { type: 'sleep', metric: 'wake_in', target: 80 } });
+    expect(r.y1[2]).toMatchObject({ area: 'conocimiento', link: { type: 'law', modo: 'aprobadas', target: 8 } }); expect(r.y1[2].fromId).toBeUndefined();
+    expect(r.c).toMatchObject({ paso: 3, creadas: 4 }); expect(r.c.confirmadoAt).toBeTruthy();
+    await expect(card(cmPage)).toContainText('Listo: creaste 4 metas para 2027.');
     expect(consoleErrors).toEqual([]);
   });
 
-  test('confirmar en Economía NO cierra Salud (ni las demás): cada sección guarda su propio estado', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'finanzas' });
-    await paso(cmPage, 'finanzas', 3);
-    await confirmar(cmPage, 'finanzas').click();
-    await expect(card(cmPage, 'finanzas')).toContainText('Listo: creaste 1 meta para 2027');
-    const e = await estado(cmPage);
-    expect(Object.keys(e.secciones)).toEqual(['finanzas']);
-    expect(e.confirmadoAt).toBeUndefined();   // nada a nivel año
-    for (const sec of ['salud', 'conocimiento', 'vida']) {
-      await abrir(cmPage, sec);
-      await expect(card(cmPage, sec)).toBeVisible();
-      await expect(card(cmPage, sec)).not.toContainText('Listo: creaste');
-      await expect(card(cmPage, sec).locator('.cax-pn')).toHaveText('paso 1 de 3');
-    }
-    // y descartar en una sección tampoco toca a las otras
-    await card(cmPage, 'vida').locator('.cax-cie-x').click();
-    await expect(card(cmPage, 'vida')).toHaveCount(0);
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.vida.descartado)).toBe(true);
-    await abrir(cmPage, 'salud'); await expect(card(cmPage, 'salud')).toBeVisible();
-  });
-
-  test('estado VIEJO a nivel año (sin «secciones») sigue valiendo para todas las secciones: descartado = ninguna card; confirmado = «Listo» en cada una', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: D(2027, 1, 2), cierre: { '2026': { paso: 2, descartado: true } } });
-    await expect(cmPage.locator('[id^="cierre-anual-"]')).toHaveCount(0);
-    await sembrar(cmPage, { hoy: D(2027, 1, 2), cierre: { '2026': { paso: 3, confirmadoAt: '2027-01-02T12:00:00.000Z', creadas: 2 } } });
-    for (const sec of ['vida', 'salud', 'finanzas', 'conocimiento']) {
-      await abrir(cmPage, sec);
-      await expect(card(cmPage, sec)).toContainText('Listo: creaste 2 metas para 2027');
-    }
-    // un estado viejo de diciembre (con fase) no tapa enero en ninguna sección
-    await sembrar(cmPage, { hoy: D(2027, 1, 2), cierre: { '2026': { paso: 1, descartado: true, fase: 'dic' } } });
-    await expect(card(cmPage, 'vida')).toBeVisible();
-    await abrir(cmPage, 'salud'); await expect(card(cmPage, 'salud')).toBeVisible();
-    // tocar una sección parte de una copia del estado viejo y no pierde la fase
-    await card(cmPage, 'salud').locator('.cax-btn', { hasText: 'Siguiente' }).click();
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.salud)).toMatchObject({ descartado: true, fase: 'dic', paso: 2 });
-  });
-
-  test('deshacer saca las metas creadas de esa sección y devuelve el ritual al estado de antes', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'conocimiento' });
-    await paso(cmPage, 'conocimiento', 3);
-    await confirmar(cmPage, 'conocimiento').click();
-    expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(2);
+  test('deshacer saca las metas creadas y devuelve el ritual al estado de antes', async ({ cmPage }) => {
+    await sembrar(cmPage);
+    await card(cmPage).locator('.cie-btn').click();
+    expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(5);
     await cmPage.evaluate(() => CMUndo.deshacerUltimo());
-    expect(await cmPage.evaluate(() => ({ n: S.annualGoals['2027'].length, c: (S.annualClosings['2026'].secciones || {}).conocimiento }))).toEqual({ n: 0, c: { paso: 3 } });   // vuelve a como estaba antes de confirmar (solo el paso al que llegaste)
-    await expect(card(cmPage, 'conocimiento').locator('.cax-pan.cax-act')).toBeVisible();
-    await paso(cmPage, 'conocimiento', 3);
-    await expect(confirmar(cmPage, 'conocimiento')).toHaveText('Confirmar 2 metas');
+    expect(await cmPage.evaluate(() => ({ n: S.annualGoals['2027'].length, c: !!S.annualClosings['2026'].confirmadoAt }))).toEqual({ n: 0, c: false });
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar 5 metas');
   });
 
-  test('tope de 5 por año ENTRE TODAS las secciones: con metas ya creadas en otras se pasa → aviso con el motivo, botón apagado y rombos de las otras; sacando alguna se puede confirmar', async ({ cmPage }) => {
-    const ya = ['a', 'b', 'c', 'd'].map((x, i) => meta('y' + x, 'Ya cargada ' + x, ['finanzas', 'salud', 'vida', 'finanzas'][i]));
-    await sembrar(cmPage, { y1: ya, tab: 'conocimiento' });
-    await paso(cmPage, 'conocimiento', 3);
-    const btn = confirmar(cmPage, 'conocimiento');
-    // el borrador arranca respetando el cupo (5 − 4 = 1): entra la primera sugerencia y la otra queda sin tildar
-    await expect(btn).toHaveText('Confirmar 1 meta'); await expect(btn).toBeEnabled();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-sug input:checked')).toHaveCount(1);
-    await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-slot.cax-otro')).toHaveCount(4);
-    await card(cmPage, 'conocimiento').locator('.cax-sug').nth(1).locator('input').check();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-aviso')).toHaveText('Son 2 y el máximo es 5 por año (ya tenés 4 en 2027). Sacá 1.');
-    await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-slot.cax-over')).toHaveCount(1);
+  test('tope de 5 por año (contando las que ya hay): se pasa → botón deshabilitado con el motivo; sacando alguna se puede confirmar', async ({ cmPage }) => {
+    const ya = ['a', 'b', 'c'].map((x) => meta('y' + x, 'Ya cargada ' + x, 'vida'));
+    await sembrar(cmPage, { y1: ya });
+    const btn = card(cmPage).locator('.cie-btn');
+    // el borrador arranca respetando el cupo (5 − 3 = 2): las 2 arrastradas entran y las sugerencias quedan sin tildar
+    await expect(btn).toHaveText('Confirmar 2 metas'); await expect(btn).toBeEnabled();
+    await expect(card(cmPage).locator('.cie-sug input.cie-cb:checked')).toHaveCount(0);
+    await card(cmPage).locator('.cie-sug').nth(0).locator('input.cie-cb').check();
+    await expect(card(cmPage).locator('.cie-aviso')).toHaveText('Son 3 y el máximo es 5 por año (ya tenés 3 en 2027). Sacá 1.');
     await expect(btn).toBeDisabled();
-    await card(cmPage, 'conocimiento').locator('.cax-sug').nth(0).locator('input').uncheck();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-aviso')).toHaveCount(0);
+    await card(cmPage).locator('.cie-stp').nth(1).locator('.cie-ln').nth(1).locator('input.cie-cb').uncheck();
+    await expect(card(cmPage).locator('.cie-aviso')).toHaveCount(0);
     await expect(btn).toBeEnabled();
     await btn.click();
     expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(5);
-    // con las 5 ocupadas, en otra sección ya no entra nada
-    await abrir(cmPage, 'vida'); await paso(cmPage, 'vida', 3);
-    await expect(card(cmPage, 'vida').locator('.cax-aviso')).toHaveText('Son 1 y el máximo es 5 por año (ya tenés 5 en 2027). Sacá 1.');
-    await expect(confirmar(cmPage, 'vida')).toBeDisabled();
   });
 
-  test('descartar (✕) saca solo la card de esa sección y no vuelve en ese ciclo, tampoco tras recargar', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'salud' });
-    await card(cmPage, 'salud').locator('.cax-cie-x').click();
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.salud.descartado)).toBe(true);
+  test('descartar (✕) desaparece y no vuelve en ese ciclo, tampoco tras recargar', async ({ cmPage }) => {
+    await sembrar(cmPage);
+    await card(cmPage).locator('.cie-x').click();
+    await expect(card(cmPage)).toHaveCount(0);
+    expect(await cmPage.evaluate(() => S.annualClosings['2026'].descartado)).toBe(true);
     await cmPage.clock.setFixedTime(D(2027, 1, 2));
     await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
-    await abrir(cmPage, 'salud');
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.salud.descartado)).toBe(true);
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
-    await abrir(cmPage, 'finanzas'); await expect(card(cmPage, 'finanzas')).toBeVisible();
+    await cmPage.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
+    await cmPage.evaluate(() => renderQuarterlyObjectives());
+    expect(await cmPage.evaluate(() => S.annualClosings['2026'].descartado)).toBe(true);
+    await expect(card(cmPage)).toHaveCount(0);
   });
 
-  test('el paso persiste tras recargar (hasta donde llegaste)', async ({ cmPage }) => {
-    await sembrar(cmPage, { tab: 'finanzas' });
-    await paso(cmPage, 'finanzas', 3);
-    await expect(card(cmPage, 'finanzas').locator('.cax-pn')).toHaveText('paso 3 de 3');
+  test('el indicador de paso persiste tras recargar', async ({ cmPage }) => {
+    await sembrar(cmPage);
+    await card(cmPage).locator('.cie-sug').nth(0).locator('input.cie-cb').uncheck();
+    await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 3 de 3');
     await cmPage.clock.setFixedTime(D(2027, 1, 2));
     await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.finanzas.paso)).toBe(3);
+    expect(await cmPage.evaluate(() => S.annualClosings['2026'].paso)).toBe(3);
   });
 
   test('el texto de las metas se escapa (no se ejecuta HTML)', async ({ cmPage }) => {
     const xss = '<img src=x onerror="window.__xss=1">Meta';
     await sembrar(cmPage, { metas: [meta('x1', xss, 'vida', { link: { type: 'gym', metric: 'sesiones', target: 200 } })] });
     await expect(card(cmPage).locator('img')).toHaveCount(0);
-    await expect(pan(cmPage, 'vida', 1)).toContainText('<img src=x');
+    await expect(card(cmPage).locator('.cie-stp').nth(0)).toContainText('<img src=x');
     expect(await cmPage.evaluate(() => window.__xss)).toBeUndefined();
   });
 
-  test('sin scroll horizontal con la card abierta, a 1280 y a 390', async ({ cmPage }) => {
+  test('sin scroll horizontal con la card abierta', async ({ cmPage }) => {
     await sembrar(cmPage);
     await expect(card(cmPage)).toBeVisible();
     expect(await sinScrollH(cmPage)).toBe(true);
-    await cmPage.setViewportSize({ width: 390, height: 844 });
-    for (const sec of ['vida', 'salud', 'finanzas', 'conocimiento']) {
-      await abrir(cmPage, sec);
-      for (const n of [1, 2, 3]) {
-        await paso(cmPage, sec, n);
-        expect(await sinScrollH(cmPage)).toBe(true);
-        const caja = await card(cmPage, sec).boundingBox();
-        expect(caja.x + caja.width).toBeLessThanOrEqual(391);
-      }
-    }
+    const caja = await card(cmPage).boundingBox();
+    expect(caja.x + caja.width).toBeLessThanOrEqual((await cmPage.viewportSize()).width + 1);
   });
 
-  test('la Revisión semanal ofrece el acceso durante la ventana y lleva a la card de Vida (o a la primera sección que tenga)', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: D(2026, 12, 15), tab: 'finanzas' });
+  test('la Revisión semanal ofrece el acceso durante la ventana y lleva a la card', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: D(2026, 12, 15) });
     await cmPage.evaluate(() => abrirRevisionSemanalVista());
     const b = cmPage.locator('#ov-revision-semana [data-a="cierre-anual"]:visible').first();
     await expect(b).toContainText('Cerrar el año 2026 y armar el 2027');
     await b.click();
     await expect(cmPage.locator('#ov-revision-semana')).not.toHaveClass(/show/);
-    await expect(card(cmPage, 'vida')).toBeVisible();
-    // si Vida no tiene nada, va a la primera que tenga
-    await sembrar(cmPage, { hoy: D(2026, 12, 15), metas: [meta('g2', 'Entrenar 200 veces', 'salud', { link: { type: 'gym', metric: 'sesiones', target: 200 } })], datos: false, tab: 'finanzas' });
-    await cmPage.evaluate(() => cierreAnualIr());
-    await expect(card(cmPage, 'salud')).toBeVisible();
-    // y se le puede pedir una sección
-    await cmPage.evaluate(() => cierreAnualIr('finanzas'));
-    await expect(card(cmPage, 'salud')).toBeVisible();   // Economía no tiene metas: cae en la que sí
+    await expect(card(cmPage)).toBeVisible();
     // fuera de la ventana no hay acceso
     await cmPage.clock.setFixedTime(D(2026, 12, 1));
     await cmPage.evaluate(() => abrirRevisionSemanalVista());
     await expect(cmPage.locator('#ov-revision-semana [data-a="cierre-anual"]')).toHaveCount(0);
   });
 
-  test('el movimiento propio se apaga con «reducir movimiento»: sin animaciones en la card', async ({ cmPage }) => {
-    await cmPage.emulateMedia({ reducedMotion: 'reduce' });
-    await sembrar(cmPage);
-    await cmPage.evaluate(() => document.querySelectorAll('style').forEach((s) => { if (/animation:none!important/.test(s.textContent)) s.remove(); }));   // sacar el apagado global del test
-    const anim = await card(cmPage).evaluate((c) => [...c.querySelectorAll('*')].filter((e) => { const a = getComputedStyle(e).animationName; return a && a !== 'none'; }).length);
-    expect(anim).toBe(0);
-  });
-
   // ── FASE DICIEMBRE (15/12–31/12: el año NO terminó) vs FASE ENERO (1/1–15/1: balance final) ──
   const DIC = D(2026, 12, 15), ENE = D(2027, 1, 2);
-  const METAS_C = () => [
-    meta('s1', '7:00 el 80%', 'salud', { link: { type: 'sleep', metric: 'wake_in', desde: '06:30', hasta: '07:00', target: 80 } }),
+  const METAS_98 = () => [
+    meta('g2', 'Entrenar 200 veces', 'salud', { link: { type: 'gym', metric: 'sesiones', target: 200 } }),
     meta('g3', 'Superávit $5 M', 'finanzas', { link: { type: 'finance', metric: 'superavit', target: 5000000 } }),
   ];
+  const col = (page, n) => card(page).locator('.cie-stp').nth(n);
   const conSuperavit = (page, monto) => page.evaluate((m) => { S.transactions[0].amount = m; renderQuarterlyObjectives(); }, monto);
 
-  test('fase diciembre: lo que no llegó es «En curso · NN%» con lo que falta (no «No conseguida»); el paso 2 queda bloqueado hasta el 1/1 y sin campos', async ({ cmPage, consoleErrors }) => {
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'finanzas' });
+  test('fase diciembre: lo que no llegó es «En curso · NN%» con lo que falta (clase neutra, no la roja); la columna 2 no propone nada', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
     await conSuperavit(cmPage, 4800000);
-    await expect(card(cmPage, 'finanzas').locator('.cax-cie-fase')).toContainText('Diciembre');
-    const f = pan(cmPage, 'finanzas', 1).locator('.cax-mrow').first();
-    await expect(f.locator('.cax-ms-l .cax-run')).toHaveText('En curso · 96%');
-    await expect(f.locator('.cax-ms-l .cax-fl')).toHaveText('te faltan $200 k');
-    await expect(card(cmPage, 'finanzas')).not.toContainText('No conseguida');
-    await expect(card(cmPage, 'finanzas').locator('.cax-hero .cax-rxc')).toContainText('días al 1/1');
-    await siguiente(cmPage, 'finanzas');
-    await expect(pan(cmPage, 'finanzas', 2).locator('input')).toHaveCount(0);
-    await expect(pan(cmPage, 'finanzas', 2).locator('.cax-drow')).toHaveCount(0);
-    await expect(pan(cmPage, 'finanzas', 2)).toContainText('Se habilita el 1/1');
-    await expect(pan(cmPage, 'finanzas', 2)).toContainText('Lo que no llegue al 31/12 lo vas a poder pasar a 2027 desde el 1/1');
-    await abrir(cmPage, 'salud');
-    await expect(pan(cmPage, 'salud', 1).locator('.cax-ms-l .cax-run')).toContainText('En curso');
+    const lns = col(cmPage, 0).locator('.cie-ln');
+    await expect(lns).toHaveCount(2);
+    await expect(lns.nth(0).locator('em')).toHaveText('En curso · 98%'); await expect(lns.nth(0).locator('em')).toHaveClass(/curso/); await expect(lns.nth(0).locator('em')).not.toHaveClass(/\bno\b/);
+    await expect(lns.nth(0).locator('.cie-falla')).toHaveText('faltan 4 sesiones');
+    await expect(lns.nth(1).locator('em')).toHaveText('En curso · 96%');
+    await expect(lns.nth(1).locator('.cie-falla')).toHaveText('te faltan $200 k');
+    await expect(col(cmPage, 0)).not.toContainText('No conseguida');
+    await expect(col(cmPage, 1).locator('input')).toHaveCount(0);
+    await expect(col(cmPage, 1).locator('.cie-ln')).toHaveCount(0);
+    await expect(col(cmPage, 1)).toContainText('Lo que no llegue al 31/12 lo vas a poder pasar a 2027 desde el 1/1.');
     expect(consoleErrors).toEqual([]);
   });
 
@@ -412,114 +253,111 @@ test.describe('cierre del año por sección', () => {
       { id: 'k1', type: 'gym', metric: 'sesiones', target: 200 },
       { id: 'k2', type: 'finance', metric: 'superavit', target: 5000000 },
     ] });
-    await sembrar(cmPage, { hoy: DIC, metas: [multi], sesiones: 196, tab: 'salud' });
-    const fila = () => pan(cmPage, 'salud', 1).locator('.cax-mrow').first();
-    await expect(fila().locator('.cax-ms-l .cax-run')).toHaveText('En curso · 99%');   // promedio: 98% (196/200) y 100% (superávit $5,1 M)
-    await expect(fila().locator('.cax-fl')).toContainText('Falta: ');
-    await expect(fila().locator('.cax-med')).toHaveCount(2);
-    await expect(fila()).not.toContainText('No llegó'); await expect(fila()).not.toContainText('No conseguida');
+    await sembrar(cmPage, { hoy: DIC, metas: [multi], sesiones: 196 });
+    await expect(col(cmPage, 0).locator('.cie-ln em')).toHaveText('En curso · 99%');   // promedio: 98% (196/200) y 100% (superávit $5,1 M)
+    await expect(col(cmPage, 0).locator('.cie-falla')).toContainText('Falta: ');
+    await expect(col(cmPage, 0)).not.toContainText('No llegó'); await expect(col(cmPage, 0)).not.toContainText('No conseguida');
+    await expect(col(cmPage, 1).locator('input')).toHaveCount(0);
     await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
-    await expect(fila().locator('.cax-ms-l .cax-no')).toHaveText(/^No conseguida · /);
-    await expect(fila().locator('.cax-fl')).toContainText('No llegó: ');
-    await siguiente(cmPage, 'salud');
-    await expect(pan(cmPage, 'salud', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
+    await expect(col(cmPage, 0).locator('.cie-ln em')).toHaveText(/^No conseguida · /);
+    await expect(col(cmPage, 0).locator('.cie-falla')).toContainText('No llegó: ');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(1);
   });
 
-  test('fase enero con las mismas metas: «No conseguida» y el paso 2 propone arrastrar con casillas a la derecha; el medidor y el reactor existen', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: ENE, metas: METAS_C(), sesiones: 196, tab: 'finanzas' });
+  test('fase enero con las mismas metas: «No conseguida» (rojo) y la columna 2 propone arrastrar con casillas', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: ENE, metas: METAS_98(), sesiones: 196 });
     await conSuperavit(cmPage, 4800000);
-    await expect(pan(cmPage, 'finanzas', 1).locator('.cax-ms-l .cax-no')).toContainText('No conseguida');
-    await expect(card(cmPage, 'finanzas')).not.toContainText('En curso');
-    await expect(card(cmPage, 'finanzas').locator('.cax-cie-fase')).toContainText('Enero');
-    await expect(card(cmPage, 'finanzas').locator('canvas')).toHaveCount(1);
-    await siguiente(cmPage, 'finanzas');
-    await expect(pan(cmPage, 'finanzas', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
-    await expect(pan(cmPage, 'finanzas', 2)).not.toContainText('Se habilita el 1/1');
-    await expect(pan(cmPage, 'finanzas', 2).locator('input[type=number]')).toHaveValue('5');   // lo hecho ($4,8 M) redondeado hacia arriba al próximo número limpio, sin pasar el objetivo
+    await expect(col(cmPage, 0).locator('.cie-ln em').nth(0)).toHaveClass(/\bno\b/);
+    await expect(col(cmPage, 0)).not.toContainText('En curso');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+    await expect(col(cmPage, 1)).not.toContainText('desde el 1/1');
   });
 
-  test('fase diciembre: «Confirmar N metas» crea solo las sugerencias tildadas (nada arrastrado); el cierre de esa sección queda marcado como de diciembre', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'salud' });
-    await paso(cmPage, 'salud', 3);
-    const n = await card(cmPage, 'salud').locator('.cax-sug input:checked').count();
+  test('fase diciembre: «Confirmar N metas» crea solo las sugerencias tildadas (nada arrastrado); el cierre queda marcado como de diciembre', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    const n = await card(cmPage).locator('.cie-sug input.cie-cb:checked').count();
     expect(n).toBeGreaterThan(0);
-    await expect(confirmar(cmPage, 'salud')).toHaveText('Confirmar ' + n + (n === 1 ? ' meta' : ' metas'));
-    await confirmar(cmPage, 'salud').click();
-    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'], c: S.annualClosings['2026'].secciones.salud }));
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar ' + n + (n === 1 ? ' meta' : ' metas'));
+    await card(cmPage).locator('.cie-btn').click();
+    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'], c: S.annualClosings['2026'] }));
     expect(r.y1).toHaveLength(n);
     expect(r.y1.every(g => !g.fromId && g.sugKey)).toBe(true);
     expect(r.c.confirmadoAt).toBeTruthy(); expect(r.c.fase).toBe('dic');
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste ' + n);
+    await expect(card(cmPage)).toContainText('Listo: creaste ' + n);
   });
 
-  test('continuidad dic → ene (por sección): confirmar en diciembre y el 1/1 la card vuelve UNA vez con el balance final y el arrastre; lo ya creado no se repite; confirmar en enero la cierra', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'salud' });
-    await paso(cmPage, 'salud', 3);
-    await confirmar(cmPage, 'salud').click();
+  test('continuidad dic → ene: confirmar en diciembre y el 1/1 la card vuelve UNA vez con el balance final y el arrastre; las sugerencias ya creadas no se repiten; confirmar en enero la cierra', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-btn').click();
     const creadasDic = await cmPage.evaluate(() => S.annualGoals['2027'].map(g => g.sugKey));
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste');
+    await expect(card(cmPage)).toContainText('Listo: creaste');
     await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
-    await expect(card(cmPage, 'salud')).toBeVisible();
-    await expect(card(cmPage, 'salud')).not.toContainText('Listo: creaste');
-    await expect(pan(cmPage, 'salud', 1).locator('.cax-ms-l .cax-no')).toBeVisible();
-    await expect(card(cmPage, 'salud').locator('.cax-pn')).toHaveText('paso 1 de 3');
-    await siguiente(cmPage, 'salud');
-    await expect(pan(cmPage, 'salud', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
-    await siguiente(cmPage, 'salud');
-    for (const k of creadasDic) await expect(card(cmPage, 'salud').locator('.cax-sug[data-sug="' + k + '"]')).toHaveCount(0);
-    await expect(confirmar(cmPage, 'salud')).toHaveText('Confirmar 1 meta');
-    await confirmar(cmPage, 'salud').click();
-    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'].map(g => ({ f: g.fromId, k: g.sugKey })), c: S.annualClosings['2026'].secciones.salud }));
-    expect(r.y1.filter(g => g.f).map(g => g.f)).toEqual(['s1']);
-    expect(r.y1).toHaveLength(creadasDic.length + 1);
-    expect(r.c.fase).toBe('ene'); expect(r.c.creadas).toBe(creadasDic.length + 1);
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste ' + (creadasDic.length + 1));
-    // un confirmar de enero cierra todo: re-render lo sigue mostrando como hecho, y «Listo» lo saca
+    await expect(card(cmPage)).toBeVisible();
+    await expect(card(cmPage)).not.toContainText('Listo: creaste');
+    await expect(col(cmPage, 0).locator('.cie-ln em').nth(0)).toHaveClass(/\bno\b/);
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+    await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 1 de 3');
+    for (const k of creadasDic) await expect(card(cmPage).locator('.cie-sug[data-sug="' + k + '"]')).toHaveCount(0);
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar 2 metas');
+    await card(cmPage).locator('.cie-btn').click();
+    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'].map(g => ({ t: g.text, f: g.fromId, k: g.sugKey })), c: S.annualClosings['2026'] }));
+    expect(r.y1.filter(g => g.f).map(g => g.f).sort()).toEqual(['g2', 'g3']);
+    expect(r.y1).toHaveLength(creadasDic.length + 2);
+    expect(r.c.fase).toBe('ene'); expect(r.c.creadas).toBe(creadasDic.length + 2);
+    await expect(card(cmPage)).toContainText('Listo: creaste ' + (creadasDic.length + 2));
+    // un confirmar de enero cierra todo: re-render y recarga lo siguen mostrando como hecho, y ✕ lo saca
     await refrescar(cmPage);
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste');
-    await card(cmPage, 'salud').locator('.cax-btn', { hasText: 'Listo' }).click();
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toHaveCount(0);
   });
 
   test('deshacer el confirmar de enero vuelve al estado de diciembre (la card sigue con el arrastre)', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'salud' });
-    await paso(cmPage, 'salud', 3);
-    await confirmar(cmPage, 'salud').click();
-    const dicAt = await cmPage.evaluate(() => S.annualClosings['2026'].secciones.salud.confirmadoAt);
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-btn').click();
+    const dicAt = await cmPage.evaluate(() => S.annualClosings['2026'].confirmadoAt);
     await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
-    await paso(cmPage, 'salud', 3);
-    await confirmar(cmPage, 'salud').click();
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste');
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toContainText('Listo: creaste');
     await cmPage.evaluate(() => CMUndo.deshacerUltimo());
-    expect(await cmPage.evaluate(() => ({ f: S.annualClosings['2026'].secciones.salud.fase, at: S.annualClosings['2026'].secciones.salud.confirmadoAt }))).toEqual({ f: 'dic', at: dicAt });
-    await expect(card(cmPage, 'salud')).not.toContainText('Listo: creaste');
-    await paso(cmPage, 'salud', 2);   // vuelve en el paso al que habías llegado
-    await expect(pan(cmPage, 'salud', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
+    expect(await cmPage.evaluate(() => ({ f: S.annualClosings['2026'].fase, at: S.annualClosings['2026'].confirmadoAt }))).toEqual({ f: 'dic', at: dicAt });
+    await expect(card(cmPage)).not.toContainText('Listo: creaste');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
   });
 
   test('continuidad: descartar (✕) en diciembre no tapa el arrastre de enero; un descartar o confirmar en enero cierra todo', async ({ cmPage }) => {
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'salud' });
-    await card(cmPage, 'salud').locator('.cax-cie-x').click();
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
-    expect(await cmPage.evaluate(() => S.annualClosings['2026'].secciones.salud)).toMatchObject({ descartado: true, fase: 'dic' });
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-x').click();
+    await expect(card(cmPage)).toHaveCount(0);
+    expect(await cmPage.evaluate(() => S.annualClosings['2026'])).toMatchObject({ descartado: true, fase: 'dic' });
     await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
-    await expect(card(cmPage, 'salud')).toBeVisible();
-    await siguiente(cmPage, 'salud');
-    await expect(pan(cmPage, 'salud', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
+    await expect(card(cmPage)).toBeVisible();
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
     // confirmar en enero después de descartar en diciembre: muestra el «listo» (el descarte de diciembre no lo esconde)
-    await siguiente(cmPage, 'salud');
-    await confirmar(cmPage, 'salud').click();
-    await expect(card(cmPage, 'salud')).toContainText('Listo: creaste');
-    expect(await cmPage.evaluate(() => S.annualGoals['2027'].filter(g => g.fromId).length)).toBe(1);
-    await card(cmPage, 'salud').locator('.cax-btn', { hasText: 'Listo' }).click();
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    expect(await cmPage.evaluate(() => S.annualGoals['2027'].filter(g => g.fromId).length)).toBe(2);
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toHaveCount(0);
     // y descartar en enero (tras descartar en diciembre) lo cierra de verdad
-    await sembrar(cmPage, { hoy: DIC, metas: METAS_C(), sesiones: 196, tab: 'salud' });
-    await card(cmPage, 'salud').locator('.cax-cie-x').click();
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-x').click();
     await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
-    await card(cmPage, 'salud').locator('.cax-cie-x').click();
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
+    await card(cmPage).locator('.cie-x').click();
+    await expect(card(cmPage)).toHaveCount(0);
     await refrescar(cmPage);
-    await expect(card(cmPage, 'salud')).toHaveCount(0);
+    await expect(card(cmPage)).toHaveCount(0);
+  });
+
+  test('estados viejos (sin «fase»): descartado:true o confirmado = cerrado también en enero', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: ENE, cierre: { '2026': { paso: 2, descartado: true } } });
+    await expect(card(cmPage)).toHaveCount(0);
+    await sembrar(cmPage, { hoy: ENE, cierre: { '2026': { paso: 3, confirmadoAt: '2027-01-02T12:00:00.000Z', creadas: 2 } } });
+    await expect(card(cmPage)).toContainText('Listo: creaste 2 metas para 2027.');
   });
 });
