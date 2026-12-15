@@ -1277,11 +1277,13 @@ const _fbDoSave = async (opts = {}) => {
           let base = null; try { base = JSON.parse(localStorage.getItem('_lastSyncedStateStr') || 'null'); } catch (e) {}
           const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
           if (cloudM > localM + 3) {
-            // Nube con bastante más que local: SIEMPRE unión (_rescueLocal, ahora también con las claves objeto). No merge 3 vías acá:
-            // con un ancestro más nuevo que local (dos pestañas que comparten localStorage) tomaría como bajas lo que local aún no tiene
-            // y achicaría la nube (verificación ciega 24/11). Trade-off aceptado: algo borrado en otro dispositivo puede reaparecer.
+            // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
+            // (conserva también las EDICIONES de ítems existentes; antes solo se sumaban ids nuevos y se perdían monto, tilde, veredicto).
+            // Antes (verificación ciega 24/11) se usaba solo la unión porque dos pestañas compartían localStorage y un ancestro más nuevo que local
+            // se tomaba como bajas que achicaban la nube; con ventana única por dispositivo (ventana-unica.js, window._ventanaEspera) eso ya no ocurre,
+            // y localStorage lleno borra el ancestro (_lsBase), así que nunca queda uno más nuevo que lo local. SIN ancestro (o local muy chico): unión (_rescueLocal).
             _dgAncestro = _lastSyncedState;
-            toSave = _combinar(() => _rescueLocal(cloudObj, localObj));
+            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj));
             _writeBranch = 'rescue-unconfirmed';
             window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
             S = toSave;

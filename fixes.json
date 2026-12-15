@@ -1046,11 +1046,11 @@
       "marker": "if (window.CMVentana && !(await CMVentana.iniciar())) return;"
     },
     {
-      "id": "sync-d1-ls-lleno-falla-cerrado",
+      "id": "sync-d1-rescate-3-vias-con-base",
       "fecha": "2026-12-15",
-      "desc": "localStorage lleno: si falla escribir la base (_lastSyncedStateStr) o la copia local (lifedash_v2) la base se borra (el arranque usa el rescate, que solo suma), se anota ls-lleno y se avisa una vez. Antes la base quedaba de otro momento que la copia local.",
+      "desc": "Rama rescue-unconfirmed: con ancestro (y local no mucho mas chico) combina en 3 vias (_mergeStates) en vez de solo sumar ids nuevos (_rescueLocal), asi las ediciones de items existentes (monto, tilde, veredicto) no se pierden. Seguro desde la ventana unica por dispositivo.",
       "file": "app.js",
-      "marker": "function _lsGuardar(clave, str)"
+      "marker": "SIN ancestro (o local muy chico): unión (_rescueLocal)"
     }
   ]
 }

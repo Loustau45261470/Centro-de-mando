@@ -198,3 +198,28 @@ test.describe('D1.2 localStorage lleno falla cerrado', () => {
     await vaciar(cmPage);
   });
 });
+
+// ── D1.3 rescate sin nube confirmada con ancestro: 3 vías ───────────────────────
+test('D1.3 rescate con ancestro: la nube trae 5 ítems nuevos Y la edición local de un ítem existente se conserva', async ({ cmPage, consoleErrors }) => {
+  await idle(cmPage);
+  const r = await cmPage.evaluate(async () => {
+    const clone = o => JSON.parse(JSON.stringify(o));
+    const tx = (id, amount) => ({ id, date: '2026-11-20', name: 'mov ' + id, type: 'expense', amount, currency: 'ARS', accountId: 'acc-main' });
+    const base = clone(S); base.transactions = [tx('t-1', 10), tx('t-2', 20), tx('t-3', 30)];
+    const local = clone(base); local.transactions[1].amount = 999;                       // edición de un ítem existente
+    const cloud = clone(base); cloud.transactions = [...cloud.transactions, ...[...Array(5)].map((_, i) => tx('t-pc-' + i, 1))];
+    await _DOC().set({ state: JSON.stringify(cloud), _savedAt: 2000, _wid: 'pc', _dev: 'PC' });
+    localStorage.setItem('_lastSyncedStateStr', JSON.stringify(base));
+    _lastSyncedSavedAt = null; _lastSyncedState = null;   // la carga falló: sesión sin confirmar
+    S = clone(local);
+    await _fbDoSave();
+    const rama = (JSON.parse(localStorage.getItem('_saveDiag') || '[]')[0] || {}).branch;
+    const enNube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
+    return { rama, nube: enNube.transactions.map(t => t.id + ':' + t.amount), s: S.transactions.map(t => t.id + ':' + t.amount) };
+  });
+  expect(r.nube).toEqual(expect.arrayContaining(['t-1:10', 't-2:999', 't-3:30', 't-pc-0:1', 't-pc-1:1', 't-pc-2:1', 't-pc-3:1', 't-pc-4:1']));
+  expect(r.nube.length).toBe(8);
+  expect(r.s.length).toBe(8);
+  expect(r.rama).toBe('rescue-unconfirmed');
+  expect(consoleErrors).toEqual([]);
+});
