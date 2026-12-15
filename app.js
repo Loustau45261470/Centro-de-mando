@@ -1211,6 +1211,10 @@ const _fbDoSave = async (opts = {}) => {
             S = toSave;
             localStorage.setItem('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt;
+            // Con sesión confirmada tiene que haber ancestro: si esta escritura falla, el próximo guardado detecta lo que otro dispositivo
+            // escriba (sin ancestro _cloudDiverged daba false y se subía lo local entero, pisándolo).
+            _lastSyncedState = cloudObj;   // ancestro-tras-rescue
+            try { localStorage.setItem('_lastSyncedStateStr', cloudRaw); } catch (e) {}
             _reRenderAll();
           } else if (cloudM > 50 && localM < cloudM * 0.2) {
             showToast('⚠️ Estado local muy pequeño — recargá. Si es intencional: forzarGuardado()', 14000);

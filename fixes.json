@@ -967,6 +967,13 @@
       "desc": "Rama merge3way de _fbDoSave: ahora fija _lastSyncedState = nube combinada (y su copia en localStorage). Sin eso, si la transaccion abortaba (cm-stale) o fallaba, el reintento mergeaba contra el ancestro viejo y lo que la nube deshizo despues (item borrado, tilde/verdict quitado) revivia como cambio local.",
       "file": "app.js",
       "marker": "_lastSyncedState = cloudObj;   // ancestro-tras-merge3way"
+    },
+    {
+      "id": "sync-a2-ancestro-tras-rescue",
+      "fecha": "2026-12-14",
+      "desc": "Rama rescue-unconfirmed de _fbDoSave: ahora fija _lastSyncedState = nube leida (y su copia en localStorage). Sin eso, si la escritura del rescate fallaba, el siguiente guardado tenia sesion confirmada sin ancestro, _cloudDiverged daba false y se subia lo local sin merge pisando lo de otro dispositivo.",
+      "file": "app.js",
+      "marker": "_lastSyncedState = cloudObj;   // ancestro-tras-rescue"
     }
   ]
 }
