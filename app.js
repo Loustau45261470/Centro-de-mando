@@ -1150,6 +1150,7 @@ const _fbDoSave = async (opts = {}) => {
       }
 
       let toSave = localObj, _writeBranch = 'overwrite';
+      let _dgAncestro;   // solo visibilidad: el ancestro de ANTES de la rama de merge (la rama lo reemplaza por la nube combinada)
 
       // Anti-pisada: la nube divergió de nuestro ancestro → NO sobrescribir.
       // Merge 3-vías por clave top-level (cada lado conserva lo que tocó) + rescate
@@ -1179,6 +1180,7 @@ const _fbDoSave = async (opts = {}) => {
           const cloudObj = JSON.parse(cloudRaw);
           // Merge profundo con ancestro real: ya incluye las altas locales. _rescueLocal acá re-agregaba lo que el otro
           // dispositivo había borrado (sondeo 22/11/2026).
+          _dgAncestro = _lastSyncedState;
           toSave = _combinar(() => _mergeStates(_lastSyncedState, localObj, cloudObj));
           _writeBranch = 'merge3way';
           window.CMCajaNegra && CMCajaNegra.antes('merge3way');   // caja negra: copia local del estado antes de reemplazarlo (solo respaldo)
@@ -1208,6 +1210,7 @@ const _fbDoSave = async (opts = {}) => {
             // Nube con bastante más que local: SIEMPRE unión (_rescueLocal, ahora también con las claves objeto). No merge 3 vías acá:
             // con un ancestro más nuevo que local (dos pestañas que comparten localStorage) tomaría como bajas lo que local aún no tiene
             // y achicaría la nube (verificación ciega 24/11). Trade-off aceptado: algo borrado en otro dispositivo puede reaparecer.
+            _dgAncestro = _lastSyncedState;
             toSave = _combinar(() => _rescueLocal(cloudObj, localObj));
             _writeBranch = 'rescue-unconfirmed';
             window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
@@ -1263,13 +1266,13 @@ const _fbDoSave = async (opts = {}) => {
           hadBase: !!_lastSyncedState, hadCloud: !!cloudRaw,
           lastSynced: _lastSyncedSavedAt, cloudSavedAt: cloudData ? cloudData._savedAt : null,
           localItems: _dataMetric(localObj), cloudItems: _cItems, saveItems: _dataMetric(toSave),
-          baseItems: (() => { try { return _dataMetric(_lastSyncedState); } catch (e) { return -1; } })(),
+          baseItems: (() => { try { return _dataMetric(_dgAncestro !== undefined ? _dgAncestro : _lastSyncedState); } catch (e) { return -1; } })(),
           snapDrops: window._snapDrops || 0,
           ts: Date.now(), tm: _dgStamp(Date.now()), flush: _isFlush,
         };
         // Visibilidad: qué claves difieren (kLocal/kCloud/kWrite), de cuáles se tomó lo local (kFromLocal) y conteos de gym/hábitos.
         let _dgCloudObj = null; try { _dgCloudObj = cloudRaw ? JSON.parse(cloudRaw) : null; } catch (e) {}
-        Object.assign(rec, _dgSaveDetail(_lastSyncedState, localObj, _dgCloudObj, toSave, _writeBranch));
+        Object.assign(rec, _dgSaveDetail(_dgAncestro !== undefined ? _dgAncestro : _lastSyncedState, localObj, _dgCloudObj, toSave, _writeBranch));
         const log = JSON.parse(localStorage.getItem('_saveDiag') || '[]');
         log.unshift(rec); localStorage.setItem('_saveDiag', JSON.stringify(log.slice(0, 40)));
         _syncEv('guardar-rama', { rama: _writeBranch, divergio: !!_cloudDiverged, conf: sessionConfirmed, items: { l: rec.localItems, c: rec.cloudItems, s: rec.saveItems }, kWrite: rec.kWrite || null });
