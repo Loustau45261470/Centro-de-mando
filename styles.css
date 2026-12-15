@@ -7951,6 +7951,11 @@ textarea.pr-in.rg-pen-t { min-height: 104px; max-height: 50vh; overflow-y: auto;
 
 /* ════════════════════ ENTRENAMIENTO · Plan semanal (etapa 2) — prefijo .pe- ════════════════════ */
 #ov-gym .pe-root { background: transparent; border: 0; box-shadow: none; padding: 0; margin: 0; }
+/* La barra Plan/Progreso/Ejercicios/Historial queda siempre abajo del panel (con poco contenido no flota a media pantalla): cadena en columna que estira hasta el fondo. */
+#ov-gym .cm-ov-body { display: flex; flex-direction: column; }
+#ov-gym .cm-ov-head { flex: none; }
+#ov-gym .cm-ov-host, #ov-gym #rutinas-wrap, #ov-gym .pe-root { flex: 1 0 auto; display: flex; flex-direction: column; }
+#ov-gym .pe-main { flex: 1 0 auto; width: 100%; }
 .pe-main { padding: 2px 2px 8px; }
 .pe-h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .12em; text-transform: uppercase; color: var(--tt); padding: 6px 4px 10px; }
 .pe-btn { background: rgba(244,63,94,.07); border: 1px solid rgba(244,63,94,.28); color: var(--fg); border-radius: 9px; padding: 6px 11px; min-height: 34px; font-size: var(--fs-12-5); font-weight: 700; cursor: pointer; }
