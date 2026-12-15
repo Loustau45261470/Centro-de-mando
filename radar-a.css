@@ -897,3 +897,24 @@
 @media (prefers-reduced-motion:reduce){#rda .rda-meas>div,#rda [data-ese] .rda-kc2,#rda [data-px] .rda-msr{animation:none!important}}
 /* V12 · la entrada de cada tarjeta es de una sola vez y NO se pausa fuera de pantalla: la pausa de #rda.rda-idle (batería) las dejaba en opacidad 0 hasta que el observador las veía (capturas enteras, saltos de scroll). Solo corre la entrada propia; los brillos y barras de adentro siguen pausados fuera de pantalla. */
 #rda [data-ese] .rda-kc2.rda-idle,#rda .rda-meas>div.rda-idle{animation-play-state:running!important}
+
+/* ── Radar ⇄ cartera: Biblioteca (empresas vendidas enteras). Geist, sin mayúsculas espaciadas (CLAUDE.md 2b); mismo brillo HUD que la ficha. ──
+   Conmutador «Empresas · n / Biblioteca · n» (reusa la píldora .rda-sw), etiqueta «vendida dd/mm» en la franja, aviso HUD en la ficha y nota de sincronización. */
+#rda .rda-hd .rda-vsw{display:flex;margin-left:auto;margin-right:6px}
+#rda .rda-vsw .rda-sw button{font-variant-numeric:tabular-nums}
+#rda .rda-fr .rda-vtag{flex:none;display:inline-flex;align-items:center;gap:5px;font:600 10.5px var(--sans);letter-spacing:.01em;font-variant-numeric:tabular-nums;color:var(--warn-in);border:1px solid rgba(245,166,35,.45);background:rgba(245,166,35,.1);border-radius:99px;padding:2px 8px;box-shadow:0 0 12px -4px var(--warn)}
+#rda .rda-fr .rda-vtag::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--warn);box-shadow:0 0 6px var(--warn);animation:rda-pulse 2.6s ease-in-out infinite}
+#rda .rda-fr button:has(.rda-vtag) .rda-lm{filter:saturate(.55)}
+#rda .rda-id .rda-sub .rda-tag.rda-vend,#rda .rda-tag.rda-vend{font:600 11px var(--sans);letter-spacing:.01em;font-variant-numeric:tabular-nums;color:var(--warn-in);box-shadow:0 0 14px -4px var(--warn)}
+#rda .rda-tag.rda-vend::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 8px var(--warn);animation:rda-pulse 2.2s ease-in-out infinite}
+#rda .rda-vendb{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 14px 9px 12px;border:1px solid rgba(245,166,35,.42);border-radius:9px;background:linear-gradient(90deg,rgba(245,166,35,.12),rgba(245,166,35,.04) 60%,transparent);color:var(--warn-in);font:500 12.5px var(--sans);box-shadow:0 0 26px -12px var(--warn),inset 0 0 22px -16px var(--warn)}
+#rda .rda-vendb::before,#rda .rda-vendb::after{content:"";position:absolute;width:8px;height:8px;border:2px solid var(--warn);pointer-events:none;filter:drop-shadow(0 0 4px var(--warn))}
+#rda .rda-vendb::before{top:3px;left:3px;border-right:0;border-bottom:0;border-radius:3px 0 0 0}
+#rda .rda-vendb::after{bottom:3px;right:3px;border-left:0;border-top:0;border-radius:0 0 3px 0}
+#rda .rda-vendb i{flex:none;position:relative;width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 10px var(--warn)}
+#rda .rda-vendb i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--warn);animation:rda-ping 2.2s ease-out infinite}
+#rda .rda-vendb{background-size:220% 100%;animation:rda-vsweep 5.5s linear infinite}
+@keyframes rda-vsweep{from{background-position:120% 0}to{background-position:-60% 0}}
+#rda .rda-strip-vacio,#rda .rda-vacio{margin:0;padding:12px 14px;border:1px dashed var(--bdh);border-radius:9px;color:var(--ts);font:500 12.5px var(--sans);background:rgba(47,128,237,.04);box-shadow:inset 0 0 22px -16px var(--cy)}
+#rda .rda-sinc{color:var(--warn-in);font:500 12px var(--sans)}
+@media (prefers-reduced-motion:reduce){#rda .rda-vendb,#rda .rda-vendb i::after,#rda .rda-vtag::before,#rda .rda-tag.rda-vend::before{animation:none!important}}

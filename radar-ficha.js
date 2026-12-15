@@ -62,7 +62,7 @@
   function modelo({ emp, datos, hoy, pesoCartera, siguiendo }) {
     const d = datos || {}, T = emp.ticker, m = d.mercado || null;
     const cierres = d.precio && Array.isArray(d.precio.cierres) ? d.precio.cierres.filter(p => Array.isArray(p) && esNum(p[1]) && p[1] > 0) : [];
-    const out = { T, nombre: emp.nombre || T, desc: '', peso: esNum(pesoCartera) ? pesoCartera : null, siguiendo: !!siguiendo, precio: null, ch: null, atrasado: false, vj: { sin: true }, moneda: null };
+    const out = { T, nombre: emp.nombre || T, desc: '', peso: esNum(pesoCartera) ? pesoCartera : null, siguiendo: !!siguiendo, archivada: /^\d{4}-\d{2}-\d{2}/.test(String(emp.archivada || '')) ? String(emp.archivada).slice(0, 10) : (emp.archivada ? '?' : null), precio: null, ch: null, atrasado: false, vj: { sin: true }, moneda: null };
     const sec = d.manual && d.manual.empresas && d.manual.empresas[T] && d.manual.empresas[T].sector;
     if (sec && d.manual.sectores && d.manual.sectores[sec] && d.manual.sectores[sec].nombre) out.desc = d.manual.sectores[sec].nombre;
     // precio: el último cierre diario; si no hay serie de cierres, el del archivo de mercado
@@ -106,6 +106,8 @@
       <div class="rda-rl"><span>−40%</span><em>tu valor justo</em><span>+40%</span></div>
       <div class="rda-meta"><span>${fecha(v.desde)}</span><span>Escenario ${H.esc(v.escenario)}</span><span>${H.esc(v.rotulo)}</span></div></div>`;
   }
+  // «Vendida el dd/mm»: la empresa salió de la cartera y quedó en la Biblioteca del Radar (archivada: "YYYY-MM-DD" en radar-config.json).
+  const vendidaTxt = a => (/^\d{4}-(\d{2})-(\d{2})$/.exec(a || '') ? 'Vendida el ' + a.slice(8, 10) + '/' + a.slice(5, 7) : 'Vendida');
   const botonSeguir = (m, extra) => `<button type="button" class="rda-btn${m.siguiendo ? ' rda-on' : ''}" data-fol${extra || ''} aria-pressed="${m.siguiendo}" aria-label="${m.siguiendo ? 'Siguiendo' : 'Seguir'} ${H.esc(m.T)}">${m.siguiendo ? '★' : '☆'}<span class="rda-lg"> ${m.siguiendo ? 'Siguiendo' : 'Seguir'}</span></button>`;
   function barraHTML(m) {
     const px = m.precio, v = m.vj, ch = m.ch;
@@ -122,14 +124,14 @@
     const dist = m.moneda.rep !== m.moneda.precio
       ? `<div class="rda-warnb">Cifras originales en ${H.esc(m.moneda.rep)}. El precio y los múltiplos van en ${H.esc(m.moneda.precio)}.</div>` : '';
     return `<div class="rda-fh">
-      <div class="rda-id"><span class="rda-lm rda-big">${H.esc(mono(m.T))}</span><div><h2>${H.esc(m.nombre)}</h2><div class="rda-sub"><span class="rda-tag" style="--a:var(--c2)">${H.esc(m.T)}</span>${m.desc ? `<span>${H.esc(m.desc)}</span>` : ''}${m.peso != null ? `<span class="rda-tag" style="--a:var(--vj)">EN CARTERA · ${H.nf(m.peso, 1)}%</span>` : ''}</div></div></div>
+      <div class="rda-id"><span class="rda-lm rda-big">${H.esc(mono(m.T))}</span><div><h2>${H.esc(m.nombre)}</h2><div class="rda-sub"><span class="rda-tag" style="--a:var(--c2)">${H.esc(m.T)}</span>${m.desc ? `<span>${H.esc(m.desc)}</span>` : ''}${m.archivada ? `<span class="rda-tag rda-vend" data-vendida style="--a:var(--warn)">${H.esc(vendidaTxt(m.archivada))}</span>` : m.peso != null ? `<span class="rda-tag" style="--a:var(--vj)">EN CARTERA · ${H.nf(m.peso, 1)}%</span>` : ''}</div></div></div>
       ${precio}${vjHTML(m)}</div>
-      <div class="rda-cur"><span>Cifras y fechas según sus fuentes</span><span class="rda-row">${botonSeguir(m)}<button type="button" class="rda-btn" data-act="reintentar" title="Volver a leer los datos de esta empresa">Actualizar</button><span class="rda-tag">${H.esc(m.moneda.rep)} · moneda en que reporta</span></span></div>${dist}
+      <div class="rda-cur"><span>Cifras y fechas según sus fuentes</span><span class="rda-row">${botonSeguir(m)}<button type="button" class="rda-btn" data-act="reintentar" title="Volver a leer los datos de esta empresa">Actualizar</button><span class="rda-tag">${H.esc(m.moneda.rep)} · moneda en que reporta</span></span></div>${dist}${m.archivada ? '<div class="rda-vendb" role="note"><i aria-hidden="true"></i>Ya no la tenés en cartera: esta ficha queda en la Biblioteca con los últimos datos guardados.</div>' : ''}
       <div class="rda-kxw" data-dx></div>`;
   }
   function franjaHTML(empresas, sel, pesoPor) {
     const p = pesoPor || {};
-    return `<div class="rda-fr" role="toolbar" aria-label="Empresas para explorar">${(empresas || []).map(e => `<button type="button" data-t="${H.esc(e.ticker)}" class="${e.ticker === sel ? 'rda-on' : ''}" aria-pressed="${e.ticker === sel}" title="${H.esc(e.nombre)}"><span class="rda-lm">${H.esc(mono(e.ticker))}</span><span><b>${H.esc(e.ticker)}</b><small>${H.esc(e.nombre)}</small></span>${p[e.ticker] != null ? '<span class="rda-dot" title="En tu cartera"></span>' : ''}</button>`).join('')}</div>`;
+    return `<div class="rda-fr" role="toolbar" aria-label="Empresas para explorar">${(empresas || []).map(e => `<button type="button" data-t="${H.esc(e.ticker)}" class="${e.ticker === sel ? 'rda-on' : ''}" aria-pressed="${e.ticker === sel}" title="${H.esc(e.nombre)}"><span class="rda-lm">${H.esc(mono(e.ticker))}</span><span><b>${H.esc(e.ticker)}</b><small>${H.esc(e.nombre)}</small></span>${e.archivada ? `<span class="rda-vtag" title="${H.esc(vendidaTxt(String(e.archivada).slice(0, 10)))}">${H.esc(vendidaTxt(String(e.archivada).slice(0, 10)).replace('Vendida el ', 'vendida '))}</span>` : p[e.ticker] != null ? '<span class="rda-dot" title="En tu cartera"></span>' : ''}</button>`).join('')}</div>`;
   }
 
   // ── Datos clave · panel de instrumentos (V2) ──

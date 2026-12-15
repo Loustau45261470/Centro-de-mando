@@ -72,8 +72,14 @@ const Radar = (() => {
     if (!j || !j.error) throw new ErrRadar('servidor', 'Falta publicar el servidor (Worker) con la ruta para reportar.');
     throw new ErrRadar(j.error, j.message || ('El servidor respondió ' + res.status));
   }
-  const empresas = () => (_cfg && Array.isArray(_cfg.empresas) ? _cfg.empresas.filter(e => e && e.ticker) : []);
-  const empresa = t => empresas().find(e => e.ticker === t) || null;
+  // Lista activa = lo que se tiene (o se sigue); «archivada» = vendida entera: sale de la franja y del gráfico y queda en la Biblioteca (sigue consultable).
+  const todasEmpresas = () => (_cfg && Array.isArray(_cfg.empresas) ? _cfg.empresas.filter(e => e && e.ticker) : []);
+  const empresas = () => todasEmpresas().filter(e => !e.archivada);
+  const archivadas = () => todasEmpresas().filter(e => e.archivada);
+  const empresa = t => todasEmpresas().find(e => e.ticker === t) || null;
+  let _biblio = false;                   // true = la franja muestra la Biblioteca (empresas archivadas)
+  let _sinc = { en: null, at: 0, msg: '' };   // sincronización con la cartera (POST /radar/sincronizar)
+  const SINC_MIN_MS = 10 * 60 * 1000;
 
   async function cargarConfig() {
     _cfgEstado = { tipo: 'cargando', texto: '' };
@@ -121,7 +127,13 @@ const Radar = (() => {
     hudLit(sl);
     if (_cfgEstado.tipo === 'error') { sl.innerHTML = `<p class="rd-err rd-strip-msg">${esc(_cfgEstado.texto)} <button type="button" class="rd-btn rd-btn-ghost" data-act="reintentar-cfg">Reintentar</button></p>`; return; }
     if (_cfgEstado.tipo === 'vacio') { sl.innerHTML = '<p class="rd-muted rd-strip-msg">Todavía no hay empresas en radar-config.json.</p>'; return; }
-    if (F()) { sl.innerHTML = F().franjaHTML(empresas(), _sel, F().pesos(dato('tenencias.json'))); return; }
+    if (F()) {
+      pintarSwitch();
+      const lista = _biblio ? archivadas() : empresas();
+      sl.innerHTML = lista.length ? F().franjaHTML(lista, _sel, F().pesos(dato('tenencias.json')))
+        : `<p class="rd-muted rd-strip-msg rda-vacio">${_biblio ? 'La Biblioteca está vacía. Cuando vendas una empresa entera, queda guardada acá para seguir consultándola.' : 'No hay empresas en seguimiento: las que compres aparecen solas.'}</p>`;
+      return;
+    }
     sl.innerHTML = empresas().map(e => `<button type="button" class="rd-emp${e.ticker === _sel ? ' on' : ''}" data-t="${esc(e.ticker)}" aria-pressed="${e.ticker === _sel}" title="${esc(e.nombre)}">${logoHtml(e)}<span class="rd-emp-n">${esc(e.nombre)}</span></button>`).join('');
     for (const e of empresas()) probarLogo(slugOk(e.icono));
   }
@@ -134,6 +146,54 @@ const Radar = (() => {
     img.onload = () => { _logos[slug] = true; if (!_box) return; for (const s of _box.querySelectorAll(`.rd-logo[data-slug="${slug}"]`)) { s.classList.add('ok'); s.style.setProperty('--ico', `url(${ICONOS}${slug}.svg)`); } };
     img.onerror = () => { _logos[slug] = false; };
     img.src = ICONOS + slug + '.svg';
+  }
+
+  // Conmutador «Empresas · n / Biblioteca · n» en la cabecera del marco (solo con la ficha v3).
+  function pintarSwitch() {
+    const host = _box && _box.querySelector('.rda-vsw'); if (!host || !F() || _cfgEstado.tipo !== 'ok') return;
+    const H = window.RadarHUD; if (!H || !H.sw) return;
+    host.innerHTML = H.sw([['act', `Empresas · ${empresas().length}`], ['bib', `Biblioteca · ${archivadas().length}`]], _biblio ? 'bib' : 'act');
+    H.swInit(host.querySelector('.rda-sw'), k => {
+      _biblio = k === 'bib';
+      const lista = _biblio ? archivadas() : empresas();
+      if (!lista.some(e => e.ticker === _sel) && lista.length) seleccionar(lista[0].ticker);
+      pintarFranja();
+    });
+  }
+
+  // Radar ⇄ cartera: el Worker compara las tenencias de IOL con radar-config.json (alta de lo comprado, archivo de lo vendido) y devuelve el config nuevo.
+  // «Siguiendo» viaja para que esas empresas no se archiven. Un Worker viejo (sin la ruta) o sin red no molesta: se calla.
+  const MSG_SINC = { cartera_vacia: 'No se archivó nada: la cartera vino vacía.', freno_mitad: 'No se archivó nada: se iban a archivar más de la mitad de las empresas de una vez; revisá la cartera.' };
+  function sincronizar(forzar) {
+    if (_sinc.en) return _sinc.en;
+    if (!forzar && _sinc.at && Date.now() - _sinc.at < SINC_MIN_MS) return Promise.resolve(null);
+    _sinc.en = (async () => {
+      try {
+        const sig = (typeof S !== 'undefined' && S && S.radar && S.radar.siguiendo && typeof S.radar.siguiendo === 'object') ? Object.keys(S.radar.siguiendo) : [];
+        const r = await wk('/radar/sincronizar', { siguiendo: sig });
+        _sinc.at = Date.now();
+        const partes = [];
+        if (r && r.config && Array.isArray(r.config.empresas)) {
+          _cfg = r.config;
+          const a = _arch['radar-config.json'] || (_arch['radar-config.json'] = { data: null, status: 200, en: null });
+          a.data = r.config; a.status = 200;
+          _cfgEstado = { tipo: empresas().length || archivadas().length ? 'ok' : 'vacio', texto: '' };
+          if (r.agregadas && r.agregadas.length) partes.push('Se sumó a tu Radar: ' + r.agregadas.join(', ') + ' (sus datos llegan en unos minutos).');
+          if (r.reactivadas && r.reactivadas.length) partes.push('Volvió al Radar: ' + r.reactivadas.join(', ') + '.');
+          if (r.archivadas && r.archivadas.length) partes.push('Pasó a la Biblioteca: ' + r.archivadas.join(', ') + '.');
+          pintarFranja(); pintarEstado(); cargarMercados(); cargarComplementos();
+        }
+        if (r && r.bloqueado && MSG_SINC[r.bloqueado]) partes.push(MSG_SINC[r.bloqueado]);
+        _sinc.msg = partes.join(' ');
+        pintarEstado();
+        return r;
+      } catch (e) {
+        if (e && e.tipo !== 'not_found_route' && e.tipo !== 'servidor' && e.tipo !== 'sesion') _sinc.msg = 'No se pudo sincronizar el Radar con tu cartera: ' + (e.message || 'error') ;
+        pintarEstado();
+        return null;
+      } finally { _sinc.en = null; }
+    })();
+    return _sinc.en;
   }
 
   function seleccionar(t) {
@@ -154,9 +214,10 @@ const Radar = (() => {
     const el = _box && _box.querySelector('.rd-estado'); if (!el) return;
     const fc = V().fc, dm = V().dm;
     if (_cfgEstado.tipo !== 'ok') { el.innerHTML = ''; return; }
+    const sinc = _sinc.msg ? `<span class="rda-sinc" data-sinc>${esc(_sinc.msg)}</span>` : '';
     if (!_sel) {
       const fechas = empresas().map(e => dato('mercado-' + e.ticker + '.json')).filter(Boolean).map(m => m.generado).filter(Boolean).sort();
-      el.innerHTML = '<span>Elegí una empresa para ver su ficha.</span>' + (fechas.length ? `<span>Datos de mercado del ${dm(fechas[fechas.length - 1])}</span>` : '');
+      el.innerHTML = '<span>Elegí una empresa para ver su ficha.</span>' + (fechas.length ? `<span>Datos de mercado del ${dm(fechas[fechas.length - 1])}</span>` : '') + sinc;
       return;
     }
     const v = _vista || armarVista(_sel); if (!v) { el.innerHTML = ''; return; }
@@ -168,6 +229,7 @@ const Radar = (() => {
     else if (am && am.data && am.status !== 200 && am.status !== null) partes.push('<span class="rd-warn">No se pudo leer la última versión: se muestran los últimos datos que llegaron.</span>');
     partes.push(e.comunicado ? `<span>Último comunicado: <b>${esc(e.comunicado.rotulo)}</b> (al ${fc(e.comunicado.fin)})</span>` : '<span>Último comunicado: ninguno cargado todavía</span>');
     if (e.historiaHasta) partes.push(`<span>Resultados trimestrales hasta el ${fc(e.historiaHasta)}</span>`);
+    if (sinc) partes.push(sinc);
     el.innerHTML = partes.join('');
   }
 
@@ -564,7 +626,7 @@ const Radar = (() => {
     if (F()) {
       el.innerHTML = `<div class="rd-root">
       <div id="rda"><div class="rda-apw"><div class="rda-halo"></div><div class="rda-ap" style="--c2:var(--lux)">
-        <div class="rda-hd"><b>Radar · ficha</b><span class="rda-live">EMPRESAS PARA EXPLORAR</span></div>
+        <div class="rda-hd"><b>Radar · ficha</b><div class="rda-vsw"></div><span class="rda-live">EMPRESAS PARA EXPLORAR</span></div>
         <div class="rd-franja" role="group" aria-label="Empresas para explorar"></div>
         <p class="rd-estado rda-estado" role="status" aria-live="polite"></p>
         <div class="rd-ficha" aria-live="polite"></div>
@@ -595,6 +657,7 @@ const Radar = (() => {
       pintarFranja(); pintarEstado();
       if (_cfgEstado.tipo === 'ok') { cargarMercados(); cargarComplementos(); }
       else pintarGrafico();
+      if (_cfgEstado.tipo === 'ok' || _cfgEstado.tipo === 'vacio') sincronizar(false);
     });
   }
   // Al volver a la pestaña: los reportes pueden haber cambiado (la rutina los resuelve) y el gráfico necesita recalcular su tamaño.
@@ -602,6 +665,7 @@ const Radar = (() => {
     if (!_box) return;
     if (_cfgEstado.tipo === 'error') { cargarConfig().then(() => { pintarFranja(); pintarEstado(); if (_cfgEstado.tipo === 'ok') { cargarMercados(true); cargarComplementos(); } }); return; }
     leer('reportes.json', true).then(() => { if (_sel) pintarFicha(); });
+    sincronizar(false);
     if (_chart) _chart.resize();
   }
 
