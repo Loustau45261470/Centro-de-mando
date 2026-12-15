@@ -1072,6 +1072,13 @@
       "desc": "La ventana que cedio no pide el candado en segundo plano hasta el 'tomada' de la nueva activa (o 20 s): si lo pedia enseguida lo ganaba al recargar la que pidio, que volvia a ver el aviso.",
       "file": "ventana-unica.js",
       "marker": "tomadaTid = setTimeout("
+    },
+    {
+      "id": "redibujo-diferido-con-foco",
+      "fecha": "2026-12-15",
+      "desc": "Un estado remoto (_applyRemoteState) con un campo de texto con foco aplica S pero difiere el redibujo hasta el blur (una vez): antes rehacia el HTML y borraba el texto a medio escribir.",
+      "file": "app.js",
+      "marker": "_diferirRedibujo();"
     }
   ]
 }

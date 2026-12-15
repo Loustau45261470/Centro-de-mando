@@ -1702,6 +1702,35 @@ function _reRenderAll() {
   if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
 }
 
+// ── Redibujo diferido (D2-5): un dato remoto no borra lo que se está escribiendo ──
+// Si hay un campo de texto con foco, _applyRemoteState aplica S igual pero el redibujo (que rehace el HTML y se llevaba el texto a medio escribir)
+// espera a que se salga del campo. Una sola vez aunque lleguen varios estados; si se pasa a otro campo, sigue esperando.
+let _redibujoDiferido = false;
+function _campoEditableConFoco() {
+  const a = document.activeElement;
+  if (!a || a === document.body) return false;
+  if (a.isContentEditable) return true;
+  if (a.disabled || a.readOnly) return false;
+  if (a.tagName === 'TEXTAREA') return true;
+  return a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image|hidden)$/i.test(a.type);
+}
+function _redibujarRemoto() {
+  _reRenderAll();
+  if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
+}
+function _diferirRedibujo() {
+  _syncEv('redibujo-diferido');
+  if (_redibujoDiferido) return;
+  _redibujoDiferido = true;
+  const alSalir = () => setTimeout(() => {
+    if (_campoEditableConFoco()) return;   // pasó a otro campo: espera ese focusout
+    document.removeEventListener('focusout', alSalir, true);
+    _redibujoDiferido = false;
+    try { _redibujarRemoto(); } catch (e) { console.warn('[sync] redibujo diferido:', e); }
+  }, 0);
+  document.addEventListener('focusout', alSalir, true);
+}
+
 // ── Apply incoming remote state safely ───────────────────
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
@@ -1730,8 +1759,7 @@ function _applyRemoteState(raw, savedAt) {
     _migrateFixedExpenses();
     _migrateDietaRetirada();
     _lsGuardar('lifedash_v2', JSON.stringify(S));
-    _reRenderAll();
-    if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
+    if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
     if (typeof window._invalidateCatCache === 'function') window._invalidateCatCache();
     try {
       const _ad = JSON.parse(localStorage.getItem('_applyDiag') || '[]');
