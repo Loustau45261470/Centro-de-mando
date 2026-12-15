@@ -396,7 +396,16 @@ function registrarVentaCartera({ t, generado, unidades, precio, fromId, toId }) 
   const to = S.accounts.find(a => a.id === toId);
   if (!from || !to) return fail('Esa cuenta ya no existe');
   if ((from.currency || 'ARS') !== 'ARS' || (to.currency || 'ARS') !== 'ARS') return fail('Las dos cuentas tienen que estar en pesos');
-  _moverCuentas(from, to, c.costoTot, 'Venta ' + t.simbolo);
+  // Las cuentas vinculadas a IOL (fuente 'cartera:*') las reescribe el sync con el saldo real: tocarlas acá contaría la venta dos veces.
+  const delSync = a => /^cartera:/.test(String(a.fuente || ''));
+  const sinMover = [from, to].filter(delSync);
+  if (!sinMover.length) _moverCuentas(from, to, c.costoTot, 'Venta ' + t.simbolo);
+  else {
+    if (!delSync(from)) from.balance = _cent(from.balance - c.costoTot);
+    if (!delSync(to)) to.balance = _cent(to.balance + c.costoTot);
+    if (!Array.isArray(S.moves)) S.moves = [];
+    S.moves.push({ id: uid(), date: getActiveDate(), from: from.id, to: to.id, amount: c.costoTot, note: 'Venta ' + t.simbolo });
+  }
   if (c.resultado !== 0) {
     ensureTxnCategories();
     if (!S.txnCategories.invest) { // si Tobías la borró, se recrea
@@ -405,7 +414,7 @@ function registrarVentaCartera({ t, generado, unidades, precio, fromId, toId }) 
     }
     const type = c.resultado > 0 ? 'income' : 'expense';
     const amount = Math.abs(c.resultado);
-    to.balance = _cent(to.balance + (type === 'income' ? amount : -amount));
+    if (!delSync(to)) to.balance = _cent(to.balance + (type === 'income' ? amount : -amount));
     S.transactions.unshift({ id: uid(), date: getActiveDate(), name: 'Venta ' + t.simbolo, type, amount, currency: 'ARS', accountId: to.id, category: 'invest' });
   }
   if (!Array.isArray(S.carteraTx)) S.carteraTx = [];
@@ -414,6 +423,8 @@ function registrarVentaCartera({ t, generado, unidades, precio, fromId, toId }) 
                 fechaCompra: c.fechaCompra, cierra: c.cierra };
   S.carteraTx.push(rec);
   snapshotNW(); saveState(); renderFinanzasTab();
+  // Con una cuenta del sync de por medio, se pide enseguida la cartera fresca para que los saldos queden con lo real de IOL.
+  if (sinMover.length && window.Tenencias && Tenencias.refrescarPatrimonio) Tenencias.refrescarPatrimonio();
   return { ...c, ok: true, rec, from, to };
 }
 
