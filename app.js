@@ -1182,6 +1182,10 @@ const _fbDoSave = async (opts = {}) => {
           S = toSave;
           localStorage.setItem('lifedash_v2', JSON.stringify(S));
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
+          // El ancestro pasa a ser la nube con la que se combinó (como en merge-sin-confirmar): si la escritura aborta (cm-stale) o falla,
+          // el reintento mergea contra ESTA versión y lo que la nube deshizo después (ítem borrado, tilde quitado) no revive como «cambio local».
+          _lastSyncedState = cloudObj;   // ancestro-tras-merge3way
+          try { localStorage.setItem('_lastSyncedStateStr', cloudRaw); } catch (e) {}
           if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
         } catch (e) { if (_siFalloMerge(e, 'merge3way')) return; }
