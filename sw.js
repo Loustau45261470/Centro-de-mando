@@ -57,6 +57,7 @@ const SHELL = [
   BASE + 'recordatorios.js',
   BASE + 'objetivos.js',
   BASE + 'objetivos-conexiones.css',
+  BASE + 'cierre-anual.css',
   BASE + 'principios.js',
   BASE + 'foco.js',
   BASE + 'registros.js',

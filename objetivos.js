@@ -723,7 +723,8 @@ function renderQObjForTab(tabName) {
   const wrap = document.getElementById('qobj-wrap-' + tabName);
   if (!wrap) return;
   qobjAutoCerrar();
-  if (tabName === 'vida') { renderBrujulaAnual(); renderCierreAnual(); if (typeof plovAnioRefrescar === 'function') plovAnioRefrescar(); }
+  if (tabName === 'vida') { renderBrujulaAnual(); if (typeof plovAnioRefrescar === 'function') plovAnioRefrescar(); }
+  renderCierreAnual(tabName);   // la card de Cierre del año de ESTA sección (del 15/12 al 15/1; ancho completo, arriba de su card de Objetivos)
 
   const qo = S.quarterlyObjectives;
   const period = qo.periods.find(p => p.id === qo.activePeriod) || qo.periods[0];
@@ -1509,19 +1510,27 @@ function annualMapData(year) {
   return { year, qActual, estado: year < yh ? 'cerrado' : year > yh ? 'próximo' : 'en curso', metas };
 }
 // ════════════════════════════════════════════════════════
-// CIERRE DEL AÑO Y ARRANQUE DEL SIGUIENTE (M4 de la maqueta de metas anuales)
+// CIERRE DEL AÑO Y ARRANQUE DEL SIGUIENTE — UNO POR SECCIÓN (maqueta .foreman/maqueta-cierre-anual-v2.html; estilos en cierre-anual.css, prefijo cax-)
 // ════════════════════════════════════════════════════════
-// Card «✦ Cierre YYYY → YYYY+1» en Vida, arriba de la Brújula, SOLO del 15/12 al 15/1 (en el DOM no existe fuera de esa ventana).
-// Tres pasos a la vez (como la maqueta): 1 Balance (logradas / no logradas con el número final) · 2 Arrastrar (las no logradas, con el objetivo
-// editable) · 3 Metas del año nuevo (sugerencias solo con datos reales). Nada se crea hasta «Confirmar N metas». El avance «paso N de 3» es solo un
-// indicador de hasta dónde tocaste. Estado: S.annualClosings = { 'YYYY': { paso, descartado, confirmadoAt, creadas } } (clave de primer nivel: sincroniza
-// por el camino genérico, igual que annualGoals). El borrador (qué se arrastra, con qué número, qué sugerencias) vive en memoria hasta confirmar.
+// Una card «Cierre YYYY → YYYY+1» por sección (Vida, Economía, Salud, Conocimiento, IA), a ANCHO COMPLETO, arriba de la card de Objetivos de esa sección (antes de
+// su .fin-cols), SOLO del 15/12 al 15/1 y solo si la sección tiene metas del año que se cierra o sugerencias. Cada sección ve únicamente lo suyo: sus metas (Vida suma
+// las «General» y las de área desconocida) y sus sugerencias (law/libros/estudio → Conocimiento, gym → Salud, superávit → Economía).
+// Cabecera «Reactor» (dona LED, un sector por meta + 3 datos con micro-gráfico) y tres pasos DE A UNO con Anterior / Siguiente: 1 Balance · 2 Arrastrar · 3 Metas
+// del año nuevo. Nada se crea hasta «Confirmar N metas» (solo en el paso 3). El borrador (qué se arrastra, con qué número, qué sugerencias) vive en memoria por sección.
+// Estado: S.annualClosings = { 'YYYY': { secciones: { [sec]: { paso, descartado, confirmadoAt, creadas, fase } } } } (clave de primer nivel: sincroniza por el camino
+// genérico, igual que annualGoals). Compatibilidad: un estado VIEJO a nivel año ({ paso, descartado, confirmadoAt, creadas, fase } sin «secciones») vale para TODAS las
+// secciones que todavía no tienen estado propio; al tocar una sección se le copia como punto de partida. Confirmar/descartar en una sección no afecta a las otras.
+// Tope: QANN_MAX metas por año ENTRE TODAS las secciones (los lugares que ya ocupan las metas del año nuevo se ven como rombos de otro color).
 // FASES (la fecha sale SIEMPRE de getActiveDate): 'dic' = 15/12–31/12 del año que se cierra: el año NO terminó, lo que no llegó es «En curso · NN%» (con lo que falta)
-// y la columna 2 no propone arrastrar nada; 'ene' = 1/1–15/1: balance final («No conseguida») + arrastre. En el estado se guarda en qué fase se confirmó/descartó
-// (fase:'dic'|'ene'): un confirmar/descartar de diciembre NO cierra la card de enero (vuelve UNA vez con el balance final y el arrastre); uno de enero cierra todo.
-// Estados viejos (sin fase) = definitivos.
+// y el paso 2 no propone arrastrar nada (queda bloqueado hasta el 1/1); 'ene' = 1/1–15/1: balance final («No conseguida») + arrastre. En el estado se guarda en qué fase
+// se confirmó/descartó (fase:'dic'|'ene'): un confirmar/descartar de diciembre NO cierra la card de enero (vuelve UNA vez con el balance final y el arrastre); uno de
+// enero cierra todo. Estados viejos (sin fase) = definitivos.
 // Reglas: «lograda» = hecha a mano, o avance >= objetivo (en % de días: % >= meta; en topes de gasto: no pasarse). Las sugerencias usan la MISMA
 // medición que las metas (qobjLinkProgress con el período 'y-YYYY'); sin datos de algo, no se sugiere.
+const CIE_SECS = ['vida', 'finanzas', 'salud', 'conocimiento', 'ia'];
+const CIE_RGB = { vida: '15 185 214', finanzas: '22 179 100', salud: '244 63 94', conocimiento: '59 130 246', ia: '139 92 246' };
+const CIE_HEX = { vida: '#0FB9D6', finanzas: '#16B364', salud: '#F43F5E', conocimiento: '#3B82F6', ia: '#8B5CF6' };
+const _cieSecDe = g => CIE_SECS.includes(g && g.area) ? g.area : 'vida';   // «general» y áreas desconocidas viven en Vida
 function cierreAnualVentana(hoy) {   // → año que se cierra ('2026') o null
   hoy = hoy || getActiveDate();
   const y = +hoy.slice(0, 4), md = hoy.slice(5);
@@ -1532,12 +1541,28 @@ function _cieEstado(year, crear) {
   if (!S.annualClosings[year] || typeof S.annualClosings[year] !== 'object') { if (!crear) return {}; S.annualClosings[year] = { paso: 1 }; }
   return S.annualClosings[year];
 }
+// Estado de UNA sección. Sin estado propio vale el viejo a nivel año (lectura); al escribir (crear) se parte de una copia de ese estado viejo.
+function _cieSecEst(year, sec, crear) {
+  const y = _cieEstado(year, crear), s = y.secciones && typeof y.secciones === 'object' ? y.secciones[sec] : null;
+  if (s && typeof s === 'object') return s;
+  if (!crear) return y;
+  if (!y.secciones || typeof y.secciones !== 'object' || Array.isArray(y.secciones)) y.secciones = {};
+  const n = { paso: y.paso || 1 };
+  ['descartado', 'confirmadoAt', 'creadas', 'fase'].forEach(k => { if (y[k] !== undefined) n[k] = y[k]; });
+  return (y.secciones[sec] = n);
+}
+const _cieCopia = o => JSON.parse(JSON.stringify(o));
 function _cieFase(year) { return +getActiveDate().slice(0, 4) === +year ? 'dic' : 'ene'; }
 // ¿ya hizo su trabajo el confirmar/descartar guardado? Los de diciembre solo valen en diciembre; los de enero (y los viejos, sin fase) valen siempre.
 function _cieCerrado(e, fase) { return !!(e.descartado || e.confirmadoAt) && (fase === 'dic' || e.fase !== 'dic'); }
-let _cieDraft = null;   // { year, drag:{ [metaId]: { on, val } }, sug:{ [clave]: bool }, init }
+let _cieDraft = {};   // { [sec]: { year, drag:{ [metaId]: { on, val } }, sug:{ [clave]: bool }, init, step } }
+function _cieBorrador(year, sec) {
+  if (!_cieDraft || typeof _cieDraft !== 'object') _cieDraft = {};
+  const d = _cieDraft[sec];
+  if (!d || d.year !== year) _cieDraft[sec] = { year, drag: {}, sug: {}, init: false, step: Math.min(3, Math.max(1, +_cieSecEst(year, sec).paso || 1)) };
+  return _cieDraft[sec];
+}
 
-// Una línea por meta del año: lograda o no, y el número final.
 // Lo que falta de una meta que todavía corre («faltan 6 sesiones», «te faltan $0,2 M»); '' si no se puede calcular (varias mediciones, a mano...).
 function _cieFalta(a, p) {
   if (p && p.kind === 'pct') { const n = Math.ceil(p.meta - p.val - 1e-9); return n > 0 ? `faltan ${n} ${n === 1 ? 'punto' : 'puntos'}` : ''; }
@@ -1547,9 +1572,10 @@ function _cieFalta(a, p) {
   if (!p && a.hitos.total && a.hitos.done < a.hitos.total) { const n = a.hitos.total - a.hitos.done; return `faltan ${n} ${n === 1 ? 'hito' : 'hitos'}`; }
   return '';
 }
-function _cieBalance(year) {
+// Una línea por meta del año (de la sección `sec`; sin sección, todas): lograda o no, y el número final.
+function _cieBalance(year, sec) {
   const dic = _cieFase(year) === 'dic';   // el año no terminó: lo que no llegó está «En curso»
-  return getAnnualGoals(year).filter(g => g && g.text).map(g => {
+  return getAnnualGoals(year).filter(g => g && g.text && (!sec || _cieSecDe(g) === sec)).map(g => {
     const a = annualGoalProgress(year, g), p = a.p, c = _annConteo(a);
     if (a.multi) {   // varias mediciones: lograda solo si TODAS llegaron; «No conseguida · NN%» (o 7/8) y cuáles no llegaron
       const ok = a.ok || !!g.done, num = a.conteo ? a.conteo.replace(/ /g, '') : a.pct + '%';
@@ -1599,32 +1625,50 @@ function _cieAjuste(r) {
   return { t, v, pct, money, esc: money && t >= 1e6 ? 1e6 : 1, hs: l.type === 'estudio' ? ' h' : '' };
 }
 
-// Sugerencias del año que arranca: solo con datos reales del año que cierra. Cada una: { key, title, small, area, link }.
-function _cieSugerencias(year, excluidas) {
+// Sugerencias del año que arranca para la sección `sec`: solo con datos reales del año que cierra. Cada una: { key, title, small, area, link, meta, money, serie }.
+// `serie` = cómo fue el año (acumulado), para la curva contra el objetivo propuesto; null si no se puede armar.
+function _cieAcum(v) { let a = 0; return [0].concat(v.map(x => (a += x))); }
+function _cieSerieTrim(year, link) {   // acumulado al cierre de cada trimestre (0, T1, T2, T3, T4)
+  const v = [1, 2, 3, 4].map(q => { const p = qobjLinkProgress(`t${q}-${year}`, link, ''), c = p && (p.cnt || p.ritmo); return c ? (+c.v || 0) : 0; });
+  const s = _cieAcum(v); return s[4] > 0 ? s : null;
+}
+function _cieSugerencias(year, excluidas, sec) {
   const out = [], plural = (n, s, p) => n === 1 ? s : p;
-  const add = s => { if (!excluidas.has(s.key)) out.push(s); };
-  // Materias: promedio de finales aprobados por año calendario (desde el primer año con aprobadas hasta el que cierra).
-  const porAnio = {}; let pend = 0;
-  ((S.lawProgress && S.lawProgress.years) || []).forEach(y => ((y && y.subjects) || []).forEach(sb => {
-    if (!sb) return;
-    if (sb.done) { if (sb.doneAt) { const ay = sb.doneAt.slice(0, 4); if (+ay <= +year) porAnio[ay] = (porAnio[ay] || 0) + 1; } } else pend++;
-  }));
-  const ays = Object.keys(porAnio).map(Number);
-  if (ays.length && pend > 0) {
-    const avg = ays.reduce((s, y) => s + porAnio[y], 0) / (+year - Math.min(...ays) + 1), base = Math.max(1, Math.ceil(avg - 1e-9));
-    const recibirme = pend <= base + 1, n = recibirme ? pend : Math.min(base, pend);
-    add({ key: 'law', title: `${recibirme ? 'Recibirme' : 'Aprobar'}: ${n} ${plural(n, 'materia', 'materias')}`, small: `Llevás ${_annNum(avg)} por año en promedio`, area: 'conocimiento', link: { type: 'law', modo: 'aprobadas', target: n } });
+  const add = s => { if (s.area === sec && !excluidas.has(s.key)) out.push(s); };
+  const serieMes = (arr) => { const s = _cieAcum(arr); return s[12] > 0 ? s : null; };
+  if (sec === 'conocimiento') {
+    // Materias: promedio de finales aprobados por año calendario (desde el primer año con aprobadas hasta el que cierra).
+    const porAnio = {}, mesLaw = Array(12).fill(0); let pend = 0;
+    ((S.lawProgress && S.lawProgress.years) || []).forEach(y => ((y && y.subjects) || []).forEach(sb => {
+      if (!sb) return;
+      if (sb.done) { if (sb.doneAt) { const ay = sb.doneAt.slice(0, 4); if (+ay <= +year) porAnio[ay] = (porAnio[ay] || 0) + 1; if (ay === year) mesLaw[+sb.doneAt.slice(5, 7) - 1]++; } } else pend++;
+    }));
+    const ays = Object.keys(porAnio).map(Number);
+    if (ays.length && pend > 0) {
+      const avg = ays.reduce((s, y) => s + porAnio[y], 0) / (+year - Math.min(...ays) + 1), base = Math.max(1, Math.ceil(avg - 1e-9));
+      const recibirme = pend <= base + 1, n = recibirme ? pend : Math.min(base, pend);
+      add({ key: 'law', title: `${recibirme ? 'Recibirme' : 'Aprobar'}: ${n} ${plural(n, 'materia', 'materias')}`, small: `Llevás ${_annNum(avg)} por año en promedio`, area: 'conocimiento', link: { type: 'law', modo: 'aprobadas', target: n }, meta: n, serie: serieMes(mesLaw) });
+    }
+    // Libros leídos con fecha de fin dentro del año.
+    const mesLib = Array(12).fill(0);
+    const leidos = (((S.libros && S.libros.items) || []).filter(b => b && b.estado === 'leido' && String(b.fin || '').slice(0, 4) === year));
+    leidos.forEach(b => { const m = +String(b.fin).slice(5, 7); if (m >= 1 && m <= 12) mesLib[m - 1]++; });
+    const libros = leidos.length;
+    if (libros > 0) { const t = _cieMeta(libros); add({ key: 'libros', title: `Leer ${t} libros`, small: `En ${year} ${plural(libros, 'leíste 1', 'leíste ' + libros)}`, area: 'conocimiento', link: null, meta: t, serie: serieMes(mesLib) }); }
   }
-  // Libros leídos con fecha de fin dentro del año.
-  const libros = (((S.libros && S.libros.items) || []).filter(b => b && b.estado === 'leido' && String(b.fin || '').slice(0, 4) === year)).length;
-  if (libros > 0) add({ key: 'libros', title: `Leer ${_cieMeta(libros)} libros`, small: `En ${year} ${plural(libros, 'leíste 1', 'leíste ' + libros)}`, area: 'conocimiento', link: null });
   const medir = (link) => { const p = qobjLinkProgress('y-' + year, link, ''); return p && p.ritmo ? p.ritmo.v : 0; };
-  const ses = medir({ type: 'gym', target: 1 });
-  if (ses > 0) { const t = _cieMeta(ses); add({ key: 'gym', title: `Entrenar ${t} veces`, small: `Entrenaste ${_annNum(ses)} ${plural(ses, 'vez', 'veces')} → ¿${t}?`, area: 'salud', link: { type: 'gym', metric: 'sesiones', target: t } }); }
-  const sup = medir({ type: 'finance', metric: 'superavit', target: 1 });
-  if (sup > 0) { const t = _cieMeta(sup, true); add({ key: 'finance:superavit', title: `Superávit ${_annMoneyCorto(t)}`, small: `Tu superávit de ${year} fue ${_annMoneyCorto(sup)}`, area: 'finanzas', link: { type: 'finance', metric: 'superavit', target: t } }); }
-  const hs = medir({ type: 'estudio', target: 1 });
-  if (hs > 0) { const t = _cieMeta(hs); add({ key: 'estudio', title: `Estudiar ${t} h`, small: `En ${year} estudiaste ${_annNum(hs)} h`, area: 'conocimiento', link: { type: 'estudio', target: t } }); }
+  if (sec === 'salud') {
+    const ses = medir({ type: 'gym', target: 1 });
+    if (ses > 0) { const t = _cieMeta(ses); add({ key: 'gym', title: `Entrenar ${t} veces`, small: `Entrenaste ${_annNum(ses)} ${plural(ses, 'vez', 'veces')} → ¿${t}?`, area: 'salud', link: { type: 'gym', metric: 'sesiones', target: t }, meta: t, serie: _cieSerieTrim(year, { type: 'gym', target: 1 }) }); }
+  }
+  if (sec === 'finanzas') {
+    const sup = medir({ type: 'finance', metric: 'superavit', target: 1 });
+    if (sup > 0) { const t = _cieMeta(sup, true); add({ key: 'finance:superavit', title: `Superávit ${_annMoneyCorto(t)}`, small: `Tu superávit de ${year} fue ${_annMoneyCorto(sup)}`, area: 'finanzas', link: { type: 'finance', metric: 'superavit', target: t }, meta: t, money: true, serie: _cieSerieTrim(year, { type: 'finance', metric: 'superavit', target: 1 }) }); }
+  }
+  if (sec === 'conocimiento') {
+    const hs = medir({ type: 'estudio', target: 1 });
+    if (hs > 0) { const t = _cieMeta(hs); add({ key: 'estudio', title: `Estudiar ${t} h`, small: `En ${year} estudiaste ${_annNum(hs)} h`, area: 'conocimiento', link: { type: 'estudio', target: t }, meta: t, serie: _cieSerieTrim(year, { type: 'estudio', target: 1 }) }); }
+  }
   return out;
 }
 
@@ -1650,11 +1694,9 @@ function _cieTextoNuevo(text, viejo, nuevo) {
 }
 
 function _cieCap(y1) { return Math.max(0, QANN_MAX - getAnnualGoals(y1).length); }
-// Arma (o completa) el borrador y devuelve { bal, drags, sugs, cap, n }.
-function _cieModelo(year) {
-  const y1 = String(+year + 1), bal = _cieBalance(year);
-  if (!_cieDraft || _cieDraft.year !== year) _cieDraft = { year, drag: {}, sug: {}, init: false };
-  const dr = _cieDraft, drags = [];
+// Arma (o completa) el borrador de la sección y devuelve { y1, fase, bal, drags, sugs, cap, ya, n, step }.
+function _cieModelo(year, sec) {
+  const y1 = String(+year + 1), bal = _cieBalance(year, sec), dr = _cieBorrador(year, sec), drags = [];
   const fase = _cieFase(year), noOk = bal.filter(r => !r.ok);
   bal.forEach(r => {
     if (r.ok || (fase === 'dic' && r.curso)) return;   // en diciembre no se propone arrastrar lo que todavía puede llegar
@@ -1664,98 +1706,349 @@ function _cieModelo(year) {
   });
   const excl = new Set(noOk.map(r => _cieKey(r.g.link)).filter(Boolean));
   getAnnualGoals(y1).forEach(g => { if (g && (g.sugKey || g.link)) excl.add(g.sugKey || _cieKey(g.link)); });
-  const sugs = _cieSugerencias(year, excl), cap = _cieCap(y1);
-  if (!dr.init) { let libre = cap - drags.filter(x => x.d.on).length; sugs.forEach(s => { dr.sug[s.key] = libre > 0; if (libre > 0) libre--; }); dr.init = true; }
+  const sugs = _cieSugerencias(year, excl, sec), cap = _cieCap(y1), ya = getAnnualGoals(y1).length;
+  if (!dr.init) { let libre = cap - drags.filter(x => x.d.on).length; sugs.forEach(s => { dr.sug[s.key] = libre > 0; if (libre > 0) libre--; }); dr.init = true; if (!bal.length) dr.step = 3; }
   sugs.forEach(s => { s.on = !!dr.sug[s.key]; });
-  return { y1, fase, bal, drags, sugs, cap, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length };
+  return { y1, fase, bal, drags, sugs, cap, ya, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length, step: dr.step };
 }
 
-function _cieHechoHTML(year, y1, est) {
-  const lista = getAnnualGoals(y1).filter(g => g && (g.fromId || g.sugKey)).map(g => `<div class="cie-ln"><span>${escHtml(g.text)}</span></div>`).join('');
-  return `<div class="brj-ttl">✦ Cierre ${year} → ${y1} <em>listo</em></div>
-    <div class="cie-hecho"><p class="cie-mut">Listo: creaste ${est.creadas || 0} ${est.creadas === 1 ? 'meta' : 'metas'} para ${y1}.</p>${lista}
-    <div class="cie-btnrow"><button type="button" class="cie-btn" onclick="cierreAnualDescartar()">Listo</button></div></div>`;
+// ── piezas visuales (maqueta) ──
+const _caxNf = (v, d) => (+v).toLocaleString('es-AR', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
+const _caxPre = html => html.replace(/class="([^"]*)"/g, (m, c) => 'class="' + c.split(/\s+/).filter(Boolean).map(t => 'cax-' + t).join(' ') + '"');
+function _caxArco(cx, cy, r, a0, a1) {
+  const p = a => [cx + Math.cos(a) * r, cy + Math.sin(a) * r], [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
-
-function cierreAnualHTML(year) {
-  const est = _cieEstado(year), y1 = String(+year + 1);
-  if (est.confirmadoAt && _cieCerrado(est, _cieFase(year))) return _cieHechoHTML(year, y1, est);
-  const M = _cieModelo(year), hayOk = M.bal.some(r => r.ok), dic = M.fase === 'dic';
-  const paso = Math.max(est.paso || 1, M.bal.length ? 1 : 3);
-  const col1 = M.bal.length
-    ? M.bal.map(r => `<div class="cie-ln"><span>${escHtml(r.g.text)}${r.fallan && r.fallan.length ? `<small class="cie-falla${r.curso ? ' curso' : ''}">${r.curso ? 'Falta' : 'No llegó'}: ${escHtml(r.fallan.join(' · '))}</small>` : r.falta ? `<small class="cie-falla curso">${escHtml(r.falta)}</small>` : ''}</span><em class="${r.ok ? 'ok' : r.curso ? 'curso' : 'no'}">${escHtml(r.num)}</em></div>`).join('')
-    : `<p class="cie-mut">No cargaste metas para ${year}.</p>`;
-  const col2 = M.drags.map(({ r, aj, d }) => {
-    const nm = escHtml(r.g.text), cb = `<input type="checkbox" class="cie-cb" ${d.on ? 'checked' : ''} onchange="cierreAnualToggleDrag('${r.g.id}')" aria-label="Pasar «${escHtml(r.g.text)}» a ${y1}">`;
-    const cambio = aj
-      ? `${aj.pct ? aj.t + '%' : aj.money ? _annMoneyCorto(aj.t) : _annNum(aj.t) + aj.hs} → ${aj.money ? '$' : ''}<input class="cie-in" type="number" inputmode="decimal" step="any" min="0"${aj.pct ? ' max="100"' : ''} value="${d.val / aj.esc}" style="width:${Math.max(3, String(d.val / aj.esc).length + 1)}ch" ${d.on ? '' : 'disabled'} oninput="cierreAnualVal('${r.g.id}',this.value,${aj.esc})" aria-label="Nuevo objetivo de «${escHtml(r.g.text)}»">${aj.pct ? '%' : aj.money ? (aj.esc > 1 ? ' M' : '') : aj.hs}`
-      : 'igual';
-    return `<div class="cie-ln${d.on ? '' : ' off'}"><span>${nm}</span><em>${cambio}</em>${cb}</div>`;
-  }).join('')
-    + (dic ? `<p class="cie-nota">Lo que no llegue al 31/12 lo vas a poder pasar a ${y1} desde el 1/1.</p>` : '')
-    + (!dic && M.bal.length && !M.drags.length ? '<p class="cie-nota">Lograste todas: no queda nada por arrastrar.</p>' : '')
-    + (!dic && hayOk ? '<p class="cie-nota">Las lograste: quedan en el historial del año.</p>' : '');
-  const col3 = (M.sugs.length ? M.sugs.map(s => `<div class="cie-sug${s.on ? '' : ' off'}" data-sug="${s.key}"><div><span class="cie-sug-t">${escHtml(s.title)}</span><small>${escHtml(s.small)}</small></div><input type="checkbox" class="cie-cb" ${s.on ? 'checked' : ''} onchange="cierreAnualToggleSug('${s.key}')" aria-label="Sumar «${escHtml(s.title)}» a ${y1}"></div>`).join('')
-    : `<p class="cie-mut">No hay datos de ${year} para sugerir metas.</p>`);
-  const pasado = M.n > M.cap, ya = getAnnualGoals(y1).length;
-  const aviso = pasado ? `<p class="cie-aviso" role="alert">Son ${M.n} y el máximo es ${QANN_MAX} por año${ya ? ` (ya tenés ${ya} en ${y1})` : ''}. Sacá ${M.n - M.cap}.</p>` : '';
-  return `<div class="brj-ttl">✦ Cierre ${year} → ${y1} <span class="cie-r"><em>paso ${paso} de 3</em><button type="button" class="cie-x" onclick="cierreAnualDescartar()" title="Descartar el cierre" aria-label="Descartar el cierre">✕</button></span></div>
-    <div class="cie-steps">
-      <div class="cie-stp"><h4>1 · Balance ${year}</h4>${col1}</div>
-      <div class="cie-stp"><h4>2 · Arrastrar a ${y1}</h4>${col2}</div>
-      <div class="cie-stp"><h4>3 · Metas ${y1}</h4>${col3}${aviso}
-        <div class="cie-btnrow"><button type="button" class="cie-btn" ${M.n === 0 || pasado ? 'disabled' : ''} onclick="cierreAnualConfirmar()">Confirmar ${M.n} ${M.n === 1 ? 'meta' : 'metas'}</button></div></div>
-    </div>`;
-}
-
-function renderCierreAnual() {
-  const ancla = document.getElementById('brujula-anual');
-  let el = document.getElementById('cierre-anual');
-  const year = cierreAnualVentana();
-  if (!ancla || !year || (_cieEstado(year).descartado && _cieCerrado(_cieEstado(year), _cieFase(year)))) { if (el) el.remove(); return; }
-  if (!el) {
-    el = document.createElement('div'); el.id = 'cierre-anual'; el.className = 'brj cie';
-    el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Cierre del año');
-    ancla.parentNode.insertBefore(el, ancla);
+// Medidor LED de 270°: segmentos que se encienden uno a uno; lo que faltó queda en ámbar tenue (solo con el año cerrado).
+function _caxMedidor(prog, ok, falto) {
+  const N = 26, A0 = Math.PI * .75, SPAN = Math.PI * 1.5, g = .022, pct = Math.round(prog * 100);
+  let out = '';
+  for (let i = 0; i < N; i++) {
+    const lit = (i + .5) / N <= prog, cls = lit ? (ok ? 'on ok' : 'on') : (falto ? 'ms' : 'off');
+    out += `<path class="sg ${cls}" style="--i:${i}" d="${_caxArco(26, 26, 21, A0 + i / N * SPAN + g, A0 + (i + 1) / N * SPAN - g)}"/>`;
   }
-  try { el.innerHTML = cierreAnualHTML(year); } catch (e) { console.error('cierre del año', e); el.remove(); }
+  const c = ok ? '<text class="ck" x="26" y="27">✓</text>' : `<text x="26" y="27"><tspan class="cu" data-to="${pct}" data-u="raw">${pct}</tspan><tspan font-size="8" fill="#8BA5C0">%</tspan></text>`;
+  return `<svg class="gz" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="15" fill="rgb(var(--crgb) / .07)"/>${out}${c}</svg>`;
 }
-function cierreAnualIr() {   // desde la Revisión semanal
-  const btn = document.querySelector('.nav-btn[data-tab="vida"]'); if (btn) switchTab('vida', btn);
+function _caxLeds(p, n, cls, marca) {
+  let s = ''; for (let i = 0; i < n; i++) s += `<i class="${(i + .5) / n <= p ? 'on' : ''}" style="--i:${i}"></i>`;
+  return `<div class="ledrow ${cls || ''}">${s}${marca != null ? `<span class="yr" style="left:${(marca * 100).toFixed(1)}%"></span>` : ''}</div>`;
+}
+function _caxLugares(M) {   // rombos: los que ya ocupan las metas del año nuevo (color de su sección), los que elegís y los que sobran
+  const ex = getAnnualGoals(M.y1).filter(g => g && g.text).slice(0, QANN_MAX), libres = Math.max(0, QANN_MAX - ex.length);
+  let h = ex.map(g => `<span class="slot otro" style="--oc:${CIE_HEX[_cieSecDe(g)]}" title="${escHtml('Meta ' + M.y1 + ': ' + g.text)}"></span>`).join('');
+  for (let i = 0; i < libres; i++) h += `<span class="slot${i < M.n ? ' sel' : ''}" style="animation-delay:${i * 90 + 300}ms"></span>`;
+  for (let i = libres; i < M.n; i++) h += '<span class="slot over"></span>';
+  return `<span class="slots" aria-hidden="true">${h}</span>`;
+}
+const _caxFecha = () => { const h = getActiveDate(); return `${+h.slice(8, 10)}/${+h.slice(5, 7)}`; };
+function _caxCalendario(year) {   // días hasta el 1/1 y cuánto del año pasó (solo diciembre)
+  const h = getActiveDate(), t = Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1, +h.slice(8, 10)), ini = Date.UTC(+year, 0, 1), fin = Date.UTC(+year + 1, 0, 1);
+  return { alFin: Math.max(0, Math.round((fin - t) / 864e5)), frac: Math.min(1, ((t - ini) / 864e5 + 1) / ((fin - ini) / 864e5)) };
+}
+const _caxProg = r => r.ok ? 1 : Math.max(0, Math.min(1, (r.a.pct || 0) / 100));
+
+// Valor de la derecha en el balance: número grande + «de X».
+function _caxValor(r) {
+  const a = r.a, p = r.p, c = _annConteo(a), h = x => escHtml(x);
+  if (a.multi) { const n = a.meds.length, ok = a.meds.filter(m => m.ok).length; return { b: `<span class="cu" data-to="${ok}" data-u="raw">${ok}</span>/${n}`, s: 'mediciones' }; }
+  if (p && p.kind === 'pct') return { b: h(p.val + '%'), s: 'de ' + h(p.meta + '%') };
+  if (p && p.ritmo && p.ritmo.money) return { b: h(_annMoneyCorto(p.ritmo.v)), s: 'de ' + h(_annMoneyCorto(p.ritmo.t)) };
+  if (c) { const u = c.u === 'h' ? ' h' : ''; return { b: h(_annNum(c.v) + u), s: 'de ' + h(_annNum(c.t) + u) }; }
+  if (p) return { b: h(a.pct + '%'), s: '' };
+  if (a.hitos.total) return { b: `${a.hitos.done}/${a.hitos.total}`, s: 'hitos' };
+  return { b: r.ok ? 'Lograda' : 'Sin lograr', s: '' };
+}
+function _caxMedTxt(m) {
+  if (m.sinDatos) return m.rotulo;
+  if (m.clase === 'tasa') return `${Math.round(m.tasa)}% / ${m.min}%`;
+  if (m.clase === 'semana') return `${_annNum(m.ritmo)} / ${_annNum(m.min)} por sem.`;
+  return m.conteo || m.rotulo;
+}
+function _caxFilaBalance(r, ene) {
+  const g = r.g, a = r.a, v = _caxValor(r), prog = _caxProg(r), esc = escHtml;
+  const chip = g.area === 'general' ? '<span class="chip">General</span>' : '';
+  const nOk = a.multi ? a.meds.filter(m => m.ok).length : 0, fallan = (r.fallan || []).join(' · ');
+  let est;
+  if (r.ok) est = `<span class="ok">${ene ? 'Lograda ✓' : 'Alcanzada ✓'}</span>${a.multi ? ` · ${nOk} de ${a.meds.length} mediciones` : ''}`;
+  else if (r.curso) est = `<span class="run">${esc(r.num)}</span>${a.multi ? (fallan ? ` · <span class="fl">Falta: ${esc(fallan)}</span>` : '') : (r.falta ? ` · <span class="fl">${esc(r.falta)}</span>` : '')}`;
+  else est = `<span class="no">No conseguida · ${a.multi ? esc(a.conteo ? a.conteo.replace(/ /g, '') : a.pct + '%') : a.pct + '%'}</span>${a.multi && fallan ? ` · <span class="fl">No llegó: ${esc(fallan)}</span>` : ''}`;
+  const meds = a.multi && a.meds.length > 1 ? `<div class="meds">${a.meds.map(m => `<div class="med ${m.ok ? 'pass' : ene ? 'fail' : 'run'}"><span>${esc(_annNombreCorto(m))}</span>${_caxLeds(Math.max(0, Math.min(1, m.prog / 100)), 16)}<em>${esc(_caxMedTxt(m))}</em></div>`).join('')}</div>` : '';
+  return `<div class="mrow">${_caxMedidor(prog, r.ok, ene && !r.ok)}<div><div class="mn">${esc(g.text)}${chip}</div><div class="ms-l">${est}</div></div><div class="mv"><b>${v.b}</b>${v.s ? `<small>${v.s}</small>` : ''}</div>${meds}</div>`;
+}
+
+// Arrastre: casilla a la derecha + objetivo editable; la barra muestra lo hecho, el objetivo del año que cierra y el nuevo (se mueve al tipear).
+function _caxPistaCeldas(v, t, nv, N) {
+  const max = Math.max(t, nv, v) * 1.08; let cells = '';
+  for (let i = 0; i < N; i++) { const x = (i + .5) / N * max; cells += `<i class="${x <= v ? 'on' : x <= nv ? 'tg' : ''}" style="--i:${i}"></i>`; }
+  return { cells, max };
+}
+function _caxFilaArrastre(x, sec, y1, primera) {
+  const { r, aj, d } = x, g = r.g, nm = escHtml(g.text);
+  const cb = `<label class="cbx"><input type="checkbox" ${d.on ? 'checked' : ''} data-fk="drag:${g.id}" onchange="cierreAnualToggleDrag('${sec}','${g.id}')" aria-label="Pasar «${nm}» a ${y1}"></label>`;
+  if (!aj) return `<div class="drow${d.on ? '' : ' off'}" data-row="${g.id}"><div class="mn">${nm}</div>${cb}<div class="dcmp"><div class="dtx igual">Pasa igual a ${y1}</div>${_caxLeds(Math.max(0, Math.min(1, (r.a.pct || 0) / 100)), 24, 'small')}</div></div>`;
+  const v = aj.v > 0 ? aj.v : 0, nv = d.val || 0, N = 26, pc = _caxPistaCeldas(v, aj.t, nv, N);
+  const fu = n => aj.pct ? _annNum(n) + '%' : aj.money ? _annMoneyCorto(n) : _annNum(n) + aj.hs;
+  const val = d.val / aj.esc, unidad = aj.pct ? '%' : aj.money ? (aj.esc > 1 ? ' M' : '') : aj.hs;
+  return `<div class="drow${d.on ? '' : ' off'}" data-row="${g.id}" data-t="${aj.t}" data-v="${v}" data-esc="${aj.esc}"><div class="mn">${nm}</div>${cb}
+    <div class="dcmp"><div class="dtx"><span>Hiciste ${aj.v != null ? escHtml(fu(aj.v)) : '—'}</span><s>·</s><span>${escHtml(fu(aj.t))} →</span>
+      <span class="inw">${aj.money ? '$' : ''}<input type="number" inputmode="decimal" step="any" min="0"${aj.pct ? ' max="100"' : ''} value="${val}" ${d.on ? '' : 'disabled'} oninput="cierreAnualVal('${sec}','${g.id}',this.value,${aj.esc},this)" aria-label="Nuevo objetivo de «${nm}»">${escHtml(unidad)}</span></div>
+      <div class="track"><div class="ledrow">${pc.cells}</div><span class="mk old" style="left:${(aj.t / pc.max * 100).toFixed(1)}%" title="Objetivo ${y1 - 1}"></span><span class="mk new" style="left:${(nv / pc.max * 100).toFixed(1)}%" title="Objetivo ${y1}"></span></div>
+      ${primera ? `<div class="tlg"><span><i style="background:var(--c);box-shadow:0 0 5px var(--c)"></i>lo que hiciste</span><span><i style="outline:1px dashed var(--c)"></i>lo que te pedís para ${y1}</span><span><i style="background:rgba(255,255,255,.55);width:2px"></i>objetivo ${y1 - 1}</span></div>` : ''}</div></div>`;
+}
+
+// Sugerencia: el porqué con datos reales y la curva del año contra el objetivo propuesto.
+function _caxSpark(s, sec, k) {
+  const ser = s.serie; if (!ser || ser.length < 2) return '<span></span>';
+  const W = 112, H = 40, n = ser.length, mx = Math.max(s.meta, ...ser) * 1.05, x = i => 2 + i / (n - 1) * (W - 22), y = v => H - 4 - v / mx * (H - 10);
+  const d = ser.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join('');
+  const area = d + `L${x(n - 1).toFixed(1)} ${H - 2}L${x(0).toFixed(1)} ${H - 2}Z`, ty = y(s.meta), lx = x(n - 1), ly = y(ser[n - 1]);
+  const etq = '¿' + (s.money ? _annMoneyCorto(s.meta) : _annNum(s.meta)) + '?', gid = `cax-sg-${sec}-${k}`;
+  return `<svg class="spk" style="--k:${k}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(var(--crgb) / .32)"/><stop offset="1" stop-color="rgb(var(--crgb) / 0)"/></linearGradient></defs>
+    <path d="${area}" fill="url(#${gid})"/><line class="tgt" x1="2" x2="${W - 2}" y1="${ty.toFixed(1)}" y2="${ty.toFixed(1)}"/>
+    <text x="${W - 2}" y="${Math.max(8, ty - 3).toFixed(1)}" text-anchor="end">${escHtml(etq)}</text>
+    <path class="ln" pathLength="1" d="${d}"/><circle class="pr" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3"/><circle class="tip" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3"/></svg>`;
+}
+function _caxFilaSug(s, sec, y1, k) {
+  return `<div class="sug${s.on ? '' : ' off'}" data-sug="${s.key}"><div><div class="mn">${escHtml(s.title)}</div><div class="why">${escHtml(s.small)}</div></div>${_caxSpark(s, sec, k)}
+    <label class="cbx"><input type="checkbox" ${s.on ? 'checked' : ''} data-fk="sug:${s.key}" onchange="cierreAnualToggleSug('${sec}','${s.key}')" aria-label="Sumar «${escHtml(s.title)}» a ${y1}"></label></div>`;
+}
+function _caxCandado(dias) {
+  let t = ''; for (let i = 0; i < 17; i++) { const a0 = -Math.PI / 2 + i / 17 * Math.PI * 2 + .05, a1 = -Math.PI / 2 + (i + 1) / 17 * Math.PI * 2 - .05; t += `<path d="${_caxArco(31, 31, 27, a0, a1)}" fill="none" stroke="${i === 0 ? '#fff' : 'rgb(var(--crgb) / .75)'}" stroke-width="4" style="${i === 0 ? 'filter:drop-shadow(0 0 4px #fff)' : 'filter:drop-shadow(0 0 2px var(--c))'}"><animate attributeName="opacity" values="1;.35;1" dur="2.4s" begin="${(i * .08).toFixed(2)}s" repeatCount="indefinite"/></path>`; }
+  return `<svg viewBox="0 0 62 62" aria-hidden="true">${t}<text x="31" y="29" text-anchor="middle" font-family="Geist,sans-serif" font-weight="700" font-size="15" fill="#EDF4FF">${dias}</text><text x="31" y="41" text-anchor="middle" font-family="Geist,sans-serif" font-size="6.5" fill="#8BA5C0" letter-spacing="0">${dias === 1 ? 'día' : 'días'}</text></svg>`;
+}
+
+// ── cabecera «Reactor» ──
+function _caxHero(M, year, sec) {
+  const ene = M.fase === 'ene', bal = M.bal, nOk = bal.filter(r => r.ok).length, total = bal.length, cal = _caxCalendario(year);
+  const avg = total ? bal.reduce((s, r) => s + _caxProg(r), 0) / total : 0, libres = Math.max(0, M.cap - M.n);
+  const ctr = ene
+    ? (total ? `<b><span class="cu" data-to="${nOk}" data-u="raw">${nOk}</span><small>/${total}</small></b><span>logradas</span><em>hasta el 15/1</em>` : `<b>0</b><span>metas ${year}</span><em>nada que cerrar</em>`)
+    : `<b class="cu" data-to="${cal.alFin}" data-u="raw">${cal.alFin}</b><span>${cal.alFin === 1 ? 'día' : 'días'} al 1/1</span><em>año al ${Math.round(cal.frac * 100)} %</em>`;
+  const bars = `<div class="tl-m">${bal.map(r => `<span class="mb${ene && !r.ok ? ' miss' : ''}"><u data-h="${Math.round(_caxProg(r) * 100)}"></u></span>`).join('')}</div>`;
+  const t1 = `<div class="tile" style="--k:0"><div class="tl-k">Metas ${year}</div><div class="tl-v">${total ? `${nOk} <small>de ${total} ${ene ? 'logradas' : 'ya están'}</small>` : '0 <small>sin metas</small>'}</div>${total ? bars : ''}</div>`;
+  const chevs = '<div class="chevs" aria-hidden="true"><i>›</i><i>›</i><i>›</i><i>›</i></div>';
+  const t2 = ene
+    ? `<div class="tile" style="--k:1"><div class="tl-k">${total ? 'Para arrastrar' : 'Sugerencias'}</div><div class="tl-v">${total ? `${total - nOk} <small>no logradas</small>` : `${M.sugs.length} <small>con tus datos</small>`}</div>${chevs}</div>`
+    : total ? `<div class="tile" style="--k:1"><div class="tl-k">Avance medio</div><div class="tl-v"><span class="cu" data-to="${Math.round(avg * 100)}" data-u="raw">${Math.round(avg * 100)}</span> %<small>el año va al ${Math.round(cal.frac * 100)} %</small></div><div class="tl-m">${_caxLeds(avg, 20, '', cal.frac)}</div></div>`
+      : `<div class="tile" style="--k:1"><div class="tl-k">Sugerencias</div><div class="tl-v">${M.sugs.length} <small>con tus datos</small></div>${chevs}</div>`;
+  const t3 = `<div class="tile" style="--k:2"><div class="tl-k">Lugares ${M.y1}</div><div class="tl-v">${libres} <small>libre${libres === 1 ? '' : 's'} de ${QANN_MAX}</small></div><div class="tl-m" style="align-items:center">${_caxLugares(M)}</div></div>`;
+  const aria = ene ? `${nOk} de ${total} metas logradas` : `Faltan ${cal.alFin} días para el 1 de enero`;
+  return `<div class="hero rx"><div class="rxw"><canvas id="cax-rx-${sec}" role="img" aria-label="${aria}"></canvas><div class="rxc">${ctr}</div></div><div class="tiles">${t1}${t2}${t3}</div></div>`;
+}
+function _caxStepper(M, year, sec) {
+  const dic = M.fase === 'dic', step = M.step, lb = [`Balance ${year}`, dic ? 'Arrastrar · 1/1' : 'Arrastrar', `Metas ${M.y1}`];
+  const node = i => `<button type="button" class="${i === step ? 'cur' : i < step ? 'done' : ''}${dic && i === 2 ? ' lock' : ''}" data-fk="paso:${i}" onclick="cierreAnualPaso('${sec}',${i})"${i === step ? ' aria-current="step"' : ''}><span class="nd">${dic && i === 2 ? '🔒' : i}</span><span class="lb">${lb[i - 1]}</span></button>`;
+  const ln = i => `<span class="ln"><u data-w="${step > i ? 100 : 0}"></u></span>`;
+  return `<nav class="stp one" aria-label="Avance del cierre">${node(1)}${ln(1)}${node(2)}${ln(2)}${node(3)}<span class="pn">paso ${step} de 3</span></nav>`;
+}
+function _caxPaneles(M, year, sec) {
+  const ene = M.fase === 'ene', bal = M.bal, noOk = bal.filter(r => !r.ok), hayOk = bal.some(r => r.ok), step = M.step, act = i => step === i ? ' act' : '';
+  const p1 = `<div class="pan${act(1)}" style="--k:0"><div class="ph"><h4><b>01</b>Balance ${year}</h4><small>${ene ? 'número final al 31/12' : 'cómo vienen al ' + _caxFecha()}</small></div>${bal.length ? bal.map(r => _caxFilaBalance(r, ene)).join('') : `<p class="pnote">No cargaste metas para ${year}.</p>`}</div>`;
+  let b2;
+  if (!ene) {
+    const cal = _caxCalendario(year);
+    b2 = `<div class="lockp">${_caxCandado(cal.alFin)}<div><b>Se habilita el 1/1</b><p>Lo que no llegue al 31/12 lo vas a poder pasar a ${M.y1} desde el 1/1, con el objetivo que elijas.</p></div></div>`
+      + (noOk.map(r => `<div class="prev"><span>${escHtml(r.g.text)}</span><span>${r.a.pct}% · en curso</span></div>`).join('') || (bal.length ? '<p class="pnote">Por ahora vas camino a lograrlas todas.</p>' : ''));
+  } else {
+    b2 = M.drags.map((x, i) => _caxFilaArrastre(x, sec, M.y1, i === 0)).join('')
+      || (bal.length ? '<p class="pnote">Lograste todas: no queda nada por arrastrar.</p>' : `<p class="pnote">No cargaste metas para ${year}: no hay nada por arrastrar.</p>`);
+    if (hayOk && noOk.length) b2 += `<p class="pnote">Las lograste (${bal.length - noOk.length}): quedan en el historial del año.</p>`;
+  }
+  const p2 = `<div class="pan${act(2)}" style="--k:1"><div class="ph"><h4><b>02</b>Arrastrar a ${M.y1}</h4><small>${ene ? 'casilla + objetivo' : 'bloqueado'}</small></div>${b2}</div>`;
+  const p3 = `<div class="pan${act(3)}" style="--k:2"><div class="ph"><h4><b>03</b>Metas ${M.y1}</h4><small>con tus datos de ${year}</small></div>${M.sugs.length ? M.sugs.map((s, k) => _caxFilaSug(s, sec, M.y1, k)).join('') : `<p class="pnote">No hay datos de ${year} para sugerir metas.</p>`}</div>`;
+  return `<div class="pans one">${p1}${p2}${p3}</div>`;
+}
+function _caxPie(M, sec) {
+  const n = M.n, cap = M.cap, pasado = n > cap, step = M.step;
+  const aviso = pasado ? `<p class="aviso" role="alert">Son ${n} y el máximo es ${QANN_MAX} por año${M.ya ? ` (ya tenés ${M.ya} en ${M.y1})` : ''}. Sacá ${n - cap}.</p>` : '';
+  const nav = `<button type="button" class="btn gh" data-fk="nav:ant" ${step === 1 ? 'disabled' : ''} onclick="cierreAnualPaso('${sec}',${step - 1})">‹ Anterior</button>`
+    + (step < 3 ? `<button type="button" class="btn" data-fk="nav:sig" onclick="cierreAnualPaso('${sec}',${step + 1})">Siguiente ›</button>`
+      : `<button type="button" class="btn" ${n === 0 || pasado ? 'disabled' : ''} onclick="cierreAnualConfirmar('${sec}')">Confirmar ${n} ${n === 1 ? 'meta' : 'metas'}</button>`);
+  return `<div class="foot"><div class="cap">${_caxLugares(M)}<span class="ck">${M.y1} · <b>${Math.min(n, cap) + M.ya} de ${QANN_MAX}</b> lugares</span></div>${aviso}<div class="go">${nav}</div></div>`;
+}
+function _caxCabecera(year, sec, chip) {
+  const y1 = String(+year + 1), f = chip === 'dic' ? '<span class="cie-fase"><i></i>Diciembre · el año sigue</span>' : chip === 'ene' ? '<span class="cie-fase ene"><i></i>Enero · balance final</span>' : '<span class="cie-fase lis"><i></i>Listo</span>';
+  return `<i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
+    <div class="cie-hd"><div class="cie-ttl"><span class="cie-k">Cierre del año · ${escHtml(QANN_AREA[sec] || sec)}</span><span class="cie-yr"><span class="y0">${year}</span><span class="ar" aria-hidden="true"><i>›</i><i>›</i><i>›</i></span><span class="y1">${y1}</span></span></div>${f}<button type="button" class="cie-x" onclick="cierreAnualDescartar('${sec}')" title="Descartar el cierre" aria-label="Descartar el cierre">✕</button></div>`;
+}
+function _caxListoHTML(year, sec, est) {
+  const y1 = String(+year + 1), esc = escHtml, n = est.creadas || 0;
+  const lista = getAnnualGoals(y1).filter(g => g && (g.fromId || g.sugKey) && _cieSecDe(g) === sec);
+  const ring = `<svg viewBox="0 0 170 170" aria-hidden="true"><g class="rot"><circle cx="85" cy="85" r="78" fill="none" stroke="rgb(var(--crgb) / .45)" stroke-dasharray="22 8" stroke-width="1.4"/></g>
+    <circle cx="85" cy="85" r="64" fill="rgb(var(--crgb) / .08)" stroke="rgba(255,255,255,.06)" stroke-width="7"/>
+    <circle class="arc" pathLength="1" cx="85" cy="85" r="64" transform="rotate(-90 85 85)"/><circle class="burst" cx="85" cy="85" r="64" stroke-width="2"/>
+    <path class="ckp" pathLength="1" d="M63 87l15 15 30-32"/></svg>`;
+  const items = lista.map((g, k) => {
+    let seg = ''; for (let i = 0; i < 12; i++) { const a0 = -Math.PI / 2 + i / 12 * Math.PI * 2 + .09, a1 = -Math.PI / 2 + (i + 1) / 12 * Math.PI * 2 - .09; seg += `<path d="${_caxArco(17, 17, 14, a0, a1)}" fill="none" stroke="${i === 0 ? 'var(--c)' : 'rgba(255,255,255,.1)'}" stroke-width="3.5" ${i === 0 ? 'style="filter:drop-shadow(0 0 3px var(--c))"' : ''}>${i === 0 ? '<animate attributeName="opacity" values="1;.3;1" dur="1.4s" repeatCount="indefinite"/>' : ''}</path>`; }
+    return `<div class="nl" style="--k:${k}"><svg viewBox="0 0 34 34" aria-hidden="true">${seg}<circle cx="17" cy="17" r="2.5" fill="var(--c)"/></svg><div><div class="mn">${esc(g.text)}</div><small>${g.fromId ? 'Viene de ' + year : 'Nueva con tus datos de ' + year}</small></div><span class="tag ${g.fromId ? 'ar' : 'nu'}">${g.fromId ? 'arrastrada' : 'nueva'}</span></div>`;
+  }).join('');
+  const ya = getAnnualGoals(y1).filter(g => g && g.text).length, dic = _cieFase(year) === 'dic';
+  return `${_caxCabecera(year, sec, 'lis')}<div class="done"><div class="dring">${ring}</div><div class="dtx2"><h3>Cierre ${year} → ${y1} listo</h3><p>Listo: creaste ${n} ${n === 1 ? 'meta' : 'metas'} para ${y1} en ${esc(QANN_AREA[sec] || sec)}. Arrancan el 1/1 desde cero.${dic ? ' El 1/1 vuelve el paso de arrastrar lo que no logres.' : ''}</p>${items}
+    <div class="foot" style="border-top:0;margin-top:6px;padding-top:4px"><div class="cap">${_caxLugares({ y1, n: 0 })}<span class="ck">${y1} · <b>${ya} de ${QANN_MAX}</b> lugares</span></div><div class="go"><button type="button" class="btn" onclick="cierreAnualDescartar('${sec}')">Listo</button></div></div></div></div>`;
+}
+
+// ── movimiento: el reactor (canvas) y lo que se anima al entrar ──
+// Bloques LED en dos filas, un sector por meta (encendido = avance), tres anillos que giran, aberración de color y encendido con parpadeo (lenguaje de holo-anillos.js).
+const _caxRx = {};
+function _caxParar(sec) { if (_caxRx[sec]) { _caxRx[sec](); delete _caxRx[sec]; } }
+function _caxReactor(cv, bal, rgbTxt, ene, t0) {
+  const ctx = cv.getContext('2d'); if (!ctx) return () => {};
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const C = rgbTxt.split(' ').map(Number), rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, AMB = [245, 166, 35], OK = [16, 224, 124];
+  const hash = x => { const h = Math.sin(x) * 43758.5453; return h - Math.floor(h); };
+  const flick = (u, i) => u <= 0 ? 0 : u >= .7 ? 1 : (hash(u * 90 + i * 12.9898) > .5 ? 1 : .18);
+  let raf = 0, t = RM ? 9 : t0, last = performance.now(), W = 0, parado = false;
+  const NC = 64, per = NC / Math.max(1, bal.length);
+  function size() { const w = cv.clientWidth; if (w === W) return; W = w; const d = Math.min(2, devicePixelRatio || 1); cv.width = w * d; cv.height = w * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
+  function draw() {
+    size(); if (!W) return;
+    const cx = W / 2, cy = W / 2, R = W / 2 - 4; ctx.clearRect(0, 0, W, W);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, rgba(C, .16)); g.addColorStop(1, rgba(C, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    const ra = flick(t - .1, 3);
+    ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = ra;
+    ctx.rotate(t * .4); ctx.setLineDash([R * .2, R * .07]); ctx.lineWidth = 1.6; ctx.strokeStyle = rgba(C, .8); ctx.beginPath(); ctx.arc(0, 0, R * .97, 0, 7); ctx.stroke();
+    ctx.rotate(-t * .95); ctx.setLineDash([R * .7, R * .25, R * .07, R * .25]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(237,244,255,.45)'; ctx.beginPath(); ctx.arc(0, 0, R * 1.0, 0, 7); ctx.stroke();
+    ctx.rotate(t * .25); ctx.setLineDash([2, 5]); ctx.strokeStyle = rgba(C, .55); ctx.beginPath(); ctx.arc(0, 0, R * .63, 0, 7); ctx.stroke();
+    ctx.restore(); ctx.setLineDash([]);
+    ctx.save(); ctx.globalAlpha = ra * .5; ctx.strokeStyle = 'rgba(139,165,192,.8)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 40; i++) { const a = -Math.PI / 2 + i / 40 * Math.PI * 2, r1 = R * .67, r0 = r1 - (i % 10 === 0 ? 6 : i % 5 === 0 ? 4 : 2); ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke(); }
+    ctx.restore();
+    if (!RM && ctx.createConicGradient) { const a = t * 1.1; ctx.save(); ctx.globalCompositeOperation = 'lighter'; const cg = ctx.createConicGradient(a, cx, cy); cg.addColorStop(0, rgba(C, .22)); cg.addColorStop(.12, rgba(C, 0)); cg.addColorStop(1, rgba(C, 0)); ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(cx, cy, R * .9, 0, 7); ctx.fill(); ctx.restore(); }
+    const ab = 1 + 1.2 * Math.pow(Math.sin(t * 1.3), 2) + (t < 1.6 ? 5 * (1.6 - t) / 1.6 : 0) + ((t % 7 < .1 && t > 2) ? 4 : 0);
+    const step = Math.PI * 2 / NC, rI = R * .7, rO = R * .9, rows = 2, th = (rO - rI) / rows;
+    const cells = (dx, mode) => {
+      for (let i = 0; i < NC; i++) {
+        const si = Math.floor(i / per), r = bal[si], j = i - si * per; if (!r || j >= per - 1) continue;   // hueco entre metas
+        const f = flick(t - .3 - i * (1.2 / NC), i); if (f <= 0) continue;
+        const frac = (j + .5) / Math.max(1, per - 1), lit = frac <= r.p, miss = !lit && ene && !r.ok;
+        const col = lit ? (r.ok ? OK : C) : miss ? AMB : [237, 244, 255];
+        const chase = .78 + .22 * Math.sin(t * 3 - i * .45);
+        let al = lit ? .95 * chase : miss ? .3 : .06; al *= f;
+        if (mode && !lit) continue;
+        const a0 = -Math.PI / 2 + i * step + .02, a1 = a0 + step - .04;
+        for (let rw = 0; rw < rows; rw++) {
+          const r0 = rI + rw * th + .8, r1 = r0 + th - 1.6;
+          ctx.beginPath(); ctx.arc(cx + dx, cy, r1, a0, a1); ctx.arc(cx + dx, cy, r0, a1, a0, true); ctx.closePath();
+          ctx.fillStyle = mode === 'r' ? `rgba(255,60,120,${al * .35})` : mode === 'b' ? `rgba(60,220,255,${al * .35})` : rgba(col, al); ctx.fill();
+        }
+      }
+    };
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; cells(-ab, 'r'); cells(ab, 'b'); ctx.restore();
+    ctx.save(); ctx.shadowColor = rgba(C, .9); ctx.shadowBlur = 8; cells(0); ctx.restore();
+  }
+  const loop = now => {
+    if (parado || !cv.isConnected) { parado = true; return; }
+    t += Math.min(.1, (now - last) / 1000); last = now;
+    if (cv.offsetParent) draw();   // pestaña escondida: no se dibuja
+    raf = requestAnimationFrame(loop);
+  };
+  if (RM) draw(); else raf = requestAnimationFrame(loop);
+  const vis = () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else if (!raf && !RM && !parado) { last = performance.now(); raf = requestAnimationFrame(loop); } };
+  document.addEventListener('visibilitychange', vis);
+  return () => { parado = true; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); };
+}
+function _caxMovimiento(el, sec, M, quiet) {
+  const rm = matchMedia('(prefers-reduced-motion: reduce)').matches, fijo = quiet || rm;
+  el.querySelectorAll('.cax-cu').forEach(c => {
+    const to = +c.dataset.to, f = v => _caxNf(Math.round(v));
+    if (fijo) { c.textContent = f(to); return; }
+    const t0 = performance.now(), D = 1100; c.textContent = f(0);
+    const tick = now => { if (!c.isConnected) return; const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3); c.textContent = f(to * e); if (k < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    el.querySelectorAll('.cax-mb u').forEach((u, i) => { if (fijo) u.style.transition = 'none'; else u.style.transitionDelay = (i * 80 + 200) + 'ms'; u.style.height = u.dataset.h + '%'; });
+    el.querySelectorAll('.cax-stp .cax-ln u').forEach(u => { if (fijo) u.style.transition = 'none'; u.style.width = u.dataset.w + '%'; });
+  }));
+  _caxParar(sec);
+  const cv = el.querySelector('canvas');
+  if (cv && M) _caxRx[sec] = _caxReactor(cv, M.bal.map(r => ({ p: _caxProg(r), ok: r.ok })), CIE_RGB[sec], M.fase === 'ene', quiet ? 9 : 0);
+}
+
+// ── la card de una sección ──
+function _cieAncla(sec) { const w = document.getElementById('qobj-wrap-' + sec); return w ? (w.closest('.fin-cols') || w) : null; }
+function renderCierreAnual(sec, quiet) {
+  if (!sec) { CIE_SECS.forEach(s => renderCierreAnual(s, quiet)); return; }
+  let el = document.getElementById('cierre-anual-' + sec);
+  const quitar = () => { _caxParar(sec); if (el) el.remove(); };
+  const year = cierreAnualVentana(), ancla = _cieAncla(sec);
+  if (!ancla || !year) return quitar();
+  const est = _cieSecEst(year, sec), fase = _cieFase(year);
+  if (est.descartado && _cieCerrado(est, fase)) return quitar();
+  let html, M = null;
+  try {
+    if (est.confirmadoAt && _cieCerrado(est, fase)) html = _caxListoHTML(year, sec, est);
+    else {
+      M = _cieModelo(year, sec);
+      if (!M.bal.length && !M.sugs.length) return quitar();
+      html = `${_caxCabecera(year, sec, M.fase)}${_caxHero(M, year, sec)}${_caxStepper(M, year, sec)}${_caxPaneles(M, year, sec)}${_caxPie(M, sec)}`;
+    }
+  } catch (e) { console.error('cierre del año', sec, e); return quitar(); }
+  const foco = el && el.contains(document.activeElement) ? document.activeElement.getAttribute('data-fk') : null;
+  if (!el) {
+    el = document.createElement('section'); el.id = 'cierre-anual-' + sec; el.className = 'cax-cie cax-host';
+    el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Cierre del año · ' + (QANN_AREA[sec] || sec));
+    el.style.setProperty('--c', CIE_HEX[sec]); el.style.setProperty('--crgb', CIE_RGB[sec]);
+  }
+  if (el.nextElementSibling !== ancla) ancla.parentNode.insertBefore(el, ancla);
+  el.classList.toggle('cax-q', !!quiet);
+  el.innerHTML = _caxPre(html);
+  _caxMovimiento(el, sec, M, quiet);
+  if (foco) { const f = el.querySelector('[data-fk="' + foco + '"]'); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+}
+// Desde la Revisión semanal: a la card de la sección que se pida; sin dato, la de Vida; si Vida no tiene, la primera que haya.
+function cierreAnualIr(sec) {
   renderCierreAnual();
-  const el = document.getElementById('cierre-anual'); if (el) el.scrollIntoView({ block: 'start' });
+  const hay = s => !!document.getElementById('cierre-anual-' + s);
+  const destino = CIE_SECS.includes(sec) && hay(sec) ? sec : hay('vida') ? 'vida' : (CIE_SECS.find(hay) || 'vida');
+  const btn = document.querySelector(`.nav-btn[data-tab="${destino}"]`); if (btn) switchTab(destino, btn);
+  renderCierreAnual(destino);
+  const el = document.getElementById('cierre-anual-' + destino); if (el) el.scrollIntoView({ block: 'start' });
 }
-function _cieTocar(paso) {   // sube el indicador «paso N de 3» hasta donde tocaste
+function _cieTocar(sec, paso) {   // el indicador «paso N de 3» sube hasta donde llegaste
   const year = cierreAnualVentana(); if (!year) return null;
-  const e = _cieEstado(year, true);
+  const e = _cieSecEst(year, sec, true);
   if ((e.paso || 1) < paso) { e.paso = paso; saveState(); }
   return year;
 }
-function cierreAnualToggleDrag(id) {
-  const year = _cieTocar(2), d = year && _cieDraft && _cieDraft.drag[id]; if (!d) return;
-  d.on = !d.on; renderCierreAnual();
+function cierreAnualPaso(sec, n) {
+  n = Math.min(3, Math.max(1, +n || 1));
+  const year = _cieTocar(sec, n); if (!year) return;
+  _cieBorrador(year, sec).step = n; renderCierreAnual(sec);
 }
-function cierreAnualVal(id, raw, esc) {
-  const year = _cieTocar(2), d = year && _cieDraft && _cieDraft.drag[id]; if (!d) return;
+function cierreAnualToggleDrag(sec, id) {
+  const year = _cieTocar(sec, 2), d = year && _cieDraft[sec] && _cieDraft[sec].drag[id]; if (!d) return;
+  d.on = !d.on; renderCierreAnual(sec, true);
+}
+function cierreAnualVal(sec, id, raw, esc, inp) {
+  const year = _cieTocar(sec, 2), d = year && _cieDraft[sec] && _cieDraft[sec].drag[id]; if (!d) return;
   const x = parseFloat(String(raw).replace(',', '.'));
   d.val = x > 0 ? (esc > 1 ? Math.round(x * esc) : Math.round(x * 10) / 10) : 0;
+  const row = inp && inp.closest('.cax-drow'); if (!row) return;   // la barra se mueve sin redibujar (el campo no pierde el foco)
+  const t = +row.dataset.t, v = +row.dataset.v, N = 26, max = Math.max(t, d.val, v) * 1.08;
+  row.querySelector('.cax-mk.cax-new').style.left = (d.val / max * 100).toFixed(1) + '%';
+  row.querySelector('.cax-mk.cax-old').style.left = (t / max * 100).toFixed(1) + '%';
+  row.querySelectorAll('.cax-track .cax-ledrow i').forEach((c, i) => { const u = (i + .5) / N * max; c.className = u <= v ? 'cax-on' : u <= d.val ? 'cax-tg' : ''; c.style.animation = 'none'; });
 }
-function cierreAnualToggleSug(key) {
-  const year = _cieTocar(3); if (!year || !_cieDraft) return;
-  _cieDraft.sug[key] = !_cieDraft.sug[key]; renderCierreAnual();
+function cierreAnualToggleSug(sec, key) {
+  const year = _cieTocar(sec, 3); if (!year || !_cieDraft[sec]) return;
+  _cieDraft[sec].sug[key] = !_cieDraft[sec].sug[key]; renderCierreAnual(sec, true);
 }
-function cierreAnualDescartar() {
+function cierreAnualDescartar(sec) {
   const year = cierreAnualVentana(); if (!year) return;
-  const e = _cieEstado(year, true), antes = !!e.descartado, antesFase = e.fase;
-  e.descartado = true; e.fase = _cieFase(year); saveState(); renderCierreAnual();
+  const y = _cieEstado(year, true), previo = y.secciones && y.secciones[sec] ? _cieCopia(y.secciones[sec]) : null;
+  const e = _cieSecEst(year, sec, true);
+  e.descartado = true; e.fase = _cieFase(year); saveState(); renderCierreAnual(sec);
   if (window.CMUndo) CMUndo.registrar({
     descripcion: 'Cierre del año descartado',
-    deshacer: () => { const x = _cieEstado(year, true); x.descartado = antes; if (antesFase === undefined) delete x.fase; else x.fase = antesFase; saveState(); renderCierreAnual(); }
+    deshacer: () => { const x = _cieEstado(year, true); if (!x.secciones) x.secciones = {}; if (previo) x.secciones[sec] = previo; else delete x.secciones[sec]; saveState(); renderCierreAnual(sec); }
   });
 }
-function cierreAnualConfirmar() {
+function cierreAnualConfirmar(sec) {
   const year = cierreAnualVentana(); if (!year) return;
-  const M = _cieModelo(year), y1 = M.y1, nuevas = [];
+  const M = _cieModelo(year, sec), y1 = M.y1, nuevas = [];
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
     const g = r.g;
@@ -1776,21 +2069,21 @@ function cierreAnualConfirmar() {
   const lista = _annList(y1);
   if (lista.length + nuevas.length > QANN_MAX) { showToast(`Son ${lista.length + nuevas.length} y el máximo es ${QANN_MAX} por año.`, 3500); return; }
   nuevas.forEach(g => lista.push(g));
-  const fase = _cieFase(year), e = _cieEstado(year, true), previo = { paso: e.paso, confirmadoAt: e.confirmadoAt, creadas: e.creadas, descartado: e.descartado, fase: e.fase };
-  const base = previo.confirmadoAt && previo.fase === 'dic' ? (previo.creadas || 0) : 0;   // lo ya creado en diciembre cuenta en el «Listo» de enero
+  const fase = _cieFase(year), y = _cieEstado(year, true), previo = y.secciones && y.secciones[sec] ? _cieCopia(y.secciones[sec]) : null;
+  const e = _cieSecEst(year, sec, true);
+  const base = e.confirmadoAt && e.fase === 'dic' ? (e.creadas || 0) : 0;   // lo ya creado en diciembre cuenta en el «Listo» de enero
   e.paso = fase === 'dic' ? 1 : 3; e.confirmadoAt = new Date().toISOString(); e.creadas = base + nuevas.length; e.fase = fase; e.descartado = false;   // paso 1 tras diciembre: enero vuelve a empezar desde el balance
-  _cieDraft = null;
-  saveState(); renderQuarterlyObjectives(); renderCierreAnual(); _annRefrescarAvisos();
+  delete _cieDraft[sec];
+  saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
   if (window.CMUndo) CMUndo.registrar({
     descripcion: `Cierre del año: ${nuevas.length} ${nuevas.length === 1 ? 'meta creada' : 'metas creadas'}`,
     deshacer: () => {
       const l = _annList(y1), ids = new Set(nuevas.map(g => g.id));
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
-      const x = _cieEstado(year, true); x.paso = previo.paso; x.confirmadoAt = previo.confirmadoAt; x.creadas = previo.creadas; x.descartado = previo.descartado; x.fase = previo.fase;
-      if (x.confirmadoAt === undefined) { delete x.confirmadoAt; delete x.creadas; }
-      if (x.descartado === undefined) delete x.descartado;
-      if (x.fase === undefined) delete x.fase;
-      saveState(); renderQuarterlyObjectives(); renderCierreAnual(); _annRefrescarAvisos();
+      const x = _cieEstado(year, true); if (!x.secciones || typeof x.secciones !== 'object') x.secciones = {};
+      if (previo) x.secciones[sec] = previo; else delete x.secciones[sec];
+      delete _cieDraft[sec];
+      saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
     }
   });
 }
