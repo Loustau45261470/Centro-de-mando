@@ -1121,6 +1121,20 @@
       "desc": "Compra cubierta por otra persona: «Quién» se elige de un selector de las cuentas «A cobrar · X» (por id) o «+ Nueva persona»; un nombre nuevo que ya existe (Papa/papá) se rechaza en vez de crear una segunda cuenta. El enlace por nombre queda solo para compras viejas sin id.",
       "file": "finanzas.js",
       "marker": "function _coverWhoRead()"
+    },
+    {
+      "id": "efectivo-iol-patrimonio",
+      "fecha": "2026-12-15",
+      "desc": "El efectivo de la cuenta IOL (saldo de /estadocuenta) entra en Cartera (card Efectivo en IOL + total) y en Patrimonio (cuenta Efectivo IOL vía syncCuentasDesdeCartera); vender en IOL ya no hace desaparecer la plata",
+      "file": "finanzas.js",
+      "marker": "cartera:efectivo-usd"
+    },
+    {
+      "id": "efectivo-iol-worker",
+      "fecha": "2026-12-15",
+      "desc": "El Worker incluye efectivo en /cartera; si /estadocuenta falla, efectivo null y /cartera sigue",
+      "file": "cf-worker/src/index.js",
+      "marker": "datos.efectivo = null"
     }
   ]
 }
