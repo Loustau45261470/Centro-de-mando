@@ -5283,7 +5283,7 @@ function renderBienestarHistory() {
   const pulseCell = (val, n, lbl, hero) => `<div class="wb-pulse-cell${hero ? ' is-hero' : ''}">
     <div class="wb-pulse-lbl">${lbl}</div>
     <div class="wb-pulse-val"${val !== null ? ` style="color:${metric.color}"` : ''}>${_wbFmt(val, metric)}</div>
-    <div class="wb-pulse-sub">${n} día${n === 1 ? '' : 's'} registrado${n === 1 ? '' : 's'}</div>
+    <div class="wb-pulse-sub">${hero && n === 0 ? 'Sin registro hoy' : `${n} día${n === 1 ? '' : 's'} registrado${n === 1 ? '' : 's'}`}</div>
   </div>`;
   const nSem = semDates.filter(d => _wbVal(log[d], metric.id) !== null).length;
   const nMes = mesDates.filter(d => _wbVal(log[d], metric.id) !== null).length;
