@@ -1058,6 +1058,13 @@
       "desc": "Restaurar/forzado que no se pudo escribir (sin red o la nube cambió) vuelve S a la última versión confirmada y no queda pendiente; si quedaba, el guardado normal siguiente metía lo restaurado (datos viejos) como cambio propio.",
       "file": "app.js",
       "marker": "function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito"
+    },
+    {
+      "id": "restaurar-no-escrito-vuelve-a-foto",
+      "fecha": "2026-12-15",
+      "desc": "Restaurar (historial/snap/backup) pasa por _applyRemoteState con savedAt y reemplaza el ancestro; si el forzado no se escribe, se vuelve a la foto de antes de restaurar (_preForzado), no a lo restaurado.",
+      "file": "app.js",
+      "marker": "if (_forceSaveOnce && !_preForzado)"
     }
   ]
 }

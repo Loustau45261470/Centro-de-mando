@@ -703,6 +703,7 @@ function _adoptarPropia(d, raw) {
 let _lastSyncedSavedAt = null;  // _savedAt del estado que tenemos en mano (de la nube); null = cargado de localStorage sin confirmar nube
 let _lastSyncedState = null;    // copia del último estado sincronizado (ancestro común para el merge 3-vías)
 let _forceSaveOnce = false;     // override puntual del guard anti-pisada (forzarGuardado())
+let _preForzado = null;         // foto de ANTES de restaurar (S, ancestro, pendiente): si el forzado no se escribe, se vuelve a esto
 
 // Métrica de "cantidad de datos": usada solo para el guard de tamaño de emergencia.
 function _dataMetric(st) {
@@ -1141,6 +1142,18 @@ function _mergeStates(base, local, cloud) {
 // este dispositivo: S vuelve a la última versión confirmada de la nube y no queda pendiente. Si quedara pendiente, el próximo guardado
 // normal combinaría lo restaurado como si fueran cambios propios y metería datos viejos sobre los nuevos sin avisar.
 function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
+  // Restaurar (snap, backup, historial) pasa por _applyRemoteState con savedAt, que ya reemplazó el ancestro por lo restaurado:
+  // se vuelve a la foto de antes de restaurar (incluye lo que este dispositivo tenía sin subir y su marca de pendiente).
+  const p = _preForzado; _preForzado = null;
+  if (p && Date.now() - p.t < 120000) {   // solo una foto reciente (de ESTA restauración)
+    S = JSON.parse(p.s); _lastSyncedState = p.base; _lastSyncedSavedAt = p.sa;
+    _lsGuardar('lifedash_v2', p.s);
+    if (p.baseStr != null) _lsBase(p.baseStr); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
+    try { if (p.pend) localStorage.setItem('_pendingCloudSave', p.pend); else localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
+    _syncEv('forzado-deshecho', { motivo, foto: true });
+    try { _reRenderAll(); } catch (e) {}
+    return;
+  }
   if (!_lastSyncedState) { try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {} return; }   // sin versión confirmada: queda como antes
   S = JSON.parse(JSON.stringify(_lastSyncedState));
   _lsGuardar('lifedash_v2', JSON.stringify(S));
@@ -1423,6 +1436,7 @@ const _fbDoSave = async (opts = {}) => {
       const savedAt = Date.now();
       _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
+        _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
         _marcarWid(wid);
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
         _lastSyncedSavedAt = savedAt;
@@ -1691,6 +1705,8 @@ function _reRenderAll() {
 // ── Apply incoming remote state safely ───────────────────
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
+  // Restaurar = aplicar con _forceSaveOnce puesto: foto de antes, por si el guardado forzado no se puede escribir (_deshacerForzado).
+  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(S), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: localStorage.getItem('_lastSyncedStateStr'), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);

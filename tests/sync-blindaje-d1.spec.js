@@ -234,3 +234,55 @@ test('D1.3 rescate con ancestro: la nube trae 5 ítems nuevos Y la edición loca
   expect(r.rama).toBe('rescue-unconfirmed');
   expect(consoleErrors).toEqual([]);
 });
+
+// Recorrido real de la UI del historial («Volver a esta versión»): restaurar pasa por _applyRemoteState con savedAt, que reemplaza el
+// ancestro por lo restaurado. Si el forzado no se escribe, la pantalla tiene que volver a lo de ANTES (foto _preForzado), no quedar en lo restaurado.
+test.describe('D1.4 restaurar desde el historial que no se puede escribir vuelve a lo de antes', () => {
+  async function prep(cmPage) {
+    await idle(cmPage);
+    await cmPage.evaluate(async () => {
+      S.notas = [{ id: 'n-actual', categoria: 'x', titulo: 'actual', texto: 'x', fecha: '2026-12-01' }];
+      const st = JSON.parse(JSON.stringify(S));
+      await _DOC().set({ state: JSON.stringify(st), _savedAt: 1000, _wid: 'pc', _dev: 'PC' });
+      _lastSyncedSavedAt = 1000; _lastSyncedState = JSON.parse(JSON.stringify(st));
+      localStorage.setItem('_lastSyncedStateStr', JSON.stringify(st));
+      const t = Date.now() - 5 * 3600000;
+      const v = JSON.parse(JSON.stringify(S)); v.notas = [{ id: 'n-vieja', categoria: 'x', titulo: 'vieja', texto: 'x', fecha: '2026-10-01' }];
+      await _db.collection('appdata').doc('snap_' + t).set({ state: JSON.stringify(v), savedAt: t, _dev: 'Equipo A' });
+      await _db.collection('appdata').doc('snapidx').set({ items: firebase.firestore.FieldValue.arrayUnion({ id: 'snap_' + t, t, dev: 'Equipo A', n: 0 }) }, { merge: true });
+    });
+  }
+  async function volver(cmPage) {
+    await cmPage.evaluate(() => CMHistorial.open());
+    await cmPage.locator('.hv-item', { hasText: 'Equipo A' }).click();
+    await cmPage.locator('.hv-volver').click();
+  }
+  const estado = (cmPage) => cmPage.evaluate(() => ({ s: (S.notas || []).map(x => x.id), ls: (JSON.parse(localStorage.getItem('lifedash_v2')).notas || []).map(x => x.id), pend: localStorage.getItem('_pendingCloudSave') }));
+
+  test('con red: la nube queda en la versión restaurada', async ({ cmPage }) => {
+    await prep(cmPage); await espiar(cmPage);
+    await volver(cmPage); await cmPage.locator('.hv-si').click();
+    await expect.poll(async () => (await nubeEstado(cmPage)).st.notas.map(x => x.id), { timeout: 20000 }).toEqual(['n-vieja']);
+  });
+
+  test('sin red: aviso, nada en la nube, la pantalla vuelve a lo de antes y el guardado siguiente no sube lo restaurado', async ({ cmPage }) => {
+    await prep(cmPage); await espiar(cmPage, 'sin-red');
+    await volver(cmPage);
+    await cmPage.evaluate(() => { window.__sinRed = true; });
+    await cmPage.locator('.hv-si').click();
+    await expect.poll(() => cmPage.evaluate(() => window.__toasts.join(' | ')), { timeout: 20000 }).toContain('Sin conexión');
+    await expect.poll(() => estado(cmPage), { timeout: 10000 }).toEqual({ s: ['n-actual'], ls: ['n-actual'], pend: null });
+    expect(await cmPage.evaluate(() => [window.__tx, window.__sets])).toEqual([0, 0]);
+    await cmPage.evaluate(() => { window.__sinRed = false; });
+    await cmPage.evaluate(async () => { S.notas.push({ id: 'n-nueva', categoria: 'x', titulo: 'n', texto: 'x', fecha: '2026-12-02' }); saveState(); await _fbDoSave(); });
+    await expect.poll(async () => (await nubeEstado(cmPage)).st.notas.map(x => x.id).sort(), { timeout: 20000 }).toEqual(['n-actual', 'n-nueva']);
+  });
+
+  test('la nube cambió en el medio: no pisa, la pantalla no queda en lo restaurado', async ({ cmPage }) => {
+    await prep(cmPage); await espiar(cmPage, 'cambia');
+    await volver(cmPage); await cmPage.locator('.hv-si').click();
+    await expect.poll(() => cmPage.evaluate(() => window.__toasts.join(' | ')), { timeout: 20000 }).toContain('La nube cambió mientras restaurabas');
+    await expect.poll(async () => (await estado(cmPage)).s, { timeout: 15000 }).not.toContain('n-vieja');
+    expect((await nubeEstado(cmPage)).st.notas.map(x => x.id)).not.toContain('n-vieja');
+  });
+});
