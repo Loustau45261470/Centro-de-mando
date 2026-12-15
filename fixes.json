@@ -988,6 +988,55 @@
       "desc": "push-reminders.js: con doc que trae state y stateZ usa state (igual que _docStateRaw en app.js); antes usaba stateZ, que en ese caso es un estado viejo y el cron no avisaba lo cargado despues.",
       "file": "push-reminders.js",
       "marker": "(data.stateZ && !data.state)"
+    },
+    {
+      "id": "corte-version-payload-cv",
+      "fecha": "2026-12-15",
+      "desc": "Toda escritura del estado a appdata/lifedash_v2 lleva _cv (CM_CORTE) y _cvAt igual a _savedAt: es lo que exigen las reglas de Firestore para cortar versiones viejas que seguian guardando solas.",
+      "file": "app.js",
+      "marker": "_cv: CM_CORTE, _cvAt: savedAt"
+    },
+    {
+      "id": "corte-version-bootstrap-login",
+      "fecha": "2026-12-15",
+      "desc": "El bootstrap de login.js (nube vacia) tambien escribe _cv/_cvAt == _savedAt; sin eso las reglas lo rechazarian.",
+      "file": "login.js",
+      "marker": "_cv: CM_CORTE, _cvAt: _t"
+    },
+    {
+      "id": "corte-version-permission-denied",
+      "fecha": "2026-12-15",
+      "desc": "Un permission-denied al guardar el estado (con sesion iniciada) dispara _corteDeVersion: sin bucle de reintentos, lo pendiente queda en localStorage, aviso y recarga cuando no esta ocupada. _fbDoSave/_fbSave no escriben mas.",
+      "file": "app.js",
+      "marker": "_corteDeVersion('permission-denied', { rama: _writeBranch })"
+    },
+    {
+      "id": "corte-version-autocorte-cv-mayor",
+      "fecha": "2026-12-15",
+      "desc": "Si una lectura/snapshot de la nube trae _cv mayor que CM_CORTE, esta pestaña deja de escribir el estado y se recarga (_vigiaCorte en onSnapshot, _syncOnFocus, loadState y la lectura de _fbDoSave).",
+      "file": "app.js",
+      "marker": "function _vigiaCorte(d)"
+    },
+    {
+      "id": "corte-version-busca-sw-nuevo",
+      "fecha": "2026-12-15",
+      "desc": "El iPhone que vuelve del fondo no buscaba version nueva: _swReg.update() al volver a primer plano (visibilitychange) y cada 30 min.",
+      "file": "app.js",
+      "marker": "setInterval(_swBuscarNueva, 30 * 60000)"
+    },
+    {
+      "id": "corte-version-reglas-firestore",
+      "fecha": "2026-12-15",
+      "desc": "firestore.rules (PREPARADO, no desplegado hasta que se decida): lifedash_v2 tiene regla propia; escribir el estado exige _cv>=291 y _cvAt==_savedAt. El match generico de appdata excluye lifedash_v2 de la escritura (las reglas se suman con OR).",
+      "file": "firestore.rules",
+      "marker": "match /appdata/lifedash_v2"
+    },
+    {
+      "id": "index-assets-con-version",
+      "fecha": "2026-12-15",
+      "desc": "Todo script/css local de index.html lleva ?v=N (test tests/index-versionado.spec.js): sin version la URL no cambia entre despliegues y una pestaña/PWA sigue con el archivo viejo.",
+      "file": "tests/index-versionado.spec.js",
+      "marker": "locales llevan ?v=N"
     }
   ]
 }

@@ -293,6 +293,10 @@ _db.enablePersistence({ synchronizeTabs: true })
    .catch(e => console.warn('[firestore] persistencia no disponible:', e.code));
 const _auth = firebase.auth();
 const _DOC  = () => _db.collection('appdata').doc('lifedash_v2');
+// Corte de versión: número de versión mínimo que las reglas de Firestore aceptan para ESCRIBIR el estado. Cada escritura del estado
+// lleva _cv (este número) y _cvAt (= _savedAt). Una pestaña/PWA vieja no lo manda → las reglas la rechazan (permission-denied) en vez
+// de pisar datos. Subir este número y las reglas a la vez corta a todas las versiones anteriores.
+const CM_CORTE = 291;
 
 // ── Identidad del dispositivo (atribución de la última escritura) ─────────────
 // Solo informativo: viaja como campo aparte del doc (_dev), NUNCA dentro de `state`,
@@ -344,6 +348,39 @@ function _swOcupado() {
   } catch (e) {}
   return false;
 }
+// ── Corte de versión ─────────────────────────────────────────────────────────
+// Esta pestaña quedó vieja (las reglas rechazaron su guardado, o la nube trae una versión más nueva): deja de escribir el estado,
+// lo pendiente queda en localStorage (_pendingCloudSave; al recargar loadState lo combina) y se recarga cuando no esté ocupada.
+let _corteVersion = false, _corteTid = null;
+function _corteDeVersion(motivo, extra) {
+  if (_corteVersion) return;
+  _corteVersion = true;
+  try { clearTimeout(_fbSaveTid); } catch (e) {}
+  _fbSaveTid = null;
+  try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {}
+  _syncEv('corte-version', Object.assign({ motivo, cv: CM_CORTE }, extra || {}));
+  let yaRecargo = false;
+  try { yaRecargo = Date.now() - Number(sessionStorage.getItem('cm_corte_rec') || 0) < 600000; } catch (e) {}
+  showToast(yaRecargo ? 'Hay una versión nueva del Centro: cerrá la app y volvé a abrirla para seguir guardando.' : 'Hay una versión nueva del Centro: recargando…', 20000);
+  _corteBuscarVersion(yaRecargo);
+}
+async function _corteBuscarVersion(yaRecargo) {
+  try { if (_swReg) await _swReg.update(); } catch (e) {}
+  if (yaRecargo) return;   // ya se recargó hace poco y sigue cortada: no hay bucle de recargas
+  // Con un service worker nuevo en camino, el controllerchange recarga (_swControllerCambio); si no, se recarga una vez tras esperar a que no esté ocupada.
+  if (_swReg && (_swReg.installing || _swReg.waiting)) return;
+  if (_corteTid) return;
+  _corteTid = setInterval(() => {
+    if (_swOcupado()) return;
+    clearInterval(_corteTid); _corteTid = null;
+    try { sessionStorage.setItem('cm_corte_rec', String(Date.now())); } catch (e) {}
+    _swRecargar();
+  }, 1500);
+}
+// La nube trae un _cv mayor que el de esta versión: hay una versión nueva en uso → esta deja de escribir.
+function _vigiaCorte(d) {
+  if (d && typeof d._cv === 'number' && d._cv > CM_CORTE) _corteDeVersion('cv-mayor', { nube: d._cv });
+}
 function _swIntentarRecargar() {
   if (!_swRefreshing) return;
   if (_swOcupado()) {
@@ -364,7 +401,10 @@ function _swControllerCambio() {
   _swIntentarRecargar();
   if (_swRefreshing && !_swPendTid) _swPendTid = setInterval(_swIntentarRecargar, 1500);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) _swIntentarRecargar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { _swIntentarRecargar(); _swBuscarNueva(); } });
+// Buscar versión nueva: al volver a primer plano (el iPhone no recarga la página al volver del fondo) y cada 30 min.
+function _swBuscarNueva() { try { if (_swReg) _swReg.update().catch(() => {}); } catch (e) {} }
+setInterval(_swBuscarNueva, 30 * 60000);
 async function _pwaInit() {
   if (!('serviceWorker' in navigator)) return;
   // Si ya había un SW controlando y aparece uno nuevo, recargar una vez para tomar la versión fresca.
@@ -1081,6 +1121,7 @@ function _mergeStates(base, local, cloud) {
 }
 
 const _fbDoSave = async (opts = {}) => {
+    if (_corteVersion) return;   // versión vieja cortada: no escribe el estado (queda pendiente en localStorage)
     if (_fbSaveInProgress) { _fbSaveOtraVez = true; return; }
     _fbSaveInProgress = true;
     const _isFlush = !!opts.flush;
@@ -1101,6 +1142,8 @@ const _fbDoSave = async (opts = {}) => {
         const snap = _isFlush ? await _DOC().get({ source: 'cache' })
           : await Promise.race([_DOC().get(), new Promise((_, rej) => setTimeout(() => rej(new Error('lectura-lenta')), 12000))]);
         cloudFromCache = !!(snap.metadata && snap.metadata.fromCache);
+        if (snap.exists) _vigiaCorte(snap.data());
+        if (_corteVersion) return;   // la nube ya trae una versión más nueva: no se escribe
         if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data()); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
       } catch (e) { cloudReadFailed = true; }
       // Versión de la nube sobre la que se calcula este guardado. La escritura (transacción) solo procede si el
@@ -1352,7 +1395,7 @@ const _fbDoSave = async (opts = {}) => {
       localStorage.setItem('_pendingCloudSave', '1');
       try {
         // stateZ+fmt 2 (y `state` borrado) o `state` (y stateZ/fmt borrados): con merge:true el campo del otro formato quedaría.
-        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo() });
+        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
         // forzarGuardado()/restaurar escriben directo (pisar es la intención).
@@ -1377,7 +1420,7 @@ const _fbDoSave = async (opts = {}) => {
           _dgRes = 'timeout-15s';
           _warnCloudSavePending('write-timeout');
           _setP.then(() => { if (savedAt > (_lastSyncedSavedAt || 0)) _onWriteOk(); })
-               .catch(e => console.warn('[fbSave-late]', e.code, e.message));
+               .catch(e => { console.warn('[fbSave-late]', e.code, e.message); if (e.code === 'permission-denied' && _auth && _auth.currentUser) _corteDeVersion('permission-denied', { tarde: true }); });
         } else {
           _onWriteOk();
         }
@@ -1398,7 +1441,10 @@ const _fbDoSave = async (opts = {}) => {
           console.warn('[fbSave]', e.code, e.message);
           _dgRes = 'error-' + (e.code || 'desconocido');
           localStorage.setItem('_pendingCloudSave', '1');
-          showToast(e.code === 'permission-denied'
+          if (e.code === 'permission-denied' && _auth && _auth.currentUser) {
+            // Con sesión iniciada, las reglas rechazaron el guardado: esta versión quedó vieja. Sin bucle de reintentos; lo pendiente se conserva.
+            _corteDeVersion('permission-denied', { rama: _writeBranch });
+          } else showToast(e.code === 'permission-denied'
             ? '⚠️ Sin permiso para guardar en la nube — iniciá sesión'
             : '⚠️ No se pudo guardar en la nube — reintento pendiente (' + (e.code || 'error') + ')', 7000);
         }
@@ -1423,6 +1469,7 @@ function _warnCloudSavePending(reason) {
 }
 
 function _fbSave() {
+  if (_corteVersion) return;
   clearTimeout(_fbSaveTid);
   _fbSaveTid = setTimeout(() => { _fbSaveTid = null; _fbDoSave(); }, 2000);
 }
@@ -1644,6 +1691,7 @@ function _startFirestoreSync() {
   _listenerVivo = true;
   _DOC().onSnapshot(async snap => {   // async: solo un doc con stateZ espera (descomprimir); con `state` todo corre síncrono como siempre
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
+    if (snap.exists) _vigiaCorte(snap.data());
     if (typeof pushDeadAviso === 'function') pushDeadAviso(snap.exists ? snap.data().pushDead : null, snap.exists ? snap.data().pushHealth : null);  // solo visibilidad: aviso de avisos caídos
     if (typeof avisosNubeSet === 'function' && snap.exists) avisosNubeSet(snap.data().notifiedReminders);  // solo lectura: lo que el push ya avisó no se repite en la app
     if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }  // save en vuelo — descarta update remoto
@@ -1692,6 +1740,7 @@ async function _syncOnFocus() {
     const snap = await _leerServidor();
     if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }  // empezó un guardado mientras se leía
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
+    if (snap.exists) _vigiaCorte(snap.data());
     const _dgInfo = { dev: snap.exists ? (snap.data()._dev || null) : null, cloudSavedAt: snap.exists ? (snap.data()._savedAt || null) : null, lastSynced: _lastSyncedSavedAt, cache: !!(snap.metadata && snap.metadata.fromCache), ms: Date.now() - _dgT0 };
     if (!snap.exists || !_docTieneEstado(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'sin-documento' }, _dgInfo)); return; }
     if (snap.data()._wid && snap.data()._wid === _lastWriteId) { _syncEv('sync-fin', Object.assign({ res: 'sin-cambios-eco-propio' }, _dgInfo)); return; }  // ya tenemos este estado
@@ -1734,6 +1783,7 @@ async function loadState() {
   let _loadSrc = '?', _loadErr = null, _cargaPropia = false;
   try {
     const snap = await _leerServidor();
+    if (snap.exists) _vigiaCorte(snap.data());
     if (snap.exists && _docTieneEstado(snap.data())) {
       const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
       S = JSON.parse(_rawCarga);

@@ -190,7 +190,7 @@ async function _cmLoginHash(txt) {
           // abierto no borra los cambios del otro. Siempre con _savedAt + merge.
           const snap = await _DOC().get();
           if (!(snap.exists && _docTieneEstado(snap.data()))) {   // state o stateZ: con cualquiera de los dos la nube NO está vacía
-            await _DOC().set({ state: localRaw, _savedAt: Date.now() }, { merge: true });
+            { const _t = Date.now(); await _DOC().set({ state: localRaw, _savedAt: _t, _cv: CM_CORTE, _cvAt: _t }, { merge: true }); }
           }
         } catch(e) {
           errEl.textContent = '[ SYNC ERROR: ' + (e.code || e.message) + ' ]';
@@ -233,7 +233,7 @@ async function _cmLoginHash(txt) {
       try {
         const snap = await _DOC().get();
         if (!(snap.exists && _docTieneEstado(snap.data()))) {   // state o stateZ: con cualquiera de los dos la nube NO está vacía
-          await _DOC().set({ state: localRaw, _savedAt: Date.now() }, { merge: true });
+          { const _t = Date.now(); await _DOC().set({ state: localRaw, _savedAt: _t, _cv: CM_CORTE, _cvAt: _t }, { merge: true }); }
         }
       } catch(e) {
         // Mismo manejo de error que tryLogin: nunca mostrar ACCESO CONCEDIDO tragando el fallo
