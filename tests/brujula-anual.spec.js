@@ -44,14 +44,14 @@ const card = (page) => page.locator('#brujula-anual');
 const filas = (page) => card(page).locator('.brj-mt');
 
 test.describe('brújula del año', () => {
-  test('es la primera card de Vida (después de la afirmación, antes de los KPIs) y trae el % y el día del año', async ({ cmPage, consoleErrors }) => {
+  test('va debajo de la barra del día (nunca encima) y antes de Tendencias, y trae el % y el día del año', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage);
     await expect(card(cmPage)).toBeVisible();
     const orden = await cmPage.evaluate(() => {
       const c = document.getElementById('brujula-anual');
       return { antes: c.previousElementSibling.className, despues: c.nextElementSibling.id };
     });
-    expect(orden.antes).toContain('tab-header');   // sin frase de identidad (sacadas a pedido del usuario)
+    expect(orden.antes).toContain('day-progress-wrap');   // la barra del horario va arriba de todo (pedido del usuario 15/12)
     expect(orden.despues).toBe('tend-vida');          // sin tira de KPIs en Vida (sacada a pedido del usuario)
     await expect(card(cmPage).locator('.brj-ttl')).toHaveText(/◎ Brújula 2026\s*4 metas/);
     await expect(card(cmPage).locator('.brj-yrhead b')).toHaveText('94%');       // 342 / 365 = 93,7 %
