@@ -1107,6 +1107,13 @@
       "desc": "_fmtARSShort con negativos: el signo va delante del $ y mismo formato que los positivos (antes salia «$-1200000» en «vs esperado» de Objetivos financieros).",
       "file": "app.js",
       "marker": "if (n < 0) return '−' + _fmtARSShort(-n);"
+    },
+    {
+      "id": "objetivo-financiero-mes-derivado",
+      "fecha": "2026-12-15",
+      "desc": "Objetivos financieros: la fecha se elige con selector de mes (type=month) y la etiqueta («Jul 26») se deriva de ella; los objetivos viejos (date MM/AA + label escrita) se abren y muestran igual y solo se reescriben al guardarlos.",
+      "file": "app.js",
+      "marker": "const date     = mm[2] + '/' + mm[1].slice(2);"
     }
   ]
 }

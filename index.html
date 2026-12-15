@@ -1450,10 +1450,7 @@
     <div class="modal-handle"></div>
     <div class="modal-title" id="foModalTitle">Nuevo Objetivo</div>
     <input type="hidden" id="foId">
-    <div style="display:flex;gap:10px">
-      <div class="field" style="flex:1"><label>Fecha (MM/AA)</label><input class="inp" id="foDate" placeholder="07/26"></div>
-      <div class="field" style="flex:1"><label>Etiqueta</label><input class="inp" id="foLabel" placeholder="Jul 26"></div>
-    </div>
+    <div class="field"><label for="foDate">Mes del objetivo</label><input class="inp" type="month" id="foDate"></div>
     <div style="display:flex;gap:10px">
       <div class="field" style="flex:1"><label>Cantidad esperada <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="number" id="foExpected" placeholder="6000000" min="0"></div>
       <div class="field" style="flex:1"><label>Cantidad obtenida <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="number" id="foReal" placeholder="—" min="0"></div>

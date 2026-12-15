@@ -4303,6 +4303,16 @@ function _parseFinObjDate(str) {
   return new Date(2000 + y, m - 1, 1);
 }
 
+// Etiqueta corta de un mes («Jul 26»): se DERIVA de la fecha elegida, nunca se escribe aparte (así no puede no coincidir).
+const _ETQ_MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const _etiquetaMes = (mes1a12, anio) => _ETQ_MESES[mes1a12 - 1] + ' ' + String(anio % 100).padStart(2, '0');
+// Objetivo financiero: 'MM/AA' (lo que guarda y lee todo el resto, también los objetivos viejos) ↔ 'AAAA-MM' (el selector de mes).
+function _finObjDateToMonth(str) {
+  const [m, y] = String(str || '').split('/').map(Number);
+  if (!(m >= 1 && m <= 12) || !(y >= 0)) return '';
+  return (y < 100 ? 2000 + y : y) + '-' + String(m).padStart(2, '0');
+}
+
 function _fmtARS(n) {
   if (n === null || n === undefined) return '—';
   return '$' + n.toLocaleString('es-AR');
@@ -4463,7 +4473,6 @@ function openAddFinObjective() {
   document.getElementById('foModalTitle').textContent = 'Nuevo Objetivo';
   document.getElementById('foId').value       = '';
   document.getElementById('foDate').value     = '';
-  document.getElementById('foLabel').value    = '';
   document.getElementById('foExpected').value = '';
   document.getElementById('foReal').value     = '';
   openModal('modal-fin-objective');
@@ -4474,8 +4483,7 @@ function openEditFinObjective(id) {
   if (!o) return;
   document.getElementById('foModalTitle').textContent = 'Editar Objetivo';
   document.getElementById('foId').value       = id;
-  document.getElementById('foDate').value     = o.date;
-  document.getElementById('foLabel').value    = o.label;
+  document.getElementById('foDate').value     = _finObjDateToMonth(o.date);   // el dato viejo no se toca al abrir: solo se reescribe al guardar
   document.getElementById('foExpected').value = o.expected !== null ? o.expected : '';
   document.getElementById('foReal').value     = o.real !== null ? o.real : '';
   openModal('modal-fin-objective');
@@ -4483,11 +4491,13 @@ function openEditFinObjective(id) {
 
 function saveFinObjective() {
   const id       = document.getElementById('foId').value;
-  const date     = document.getElementById('foDate').value.trim();
-  const label    = document.getElementById('foLabel').value.trim();
+  const mes      = document.getElementById('foDate').value.trim();   // 'AAAA-MM'
+  const mm       = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(mes);
   const expRaw   = document.getElementById('foExpected').value.trim();
   const realRaw  = document.getElementById('foReal').value.trim();
-  if (!date || !label) { showToast('Completa fecha y etiqueta'); return; }
+  if (!mm) { showToast('Elegí el mes del objetivo'); return; }
+  const date     = mm[2] + '/' + mm[1].slice(2);
+  const label    = _etiquetaMes(+mm[2], +mm[1]);
   const expected = expRaw  === '' ? null : parseFloat(expRaw)  || 0;
   const real     = realRaw === '' ? null : parseFloat(realRaw) || 0;
   if (!S.finObjectives) S.finObjectives = [];
