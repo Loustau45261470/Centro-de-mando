@@ -302,6 +302,13 @@ export class CarteraGate {
       } catch (e) {
         console.error('lotes en vivo', e && e.message ? e.message : String(e));
       }
+      // Efectivo de la cuenta (saldo incluye lo pendiente de liquidar). Fail-soft: si falla, `efectivo: null` y la cartera sale igual.
+      datos.efectivo = null;
+      try {
+        datos.efectivo = transformarEstadoCuenta(await this.iolGet('/estadocuenta'));
+      } catch (e) {
+        console.error('efectivo en vivo', e && e.message ? e.message : String(e));
+      }
       const body = JSON.stringify(datos);
       await storage.put('portafolio', { body, at: Date.now() });
       return { status: 200, body, fuente: 'iol' };
