@@ -1044,6 +1044,13 @@
       "desc": "Una sola ventana activa por dispositivo: candado navigator.locks 'cm-ventana-activa'. La que no lo tiene queda en espera (aviso + 'Usar acá'): _initApp no carga ni guarda, y saveState/_fbSave/_fbDoSave/onSnapshot/_syncOnFocus/_applyRemoteState salen con window._ventanaEspera. Antes dos pestañas compartían localStorage y una pisaba lo guardado por la otra.",
       "file": "app.js",
       "marker": "if (window.CMVentana && !(await CMVentana.iniciar())) return;"
+    },
+    {
+      "id": "sync-d1-forzado-por-transaccion",
+      "fecha": "2026-12-15",
+      "desc": "Guardado forzado (restaurarSnap/restaurarBackup/historial/Aceptar del achique) ya NO escribe con set() directo (se encolaba en IndexedDB sin red y salia horas despues pisando todo): saltea los controles pero va siempre por la transaccion; sin red no escribe ni encola; si la nube cambio en el medio aborta y avisa. La poda de archivo.js y Recuperar lo que falta usan el guardado normal.",
+      "file": "app.js",
+      "marker": "La nube cambió mientras restaurabas: volvé a intentarlo."
     }
   ]
 }

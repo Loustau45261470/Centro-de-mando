@@ -236,12 +236,9 @@
       S[k] = fuera;
     });
     _cache[anio] = payload;
-    // Marcar el write como forzado ANTES de guardar: el sync trata un estado que
-    // encogio mucho como sospechoso (ver _fbDoSave: rama de rescate por conteo de
-    // items, y el merge 3-vias que ante cambio en ambos lados se queda con la nube).
-    // Sin esto, la nube devolveria lo recien archivado y el documento se re-infla.
-    // Es el mismo mecanismo que ya usan restaurarSnap() y restaurarBackup().
-    if (typeof _forceSaveOnce !== 'undefined') _forceSaveOnce = true;
+    // Guardado NORMAL (sin forzar): con la nube sin cambios respecto del ancestro no hay merge y se sube lo podado (el merge profundo
+    // respeta un borrado local cuando la nube no cambio); si otro dispositivo escribio en el medio, se combina en vez de pisar.
+    // Forzar escribia con la intencion de pisar todo (D1.1: el forzado ahora va por la transaccion, pero la poda no lo necesita).
     if (typeof saveState === 'function') saveState();
 
     const despues = await medirEscrito();

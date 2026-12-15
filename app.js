@@ -1157,9 +1157,18 @@ const _fbDoSave = async (opts = {}) => {
       // Sin lectura FRESCA de la nube no se escribe: un set() encolado offline evaluó la
       // divergencia contra datos viejos y al reconectar pisaría el documento entero sin
       // merge (cambios de otro dispositivo perdidos). El estado ya está en localStorage;
-      // queda marcado pendiente y se reintenta al reconectar. forzarGuardado() lo saltea.
+      // queda marcado pendiente y se reintenta al reconectar. Forzado también espera (ver abajo): nunca se encola un write forzado.
       const _offline = _isFlush ? (navigator.onLine === false || cloudReadFailed)
                                 : (cloudReadFailed || cloudFromCache);
+      // Forzado (restaurar, «Aceptar» del achique): sin lectura fresca del servidor tampoco se fuerza. Un set() encolado en IndexedDB saldría
+      // horas después con un _savedAt viejo pisando todo lo escrito en el medio. No se escribe ni se encola nada; lo local queda en este dispositivo.
+      if (_forceSaveOnce && (_offline || navigator.onLine === false)) {
+        _forceSaveOnce = false;
+        localStorage.setItem('_pendingCloudSave', '1');
+        _dgRes = 'forzado-sin-red'; _syncEv('forzado-sin-red', { lecturaFallo: cloudReadFailed, cache: cloudFromCache });
+        showToast('⚠️ Sin conexión: no se pudo guardar el cambio forzado en la nube. No se escribió nada; volvé a intentarlo cuando haya señal.', 12000);
+        return;
+      }
       if (_offline && !_forceSaveOnce) {
         localStorage.setItem('_pendingCloudSave', '1');
         _warnCloudSavePending(cloudReadFailed ? 'read-failed' : 'from-cache');
@@ -1399,8 +1408,10 @@ const _fbDoSave = async (opts = {}) => {
         const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
-        // forzarGuardado()/restaurar escriben directo (pisar es la intención).
-        const _setP = _forzado ? _DOC().set(_payload, { merge: true }) : _db.runTransaction(async tx => {
+        // «Forzado» (restaurar, forzarGuardado) solo saltea los controles de tamaño/achique/merge (la intención de pisar): la escritura va SIEMPRE por
+        // la transacción, nunca con set() directo (sin red un set() queda en la cola de IndexedDB y sale horas después con un _savedAt viejo).
+        const _setP = _db.runTransaction(async tx => {
+
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
           const srvRaw = d.exists ? await _docStateRaw(d.data()) : null;
@@ -1426,7 +1437,13 @@ const _fbDoSave = async (opts = {}) => {
           _onWriteOk();
         }
       } catch (e) {
-        if (e && e.code === 'cm-stale') {
+        if (e && e.code === 'cm-stale' && _forzado) {
+          // Forzado y la nube cambió mientras tanto: no se pisa ni se reintenta solo. Lo restaurado queda en este dispositivo.
+          _dgRes = 'forzado-nube-cambio';
+          localStorage.setItem('_pendingCloudSave', '1');
+          _syncEv('forzado-nube-cambio', { leida: _baseSavedAt, servidor: e.srv });
+          showToast('⚠️ La nube cambió mientras restaurabas: volvé a intentarlo.', 12000);
+        } else if (e && e.code === 'cm-stale') {
           // No se escribió nada. Recalcular (merge) sobre lo que el servidor tiene de verdad.
           _dgRes = 'lectura-vieja';
           _syncEv('lectura-vieja', { leida: _baseSavedAt, servidor: e.srv, cache: cloudFromCache, intento: (opts.intento || 0) + 1 });

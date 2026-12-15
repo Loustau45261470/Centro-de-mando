@@ -229,8 +229,11 @@ window.CMHistorial = (() => {
     await col().doc(id).set(Object.assign(typeof _camposEstado === 'function' ? _camposEstado(actualStr, z, false) : { state: actualStr }, { savedAt: t, _dev: 'antes de restaurar' }));
     await col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(S) }) }, { merge: true });
     const nuevo = modo === 'falta' ? JSON.stringify(_merge3(undefined, ver, JSON.parse(actualStr))) : raw;
-    _forceSaveOnce = true;
-    _applyRemoteState(nuevo, Date.now());
+    // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
+    // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado
+    // y el merge siguiente tomaba la nube vieja como «bajas» y deshacía la recuperación).
+    if (modo !== 'falta') _forceSaveOnce = true;
+    _applyRemoteState(nuevo, modo === 'falta' ? null : Date.now());
     saveState();
     cerrar();
     if (typeof showToast === 'function') showToast(modo === 'falta' ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' : 'Listo: tus datos quedaron como el ' + cuando + '.', 8000);
