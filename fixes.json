@@ -1093,6 +1093,13 @@
       "desc": "gmLoad con cambios propios sin subir (marca _gmPending) combina local+nube (logros/vinculos/claims/snapshots por union, XP al maximo) en vez de preferir la nube.",
       "file": "gamemode.js",
       "marker": "function gmCombinar(local, nube)"
+    },
+    {
+      "id": "cierre-anual-en-curso-hasta-31",
+      "fecha": "2026-12-15",
+      "desc": "Cierre del año en dos fases: 15/12-31/12 lo que no llegó es «En curso · NN%» (con lo que falta) y no se propone arrastrar; desde el 1/1 balance final + arrastre. Un confirmar/descartar de diciembre (fase:'dic') no tapa la card de enero.",
+      "file": "objetivos.js",
+      "marker": "function _cieCerrado(e, fase)"
     }
   ]
 }

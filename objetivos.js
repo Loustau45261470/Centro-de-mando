@@ -1516,6 +1516,10 @@ function annualMapData(year) {
 // editable) · 3 Metas del año nuevo (sugerencias solo con datos reales). Nada se crea hasta «Confirmar N metas». El avance «paso N de 3» es solo un
 // indicador de hasta dónde tocaste. Estado: S.annualClosings = { 'YYYY': { paso, descartado, confirmadoAt, creadas } } (clave de primer nivel: sincroniza
 // por el camino genérico, igual que annualGoals). El borrador (qué se arrastra, con qué número, qué sugerencias) vive en memoria hasta confirmar.
+// FASES (la fecha sale SIEMPRE de getActiveDate): 'dic' = 15/12–31/12 del año que se cierra: el año NO terminó, lo que no llegó es «En curso · NN%» (con lo que falta)
+// y la columna 2 no propone arrastrar nada; 'ene' = 1/1–15/1: balance final («No conseguida») + arrastre. En el estado se guarda en qué fase se confirmó/descartó
+// (fase:'dic'|'ene'): un confirmar/descartar de diciembre NO cierra la card de enero (vuelve UNA vez con el balance final y el arrastre); uno de enero cierra todo.
+// Estados viejos (sin fase) = definitivos.
 // Reglas: «lograda» = hecha a mano, o avance >= objetivo (en % de días: % >= meta; en topes de gasto: no pasarse). Las sugerencias usan la MISMA
 // medición que las metas (qobjLinkProgress con el período 'y-YYYY'); sin datos de algo, no se sugiere.
 function cierreAnualVentana(hoy) {   // → año que se cierra ('2026') o null
@@ -1528,14 +1532,28 @@ function _cieEstado(year, crear) {
   if (!S.annualClosings[year] || typeof S.annualClosings[year] !== 'object') { if (!crear) return {}; S.annualClosings[year] = { paso: 1 }; }
   return S.annualClosings[year];
 }
+function _cieFase(year) { return +getActiveDate().slice(0, 4) === +year ? 'dic' : 'ene'; }
+// ¿ya hizo su trabajo el confirmar/descartar guardado? Los de diciembre solo valen en diciembre; los de enero (y los viejos, sin fase) valen siempre.
+function _cieCerrado(e, fase) { return !!(e.descartado || e.confirmadoAt) && (fase === 'dic' || e.fase !== 'dic'); }
 let _cieDraft = null;   // { year, drag:{ [metaId]: { on, val } }, sug:{ [clave]: bool }, init }
 
 // Una línea por meta del año: lograda o no, y el número final.
+// Lo que falta de una meta que todavía corre («faltan 6 sesiones», «te faltan $0,2 M»); '' si no se puede calcular (varias mediciones, a mano...).
+function _cieFalta(a, p) {
+  if (p && p.kind === 'pct') { const n = Math.ceil(p.meta - p.val - 1e-9); return n > 0 ? `faltan ${n} ${n === 1 ? 'punto' : 'puntos'}` : ''; }
+  const c = p && (p.cnt || p.ritmo);
+  if (c && c.money) return c.t > c.v ? `te faltan ${_annMoneyCorto(c.t - c.v)}` : '';
+  if (c && c.t > c.v) { const n = c.t - c.v; return `faltan ${_annNum(n)} ${c.u === 'h' ? 'h' : n === 1 ? c.u : c.up || c.u}`; }
+  if (!p && a.hitos.total && a.hitos.done < a.hitos.total) { const n = a.hitos.total - a.hitos.done; return `faltan ${n} ${n === 1 ? 'hito' : 'hitos'}`; }
+  return '';
+}
 function _cieBalance(year) {
+  const dic = _cieFase(year) === 'dic';   // el año no terminó: lo que no llegó está «En curso»
   return getAnnualGoals(year).filter(g => g && g.text).map(g => {
     const a = annualGoalProgress(year, g), p = a.p, c = _annConteo(a);
     if (a.multi) {   // varias mediciones: lograda solo si TODAS llegaron; «No conseguida · NN%» (o 7/8) y cuáles no llegaron
       const ok = a.ok || !!g.done, num = a.conteo ? a.conteo.replace(/ /g, '') : a.pct + '%';
+      if (dic && !ok) return { g, a, p, ok, curso: true, num: 'En curso · ' + a.pct + '%', fallan: a.meds.filter(m => !m.ok).map(_annNombreCorto) };
       return { g, a, p, ok, num: ok ? num + ' ✓' : 'No conseguida · ' + num, fallan: ok ? [] : a.meds.filter(m => !m.ok).map(_annNombreCorto) };
     }
     let ok;
@@ -1543,6 +1561,7 @@ function _cieBalance(year) {
     else if (p && p.exceeded !== undefined) ok = !p.exceeded;
     else ok = a.done;
     ok = ok || !!g.done;
+    if (dic && !ok && !(p && p.exceeded)) return { g, a, p, ok, curso: true, num: 'En curso' + (p || a.hitos.total ? ' · ' + a.pct + '%' : ''), falta: _cieFalta(a, p) };   // un tope de gasto pasado ya no se recupera: queda como no conseguida
     let num;
     if (p && p.kind === 'pct') num = p.val + '%';
     else if (p && p.ritmo && p.ritmo.money) num = _annMoneyCorto(p.ritmo.v);
@@ -1636,18 +1655,19 @@ function _cieModelo(year) {
   const y1 = String(+year + 1), bal = _cieBalance(year);
   if (!_cieDraft || _cieDraft.year !== year) _cieDraft = { year, drag: {}, sug: {}, init: false };
   const dr = _cieDraft, drags = [];
+  const fase = _cieFase(year), noOk = bal.filter(r => !r.ok);
   bal.forEach(r => {
-    if (r.ok) return;
+    if (r.ok || (fase === 'dic' && r.curso)) return;   // en diciembre no se propone arrastrar lo que todavía puede llegar
     const aj = _cieAjuste(r);
     if (!dr.drag[r.g.id]) dr.drag[r.g.id] = { on: true, val: aj ? _cieDefecto(aj.v, aj.t, aj.pct, aj.money) : null };
     drags.push({ r, aj, d: dr.drag[r.g.id] });
   });
-  const excl = new Set(drags.map(x => _cieKey(x.r.g.link)).filter(Boolean));
+  const excl = new Set(noOk.map(r => _cieKey(r.g.link)).filter(Boolean));
   getAnnualGoals(y1).forEach(g => { if (g && (g.sugKey || g.link)) excl.add(g.sugKey || _cieKey(g.link)); });
   const sugs = _cieSugerencias(year, excl), cap = _cieCap(y1);
   if (!dr.init) { let libre = cap - drags.filter(x => x.d.on).length; sugs.forEach(s => { dr.sug[s.key] = libre > 0; if (libre > 0) libre--; }); dr.init = true; }
   sugs.forEach(s => { s.on = !!dr.sug[s.key]; });
-  return { y1, bal, drags, sugs, cap, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length };
+  return { y1, fase, bal, drags, sugs, cap, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length };
 }
 
 function _cieHechoHTML(year, y1, est) {
@@ -1659,11 +1679,11 @@ function _cieHechoHTML(year, y1, est) {
 
 function cierreAnualHTML(year) {
   const est = _cieEstado(year), y1 = String(+year + 1);
-  if (est.confirmadoAt) return _cieHechoHTML(year, y1, est);
-  const M = _cieModelo(year), hayOk = M.bal.some(r => r.ok);
+  if (est.confirmadoAt && _cieCerrado(est, _cieFase(year))) return _cieHechoHTML(year, y1, est);
+  const M = _cieModelo(year), hayOk = M.bal.some(r => r.ok), dic = M.fase === 'dic';
   const paso = Math.max(est.paso || 1, M.bal.length ? 1 : 3);
   const col1 = M.bal.length
-    ? M.bal.map(r => `<div class="cie-ln"><span>${escHtml(r.g.text)}${r.fallan && r.fallan.length ? `<small class="cie-falla">No llegó: ${escHtml(r.fallan.join(' · '))}</small>` : ''}</span><em class="${r.ok ? 'ok' : 'no'}">${escHtml(r.num)}</em></div>`).join('')
+    ? M.bal.map(r => `<div class="cie-ln"><span>${escHtml(r.g.text)}${r.fallan && r.fallan.length ? `<small class="cie-falla${r.curso ? ' curso' : ''}">${r.curso ? 'Falta' : 'No llegó'}: ${escHtml(r.fallan.join(' · '))}</small>` : r.falta ? `<small class="cie-falla curso">${escHtml(r.falta)}</small>` : ''}</span><em class="${r.ok ? 'ok' : r.curso ? 'curso' : 'no'}">${escHtml(r.num)}</em></div>`).join('')
     : `<p class="cie-mut">No cargaste metas para ${year}.</p>`;
   const col2 = M.drags.map(({ r, aj, d }) => {
     const nm = escHtml(r.g.text), cb = `<input type="checkbox" class="cie-cb" ${d.on ? 'checked' : ''} onchange="cierreAnualToggleDrag('${r.g.id}')" aria-label="Pasar «${escHtml(r.g.text)}» a ${y1}">`;
@@ -1672,8 +1692,9 @@ function cierreAnualHTML(year) {
       : 'igual';
     return `<div class="cie-ln${d.on ? '' : ' off'}"><span>${nm}</span><em>${cambio}</em>${cb}</div>`;
   }).join('')
-    + (M.bal.length && !M.drags.length ? '<p class="cie-nota">Lograste todas: no queda nada por arrastrar.</p>' : '')
-    + (hayOk ? '<p class="cie-nota">Las lograste: quedan en el historial del año.</p>' : '');
+    + (dic ? `<p class="cie-nota">Lo que no llegue al 31/12 lo vas a poder pasar a ${y1} desde el 1/1.</p>` : '')
+    + (!dic && M.bal.length && !M.drags.length ? '<p class="cie-nota">Lograste todas: no queda nada por arrastrar.</p>' : '')
+    + (!dic && hayOk ? '<p class="cie-nota">Las lograste: quedan en el historial del año.</p>' : '');
   const col3 = (M.sugs.length ? M.sugs.map(s => `<div class="cie-sug${s.on ? '' : ' off'}" data-sug="${s.key}"><div><span class="cie-sug-t">${escHtml(s.title)}</span><small>${escHtml(s.small)}</small></div><input type="checkbox" class="cie-cb" ${s.on ? 'checked' : ''} onchange="cierreAnualToggleSug('${s.key}')" aria-label="Sumar «${escHtml(s.title)}» a ${y1}"></div>`).join('')
     : `<p class="cie-mut">No hay datos de ${year} para sugerir metas.</p>`);
   const pasado = M.n > M.cap, ya = getAnnualGoals(y1).length;
@@ -1691,7 +1712,7 @@ function renderCierreAnual() {
   const ancla = document.getElementById('brujula-anual');
   let el = document.getElementById('cierre-anual');
   const year = cierreAnualVentana();
-  if (!ancla || !year || _cieEstado(year).descartado) { if (el) el.remove(); return; }
+  if (!ancla || !year || (_cieEstado(year).descartado && _cieCerrado(_cieEstado(year), _cieFase(year)))) { if (el) el.remove(); return; }
   if (!el) {
     el = document.createElement('div'); el.id = 'cierre-anual'; el.className = 'brj cie';
     el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Cierre del año');
@@ -1725,11 +1746,11 @@ function cierreAnualToggleSug(key) {
 }
 function cierreAnualDescartar() {
   const year = cierreAnualVentana(); if (!year) return;
-  const e = _cieEstado(year, true), antes = !!e.descartado;
-  e.descartado = true; saveState(); renderCierreAnual();
+  const e = _cieEstado(year, true), antes = !!e.descartado, antesFase = e.fase;
+  e.descartado = true; e.fase = _cieFase(year); saveState(); renderCierreAnual();
   if (window.CMUndo) CMUndo.registrar({
     descripcion: 'Cierre del año descartado',
-    deshacer: () => { const x = _cieEstado(year, true); x.descartado = antes; saveState(); renderCierreAnual(); }
+    deshacer: () => { const x = _cieEstado(year, true); x.descartado = antes; if (antesFase === undefined) delete x.fase; else x.fase = antesFase; saveState(); renderCierreAnual(); }
   });
 }
 function cierreAnualConfirmar() {
@@ -1755,8 +1776,9 @@ function cierreAnualConfirmar() {
   const lista = _annList(y1);
   if (lista.length + nuevas.length > QANN_MAX) { showToast(`Son ${lista.length + nuevas.length} y el máximo es ${QANN_MAX} por año.`, 3500); return; }
   nuevas.forEach(g => lista.push(g));
-  const e = _cieEstado(year, true), previo = { paso: e.paso, confirmadoAt: e.confirmadoAt, creadas: e.creadas };
-  e.paso = 3; e.confirmadoAt = new Date().toISOString(); e.creadas = nuevas.length;
+  const fase = _cieFase(year), e = _cieEstado(year, true), previo = { paso: e.paso, confirmadoAt: e.confirmadoAt, creadas: e.creadas, descartado: e.descartado, fase: e.fase };
+  const base = previo.confirmadoAt && previo.fase === 'dic' ? (previo.creadas || 0) : 0;   // lo ya creado en diciembre cuenta en el «Listo» de enero
+  e.paso = fase === 'dic' ? 1 : 3; e.confirmadoAt = new Date().toISOString(); e.creadas = base + nuevas.length; e.fase = fase; e.descartado = false;   // paso 1 tras diciembre: enero vuelve a empezar desde el balance
   _cieDraft = null;
   saveState(); renderQuarterlyObjectives(); renderCierreAnual(); _annRefrescarAvisos();
   if (window.CMUndo) CMUndo.registrar({
@@ -1764,8 +1786,10 @@ function cierreAnualConfirmar() {
     deshacer: () => {
       const l = _annList(y1), ids = new Set(nuevas.map(g => g.id));
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
-      const x = _cieEstado(year, true); x.paso = previo.paso; x.confirmadoAt = previo.confirmadoAt; x.creadas = previo.creadas;
+      const x = _cieEstado(year, true); x.paso = previo.paso; x.confirmadoAt = previo.confirmadoAt; x.creadas = previo.creadas; x.descartado = previo.descartado; x.fase = previo.fase;
       if (x.confirmadoAt === undefined) { delete x.confirmadoAt; delete x.creadas; }
+      if (x.descartado === undefined) delete x.descartado;
+      if (x.fase === undefined) delete x.fase;
       saveState(); renderQuarterlyObjectives(); renderCierreAnual(); _annRefrescarAvisos();
     }
   });

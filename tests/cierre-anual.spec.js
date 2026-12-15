@@ -14,11 +14,12 @@ const METAS = () => [
   meta('g4', '7:00 el 80%', 'vida', { link: { type: 'sleep', metric: 'wake_in', desde: '06:30', hasta: '07:00', target: 80 } }),
 ];
 
-// hoy: el reloj fijo. datos: false = sin ningún dato real (todo vacío).
-async function sembrar(page, { hoy = D(2026, 12, 15), metas = METAS(), datos = true, libros = 17, sesiones = 184, y1 = [], cierre } = {}) {
+// hoy: el reloj fijo (por defecto 2/1/2027 = FASE ENERO: balance final + arrastre; la fase diciembre se prueba con D(2026, 12, 15)). datos: false = sin ningún dato real (todo vacío).
+async function sembrar(page, { hoy = D(2027, 1, 2), metas = METAS(), datos = true, libros = 17, sesiones = 184, y1 = [], cierre } = {}) {
   await page.clock.setFixedTime(hoy);
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
-  await page.evaluate(({ metas, datos, libros, sesiones, y1, cierre }) => {
+  await page.evaluate(({ metas, datos, libros, sesiones, y1, cierre, noches }) => {
+    _cieDraft = null;   // el arranque con el reloj real (dentro de la ventana) pudo armar un borrador vacío antes de sembrar
     S.annualGoals = { '2026': metas };
     if (y1.length) S.annualGoals['2027'] = y1;
     S.annualClosings = cierre || {};
@@ -36,10 +37,10 @@ async function sembrar(page, { hoy = D(2026, 12, 15), metas = METAS(), datos = t
         ...Array.from({ length: 8 }, (_, i) => sub(20 + i, false)),
       ] }] };
       S.libros = { items: Array.from({ length: libros }, (_, i) => ({ id: 'l' + i, titulo: 'Libro ' + i, estado: 'leido', fin: '2026-' + String((i % 12) + 1).padStart(2, '0') + '-05' })) };
-      for (let i = 0; i < 265; i++) S.sleepLog[dia(i)] = { bedtime: '23:00', waketime: '07:00' };   // 265 de 349 días → 76 %
+      for (let i = 0; i < noches; i++) S.sleepLog[dia(i)] = { bedtime: '23:00', waketime: '07:00' };   // 265 de 349 días (15/12) o 277 de 365 (año cerrado) → 76 %
     }
     saveState();
-  }, { metas, datos, libros, sesiones, y1, cierre });
+  }, { metas, datos, libros, sesiones, y1, cierre, noches: hoy.getFullYear() > 2026 ? 277 : 265 });
   await page.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
   await page.evaluate(() => renderQuarterlyObjectives());
 }
@@ -175,7 +176,7 @@ test.describe('cierre del año', () => {
     await card(cmPage).locator('.cie-x').click();
     await expect(card(cmPage)).toHaveCount(0);
     expect(await cmPage.evaluate(() => S.annualClosings['2026'].descartado)).toBe(true);
-    await cmPage.clock.setFixedTime(D(2026, 12, 15));
+    await cmPage.clock.setFixedTime(D(2027, 1, 2));
     await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
     await cmPage.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
     await cmPage.evaluate(() => renderQuarterlyObjectives());
@@ -187,7 +188,7 @@ test.describe('cierre del año', () => {
     await sembrar(cmPage);
     await card(cmPage).locator('.cie-sug').nth(0).locator('input.cie-cb').uncheck();
     await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 3 de 3');
-    await cmPage.clock.setFixedTime(D(2026, 12, 15));
+    await cmPage.clock.setFixedTime(D(2027, 1, 2));
     await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
     expect(await cmPage.evaluate(() => S.annualClosings['2026'].paso)).toBe(3);
   });
@@ -220,5 +221,143 @@ test.describe('cierre del año', () => {
     await cmPage.clock.setFixedTime(D(2026, 12, 1));
     await cmPage.evaluate(() => abrirRevisionSemanalVista());
     await expect(cmPage.locator('#ov-revision-semana [data-a="cierre-anual"]')).toHaveCount(0);
+  });
+
+  // ── FASE DICIEMBRE (15/12–31/12: el año NO terminó) vs FASE ENERO (1/1–15/1: balance final) ──
+  const DIC = D(2026, 12, 15), ENE = D(2027, 1, 2);
+  const METAS_98 = () => [
+    meta('g2', 'Entrenar 200 veces', 'salud', { link: { type: 'gym', metric: 'sesiones', target: 200 } }),
+    meta('g3', 'Superávit $5 M', 'finanzas', { link: { type: 'finance', metric: 'superavit', target: 5000000 } }),
+  ];
+  const col = (page, n) => card(page).locator('.cie-stp').nth(n);
+  const conSuperavit = (page, monto) => page.evaluate((m) => { S.transactions[0].amount = m; renderQuarterlyObjectives(); }, monto);
+
+  test('fase diciembre: lo que no llegó es «En curso · NN%» con lo que falta (clase neutra, no la roja); la columna 2 no propone nada', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    const lns = col(cmPage, 0).locator('.cie-ln');
+    await expect(lns).toHaveCount(2);
+    await expect(lns.nth(0).locator('em')).toHaveText('En curso · 98%'); await expect(lns.nth(0).locator('em')).toHaveClass(/curso/); await expect(lns.nth(0).locator('em')).not.toHaveClass(/\bno\b/);
+    await expect(lns.nth(0).locator('.cie-falla')).toHaveText('faltan 4 sesiones');
+    await expect(lns.nth(1).locator('em')).toHaveText('En curso · 96%');
+    await expect(lns.nth(1).locator('.cie-falla')).toHaveText('te faltan $200 k');
+    await expect(col(cmPage, 0)).not.toContainText('No conseguida');
+    await expect(col(cmPage, 1).locator('input')).toHaveCount(0);
+    await expect(col(cmPage, 1).locator('.cie-ln')).toHaveCount(0);
+    await expect(col(cmPage, 1)).toContainText('Lo que no llegue al 31/12 lo vas a poder pasar a 2027 desde el 1/1.');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('fase diciembre, varias mediciones: «En curso · NN%» y «Falta: …» (no «No llegó»); en enero el mismo dato es «No conseguida · NN%» con «No llegó: …»', async ({ cmPage }) => {
+    const multi = meta('m9', 'Año completo', 'salud', { links: [
+      { id: 'k1', type: 'gym', metric: 'sesiones', target: 200 },
+      { id: 'k2', type: 'finance', metric: 'superavit', target: 5000000 },
+    ] });
+    await sembrar(cmPage, { hoy: DIC, metas: [multi], sesiones: 196 });
+    await expect(col(cmPage, 0).locator('.cie-ln em')).toHaveText('En curso · 99%');   // promedio: 98% (196/200) y 100% (superávit $5,1 M)
+    await expect(col(cmPage, 0).locator('.cie-falla')).toContainText('Falta: ');
+    await expect(col(cmPage, 0)).not.toContainText('No llegó'); await expect(col(cmPage, 0)).not.toContainText('No conseguida');
+    await expect(col(cmPage, 1).locator('input')).toHaveCount(0);
+    await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
+    await expect(col(cmPage, 0).locator('.cie-ln em')).toHaveText(/^No conseguida · /);
+    await expect(col(cmPage, 0).locator('.cie-falla')).toContainText('No llegó: ');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(1);
+  });
+
+  test('fase enero con las mismas metas: «No conseguida» (rojo) y la columna 2 propone arrastrar con casillas', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: ENE, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await expect(col(cmPage, 0).locator('.cie-ln em').nth(0)).toHaveClass(/\bno\b/);
+    await expect(col(cmPage, 0)).not.toContainText('En curso');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+    await expect(col(cmPage, 1)).not.toContainText('desde el 1/1');
+  });
+
+  test('fase diciembre: «Confirmar N metas» crea solo las sugerencias tildadas (nada arrastrado); el cierre queda marcado como de diciembre', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    const n = await card(cmPage).locator('.cie-sug input.cie-cb:checked').count();
+    expect(n).toBeGreaterThan(0);
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar ' + n + (n === 1 ? ' meta' : ' metas'));
+    await card(cmPage).locator('.cie-btn').click();
+    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'], c: S.annualClosings['2026'] }));
+    expect(r.y1).toHaveLength(n);
+    expect(r.y1.every(g => !g.fromId && g.sugKey)).toBe(true);
+    expect(r.c.confirmadoAt).toBeTruthy(); expect(r.c.fase).toBe('dic');
+    await expect(card(cmPage)).toContainText('Listo: creaste ' + n);
+  });
+
+  test('continuidad dic → ene: confirmar en diciembre y el 1/1 la card vuelve UNA vez con el balance final y el arrastre; las sugerencias ya creadas no se repiten; confirmar en enero la cierra', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-btn').click();
+    const creadasDic = await cmPage.evaluate(() => S.annualGoals['2027'].map(g => g.sugKey));
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
+    await expect(card(cmPage)).toBeVisible();
+    await expect(card(cmPage)).not.toContainText('Listo: creaste');
+    await expect(col(cmPage, 0).locator('.cie-ln em').nth(0)).toHaveClass(/\bno\b/);
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+    await expect(card(cmPage).locator('.brj-ttl em')).toHaveText('paso 1 de 3');
+    for (const k of creadasDic) await expect(card(cmPage).locator('.cie-sug[data-sug="' + k + '"]')).toHaveCount(0);
+    await expect(card(cmPage).locator('.cie-btn')).toHaveText('Confirmar 2 metas');
+    await card(cmPage).locator('.cie-btn').click();
+    const r = await cmPage.evaluate(() => ({ y1: S.annualGoals['2027'].map(g => ({ t: g.text, f: g.fromId, k: g.sugKey })), c: S.annualClosings['2026'] }));
+    expect(r.y1.filter(g => g.f).map(g => g.f).sort()).toEqual(['g2', 'g3']);
+    expect(r.y1).toHaveLength(creadasDic.length + 2);
+    expect(r.c.fase).toBe('ene'); expect(r.c.creadas).toBe(creadasDic.length + 2);
+    await expect(card(cmPage)).toContainText('Listo: creaste ' + (creadasDic.length + 2));
+    // un confirmar de enero cierra todo: re-render y recarga lo siguen mostrando como hecho, y ✕ lo saca
+    await refrescar(cmPage);
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toHaveCount(0);
+  });
+
+  test('deshacer el confirmar de enero vuelve al estado de diciembre (la card sigue con el arrastre)', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-btn').click();
+    const dicAt = await cmPage.evaluate(() => S.annualClosings['2026'].confirmadoAt);
+    await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    await cmPage.evaluate(() => CMUndo.deshacerUltimo());
+    expect(await cmPage.evaluate(() => ({ f: S.annualClosings['2026'].fase, at: S.annualClosings['2026'].confirmadoAt }))).toEqual({ f: 'dic', at: dicAt });
+    await expect(card(cmPage)).not.toContainText('Listo: creaste');
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+  });
+
+  test('continuidad: descartar (✕) en diciembre no tapa el arrastre de enero; un descartar o confirmar en enero cierra todo', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-x').click();
+    await expect(card(cmPage)).toHaveCount(0);
+    expect(await cmPage.evaluate(() => S.annualClosings['2026'])).toMatchObject({ descartado: true, fase: 'dic' });
+    await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
+    await expect(card(cmPage)).toBeVisible();
+    await expect(col(cmPage, 1).locator('input.cie-cb')).toHaveCount(2);
+    // confirmar en enero después de descartar en diciembre: muestra el «listo» (el descarte de diciembre no lo esconde)
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toContainText('Listo: creaste');
+    expect(await cmPage.evaluate(() => S.annualGoals['2027'].filter(g => g.fromId).length)).toBe(2);
+    await card(cmPage).locator('.cie-btn').click();
+    await expect(card(cmPage)).toHaveCount(0);
+    // y descartar en enero (tras descartar en diciembre) lo cierra de verdad
+    await sembrar(cmPage, { hoy: DIC, metas: METAS_98(), sesiones: 196 });
+    await conSuperavit(cmPage, 4800000);
+    await card(cmPage).locator('.cie-x').click();
+    await cmPage.clock.setFixedTime(ENE); await refrescar(cmPage);
+    await card(cmPage).locator('.cie-x').click();
+    await expect(card(cmPage)).toHaveCount(0);
+    await refrescar(cmPage);
+    await expect(card(cmPage)).toHaveCount(0);
+  });
+
+  test('estados viejos (sin «fase»): descartado:true o confirmado = cerrado también en enero', async ({ cmPage }) => {
+    await sembrar(cmPage, { hoy: ENE, cierre: { '2026': { paso: 2, descartado: true } } });
+    await expect(card(cmPage)).toHaveCount(0);
+    await sembrar(cmPage, { hoy: ENE, cierre: { '2026': { paso: 3, confirmadoAt: '2027-01-02T12:00:00.000Z', creadas: 2 } } });
+    await expect(card(cmPage)).toContainText('Listo: creaste 2 metas para 2027.');
   });
 });

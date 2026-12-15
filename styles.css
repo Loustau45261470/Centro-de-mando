@@ -9520,6 +9520,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .cie-ln > span { flex:1 1 auto; overflow-wrap:anywhere; }
 .cie-ln em { font:600 11px var(--ma-mono); font-style:normal; white-space:nowrap; }
 .cie-ln em.ok { color:var(--ok); } .cie-ln em.no { color:#FF8DA0; }
+.cie-ln em.curso, .cie-falla.curso { color:var(--warn); }   /* diciembre: el año no terminó, lo que falta está «en curso» (ámbar, no el rojo de «no») */
 .cie-ln.off > span, .cie-ln.off > em { opacity:.45; }
 .cie-in { width:3ch; font:600 11px var(--ma-mono); color:var(--tp); background:transparent; border:0; border-bottom:1px dashed color-mix(in srgb,var(--c2) 60%,transparent); border-radius:0; padding:0 2px; text-align:right; -moz-appearance:textfield; appearance:textfield; }
 .cie-in::-webkit-outer-spin-button, .cie-in::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
