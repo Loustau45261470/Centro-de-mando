@@ -61,7 +61,7 @@ const Tenencias = (() => {
     const t = d.totales || {};
     return `<div class="ten-hero">
       <div class="ten-hero-lbl">Valorizado total</div>
-      <div class="ten-hero-num mono">${money(t.valorizado, 0)}</div>
+      <div class="ten-hero-num mono">${money(num(t.valorizado) == null ? t.valorizado : num(t.valorizado) + efectivoPesos(d), 0)}</div>
       <div class="ten-hero-var mono ${varCls(t.variacionPct)}">${t.variacionPct == null ? 'Sin variación semanal registrada aún' : pct(t.variacionPct) + ' desde la última actualización'}</div>
     </div>`;
   }
@@ -234,8 +234,12 @@ const Tenencias = (() => {
   function totalesPorGrupo(d) {
     const lista = d && Array.isArray(d.tenencias) ? d.tenencias : [];
     const suma = g => Math.round(lista.reduce((a, t) => a + (t && g.match(t.tipo) ? (+t.valorizado || 0) : 0), 0) * 100) / 100;
-    return { acciones: suma(GRUPOS[0]), bonos: suma(GRUPOS[1]) };
+    const ef = m => { const x = d && d.efectivo && d.efectivo[m] ? num(d.efectivo[m].saldo) : null; return x == null ? null : Math.round(x * 100) / 100; };
+    // Efectivo de la cuenta IOL (saldo = incluye lo pendiente de liquidar); null si el Worker no lo trajo.
+    return { acciones: suma(GRUPOS[0]), bonos: suma(GRUPOS[1]), efectivoARS: ef('ARS'), efectivoUSD: ef('USD') };
   }
+  // Efectivo en pesos (0 si no hay): suma al total de la cartera como hace IOL.
+  const efectivoPesos = d => { const x = totalesPorGrupo(d).efectivoARS; return x != null && x > 0 ? x : 0; };
 
   function hdrRow() {
     const b = (k, l) => `<button type="button" class="ten-hdr-o ${_orden === k ? 'on' : ''} ${_orden === k && _asc ? 'asc' : ''}" data-orden="${k}" aria-label="Ordenar por ${l}">${l}</button>`;
@@ -590,7 +594,8 @@ const Tenencias = (() => {
   function tabla(d) {
     const todas = (d.tenencias || []);
     _colMapa = coloresCartera(d);
-    const totalVal = num((d.totales || {}).valorizado);
+    const totalPos = num((d.totales || {}).valorizado);
+    const totalVal = totalPos == null ? null : totalPos + efectivoPesos(d);   // el % cartera incluye el efectivo: todo suma 100
     _mayorVal = Math.max(0, ...todas.map(t => num(t && t.valorizado) ?? 0));
     _mayorRend = Math.max(0, ...todas.filter(t => t && num(t.ppc) != null && num(t.rendimientoPct) != null).map(t => Math.abs(num(t.rendimientoPct))));
     const matcheadas = new Set();
@@ -602,7 +607,7 @@ const Tenencias = (() => {
     const otros = todas.filter(t => !matcheadas.has(t)).sort(cmpOrden);
     if (otros.length) grupos.push({ titulo: 'Otros', rows: otros, color: '#FF6AD5' });
     const gruposConDatos = grupos.filter(g => g.rows.length);
-    if (!gruposConDatos.length) {
+    if (!gruposConDatos.length && !efectivoPesos(d) && !(totalesPorGrupo(d).efectivoUSD > 0)) {
       return `${ordenControl()}<div class="card ten-card"><div class="empty-state">Sin tenencias en cartera</div></div>`;
     }
     const barras = `<div class="card ten-card ten-barras">${TenGraf.barrasHtml(barrasItems(d), _metrica)}</div>`;
@@ -611,7 +616,16 @@ const Tenencias = (() => {
       ${grupoLbl(g.titulo, g.rows, totalVal, g.color)}
       ${hdrRow()}
       ${g.rows.map(t => fila(t, totalVal)).join('')}
-    </div>`).join('');
+    </div>`).join('') + efectivoCard(d, totalVal);
+  }
+
+  // «Efectivo en IOL»: pesos (suman al total) y, si hay, dólares aparte sin convertir. Mismo rótulo de grupo que las posiciones.
+  function efectivoCard(d, totalVal) {
+    const e = totalesPorGrupo(d), ars = e.efectivoARS > 0 ? e.efectivoARS : 0, usd = e.efectivoUSD > 0 ? e.efectivoUSD : 0;
+    if (!ars && !usd) return '';
+    const pctTxt = ars && totalVal ? `<span class="ten-grupo-pct">· <b class="mono">${((ars / totalVal) * 100).toFixed(0)}%</b> cartera</span>` : '';
+    const usdTxt = usd ? `<span class="ten-ef-usd"><b>US$ ${usd.toLocaleString('es-AR', { maximumFractionDigits: 2 })}</b></span>` : '';
+    return `<div class="card ten-card ten-efectivo"><div class="sec-label ten-grupo-lbl" style="--g:#34D399"><span class="ten-grupo-t">Efectivo en IOL</span> ${pctTxt}<span class="ten-grupo-sub mono"><span class="ten-grupo-val">${money(ars, 0)}</span>${usdTxt}</span></div></div>`;
   }
 
   // ── Gráfico de precio en el detalle: cierres diarios de IOL (/cartera/serie) + tus compras. Caché en memoria por símbolo

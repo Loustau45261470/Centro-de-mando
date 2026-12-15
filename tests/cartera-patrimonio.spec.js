@@ -130,7 +130,7 @@ test.describe('Patrimonio se actualiza desde Cartera', () => {
 
   test('totalesPorGrupo: acciones = CEDEARS+ACCIONES, bonos = TIT/LETRAS/ONS, redondeo a 2 decimales', async ({ cmPage: page }) => {
     const r = await page.evaluate((ten) => Tenencias.totalesPorGrupo({ tenencias: ten }), TENENCIAS);
-    expect(r).toEqual({ acciones: ACC, bonos: BON });
-    expect(await page.evaluate(() => Tenencias.totalesPorGrupo(null))).toEqual({ acciones: 0, bonos: 0 });
+    expect(r).toEqual({ acciones: ACC, bonos: BON, efectivoARS: null, efectivoUSD: null });
+    expect(await page.evaluate(() => Tenencias.totalesPorGrupo(null))).toEqual({ acciones: 0, bonos: 0, efectivoARS: null, efectivoUSD: null });
   });
 });

@@ -59,11 +59,12 @@ function calcBalanceReal() {
 }
 function calcNetWorth() { return calcBalanceReal(); }
 
-// Patrimonio ← Cartera: las cuentas "Acciones" y "Bonos" toman el total real de la cartera (tenencias.js totalesPorGrupo).
+// Patrimonio ← Cartera: las cuentas "Acciones", "Bonos" y "Efectivo IOL" (pesos y dólares) toman el total real de la cartera (tenencias.js totalesPorGrupo).
 // Se vinculan por `acc.fuente` ('cartera:acciones' | 'cartera:bonos'); la primera vez se buscan por nombre y queda grabado,
 // así renombrar la cuenta no rompe nada. `acc.carteraGen` evita que un dato más viejo pise a uno más nuevo.
 // Devuelve false si no pudo evaluar (estado sin cargar / dato inválido), true si evaluó (haya escrito o no).
-// Ojo: registrarVentaCartera mueve saldo entre cuentas al vender; el próximo sync deja de nuevo el saldo en el valor real de la cartera.
+// Ojo: registrarVentaCartera mueve saldo entre cuentas al vender; el próximo sync deja de nuevo el saldo en el valor real de la cartera
+// (si el destino de la venta es la cuenta Efectivo IOL, ese saldo lo reescribe el sync con el saldo real de IOL: no hay doble conteo).
 let _avisoCtaUsd = false;
 function syncCuentasDesdeCartera(totales, generado, opts) {
   if (!_estadoCargado || !totales || !Array.isArray(S.accounts)) return false;
@@ -72,15 +73,27 @@ function syncCuentasDesdeCartera(totales, generado, opts) {
   const norm = x => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const manual = !!(opts && opts.manual);
   let cambioSaldo = false, cambioVinculo = false;
-  [['acciones', 'cartera:acciones'], ['bonos', 'cartera:bonos']].forEach(([k, fuente]) => {
+  // Efectivo de IOL: cuenta propia en pesos y otra en dólares (se crean si no existen y hay saldo > 0). Si el Worker no lo trajo
+  // (totales.efectivoARS/USD null o ausente) esas cuentas no se tocan: nunca se ponen en 0 por falta de dato.
+  const VINCULOS = [
+    { k: 'acciones', fuente: 'cartera:acciones', nombres: ['acciones'], cur: 'ARS' },
+    { k: 'bonos', fuente: 'cartera:bonos', nombres: ['bonos'], cur: 'ARS' },
+    { k: 'efectivoARS', fuente: 'cartera:efectivo', nombres: ['efectivo iol', 'iol efectivo', 'efectivo en iol'], cur: 'ARS', crear: { name: 'Efectivo IOL', icon: '💵' } },
+    { k: 'efectivoUSD', fuente: 'cartera:efectivo-usd', nombres: ['efectivo iol usd', 'efectivo iol dolares'], cur: 'USD', crear: { name: 'Efectivo IOL USD', icon: '💵' } }
+  ];
+  VINCULOS.forEach(({ k, fuente, nombres, cur, crear }) => {
+    if (crear && (totales[k] == null || !isFinite(+totales[k]))) return;
     let acc = S.accounts.find(a => a.fuente === fuente);
     if (!acc) {
-      acc = S.accounts.find(a => !a.fuente && norm(a.name) === k);
-      if (!acc) return;
-      acc.fuente = fuente; cambioVinculo = true;
+      acc = S.accounts.find(a => !a.fuente && nombres.includes(norm(a.name)));
+      if (!acc) {
+        if (!crear || !(+totales[k] > 0)) return;
+        acc = { id: uid(), name: crear.name, type: 'invest', balance: 0, currency: cur, icon: crear.icon, fuente };
+        S.accounts.push(acc); cambioVinculo = true;
+      } else { acc.fuente = fuente; cambioVinculo = true; }
     }
-    if (acc.currency && acc.currency !== 'ARS') {
-      if (!_avisoCtaUsd) { _avisoCtaUsd = true; showToast('La cuenta «' + acc.name + '» no está en pesos: no se actualiza sola desde Cartera.', 5000); }
+    if ((acc.currency || 'ARS') !== cur) {
+      if (!_avisoCtaUsd) { _avisoCtaUsd = true; showToast('La cuenta «' + acc.name + '» no está en ' + (cur === 'ARS' ? 'pesos' : 'dólares') + ': no se actualiza sola desde Cartera.', 5000); }
       return;
     }
     const prev = Date.parse(acc.carteraGen);
@@ -96,7 +109,7 @@ function syncCuentasDesdeCartera(totales, generado, opts) {
     saveState();
     const t = document.getElementById('tab-finanzas');
     if (cambioSaldo && t && t.classList.contains('active')) renderFinanzasTab();
-    if (cambioSaldo && manual) showToast('Patrimonio actualizado: Acciones y Bonos');
+    if (cambioSaldo && manual) showToast('Patrimonio actualizado: Acciones, Bonos y Efectivo');
   }
   return true;
 }
