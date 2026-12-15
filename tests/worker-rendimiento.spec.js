@@ -183,7 +183,7 @@ test.describe('Worker /rendimiento', () => {
       expect(j.operaciones[1].comision).toBe(0); // detalle con aranceles vacíos → 0 real
       expect(j.operaciones[2].monto).toBe(500);
       expect(j.comisionesPendientes).toBe(0);
-      expect(j.efectivo).toEqual({ ARS: { disponible: 1000, saldo: 900 }, USD: { disponible: 5, saldo: 5 } });
+      expect(j.efectivo).toEqual({ ARS: { disponible: 1000, saldo: 900, plazos: {} }, USD: { disponible: 5, saldo: 5, plazos: {} } });   // sin saldos[] por plazo: saldo de la cuenta
     });
     // El filtro viaja con estado terminadas y la fecha pedida; ninguna llamada de escritura salvo el login.
     expect(w.ll.urls.find(u => u.includes('/operaciones?'))).toContain('filtro.estado=terminadas&filtro.fechaDesde=2026-11-04');
