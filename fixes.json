@@ -981,6 +981,13 @@
       "desc": "_fbDoSave ya no saltea el merge por la regla de hora de _esVersionVieja (reloj desfasado: una PC adelantada tomaba lo del iPhone por version vieja y subia su S sin ello). Solo se saltea con evidencia sin reloj: wid ya visto o version propia ya superada.",
       "file": "app.js",
       "marker": "/ sin-reloj-en-guardado"
+    },
+    {
+      "id": "push-doble-formato-usa-texto",
+      "fecha": "2026-12-14",
+      "desc": "push-reminders.js: con doc que trae state y stateZ usa state (igual que _docStateRaw en app.js); antes usaba stateZ, que en ese caso es un estado viejo y el cron no avisaba lo cargado despues.",
+      "file": "push-reminders.js",
+      "marker": "(data.stateZ && !data.state)"
     }
   ]
 }

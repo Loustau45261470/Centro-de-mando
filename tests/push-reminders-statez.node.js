@@ -41,6 +41,13 @@ assert.deepStrictEqual(nuevo.sends, viejo.sends, 'con stateZ debe avisar exactam
 assert.strictEqual(nuevo.doc.stateZ, z, 'el campo stateZ no se toca');
 assert.ok(!('state' in nuevo.doc), 'no se inventa un campo state');
 
+// state Y stateZ a la vez (una pestaña vieja escribió texto sin borrar el stateZ): rige el texto, igual que _docStateRaw en app.js.
+// El stateZ acá es un estado viejo SIN el recordatorio: si el cron lo usara, no avisaría nada.
+const zViejo = zlib.gzipSync(Buffer.from(JSON.stringify({ foco: { config: { horas: [] } }, reminders: { vida: [] } }), 'utf8')).toString('base64');
+const ambos = correr(Object.assign({ state: JSON.stringify(estado), stateZ: zViejo, fmt: 2 }, base));
+assert.strictEqual(ambos.code, 0, ambos.out);
+assert.deepStrictEqual(ambos.sends, viejo.sends, 'con state y stateZ debe usar state (el más nuevo)');
+
 // stateZ ilegible: no revienta ni avisa nada (igual que un state ilegible)
 const roto = correr(Object.assign({ stateZ: 'esto-no-es-gzip' }, base));
 assert.strictEqual(roto.sends.length, 0);
