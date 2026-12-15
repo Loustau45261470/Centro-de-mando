@@ -714,7 +714,7 @@ export class CarteraGate {
       if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.empresas)) return res(502, { error: 'config_ilegible', message: RADAR_CONFIG_ARCHIVO + ' no es un archivo válido; no se tocó.' });
 
       const plan = planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoyAr());
-      const base = { ok: true, agregadas: plan.agregadas, archivadas: plan.archivadas, reactivadas: plan.reactivadas, bloqueado: plan.bloqueado, accionesSinAlta: plan.accionesSinAlta, pedidos: [], yaPedidos: [] };
+      const base = { ok: true, agregadas: plan.agregadas, archivadas: plan.archivadas, reactivadas: plan.reactivadas, bloqueado: plan.bloqueado, accionesSinAlta: plan.accionesSinAlta, etfSinAlta: plan.etfSinAlta, pedidos: [], yaPedidos: [] };
       if (!plan.cambio) return res(200, base);
 
       const sangria = (/^([ \t]+)"/m.exec(texto) || [])[1] || '  ';
@@ -741,15 +741,17 @@ const RADAR_PEDIDO_TTL_MS = 10 * 60 * 1000;
 const RADAR_WORKFLOW = 'radar-datos.yml';
 const RADAR_REPORTES_ARCHIVO = 'reportes.json';
 const RADAR_CONFIG_ARCHIVO = 'radar-config.json';
+const RADAR_ETF_RE = /\b(etf|spdr|ishares|index|trust|fund|vanguard|invesco|select sector|proshares|ark)\b/i; // el Radar es de empresas (balances SEC): ETF y fondos no entran solos
 const radarClave = x => String(x == null ? '' : x).toUpperCase().replace(/[^A-Z0-9]/g, ''); // QZP-A (config) = QZPA (IOL)
 
 // Qué cambia en radar-config.json para seguir a la cartera. Puro: no toca red. Lo que se TIENE = CEDEARS o ACCIONES con cantidad.
 //  · Alta: solo CEDEARS. Un símbolo ACCIONES que no está en el config NO entra solo: el portafolio de IOL no dice si es argentina o
 //    de EE.UU. (las argentinas no tienen datos de la SEC); se informa en `accionesSinAlta`. Una ACCIONES que ya está en el config cuenta como tenida.
-//  · Reactivar: cualquier tenida que estaba archivada.
+//    Tampoco entran los CEDEARS de ETF/fondos (descripción de IOL con etf, spdr, ishares, index, trust, fund…): quedan en `etfSinAlta`. Un ETF que ya está en el config se trata como cualquier empresa.
+//  · Reactivar: cualquier archivada que se tiene o que está en «Siguiendo».
 //  · Archivar (venta total): activa que no se tiene y no está en «Siguiendo». No archiva con la cartera vacía ni más de la mitad de las activas de una vez.
 function planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoy) {
-  const out = { cfg: JSON.parse(JSON.stringify(cfg)), agregadas: [], archivadas: [], reactivadas: [], bloqueado: null, accionesSinAlta: [], cambio: false };
+  const out = { cfg: JSON.parse(JSON.stringify(cfg)), agregadas: [], archivadas: [], reactivadas: [], bloqueado: null, accionesSinAlta: [], etfSinAlta: [], cambio: false };
   const tipoDe = t => String(t && t.tipo || '').trim().toUpperCase();
   const tenidas = (Array.isArray(tenencias) ? tenencias : []).filter(t => t && t.simbolo && (tipoDe(t) === 'CEDEARS' || tipoDe(t) === 'ACCIONES') && ((Number(t.cantidad) || 0) > 0 || (Number(t.valorizado) || 0) > 0));
   const tiene = new Set(tenidas.map(t => radarClave(t.simbolo)));
@@ -758,13 +760,14 @@ function planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoy) {
   const enConfig = new Map();
   for (const e of lista) if (e && typeof e.ticker === 'string' && e.ticker) enConfig.set(radarClave(e.ticker), e);
 
-  for (const [k, e] of enConfig) if (e.archivada && tiene.has(k)) { delete e.archivada; out.reactivadas.push(e.ticker); }
+  for (const [k, e] of enConfig) if (e.archivada && (tiene.has(k) || sigue.has(k))) { delete e.archivada; out.reactivadas.push(e.ticker); }
 
   for (const t of tenidas) {
     const k = radarClave(t.simbolo);
     if (enConfig.has(k)) continue;
     const ticker = String(t.simbolo).trim().toUpperCase();
     if (tipoDe(t) !== 'CEDEARS') { if (!out.accionesSinAlta.includes(ticker)) out.accionesSinAlta.push(ticker); continue; }
+    if (RADAR_ETF_RE.test(String(t.descripcion || ''))) { if (!out.etfSinAlta.includes(ticker)) out.etfSinAlta.push(ticker); continue; }
     if (!RADAR_TICKER_RE.test(ticker) || out.agregadas.length >= RADAR_MAX_PEDIR) continue;
     const e = { ticker, nombre: String(t.descripcion || '').trim() || ticker, kpis_especificos: [], financiera: false, agregada_auto: hoy };
     lista.push(e); enConfig.set(k, e); out.agregadas.push(ticker);

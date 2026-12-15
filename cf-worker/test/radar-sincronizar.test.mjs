@@ -221,3 +221,32 @@ test('el commit conserva la sangría del archivo y no filtra el token', async ()
   assert.match(w.gh.puts[0].texto, /\n {2}"empresas": \[/);
   assert.ok(w.gh.puts[0].texto.endsWith('\n'));
 });
+
+test('ETF o fondo (por la descripción de IOL): no se da de alta y se informa en etfSinAlta; una empresa común sí entra', async () => {
+  const etf = (sim, d) => ({ ...posicion(sim), titulo: { simbolo: sim, descripcion: d, tipo: 'CEDEARS' } });
+  const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), etf('QETA', 'Fondo Indexado Sector Tecnologia ETF'), etf('QETB', 'iShares Trust Inventado'), etf('QETC', 'Vanguard Total Inventado'), etf('NOVA', 'Nova Software Corp')] });
+  const j = await (await w.sync({})).json();
+  assert.deepEqual(j.agregadas, ['NOVA']);
+  assert.deepEqual(j.etfSinAlta, ['QETA', 'QETB', 'QETC']);
+  assert.ok(!w.config().empresas.some((e) => e.ticker.startsWith('QET')));
+  assert.deepEqual(w.gh.dispatches.map((d) => d.inputs.tickers), ['NOVA']);
+});
+
+test('un ETF que ya está en el config se trata como cualquier empresa: no se archiva mientras se tenga', async () => {
+  const w = armar({ empresas: [emp('KAEL'), emp('QETA'), emp('HALO')], activos: [posicion('KAEL'), posicion('HALO'), { ...posicion('QETA'), titulo: { simbolo: 'QETA', descripcion: 'Sector ETF Inventado', tipo: 'CEDEARS' } }] });
+  const j = await (await w.sync({})).json();
+  assert.deepEqual([j.agregadas, j.archivadas, j.etfSinAlta], [[], [], []]);
+  assert.equal(w.gh.puts.length, 0);
+});
+
+test('Siguiendo reactiva una archivada aunque no se tenga (vuelve a la franja y se pide su dato)', async () => {
+  const w = armar({ empresas: [emp('KAEL'), emp('HALO', { archivada: '2026-11-01' })], activos: [posicion('KAEL')] });
+  const j = await (await w.sync({ siguiendo: ['halo'] })).json();
+  assert.deepEqual(j.reactivadas, ['HALO']);
+  assert.equal('archivada' in w.config().empresas.find((e) => e.ticker === 'HALO'), false);
+  assert.deepEqual(w.gh.dispatches.map((d) => d.inputs.tickers), ['HALO']);
+  // y el siguiente sync, con Siguiendo todavía marcado, no la vuelve a archivar
+  const j2 = await (await w.sync({ siguiendo: ['HALO'] })).json();
+  assert.deepEqual([j2.archivadas, j2.reactivadas], [[], []]);
+  assert.equal(w.gh.puts.length, 1);
+});
