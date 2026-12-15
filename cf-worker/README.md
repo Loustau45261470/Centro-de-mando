@@ -271,6 +271,15 @@ ahí puede cortarse a mitad. Con `companyconcept` (un JSON por concepto) harían
   409 `conflicto` (dos conflictos seguidos con GitHub); 500 `missing_gh_token`; 502 `github_token`, `github_permiso` (el token necesita **Contents: Read and write** sobre el repo de datos, no solo lectura), `github_error`, `reportes_ilegible` (el archivo no es una lista; no se toca).
   Las escrituras se serializan dentro del Durable Object. Como el token de `/datos/` también lee el repo, `GET /datos/reportes.json` sirve la lista (hasta 5 min de caché si el despliegue tuviera caché de Cache API).
 
+- `POST /radar/sincronizar` — el Radar sigue a la cartera. Body opcional `{ "siguiendo": ["T1", ...] }` (las empresas marcadas «Siguiendo», que no se archivan aunque no se tengan). El Worker pide la cartera él mismo
+  (misma consulta compartida que `/cartera`, nada que mande el cliente cuenta como cartera), lee `radar-config.json` del repo de datos y calcula la diferencia. «Se tiene» = CEDEARS o ACCIONES con cantidad.
+  **Alta**: un CEDEARS que no está en el config entra con `{ ticker, nombre (descripción de IOL), kpis_especificos: [], financiera: false, agregada_auto: fecha }` (hasta 25 por vez). Las ACCIONES que no están en el config **no** entran solas
+  (IOL no distingue una argentina de una de EE.UU. y las argentinas no tienen datos de la SEC): quedan en `accionesSinAlta`. **Reactivar**: una archivada que se vuelve a tener pierde `archivada`.
+  **Archivar**: una activa que no se tiene ni se sigue recibe `archivada: "YYYY-MM-DD"`; nunca se borra la entrada ni sus archivos. Protecciones: cartera con 0 posiciones → `bloqueado: "cartera_vacia"`; más de la mitad de las activas de una vez → `bloqueado: "freno_mitad"`
+  (en ambos casos no se archiva nada, las altas sí pasan). IOL caído → 502 `cartera_no_disponible` y no se toca nada. Idempotente: sin diferencias no hay commit. Escritura con Contents API (409 → relee y reintenta una vez), serializada en el DO, con la sangría del archivo.
+  Si hubo altas o reactivaciones lanza `radar-datos.yml` para ellas (mismo freno de 10 min; si el pedido falla, el config ya quedó escrito y la respuesta trae `pedidoError`).
+  Respuesta 200: `{ ok, agregadas, archivadas, reactivadas, bloqueado, accionesSinAlta, pedidos, yaPedidos, config? }` (`config` solo si cambió). Errores: 401/403/500 del gate; 502 `cartera_no_disponible`, `config_ilegible`, `github_token`, `github_permiso`, `github_error`; 409 `conflicto`.
+
 ### Puesta en marcha (una sola vez) — pasos exactos
 1. **Workflow en el repo de datos.** Ya subido en Radar v2: `.github/workflows/radar-datos.yml` (reemplazó a `radar-fundamentals.yml`).
 2. **Secret de la SEC.** En ese repo: Settings → Secrets and variables → Actions → New repository secret. Nombre: `SEC_USER_AGENT`. Valor: tu nombre y un mail de contacto, por ejemplo

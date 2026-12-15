@@ -21,6 +21,8 @@
 //   POST /radar/pedir  { tickers:[...] }  — lanza el workflow radar-datos.yml del repo privado (Yahoo + historia de la SEC) (workflow_dispatch) — mismo gate
 //   POST /radar/reportar { ticker, kpi_id, trimestre, valor_mostrado, comentario? } — agrega un reporte «este número está mal» a reportes.json del
 //                    repo privado (Contents API, GH_DATA_TOKEN) — mismo gate; 20 por día
+//   POST /radar/sincronizar { siguiendo?:[...] } — el Radar sigue a la cartera: alta de CEDEARS nuevos, archivo de lo vendido (archivada:"fecha"), reactivación — escribe radar-config.json
+//                    del repo privado (solo si hay cambios) y pide los datos de lo nuevo (mismo freno de 10 min que /radar/pedir) — mismo gate
 //                    Radar de empresas; ver handleRadar() más abajo. Los datos NO se calculan acá: se leen con GET /datos/<archivo>.json
 //
 // :id identifica el timer — por dispositivo: 'pomo-<deviceId>' para el Pomodoro,
@@ -255,16 +257,21 @@ export class CarteraGate {
     }
     if (request.method !== 'POST' || url.pathname !== '/consultar') return new Response('not found', { status: 404 });
     const { fresh } = await request.json().catch(() => ({}));
+    const r = await this.carteraCompartida(fresh === true);
+    const headers = { 'content-type': 'application/json' };
+    if (r.fuente) headers['x-cartera-fuente'] = r.fuente;
+    return new Response(r.body, { status: r.status, headers });
+  }
+
+  // La consulta de cartera en vuelo se comparte (ver arriba); /radar/sincronizar la usa igual que /cartera.
+  carteraCompartida(fresh) {
     if (!this.enVuelo) {
       const p = this.consultar(fresh === true);
       this.enVuelo = p;
       const liberar = () => { if (this.enVuelo === p) this.enVuelo = null; };
       p.then(liberar, liberar);
     }
-    const r = await this.enVuelo;
-    const headers = { 'content-type': 'application/json' };
-    if (r.fuente) headers['x-cartera-fuente'] = r.fuente;
-    return new Response(r.body, { status: r.status, headers });
+    return this.enVuelo;
   }
 
   async consultar(fresh) {
@@ -583,6 +590,7 @@ export class CarteraGate {
         return ok({ marcados: tickers });
       }
       if (ruta === 'reportar') return await this.radarReportar(params.reporte);
+      if (ruta === 'sincronizar') return await this.radarSincronizar(params);
       return { status: 404, body: JSON.stringify({ error: 'not_found_route', message: 'Ruta del radar inexistente.' }) };
     } catch (e) {
       console.error('radar error', ruta, e);
@@ -671,6 +679,56 @@ export class CarteraGate {
     }
     return res(409, { error: 'conflicto', message: 'El archivo de reportes cambió mientras se guardaba. Probá de nuevo.' });
   }
+
+  // Radar ⇄ cartera: la lista de radar-config.json sigue a las tenencias EN VIVO de IOL (la cartera la pide el propio Worker, no el cliente:
+  // nadie puede mandar una cartera inventada). Se escribe de a un pedido por vez (cadena propia) con reintento ante 409.
+  radarSincronizar(params) {
+    const p = (this.cadenaSync || Promise.resolve()).then(() => this.radarSincronizarUnico(params));
+    this.cadenaSync = p.catch(() => {});
+    return p;
+  }
+
+  async radarSincronizarUnico(params) {
+    const res = (status, obj) => ({ status, body: JSON.stringify(obj) });
+    const token = this.env.GH_DATA_TOKEN;
+    if (!token) return res(500, { error: 'missing_gh_token', message: 'El Worker no tiene configurado el secret GH_DATA_TOKEN.' });
+    let tenencias;
+    try {
+      const c = await this.carteraCompartida(false);
+      if (c.status !== 200) return res(502, { error: 'cartera_no_disponible', message: 'No se pudo leer la cartera de IOL: el Radar no se tocó.' });
+      const datos = JSON.parse(c.body);
+      if (!datos || !Array.isArray(datos.tenencias)) return res(502, { error: 'cartera_no_disponible', message: 'La cartera de IOL vino en un formato inesperado: el Radar no se tocó.' });
+      tenencias = datos.tenencias;
+    } catch (e) { return res(502, { error: 'cartera_no_disponible', message: 'No se pudo leer la cartera de IOL: el Radar no se tocó.' }); }
+    const siguiendo = Array.isArray(params && params.siguiendo) ? params.siguiendo.slice(0, 300) : [];
+    const url = `https://api.github.com/repos/${this.env.DATOS_REPO || DATOS_REPO_DEFAULT}/contents/${RADAR_CONFIG_ARCHIVO}`;
+    const gh = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'User-Agent': 'cdm-push-worker', 'X-GitHub-Api-Version': '2022-11-28' };
+
+    for (let intento = 0; intento < 2; intento++) {
+      const g = await fetch(url, { headers: gh });
+      if (g.status === 401) return res(502, { error: 'github_token', message: 'GitHub rechazó el token (¿venció?).' });
+      if (!g.ok) return res(502, { error: 'github_error', message: 'GitHub respondió HTTP ' + g.status + ' al leer ' + RADAR_CONFIG_ARCHIVO + '.' });
+      const j = await g.json();
+      let texto, cfg;
+      try { texto = utf8DeBase64(String(j.content || '').replace(/\n/g, '')); cfg = JSON.parse(texto); } catch (_) { cfg = null; }
+      if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.empresas)) return res(502, { error: 'config_ilegible', message: RADAR_CONFIG_ARCHIVO + ' no es un archivo válido; no se tocó.' });
+
+      const plan = planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoyAr());
+      const base = { ok: true, agregadas: plan.agregadas, archivadas: plan.archivadas, reactivadas: plan.reactivadas, bloqueado: plan.bloqueado, accionesSinAlta: plan.accionesSinAlta, pedidos: [], yaPedidos: [] };
+      if (!plan.cambio) return res(200, base);
+
+      const sangria = (/^([ \t]+)"/m.exec(texto) || [])[1] || '  ';
+      const cuerpo = { message: `radar: sincronizado con la cartera (+${plan.agregadas.length} −${plan.archivadas.length} ↺${plan.reactivadas.length})`, sha: j.sha, content: utf8ABase64(JSON.stringify(plan.cfg, null, sangria) + '\n') };
+      const w = await fetch(url, { method: 'PUT', headers: { ...gh, 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+      if (w.status === 409 && intento === 0) continue;
+      if (w.status === 409) return res(409, { error: 'conflicto', message: 'El archivo del Radar cambió mientras se guardaba. Probá de nuevo.' });
+      if (w.status === 401) return res(502, { error: 'github_token', message: 'GitHub rechazó el token (¿venció?).' });
+      if (w.status === 403 || w.status === 404) return res(502, { error: 'github_permiso', message: 'GitHub no dejó escribir ' + RADAR_CONFIG_ARCHIVO + ': el token necesita el permiso «Contents: Read and write» sobre el repo de datos.' });
+      if (!w.ok) return res(502, { error: 'github_error', message: 'GitHub respondió HTTP ' + w.status + ' al guardar el Radar.' });
+      return res(200, { ...base, config: plan.cfg, paraPedir: plan.agregadas.concat(plan.reactivadas) });
+    }
+    return res(409, { error: 'conflicto', message: 'El archivo del Radar cambió mientras se guardaba. Probá de nuevo.' });
+  }
 }
 
 // ── Utilidades de /radar ──
@@ -682,6 +740,46 @@ const RADAR_NF_TTL_MS = 10 * 60 * 1000;
 const RADAR_PEDIDO_TTL_MS = 10 * 60 * 1000;
 const RADAR_WORKFLOW = 'radar-datos.yml';
 const RADAR_REPORTES_ARCHIVO = 'reportes.json';
+const RADAR_CONFIG_ARCHIVO = 'radar-config.json';
+const radarClave = x => String(x == null ? '' : x).toUpperCase().replace(/[^A-Z0-9]/g, ''); // QZP-A (config) = QZPA (IOL)
+
+// Qué cambia en radar-config.json para seguir a la cartera. Puro: no toca red. Lo que se TIENE = CEDEARS o ACCIONES con cantidad.
+//  · Alta: solo CEDEARS. Un símbolo ACCIONES que no está en el config NO entra solo: el portafolio de IOL no dice si es argentina o
+//    de EE.UU. (las argentinas no tienen datos de la SEC); se informa en `accionesSinAlta`. Una ACCIONES que ya está en el config cuenta como tenida.
+//  · Reactivar: cualquier tenida que estaba archivada.
+//  · Archivar (venta total): activa que no se tiene y no está en «Siguiendo». No archiva con la cartera vacía ni más de la mitad de las activas de una vez.
+function planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoy) {
+  const out = { cfg: JSON.parse(JSON.stringify(cfg)), agregadas: [], archivadas: [], reactivadas: [], bloqueado: null, accionesSinAlta: [], cambio: false };
+  const tipoDe = t => String(t && t.tipo || '').trim().toUpperCase();
+  const tenidas = (Array.isArray(tenencias) ? tenencias : []).filter(t => t && t.simbolo && (tipoDe(t) === 'CEDEARS' || tipoDe(t) === 'ACCIONES') && ((Number(t.cantidad) || 0) > 0 || (Number(t.valorizado) || 0) > 0));
+  const tiene = new Set(tenidas.map(t => radarClave(t.simbolo)));
+  const sigue = new Set((Array.isArray(siguiendo) ? siguiendo : []).map(radarClave).filter(Boolean));
+  const lista = out.cfg.empresas;
+  const enConfig = new Map();
+  for (const e of lista) if (e && typeof e.ticker === 'string' && e.ticker) enConfig.set(radarClave(e.ticker), e);
+
+  for (const [k, e] of enConfig) if (e.archivada && tiene.has(k)) { delete e.archivada; out.reactivadas.push(e.ticker); }
+
+  for (const t of tenidas) {
+    const k = radarClave(t.simbolo);
+    if (enConfig.has(k)) continue;
+    const ticker = String(t.simbolo).trim().toUpperCase();
+    if (tipoDe(t) !== 'CEDEARS') { if (!out.accionesSinAlta.includes(ticker)) out.accionesSinAlta.push(ticker); continue; }
+    if (!RADAR_TICKER_RE.test(ticker) || out.agregadas.length >= RADAR_MAX_PEDIR) continue;
+    const e = { ticker, nombre: String(t.descripcion || '').trim() || ticker, kpis_especificos: [], financiera: false, agregada_auto: hoy };
+    lista.push(e); enConfig.set(k, e); out.agregadas.push(ticker);
+  }
+
+  const activas = [...enConfig].filter(([, e]) => !e.archivada && !out.agregadas.includes(e.ticker) && !out.reactivadas.includes(e.ticker));
+  const candidatas = activas.filter(([k]) => !tiene.has(k) && !sigue.has(k));
+  if (candidatas.length) {
+    if (!(Array.isArray(tenencias) && tenencias.length)) out.bloqueado = 'cartera_vacia';
+    else if (candidatas.length * 2 > activas.length) out.bloqueado = 'freno_mitad';
+    else for (const [, e] of candidatas) { e.archivada = hoy; out.archivadas.push(e.ticker); }
+  }
+  out.cambio = !!(out.agregadas.length || out.archivadas.length || out.reactivadas.length);
+  return out;
+}
 const RADAR_REPORTES_POR_DIA = 20;
 const RADAR_ID_RE = /^[A-Za-z0-9_.-]{1,64}$/; // kpi_id y trimestre (sin «:» ni «#», que arman el id del reporte)
 function utf8ABase64(texto) { let bin = ''; for (const b of new TextEncoder().encode(texto)) bin += String.fromCharCode(b); return btoa(bin); }
@@ -1448,7 +1546,7 @@ function validarReporte(b) {
 
 async function handleRadar(request, env, ruta) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: RADAR_CORS_HEADERS });
-  const esperado = ruta === 'precios' ? 'GET' : (ruta === 'pedir' || ruta === 'reportar') ? 'POST' : null;
+  const esperado = ruta === 'precios' ? 'GET' : (ruta === 'pedir' || ruta === 'reportar' || ruta === 'sincronizar') ? 'POST' : null;
   if (!esperado) return radarError(404, 'not_found_route', 'Ruta del radar inexistente.');
   if (request.method !== esperado) return radarError(405, 'method_not_allowed', 'Este endpoint solo acepta ' + esperado + '.');
 
@@ -1487,17 +1585,44 @@ async function handleRadar(request, env, ruta) {
     }
   }
 
+  if (ruta === 'sincronizar') {
+    const b = await request.json().catch(() => null);
+    if (!env.GH_DATA_TOKEN) return radarError(500, 'missing_gh_token', 'El Worker no tiene configurado el secret GH_DATA_TOKEN.');
+    try {
+      const r = await viaGate('sincronizar', { siguiendo: b && Array.isArray(b.siguiendo) ? b.siguiendo : [] });
+      if (r.status !== 200 || !r.json) return radarJson(r.status, r.json || { error: 'radar_unavailable', message: 'Respuesta vacía.' });
+      const { paraPedir, ...out } = r.json;
+      // Tras escribir el config: se pide el dato de lo nuevo con el mismo freno de 10 min de /radar/pedir. Si el pedido falla, el config ya quedó bien.
+      if (Array.isArray(paraPedir) && paraPedir.length) {
+        const p = await radarLanzarDatos(env, viaGate, paraPedir);
+        if (p.error) out.pedidoError = p.error.message;
+        else { out.pedidos = p.pedidos; out.yaPedidos = p.yaPedidos; }
+      }
+      return radarJson(200, out);
+    } catch (e) {
+      console.error('radar sincronizar gate error', e);
+      return radarError(502, 'radar_unavailable', 'No se pudo sincronizar el Radar con la cartera.');
+    }
+  }
+
   // POST /radar/pedir
   const body = await request.json().catch(() => null);
   const tickers = body && Array.isArray(body.tickers) ? radarTickers(body.tickers, RADAR_MAX_PEDIR) : null;
   if (!tickers) return radarError(400, 'bad_param', 'El body debe ser { tickers: [...] } con entre 1 y ' + RADAR_MAX_PEDIR + ' tickers válidos.');
   if (!env.GH_DATA_TOKEN) return radarError(500, 'missing_gh_token', 'El Worker no tiene configurado el secret GH_DATA_TOKEN.');
+  const r = await radarLanzarDatos(env, viaGate, tickers);
+  return r.error ? r.error.respuesta : radarJson(200, { pedidos: r.pedidos, yaPedidos: r.yaPedidos });
+}
+
+// Lanza radar-datos.yml para los tickers que no se pidieron en los últimos 10 min (freno guardado en el DO). Devuelve { pedidos, yaPedidos } o { error: { message, respuesta } }.
+async function radarLanzarDatos(env, viaGate, tickers) {
   const repo = env.DATOS_REPO || DATOS_REPO_DEFAULT;
   const gh = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GH_DATA_TOKEN}`, 'User-Agent': 'cdm-push-worker', 'X-GitHub-Api-Version': '2022-11-28' };
+  const falla = (code, message) => ({ error: { message, respuesta: radarError(502, code, message) } });
   try {
     const f = await viaGate('filtrar', { tickers });
     const nuevos = (f.json && f.json.nuevos) || [], ya = (f.json && f.json.ya) || [];
-    if (!nuevos.length) return radarJson(200, { pedidos: [], yaPedidos: ya });
+    if (!nuevos.length) return { pedidos: [], yaPedidos: ya };
     // Rama por defecto del repo de datos (si GitHub no la informa, main).
     let ref = env.DATOS_REF || 'main';
     if (!env.DATOS_REF) {
@@ -1506,14 +1631,14 @@ async function handleRadar(request, env, ruta) {
     const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${RADAR_WORKFLOW}/dispatches`, {
       method: 'POST', headers: { ...gh, 'content-type': 'application/json' }, body: JSON.stringify({ ref, inputs: { tickers: nuevos.join(',') } }),
     });
-    if (res.status === 401) return radarError(502, 'github_token', 'GitHub rechazó el token (¿venció?).');
-    if (res.status === 403 || res.status === 404) return radarError(502, 'github_permiso', 'GitHub no dejó lanzar la actualización: el token necesita el permiso «Actions: Read and write» sobre el repo de datos, y el archivo ' + RADAR_WORKFLOW + ' tiene que estar subido a ese repo.');
-    if (!res.ok) return radarError(502, 'github_error', 'GitHub respondió HTTP ' + res.status + ' al lanzar la actualización (¿rama «' + ref + '» o archivo ' + RADAR_WORKFLOW + ' inexistentes?).');
+    if (res.status === 401) return falla('github_token', 'GitHub rechazó el token (¿venció?).');
+    if (res.status === 403 || res.status === 404) return falla('github_permiso', 'GitHub no dejó lanzar la actualización: el token necesita el permiso «Actions: Read and write» sobre el repo de datos, y el archivo ' + RADAR_WORKFLOW + ' tiene que estar subido a ese repo.');
+    if (!res.ok) return falla('github_error', 'GitHub respondió HTTP ' + res.status + ' al lanzar la actualización (¿rama «' + ref + '» o archivo ' + RADAR_WORKFLOW + ' inexistentes?).');
     await viaGate('marcar', { tickers: nuevos });
-    return radarJson(200, { pedidos: nuevos, yaPedidos: ya });
+    return { pedidos: nuevos, yaPedidos: ya };
   } catch (e) {
     console.error('radar pedir error', e);
-    return radarError(502, 'github_unavailable', 'No se pudo consultar GitHub.');
+    return falla('github_unavailable', 'No se pudo consultar GitHub.');
   }
 }
 
