@@ -759,16 +759,27 @@ function extraerDetalle(d) {
   return { comision, moneda: d && d.moneda ? (esUsd(d.moneda) ? 'USD' : 'ARS') : null };
 }
 
-// /api/v2/estadocuenta → efectivo por moneda. `saldo` incluye lo pendiente de liquidar; `disponible` es lo disponible hoy.
+// /api/v2/estadocuenta → efectivo por moneda. `disponible` es lo disponible hoy. `saldo` es el saldo PROYECTADO a la liquidación
+// más lejana que informa IOL en `saldos[]` (inmediato → hrs24 → hrs48 → hrs72 → masHrs72): una venta a 24 hs ya cuenta como efectivo
+// (pedido de Tobías 15/12: el `saldo` de la cuenta es solo el inmediato y la venta de ese día no aparecía). Cada plazo de IOL es el saldo
+// que vas a tener en ese momento (acumulado), por eso se toma el último y no la suma. `plazos` queda crudo para mostrar el desglose.
+const PLAZOS_IOL = ['inmediato', 'hrs24', 'hrs48', 'hrs72', 'mashrs72'];
 function transformarEstadoCuenta(d) {
   const cuentas = Array.isArray(d && d.cuentas) ? d.cuentas : [];
-  const out = { ARS: { disponible: 0, saldo: 0 }, USD: { disponible: 0, saldo: 0 } };
+  const out = { ARS: { disponible: 0, saldo: 0, plazos: {} }, USD: { disponible: 0, saldo: 0, plazos: {} } };
   let hay = false;
   for (const c of cuentas) {
     if (!c) continue;
     const mon = esUsd(c.moneda) || esUsd(c.tipo) ? 'USD' : 'ARS';
     out[mon].disponible += numOrNull(c.disponible) || 0;
-    out[mon].saldo += numOrNull(c.saldo) || 0;
+    let proyectado = numOrNull(c.saldo) || 0, orden = -1;
+    for (const s of Array.isArray(c.saldos) ? c.saldos : []) {
+      const k = String(s && s.liquidacion || '').toLowerCase(), i = PLAZOS_IOL.indexOf(k), v = numOrNull(s && s.saldo);
+      if (i < 0 || v == null) continue;
+      out[mon].plazos[k] = (out[mon].plazos[k] || 0) + v;
+      if (i > orden) { orden = i; proyectado = v; }
+    }
+    out[mon].saldo += proyectado;
     hay = true;
   }
   return hay ? out : null;
