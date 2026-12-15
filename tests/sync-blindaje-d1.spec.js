@@ -74,6 +74,12 @@ test.describe('D1.1 guardado forzado siempre por la transacción', () => {
     expect(t).toContain('La nube cambió mientras restaurabas: volvé a intentarlo');
     expect(await cmPage.evaluate(() => window.__tx), 'sin reintento automático').toBe(1);
     expect(await cmPage.evaluate(() => _forceSaveOnce), 'el forzado se consumió').toBe(false);
+    // Lo restaurado NO queda en este dispositivo ni pendiente: el guardado normal siguiente no lo mete sobre lo nuevo.
+    const d = await cmPage.evaluate(() => ({ ids: (S.notas || []).map(x => x.id), pend: localStorage.getItem('_pendingCloudSave') }));
+    expect(d.ids).not.toContain('n-restaurada');
+    expect(d.pend).toBeNull();
+    await cmPage.evaluate(async () => { saveState(); await _fbDoSave(); });
+    expect(((await nubeEstado(cmPage)).st.notas || []).map(x => x.id)).not.toContain('n-restaurada');
   });
 
   test('restaurar sin red: no escribe ni deja nada en cola', async ({ cmPage }) => {
@@ -89,6 +95,11 @@ test.describe('D1.1 guardado forzado siempre por la transacción', () => {
     expect(r.f).toBe(false);
     await cmPage.evaluate(() => { window.__sinRed = false; });   // vuelve la red solo para poder mirar la nube
     expect((await nubeEstado(cmPage)).st.notas || []).toEqual([]);
+    const d = await cmPage.evaluate(() => ({ ids: (S.notas || []).map(x => x.id), pend: localStorage.getItem('_pendingCloudSave') }));
+    expect(d.ids, 'lo forzado no escrito se deshace en este dispositivo').not.toContain('n-restaurada');
+    expect(d.pend).toBeNull();
+    await cmPage.evaluate(async () => { saveState(); await _fbDoSave(); });
+    expect(((await nubeEstado(cmPage)).st.notas || []).map(x => x.id)).not.toContain('n-restaurada');
   });
 
   test('la poda de archivo.js usa el guardado normal (no fuerza) y la nube queda podada', async ({ cmPage, consoleErrors }) => {

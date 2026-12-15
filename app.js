@@ -1137,6 +1137,17 @@ function _mergeStates(base, local, cloud) {
   return out;
 }
 
+// Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en
+// este dispositivo: S vuelve a la última versión confirmada de la nube y no queda pendiente. Si quedara pendiente, el próximo guardado
+// normal combinaría lo restaurado como si fueran cambios propios y metería datos viejos sobre los nuevos sin avisar.
+function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
+  if (!_lastSyncedState) { try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {} return; }   // sin versión confirmada: queda como antes
+  S = JSON.parse(JSON.stringify(_lastSyncedState));
+  _lsGuardar('lifedash_v2', JSON.stringify(S));
+  try { localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
+  _syncEv('forzado-deshecho', { motivo });
+  try { _reRenderAll(); } catch (e) {}
+}
 const _fbDoSave = async (opts = {}) => {
     if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js): no escribe nada
     if (_corteVersion) return;   // versión vieja cortada: no escribe el estado (queda pendiente en localStorage)
@@ -1181,7 +1192,7 @@ const _fbDoSave = async (opts = {}) => {
       // horas después con un _savedAt viejo pisando todo lo escrito en el medio. No se escribe ni se encola nada; lo local queda en este dispositivo.
       if (_forceSaveOnce && (_offline || navigator.onLine === false)) {
         _forceSaveOnce = false;
-        localStorage.setItem('_pendingCloudSave', '1');
+        _deshacerForzado('sin-red');   // lo forzado NO queda pendiente: si quedara, el próximo guardado normal lo combinaría como cambio propio
         _dgRes = 'forzado-sin-red'; _syncEv('forzado-sin-red', { lecturaFallo: cloudReadFailed, cache: cloudFromCache });
         showToast('⚠️ Sin conexión: no se pudo guardar el cambio forzado en la nube. No se escribió nada; volvé a intentarlo cuando haya señal.', 12000);
         return;
@@ -1458,7 +1469,8 @@ const _fbDoSave = async (opts = {}) => {
         if (e && e.code === 'cm-stale' && _forzado) {
           // Forzado y la nube cambió mientras tanto: no se pisa ni se reintenta solo. Lo restaurado queda en este dispositivo.
           _dgRes = 'forzado-nube-cambio';
-          localStorage.setItem('_pendingCloudSave', '1');
+          _deshacerForzado('nube-cambio');
+          setTimeout(() => { try { _syncOnFocus(); } catch (e2) {} }, 800);   // traer la versión nueva de la nube
           _syncEv('forzado-nube-cambio', { leida: _baseSavedAt, servidor: e.srv });
           showToast('⚠️ La nube cambió mientras restaurabas: volvé a intentarlo.', 12000);
         } else if (e && e.code === 'cm-stale') {

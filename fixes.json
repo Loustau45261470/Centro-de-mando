@@ -1051,6 +1051,13 @@
       "desc": "Rama rescue-unconfirmed: con ancestro (y local no mucho mas chico) combina en 3 vias (_mergeStates) en vez de solo sumar ids nuevos (_rescueLocal), asi las ediciones de items existentes (monto, tilde, veredicto) no se pierden. Seguro desde la ventana unica por dispositivo.",
       "file": "app.js",
       "marker": "SIN ancestro (o local muy chico): unión (_rescueLocal)"
+    },
+    {
+      "id": "forzado-no-escrito-se-deshace",
+      "fecha": "2026-12-15",
+      "desc": "Restaurar/forzado que no se pudo escribir (sin red o la nube cambió) vuelve S a la última versión confirmada y no queda pendiente; si quedaba, el guardado normal siguiente metía lo restaurado (datos viejos) como cambio propio.",
+      "file": "app.js",
+      "marker": "function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito"
     }
   ]
 }
