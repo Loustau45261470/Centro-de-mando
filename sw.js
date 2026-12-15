@@ -1,7 +1,7 @@
-// Centro de Mando — Service Worker
-// Maneja Web Push, clicks de notificación, y caché offline del app shell.
+// Centro de Mando â€” Service Worker
+// Maneja Web Push, clicks de notificaciÃ³n, y cachÃ© offline del app shell.
 
-const CACHE = 'cdm-shell-v638';
+const CACHE = 'cdm-shell-v639';
 const BASE  = '/Centro-de-mando/';
 const SHELL = [
   BASE,
@@ -134,7 +134,7 @@ const SHELL = [
   'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js',
   'https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js',
 ];
-// Emblemas del árbol de habilidades (PNG generados con IA)
+// Emblemas del Ã¡rbol de habilidades (PNG generados con IA)
 ['strength_1','strength_2','strength_3','combat_1','combat_2','combat_3','nutrition_1','nutrition_2','nutrition_3','endurance_1','endurance_2','endurance_3','focus_1','focus_2','focus_3','mind_1','mind_2','mind_3','intellect_1','intellect_2','economist_1','economist_2','economist_3','ledger_1','ledger_2','ledger_3','faith_1','faith_2','faith_3','love_1','love_2','love_3','family_1','family_2','family_3','cat_1','cat_2','cat_3','execution_1','execution_2','execution_3','responsibility_1','responsibility_2','responsibility_3','tools_1','tools_2','tools_3','reader_1','reader_2','reader_3','church','firearm','patrimony','gem','crown','law','marine','temperance','graduate','robot','medal','commander','operative','tempered_mind','doctor','wealth_forge','dove','home_pillar','architect','sentinel','abacus','method','support','forged','coder','righteous','presence_home','steel_swords','guardian','strategist','discipline','provider','resilient_star','oracle','diamond_mind','great_family','polymath','wise_warrior','temple']
   .forEach(k => SHELL.push(BASE + 'emblems/' + k + '.png'));
 
@@ -142,10 +142,10 @@ self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE).then(cache =>
-      // Cachear cada recurso por separado: un fallo no aborta la instalación.
-      // cache:'reload' evita que cache.add reutilice la caché HTTP del navegador
-      // (si no, el SW nuevo podía guardar app.js/styles.css VIEJOS y seguías
-      //  viendo la versión anterior aunque la versión del SW hubiese cambiado).
+      // Cachear cada recurso por separado: un fallo no aborta la instalaciÃ³n.
+      // cache:'reload' evita que cache.add reutilice la cachÃ© HTTP del navegador
+      // (si no, el SW nuevo podÃ­a guardar app.js/styles.css VIEJOS y seguÃ­as
+      //  viendo la versiÃ³n anterior aunque la versiÃ³n del SW hubiese cambiado).
       Promise.allSettled(SHELL.map(u => cache.add(new Request(u, { cache: 'reload' }))))
     )
   );
@@ -154,23 +154,23 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      // El cache de audio TTS de JARVIS (jarvis-tts-*) NUNCA se limpia acá: cada frase
+      // El cache de audio TTS de JARVIS (jarvis-tts-*) NUNCA se limpia acÃ¡: cada frase
       // se paga con cuota de ElevenLabs. Borrarlo en cada bump del shell (como pasaba)
-      // regeneraba todas las frases tras cada deploy y fundía la cuota mensual.
+      // regeneraba todas las frases tras cada deploy y fundÃ­a la cuota mensual.
       .then(keys => Promise.all(keys.filter(k => k !== CACHE && !k.startsWith('jarvis-tts')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
-// Estrategia: network-first para la navegación (HTML), cache-first para assets estáticos.
+// Estrategia: network-first para la navegaciÃ³n (HTML), cache-first para assets estÃ¡ticos.
 // No se intercepta nada de Firestore/Auth/APIs (van directo a la red; Firestore maneja su offline).
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Navegación → network-first SIN caché HTTP (cache:'reload'), fallback al shell cacheado.
-  // cache:'reload' evita que el navegador sirva un index.html viejo desde su caché HTTP.
+  // NavegaciÃ³n â†’ network-first SIN cachÃ© HTTP (cache:'reload'), fallback al shell cacheado.
+  // cache:'reload' evita que el navegador sirva un index.html viejo desde su cachÃ© HTTP.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req.url, { cache: 'reload', credentials: 'same-origin' })
@@ -180,10 +180,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Datos privados de la cartera (Worker /datos/<archivo>, requiere ID token): network-only. Nunca se guardan en la caché del SW.
+  // Datos privados de la cartera (Worker /datos/<archivo>, requiere ID token): network-only. Nunca se guardan en la cachÃ© del SW.
   if (url.pathname.startsWith('/datos/')) return;
 
-  // Assets estáticos: mismo origen, o uno de los CDNs precacheados del shell → cache-first
+  // Assets estÃ¡ticos: mismo origen, o uno de los CDNs precacheados del shell â†’ cache-first
   const isStatic = url.origin === self.location.origin || SHELL.includes(url.href);
   if (!isStatic) return;
   event.respondWith(
@@ -197,7 +197,7 @@ self.addEventListener('fetch', event => {
   );
 });
 
-// Resuelve el destino contra el scope del SW y lo limita al Centro (cualquier otra cosa → BASE).
+// Resuelve el destino contra el scope del SW y lo limita al Centro (cualquier otra cosa â†’ BASE).
 function _destino(u) {
   try {
     const url = new URL(u || BASE, self.registration.scope);
@@ -208,10 +208,10 @@ function _destino(u) {
 self.addEventListener('push', event => {
   if (!event.data) return;
   let payload;
-  try { payload = event.data.json(); } catch { payload = { title: '🔔 Centro de Mando', body: event.data.text() }; }
+  try { payload = event.data.json(); } catch { payload = { title: 'ðŸ”” Centro de Mando', body: event.data.text() }; }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || '🔔 Centro de Mando', {
+    self.registration.showNotification(payload.title || 'ðŸ”” Centro de Mando', {
       body:                payload.body || '',
       tag:                 payload.tag  || 'reminder',
       requireInteraction:  !!payload.requireInteraction,
@@ -231,7 +231,7 @@ self.addEventListener('notificationclick', event => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const c of list) {
         if (c.url.includes('Centro-de-mando') && 'focus' in c) {
-          // Ventana ya abierta: se enfoca y se le avisa el destino (la app abre la sub-pestaña; no recarga).
+          // Ventana ya abierta: se enfoca y se le avisa el destino (la app abre la sub-pestaÃ±a; no recarga).
           c.postMessage({ tipo: 'abrir-destino', url: destino });
           return c.focus();
         }
