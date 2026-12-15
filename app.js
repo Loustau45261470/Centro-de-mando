@@ -688,6 +688,9 @@ let _zMemo = null, _zLeido = null;
 async function _docStateRaw(d) {
   if (!d) return null;
   if (!d.stateZ) return d.state || null;
+  // state Y stateZ a la vez = escribió una versión vieja (texto sin borrar stateZ) DESPUÉS del último guardado comprimido
+  // (el comprimido siempre borra `state`): el texto es el más nuevo. Leer el stateZ ahí devolvía un estado viejo → borraba lo cargado.
+  if (d.state) { _syncEv('doble-formato-usa-texto', {}); return d.state; }
   if (_zMemo && _zMemo.z === d.stateZ) return _zMemo.raw;
   if (_zLeido && _zLeido.z === d.stateZ) return _zLeido.raw;
   if (typeof DecompressionStream !== 'function') {
@@ -715,8 +718,11 @@ async function _comprimirEstado(raw) {
 }
 // ── Paso B: la ESCRITURA va comprimida ───────────────────────────────────────────────────────────────────
 // _estadoZ(raw): el stateZ a escribir, o null si NO se puede (sin CompressionStream, o la compresión falló → se escribe `state` en texto como antes).
+// PAUSADO (2026-12-14): una pestaña con versión vieja escribía `state` sin borrar el stateZ → los demás leían el stateZ viejo y
+// se borraba lo cargado. Hasta tener un corte de versión que frene a los clientes viejos, se escribe texto (y se borra stateZ).
+let _ESCRITURA_Z_PAUSADA = true;   // let: los tests del formato comprimido lo reactivan
 async function _estadoZ(raw) {
-  if (typeof CompressionStream !== 'function') return null;
+  if (_ESCRITURA_Z_PAUSADA || typeof CompressionStream !== 'function') return null;
   try { return await _comprimirEstado(raw); }
   catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.name) || 'Error') }); return null; }
 }

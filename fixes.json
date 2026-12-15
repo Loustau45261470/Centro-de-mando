@@ -953,6 +953,13 @@
       "desc": "Paso B: el estado se escribe comprimido (stateZ gzip+base64, fmt 2) y se borra state; topes de espacio miden lo escrito. El flush de cierre escribe texto (comprimir no llegaba antes de que muriera la página).",
       "file": "app.js",
       "marker": "_camposEstado(_stateStr, _z, true)"
+    },
+    {
+      "id": "sync-doble-formato-usa-texto",
+      "fecha": "2026-12-14",
+      "desc": "Doc con state y stateZ a la vez (pestaña vieja escribió texto sin borrar stateZ): se lee state; la escritura comprimida queda pausada hasta tener corte de versión. Sin esto se borraba lo recién cargado (gastos, tildes, registros).",
+      "file": "app.js",
+      "marker": "if (d.state) { _syncEv('doble-formato-usa-texto'"
     }
   ]
 }

@@ -4,6 +4,8 @@
 'use strict';
 const zlib = require('zlib');
 const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
+// La escritura comprimida está pausada en producción (2026-12-14); este archivo la reactiva para cubrir el formato.
+test.beforeEach(async ({ cmPage }) => { await cmPage.evaluate(() => { _ESCRITURA_Z_PAUSADA = false; }); });
 
 const PATH = 'appdata/lifedash_v2';
 const estadoNube = () => ({

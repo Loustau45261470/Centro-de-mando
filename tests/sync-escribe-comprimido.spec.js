@@ -12,6 +12,9 @@ const aZ = (obj) => zlib.gzipSync(Buffer.from(JSON.stringify(obj), 'utf8')).toSt
 const leerDoc = (page, id) => page.evaluate(async (id) => { const d = await _db.collection('appdata').doc(id).get(); return d.exists ? d.data() : null; }, id || 'lifedash_v2');
 
 // Espera el próximo "guardar-fin" tras disparar un saveState y devuelve su resultado.
+// La escritura comprimida está pausada en producción (2026-12-14); estos tests la reactivan para seguir cubriéndola.
+test.beforeEach(async ({ cmPage }) => { await cmPage.evaluate(() => { _ESCRITURA_Z_PAUSADA = false; }); });
+
 async function guardarYEsperar(page) {
   await page.evaluate(() => { localStorage.setItem('_syncEvents', '[]'); saveState(); });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('_syncEvents') || '[]').some((e) => e.tipo === 'guardar-fin'), null, { timeout: 15000 });
