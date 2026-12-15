@@ -5,9 +5,36 @@ rules_version = '2';
 // Todo lo demás queda denegado por defecto.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function tocaEstado() {
+      return resource == null
+        || request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['state', 'stateZ', 'fmt', '_savedAt', '_wid', '_cv', '_cvAt']);
+    }
+    function vigente() {
+      return request.resource.data.get('_cv', 0) >= 291
+        && request.resource.data.get('_cvAt', -1) == request.resource.data.get('_savedAt', -2);
+    }
+    // Todo appdata: lectura del dueño para TODOS los docs (incluido lifedash_v2: así siguen andando las consultas de colección);
+    // escritura del dueño en todos MENOS lifedash_v2, que tiene su regla propia más abajo. Las reglas se suman con OR, por eso
+    // este match tiene que excluir a lifedash_v2 de la escritura (si no, la regla de corte nunca tendría efecto).
     match /appdata/{docId} {
-      allow read, write: if request.auth != null
+      allow read: if request.auth != null
         && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3";
+      allow write: if request.auth != null
+        && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3"
+        && docId != 'lifedash_v2';
+    }
+
+    // CORTE DE VERSIÓN del documento principal. Escribir el estado (state/stateZ/fmt/_savedAt/_wid/_cv/_cvAt) exige que la escritura
+    // traiga _cv >= 291 y _cvAt == _savedAt (lo manda app.js desde la v291: CM_CORTE). Una pestaña/PWA vieja hace merge sin esos campos
+    // → _cvAt queda del documento anterior ≠ su _savedAt nuevo → permission-denied (no pisa datos). Escrituras que no tocan el estado
+    // (suscripciones push, notifiedReminders, vapidKeys, pushHealth...) siguen pasando de cualquier versión. Para cortar a una versión
+    // más nueva: subir CM_CORTE en app.js y el 291 de acá a la vez, y desplegar las reglas.
+    match /appdata/lifedash_v2 {
+      allow write: if request.auth != null
+        && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3"
+        && (!tocaEstado() || vigente());
     }
 
     // Cache de voz de JARVIS: cada doc es el MP3 (base64) de una frase ya sintetizada, para
