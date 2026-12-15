@@ -1710,7 +1710,6 @@ function _reRenderAll() {
   if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); renderTabHeader('conocimientoHeaderMeta'); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
   if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
   if (typeof renderProyectos === 'function') renderProyectos(tab);
-  if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
   if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
 }
 
@@ -2249,7 +2248,6 @@ function _switchTabNow(tab, btn, navHecha) {
       if (tab === 'conocimiento') { renderLawProgress(); renderLawMilestones(); renderLawPlan(); if (window.Finales) Finales.renderPrincipal(); if (window.Cursada) Cursada.renderPrincipal(); }
       if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
       renderHabitsCard(tab);
-      if (tab === 'vida'     && typeof renderCorrelacionesCard === 'function') renderCorrelacionesCard();
       if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
     });
     _livianos();

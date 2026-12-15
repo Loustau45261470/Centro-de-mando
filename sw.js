@@ -26,7 +26,6 @@ const SHELL = [
   BASE + 'errores.js',
   BASE + 'archivo.js',
   BASE + 'undo.js',
-  BASE + 'correlaciones.js',
   BASE + 'revision-semanal.js',
   BASE + 'revision-semanal-calc.js',
   BASE + 'revision-semanal-vista.js',
