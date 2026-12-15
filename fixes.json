@@ -1121,6 +1121,13 @@
       "desc": "Compra cubierta por otra persona: «Quién» se elige de un selector de las cuentas «A cobrar · X» (por id) o «+ Nueva persona»; un nombre nuevo que ya existe (Papa/papá) se rechaza en vez de crear una segunda cuenta. El enlace por nombre queda solo para compras viejas sin id.",
       "file": "finanzas.js",
       "marker": "function _coverWhoRead()"
+    },
+    {
+      "id": "cierre-anual-por-seccion",
+      "fecha": "2026-12-15",
+      "desc": "Cierre del año: una card por sección (Vida, Economía, Salud, Conocimiento, IA) a ancho completo arriba de su card de Objetivos, solo con las metas del año y las sugerencias de ESA sección (Vida ya no muestra las de otras); estado en S.annualClosings[año].secciones[sección] (confirmar/descartar en una no afecta a las otras; el estado viejo a nivel año sigue valiendo); tope de 5 metas entre todas las secciones; cabecera Reactor + pasos de a uno. Estilos en cierre-anual.css.",
+      "file": "objetivos.js",
+      "marker": "function _cieSecEst(year, sec, crear)"
     }
   ]
 }

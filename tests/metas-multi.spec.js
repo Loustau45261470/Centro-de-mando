@@ -235,17 +235,17 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
 
   test('Cierre del año: «No conseguida · 95%» con cuáles no llegaron; arrastrar copia las mediciones con ids nuevos', async ({ cmPage, consoleErrors }) => {
     const g = ATLETA();
-    await sembrar(cmPage, { hoy: D(2027, 1, 5), metas: [g], tab: 'vida', setup: () => {
+    await sembrar(cmPage, { hoy: D(2027, 1, 5), metas: [g], tab: 'salud', setup: () => {
       window._annTasaDe = (l) => l.type === 'habit' ? { c: 290, h: 340 } : { c: 160, h: 340 };
       const d = {}; for (let i = 0; i < 94; i++) d[new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString().slice(0, 10)] = 'done';
       S.habitTrackers.salud[1].days = d;
     } });
     const a = await calc(cmPage, '2026', 'a1');
     expect(a.estado).toBe('no'); expect(a.pct).toBe(95); expect(a.tag).toBe('No conseguida · 95%');
-    const card = cmPage.locator('#cierre-anual');
+    const card = cmPage.locator('#cierre-anual-salud');   // el Cierre del año es por sección: la meta es de Salud
     await expect(card).toBeVisible();
-    await expect(card.locator('.cie-stp').first().locator('.cie-ln em')).toHaveText('No conseguida · 95%');
-    await expect(card.locator('.cie-falla')).toHaveText('No llegó: Dormir 7 h o más · 💪 Pesas');
+    await expect(card.locator('.cax-pan').first().locator('.cax-mrow .cax-ms-l .cax-no')).toHaveText('No conseguida · 95%');
+    await expect(card.locator('.cax-fl')).toHaveText('No llegó: Dormir 7 h o más · 💪 Pesas');
     // la tarjeta de la meta del año cerrado también lo dice (período activo = T4 2026)
     await cmPage.evaluate(() => { S.quarterlyObjectives.periods[0].id = 't4-2026'; S.quarterlyObjectives.activePeriod = 't4-2026'; renderQuarterlyObjectives(); selectMonthView('salud', 'anio'); });   // la meta es de Salud y la card pedida está en otra pestaña: vista «Año» de Salud
     await expect(bloque(cmPage)).toHaveCount(1);
@@ -253,7 +253,10 @@ test.describe('metas del año con varias mediciones: las otras superficies', () 
     await expect(bloque(cmPage).locator('.ma-sub2')).toContainText('año cerrado · sobre todos los días habilitados del año');
     await expect(bloque(cmPage).locator('.ma-note')).toContainText('No llegaron 2 de 3: Dormir 7 h o más · 💪 Pesas');
     // arrastrar y confirmar
-    await card.locator('.cie-btn').click();
+    await card.locator('.cax-stp button').first().click();   // el borrador pudo armarse con el reloj real, antes de sembrar: arrancar desde el paso 1
+    await card.locator('.cax-btn', { hasText: 'Siguiente' }).click();   // de a uno: Balance → Arrastrar → Metas → Confirmar
+    await card.locator('.cax-btn', { hasText: 'Siguiente' }).click();
+    await card.locator('.cax-btn', { hasText: 'Confirmar' }).click();
     const nuevas = await cmPage.evaluate(() => getAnnualGoals('2027').filter((x) => x.fromId).map((x) => ({ fromId: x.fromId, link: x.link, links: x.links.map((l) => ({ ...l })) })));
     expect(nuevas).toHaveLength(1);
     expect(nuevas[0].fromId).toBe('a1');
