@@ -1046,11 +1046,11 @@
       "marker": "if (window.CMVentana && !(await CMVentana.iniciar())) return;"
     },
     {
-      "id": "sync-d1-forzado-por-transaccion",
+      "id": "sync-d1-ls-lleno-falla-cerrado",
       "fecha": "2026-12-15",
-      "desc": "Guardado forzado (restaurarSnap/restaurarBackup/historial/Aceptar del achique) ya NO escribe con set() directo (se encolaba en IndexedDB sin red y salia horas despues pisando todo): saltea los controles pero va siempre por la transaccion; sin red no escribe ni encola; si la nube cambio en el medio aborta y avisa. La poda de archivo.js y Recuperar lo que falta usan el guardado normal.",
+      "desc": "localStorage lleno: si falla escribir la base (_lastSyncedStateStr) o la copia local (lifedash_v2) la base se borra (el arranque usa el rescate, que solo suma), se anota ls-lleno y se avisa una vez. Antes la base quedaba de otro momento que la copia local.",
       "file": "app.js",
-      "marker": "La nube cambió mientras restaurabas: volvé a intentarlo."
+      "marker": "function _lsGuardar(clave, str)"
     }
   ]
 }

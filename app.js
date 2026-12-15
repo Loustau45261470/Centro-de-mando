@@ -676,10 +676,27 @@ function _versionPropia(d) {
   const sa = d._savedAt ?? _widsPropios.get(w);
   return (_lastSyncedSavedAt == null || sa > _lastSyncedSavedAt) ? 'nueva' : 'vieja';
 }
+// localStorage lleno (D1.2): «falla cerrado». Si no se puede escribir la base (_lastSyncedStateStr) o la copia local (lifedash_v2), la base se
+// BORRA (queda de otro momento que la copia local y el próximo arranque combinaría mal; sin base el arranque usa el rescate, que solo suma),
+// se anota 'ls-lleno' y se avisa una vez. Mientras la copia local no se pueda escribir, tampoco se escribe la base (quedaría más nueva que ella).
+function _lsGuardar(clave, str) {
+  try { localStorage.setItem(clave, str); if (clave === 'lifedash_v2') window._lsEstadoFallo = false; return true; }
+  catch (e) {
+    if (clave === 'lifedash_v2') window._lsEstadoFallo = true;
+    try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e2) {}
+    _syncEv('ls-lleno', { clave, err: String((e && e.name) || e).slice(0, 40) });
+    if (!window._lsLlenoAvisado) { window._lsLlenoAvisado = true; showToast('⚠️ La memoria del dispositivo está llena: el cambio se sube a la nube igual, pero no queda copia local completa', 9000); }
+    return false;
+  }
+}
+function _lsBase(str) {
+  if (window._lsEstadoFallo) { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} return false; }
+  return _lsGuardar('_lastSyncedStateStr', str);
+}
 // Una versión propia 'nueva' que trae la nube = la confirmación que no llegó: pasa a ser el ancestro (sin tocar S, que ya la contiene).
 function _adoptarPropia(d, raw) {
   _lastSyncedSavedAt = d._savedAt ?? _widsPropios.get(d._wid);
-  try { _lastSyncedState = JSON.parse(raw); localStorage.setItem('_lastSyncedStateStr', raw); } catch (e) {}
+  try { _lastSyncedState = JSON.parse(raw); _lsBase(raw); } catch (e) {}
   _marcarWid(d._wid);
   _syncEv('propia-sin-confirmar-adoptada', { savedAt: _lastSyncedSavedAt });
 }
@@ -1238,12 +1255,12 @@ const _fbDoSave = async (opts = {}) => {
           _writeBranch = 'merge3way';
           window.CMCajaNegra && CMCajaNegra.antes('merge3way');   // caja negra: copia local del estado antes de reemplazarlo (solo respaldo)
           S = toSave;
-          localStorage.setItem('lifedash_v2', JSON.stringify(S));
+          _lsGuardar('lifedash_v2', JSON.stringify(S));
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
           // El ancestro pasa a ser la nube con la que se combinó (como en merge-sin-confirmar): si la escritura aborta (cm-stale) o falla,
           // el reintento mergea contra ESTA versión y lo que la nube deshizo después (ítem borrado, tilde quitado) no revive como «cambio local».
           _lastSyncedState = cloudObj;   // ancestro-tras-merge3way
-          try { localStorage.setItem('_lastSyncedStateStr', cloudRaw); } catch (e) {}
+          _lsBase(cloudRaw);
           if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
         } catch (e) { if (_siFalloMerge(e, 'merge3way')) return; }
@@ -1268,12 +1285,12 @@ const _fbDoSave = async (opts = {}) => {
             _writeBranch = 'rescue-unconfirmed';
             window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
             S = toSave;
-            localStorage.setItem('lifedash_v2', JSON.stringify(S));
+            _lsGuardar('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt;
             // Con sesión confirmada tiene que haber ancestro: si esta escritura falla, el próximo guardado detecta lo que otro dispositivo
             // escriba (sin ancestro _cloudDiverged daba false y se subía lo local entero, pisándolo).
             _lastSyncedState = cloudObj;   // ancestro-tras-rescue
-            try { localStorage.setItem('_lastSyncedStateStr', cloudRaw); } catch (e) {}
+            _lsBase(cloudRaw);
             _reRenderAll();
           } else if (cloudM > 50 && localM < cloudM * 0.2) {
             showToast('⚠️ Estado local muy pequeño — recargá. Si es intencional: forzarGuardado()', 14000);
@@ -1286,7 +1303,7 @@ const _fbDoSave = async (opts = {}) => {
             _writeBranch = 'merge-sin-confirmar';
             window.CMCajaNegra && CMCajaNegra.antes('merge-sin-confirmar');   // caja negra
             S = toSave;
-            localStorage.setItem('lifedash_v2', JSON.stringify(S));
+            _lsGuardar('lifedash_v2', JSON.stringify(S));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
             _reRenderAll();
           }
@@ -1300,7 +1317,7 @@ const _fbDoSave = async (opts = {}) => {
       const _vacio = v => v == null || (typeof v === 'object' && Object.keys(v).length === 0);
       if ((_writeBranch === 'rescue-unconfirmed' || _writeBranch === 'merge-sin-confirmar') && (() => { try { const c = JSON.parse(cloudRaw); return Object.keys(toSave).every(k => _eq(toSave[k], c[k]) || (c[k] === undefined && _vacio(toSave[k]))); } catch (e) { return false; } })()) {
         _lastSyncedState = JSON.parse(cloudRaw);
-        try { localStorage.setItem('_lastSyncedStateStr', cloudRaw); } catch (e) {}
+        _lsBase(cloudRaw);
         if (!_fbSaveOtraVez) localStorage.removeItem('_pendingCloudSave');
         _dgRes = 'sin-cambios-propios';
         if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // una lectura de caché no cuenta como versión vigente
@@ -1397,7 +1414,7 @@ const _fbDoSave = async (opts = {}) => {
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
         _lastSyncedSavedAt = savedAt;
         _lastSyncedState = JSON.parse(_stateStr);
-        try { localStorage.setItem('_lastSyncedStateStr', _stateStr); } catch (e) {}
+        _lsBase(_stateStr);
         if (!_fbSaveOtraVez && !_fbSaveTid && JSON.stringify(S) === _stateStr) localStorage.removeItem('_pendingCloudSave');   // con otro cambio en espera, sigue pendiente
         _saveSnap(_stateStr, savedAt, _z);
       };
@@ -1411,7 +1428,6 @@ const _fbDoSave = async (opts = {}) => {
         // «Forzado» (restaurar, forzarGuardado) solo saltea los controles de tamaño/achique/merge (la intención de pisar): la escritura va SIEMPRE por
         // la transacción, nunca con set() directo (sin red un set() queda en la cola de IndexedDB y sale horas después con un _savedAt viejo).
         const _setP = _db.runTransaction(async tx => {
-
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
           const srvRaw = d.exists ? await _docStateRaw(d.data()) : null;
@@ -1668,7 +1684,7 @@ function _applyRemoteState(raw, savedAt) {
     S = incoming;
     if (savedAt != null) {
       _lastSyncedSavedAt = savedAt; _lastSyncedState = JSON.parse(raw);
-      try { localStorage.setItem('_lastSyncedStateStr', raw); } catch (e) {}
+      _lsBase(raw);
     }
     Object.keys(DEFAULT_STATE).forEach(k => {
       if (S[k] === undefined) S[k] = JSON.parse(JSON.stringify(DEFAULT_STATE[k]));
@@ -1683,7 +1699,7 @@ function _applyRemoteState(raw, savedAt) {
     _migrateMonthlyGoals();
     _migrateFixedExpenses();
     _migrateDietaRetirada();
-    localStorage.setItem('lifedash_v2', JSON.stringify(S));
+    _lsGuardar('lifedash_v2', JSON.stringify(S));
     _reRenderAll();
     if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
     if (typeof window._invalidateCatCache === 'function') window._invalidateCatCache();
@@ -1857,7 +1873,7 @@ async function loadState() {
     } catch (e) { console.warn('[load pending-merge]', e); }
   }
   if (_loadSrc === 'cloud') {
-    try { localStorage.setItem('_lastSyncedStateStr', JSON.stringify(_lastSyncedState)); } catch (e) {}
+    _lsBase(JSON.stringify(_lastSyncedState));
   }
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
   // ── Diag de carga (de dónde vino el estado inicial). diagLoad() en consola.
@@ -1987,8 +2003,7 @@ function saveState() {
   // Pendiente en el acto: si iOS congela/mata la app antes de que el guardado llegue a la nube, el próximo arranque
   // lo mergea (loadState) y mientras tanto no se aplica encima una versión remota (onSnapshot/_syncOnFocus).
   try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {}
-  try { localStorage.setItem('lifedash_v2', JSON.stringify(S)); }
-  catch (e) { console.warn('[saveState] localStorage:', e && e.name); showToast('⚠️ La memoria del dispositivo está llena: el cambio se sube a la nube igual, pero no queda copia local', 8000); }
+  if (!_lsGuardar('lifedash_v2', JSON.stringify(S))) console.warn('[saveState] localStorage lleno');   // aviso y evento en _lsGuardar
   window.CMCajaNegra && CMCajaNegra.tick();   // caja negra: copia periódica (máx. 1 cada 3 min, solo si hubo cambios)
   _fbSave();   // siempre, aunque localStorage falle (QuotaExceeded)
 }
