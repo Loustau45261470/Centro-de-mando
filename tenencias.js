@@ -811,17 +811,114 @@ const Tenencias = (() => {
     showToast(r.from.balance < 0 ? `${txt}. Ojo: "${r.from.name}" quedó en negativo` : txt, 5000);
   }
 
-  // Pestaña "Historial": un registro por activo vendido por completo (las ventas parciales de los que siguen en cartera se ven en su detalle).
-  function renderHistorial(box) {
+  // ── Historial: ventas de IOL + ventas registradas a mano ──
+  // Ventana estable (1/1 de hace dos años): la caché del Worker es por `desde`, así que no cambia día a día.
+  const URL_BASE = URL_WORKER.replace(/\/cartera$/, '');
+  const OPS_TIMEOUT_MS = 25000;
+  const TOL = 1e-6;
+  let _histSeq = 0;
+
+  async function fetchOperaciones() {
+    if (typeof _auth === 'undefined' || !_auth || !_auth.currentUser) throw new Error('sin sesión de Firebase Auth');
+    const idToken = await _auth.currentUser.getIdToken();
+    const desde = (new Date().getFullYear() - 2) + '-01-01';
+    const res = await fetchConTimeout(URL_BASE + '/rendimiento/operaciones?desde=' + desde, {
+      headers: { authorization: `Bearer ${idToken}` }, cache: 'no-store',
+    }, OPS_TIMEOUT_MS);
+    if (!res.ok) throw new Error('worker HTTP ' + res.status);
+    const j = await res.json();
+    if (!j || !Array.isArray(j.operaciones)) throw new Error('formato inesperado');
+    return j.operaciones;
+  }
+
+  const _dias = f => Date.parse(String(f).slice(0, 10) + 'T00:00:00Z') / 86400000;
+
+  // Ventas de IOL con su costo: promedio ponderado de las compras anteriores (de las propias operaciones de IOL), descontando lo ya vendido.
+  // Sin costo confiable (se vendió más de lo que muestran las compras de la ventana, o falta un monto) → costo/resultado/cierra en null.
+  function ventasDeIol(ops) {
+    const lista = (Array.isArray(ops) ? ops : []).filter(o => o && (o.tipo === 'compra' || o.tipo === 'venta') && o.simbolo
+      && /^\d{4}-\d{2}-\d{2}/.test(String(o.fecha)) && num(o.cantidad) > 0)
+      .sort((a, b) => String(a.fecha).slice(0, 10).localeCompare(String(b.fecha).slice(0, 10)) || (a.tipo === b.tipo ? 0 : a.tipo === 'compra' ? -1 : 1) || (num(a.numero) || 0) - (num(b.numero) || 0));
+    const pos = {};
+    const out = [];
+    for (const o of lista) {
+      const cant = num(o.cantidad), mon = o.moneda === 'USD' ? 'USD' : 'ARS';
+      const monto = num(o.monto) != null ? num(o.monto) : (num(o.precio) != null ? cant * num(o.precio) : null);
+      const p = pos[o.simbolo + '|' + mon] || (pos[o.simbolo + '|' + mon] = { q: 0, c: 0, roto: false });
+      if (o.tipo === 'compra') {
+        if (monto == null) p.roto = true; else { p.q += cant; p.c += monto; }
+        continue;
+      }
+      let costo = null, cierra = null;
+      if (!p.roto && p.q > TOL && cant <= p.q + TOL) {
+        costo = p.c / p.q * cant;
+        p.q -= cant; p.c -= costo;
+        cierra = p.q <= TOL;
+        if (cierra) { p.q = 0; p.c = 0; }
+      } else { p.q = 0; p.c = 0; p.roto = false; }
+      out.push({ simbolo: o.simbolo, fecha: String(o.fecha).slice(0, 10), cantidad: cant, precio: num(o.precio), monto, moneda: mon,
+                 costo: costo == null ? null : Math.round(costo * 100) / 100, cierra });
+    }
+    return out;
+  }
+
+  // Todas las ventas, de la más nueva a la más vieja. ops = null → solo las registradas a mano.
+  function ventasHistorial(ops) {
+    const manuales = (Array.isArray(S.carteraTx) ? S.carteraTx : []).filter(x => x && x.simbolo && /^\d{4}-\d{2}-\d{2}/.test(String(x.fecha))).map(x => ({
+      simbolo: x.simbolo, fecha: String(x.fecha).slice(0, 10), cantidad: +x.unidades, precio: num(x.precio), moneda: 'ARS',
+      costo: num(x.costo), monto: num(x.costo) != null && num(x.resultado) != null ? Math.round((x.costo + x.resultado) * 100) / 100 : null,
+      cierra: !!x.cierra, usada: false,
+    }));
+    const out = [];
+    for (const v of ventasDeIol(ops)) {
+      const m = manuales.find(x => !x.usada && x.simbolo === v.simbolo && Math.abs(_dias(x.fecha) - _dias(v.fecha)) <= 1
+        && Math.abs(x.cantidad - v.cantidad) <= TOL * Math.max(1, v.cantidad));
+      if (m) { m.usada = true; out.push({ ...v, costo: m.costo, cierra: m.cierra }); } else out.push(v);
+    }
+    for (const m of manuales) if (!m.usada) out.push(m);
+    for (const v of out) {
+      v.resultado = v.costo != null && v.monto != null ? Math.round((v.monto - v.costo) * 100) / 100 : null;
+      v.pct = v.resultado != null && v.costo > 0 ? v.resultado / v.costo * 100 : null;
+    }
+    return out.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }
+
+  function filaVenta(v) {
+    const m = x => v.moneda === 'USD' ? money(x, 2).replace('$', 'US$') : money(x, 2);
+    const cant = v.cantidad.toLocaleString('es-AR', { maximumFractionDigits: 6 });
+    const precio = v.precio == null ? '—' : (v.moneda === 'USD' ? money(v.precio, 4).replace('$', 'US$') : money(v.precio, 4));
+    const res = v.resultado == null ? '—' : `${v.resultado > 0 ? '+' : ''}${m(v.resultado)}${v.pct == null ? '' : ' · ' + pct(v.pct)}`;
+    return `<div class="ten-hist-row ten-vta-row">
+      <div class="ten-hist-main">
+        <span class="bold ten-sim">${esc(v.simbolo)}</span>
+        <span class="ten-hist-fechas">${fechaCorta(v.fecha)} · ${cant} × ${precio}${v.cierra ? ' · <b>vendiste todo</b>' : ''}</span>
+      </div>
+      <div class="ten-hist-res">
+        <span class="bold">${v.monto == null ? '—' : 'Cobraste ' + m(v.monto)}</span>
+        <span class="ten-hist-monto ten-vta-res ${varCls(v.resultado)}">${res}</span>
+      </div>
+    </div>`;
+  }
+
+  // estado: 'carga' (trayendo lo de IOL) | 'ok' | 'error' (solo lo manual + aviso).
+  function pintarHistorial(box, ops, estado) {
+    const ventas = ventasHistorial(ops);
     const ciclos = typeof carteraCiclosCerrados === 'function' ? carteraCiclosCerrados() : [];
-    if (!ciclos.length) {
-      box.innerHTML = `<div class="card ten-card"><div class="empty-state">Todavía no vendiste ningún activo por completo.<br>
-        Cuando registres la venta de todo lo que tenías de un activo, queda acá su resumen: cuándo lo compraste, cuándo lo vendiste y cuánto ganaste o perdiste.</div></div>`;
+    const nota = estado === 'carga' ? '<div class="text-ter ten-hist-carga">Trayendo las ventas de IOL…</div>'
+      : estado === 'error' ? '<div class="move-warn ten-hist-aviso">No se pudieron traer las ventas de IOL. Se muestran solo las que registraste en la app.</div>' : '';
+    if (!ventas.length && !ciclos.length) {
+      box.innerHTML = estado === 'carga' ? `<div class="card ten-card">${nota}</div>`
+        : `<div class="card ten-card">${nota}<div class="empty-state">Todavía no vendiste ningún activo.<br>
+        Acá van a aparecer tus ventas, las de IOL y las que registres en la app: cuándo vendiste, a qué precio, cuánto cobraste y cuánto ganaste o perdiste.</div></div>`;
       return;
     }
     box.innerHTML = `<div class="card ten-card">
+      <div class="sec-label ten-grupo-lbl">Ventas</div>
+      ${nota}
+      ${ventas.map(filaVenta).join('')}
+    </div>` + (ciclos.length ? `<div class="card ten-card">
       <div class="sec-label ten-grupo-lbl">Activos que ya vendiste</div>
-      ${ciclos.map(c => `<div class="ten-hist-row">
+      ${ciclos.map(c => `<div class="ten-hist-row ten-hist-ciclo">
         <div class="ten-hist-main">
           <span class="mono bold ten-sim">${esc(c.simbolo)}</span>
           <span class="ten-hist-fechas">Compra ${fechaCorta(c.fechaCompra)} · Venta ${fechaCorta(c.fechaVenta)}</span>
@@ -831,7 +928,19 @@ const Tenencias = (() => {
           <span class="mono ten-hist-monto">${money(c.resultado, 2)}</span>
         </div>
       </div>`).join('')}
-    </div>`;
+    </div>` : '');
+  }
+
+  // Pestaña "Historial": primero lo registrado a mano (al instante), después se suman las ventas de IOL; si no llegan, queda lo manual con un aviso.
+  function renderHistorial(box) {
+    const seq = ++_histSeq;
+    pintarHistorial(box, null, 'carga');
+    fetchOperaciones().then(ops => {
+      if (seq === _histSeq && box.isConnected) pintarHistorial(box, ops, 'ok');
+    }).catch(e => {
+      console.warn('[tenencias] historial: no se pudieron traer las ventas de IOL:', e && e.message ? e.message : e);
+      if (seq === _histSeq && box.isConnected) pintarHistorial(box, null, 'error');
+    });
   }
 
   // Fetch con timeout corto — si el Worker está caído/lento no puede demorar
@@ -980,6 +1089,14 @@ const Tenencias = (() => {
     } catch (e) { console.warn('[tenencias] sync diario de patrimonio:', e && e.message ? e.message : e); }
   }
 
-  return { renderInto, renderHistorial, totalesPorGrupo, syncPatrimonioDiario, _ventaPreview: ventaPreview, _ventaConfirmar: ventaConfirmar };
+  // Cartera fresca (?fresh=1, el mismo camino que «Actualizar») solo para dejar los saldos de Patrimonio al día; silencioso ante errores.
+  async function refrescarPatrimonio() {
+    try {
+      const d = await fetchWorker({ fresh: true });
+      if (d && Array.isArray(d.tenencias)) syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado, { manual: true });
+    } catch (e) { console.warn('[tenencias] refresco tras la venta:', e && e.message ? e.message : e); }
+  }
+
+  return { renderInto, renderHistorial, refrescarPatrimonio, totalesPorGrupo, syncPatrimonioDiario, _ventaPreview: ventaPreview, _ventaConfirmar: ventaConfirmar };
 })();
 window.Tenencias = Tenencias;
