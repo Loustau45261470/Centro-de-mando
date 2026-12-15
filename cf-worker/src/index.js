@@ -759,10 +759,12 @@ function extraerDetalle(d) {
   return { comision, moneda: d && d.moneda ? (esUsd(d.moneda) ? 'USD' : 'ARS') : null };
 }
 
-// /api/v2/estadocuenta → efectivo por moneda. `disponible` es lo disponible hoy. `saldo` es el efectivo TOTAL contando lo pendiente
-// de liquidar: una venta a 24 hs ya cuenta como efectivo (pedido de Tobías 15/12). Cada plazo de `saldos[]` trae SOLO lo que se
-// liquida en ese plazo (verificado con la respuesta real el 15/12: inmediato 901,36 · hrs24 405.443,69 · resto 0 → total 406.345,05,
-// que coincide con total − titulosValorizados), por eso se SUMAN. Una compra pendiente entra negativa en su plazo. `plazos` queda crudo.
+// /api/v2/estadocuenta → efectivo por moneda. `disponible` es lo disponible hoy. `saldo` es el efectivo LIBRE contando lo pendiente
+// de liquidar (pedido de Tobías 15/12: una venta a 24 hs ya es efectivo; una compra ya no lo es). Verificado con respuestas reales del 15/12:
+// cada plazo de `saldos[]` trae solo lo que se liquida ahí, y lo que ya se usó en una compra queda en `comprometido` sin bajar `saldo`.
+//   · tras vender a 24 hs: inmediato 901,36 + hrs24 405.443,69 (comprometido 0)                    → 406.345,05
+//   · tras comprar:        inmediato 35.653,36−34.716,21 + hrs24 405.443,69−405.443,69             → 937,15
+// En los dos casos coincide con total − titulosValorizados. Por eso: Σ por plazo (saldo − comprometido). `plazos` queda crudo.
 const PLAZOS_IOL = ['inmediato', 'hrs24', 'hrs48', 'hrs72', 'mashrs72'];
 function transformarEstadoCuenta(d) {
   const cuentas = Array.isArray(d && d.cuentas) ? d.cuentas : [];
@@ -773,8 +775,11 @@ function transformarEstadoCuenta(d) {
     const mon = esUsd(c.moneda) || esUsd(c.tipo) ? 'USD' : 'ARS';
     out[mon].disponible += numOrNull(c.disponible) || 0;
     let proyectado = numOrNull(c.saldo) || 0, hayPlazos = false, suma = 0;
+    const tot = numOrNull(c.total), tit = numOrNull(c.titulosValorizados);
+    if (tot != null && tit != null) proyectado = Math.round((tot - tit) * 100) / 100;   // sin saldos[]: misma cuenta por otro camino
     for (const s of Array.isArray(c.saldos) ? c.saldos : []) {
-      const k = String(s && s.liquidacion || '').toLowerCase(), i = PLAZOS_IOL.indexOf(k), v = numOrNull(s && s.saldo);
+      const k = String(s && s.liquidacion || '').toLowerCase(), i = PLAZOS_IOL.indexOf(k), sal = numOrNull(s && s.saldo);
+      const v = sal == null ? null : sal - (numOrNull(s && s.comprometido) || 0);
       if (i < 0 || v == null) continue;
       out[mon].plazos[k] = (out[mon].plazos[k] || 0) + v;
       suma += v; hayPlazos = true;

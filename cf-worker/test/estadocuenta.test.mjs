@@ -42,3 +42,15 @@ test('dólares por separado y sin cuentas → null', () => {
   assert.equal(r.ARS.saldo, 0);
   assert.equal(fn({ cuentas: [] }), null);
 });
+
+test('compra hecha con el efectivo: lo usado queda en comprometido y NO cuenta como efectivo (forma real de IOL)', () => {
+  const p = (liquidacion, saldo, comprometido) => ({ liquidacion, saldo, comprometido, disponible: saldo - comprometido });
+  const r = fn({ cuentas: [{ moneda: 'peso_Argentino', saldo: 30000, disponible: -370000, comprometido: 430000, total: 5001000, titulosValorizados: 5000000,
+    saldos: [p('inmediato', 30000, 29000), p('hrs24', 400000, 400000), p('hrs48', 0, 0), p('hrs72', 0, 0), p('masHrs72', 0, 0)] }] });
+  assert.equal(r.ARS.saldo, 1000);   // = total − titulosValorizados
+});
+
+test('sin saldos[] pero con total y titulosValorizados: efectivo = total − títulos', () => {
+  const r = fn({ cuentas: [{ moneda: 'peso_Argentino', saldo: 50, total: 9000, titulosValorizados: 8000 }] });
+  assert.equal(r.ARS.saldo, 1000);
+});
