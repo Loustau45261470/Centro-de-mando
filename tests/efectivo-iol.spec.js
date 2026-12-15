@@ -76,14 +76,16 @@ test.describe('Efectivo de IOL en Cartera y Patrimonio', () => {
     expect((await cuentas(page)).find((a) => a.name === 'Efectivo IOL').balance).toBe(0);
   });
 
-  test('con dólares > 0 se crea la cuenta en USD; sin dólares no se crea', async ({ cmPage: page }) => {
+  test('dólares: no se crea sola (el patrimonio no convierte monedas); si existe una cuenta USD «Efectivo IOL USD» se actualiza', async ({ cmPage: page }) => {
     await preparar(page);
-    await sync(page, { acciones: 0, bonos: 0, efectivoARS: 400000, efectivoUSD: 0 });
-    expect((await cuentas(page)).filter((a) => a.currency === 'USD')).toHaveLength(0);
     await sync(page, { acciones: 0, bonos: 0, efectivoARS: 400000, efectivoUSD: 250.5 }, '2026-12-15T16:00:00Z');
-    expect((await cuentas(page)).filter((a) => a.currency === 'USD')).toEqual([{ name: 'Efectivo IOL USD', balance: 250.5, currency: 'USD', type: 'invest', fuente: 'cartera:efectivo-usd' }]);
+    expect((await cuentas(page)).filter((a) => a.currency === 'USD')).toHaveLength(0);
+    await page.evaluate(() => { S.accounts.push({ id: 'usdm', name: 'Efectivo IOL USD', type: 'invest', balance: 0, currency: 'USD' }); });
+    await sync(page, { acciones: 0, bonos: 0, efectivoARS: 400000, efectivoUSD: 250.5 }, '2026-12-15T17:00:00Z');
+    const usd = (await cuentas(page)).filter((a) => a.currency === 'USD');
+    expect(usd).toHaveLength(1);
+    expect(usd[0]).toMatchObject({ name: 'Efectivo IOL USD', balance: 250.5, fuente: 'cartera:efectivo-usd' });
   });
-
   test('la fila «Efectivo en IOL» aparece en Mis tenencias y el % cartera suma 100 con el efectivo', async ({ cmPage: page }) => {
     await preparar(page, { cuerpo: resp(GEN, efectivo(400000, 120)) });
     await page.evaluate(() => CarteraOverlay.open());

@@ -73,13 +73,13 @@ function syncCuentasDesdeCartera(totales, generado, opts) {
   const norm = x => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const manual = !!(opts && opts.manual);
   let cambioSaldo = false, cambioVinculo = false;
-  // Efectivo de IOL: cuenta propia en pesos y otra en dólares (se crean si no existen y hay saldo > 0). Si el Worker no lo trajo
+  // Efectivo de IOL: cuenta propia en pesos (se crea si no existe y hay saldo > 0) y en dólares (solo si el usuario ya tiene una cuenta USD con ese nombre: el patrimonio no convierte monedas). Si el Worker no lo trajo
   // (totales.efectivoARS/USD null o ausente) esas cuentas no se tocan: nunca se ponen en 0 por falta de dato.
   const VINCULOS = [
     { k: 'acciones', fuente: 'cartera:acciones', nombres: ['acciones'], cur: 'ARS' },
     { k: 'bonos', fuente: 'cartera:bonos', nombres: ['bonos'], cur: 'ARS' },
     { k: 'efectivoARS', fuente: 'cartera:efectivo', nombres: ['efectivo iol', 'iol efectivo', 'efectivo en iol'], cur: 'ARS', crear: { name: 'Efectivo IOL', icon: '💵' } },
-    { k: 'efectivoUSD', fuente: 'cartera:efectivo-usd', nombres: ['efectivo iol usd', 'efectivo iol dolares'], cur: 'USD', crear: { name: 'Efectivo IOL USD', icon: '💵' } }
+    { k: 'efectivoUSD', fuente: 'cartera:efectivo-usd', nombres: ['efectivo iol usd', 'efectivo iol dolares'], cur: 'USD', crear: { name: 'Efectivo IOL USD', icon: '💵', auto: false } }
   ];
   VINCULOS.forEach(({ k, fuente, nombres, cur, crear }) => {
     if (crear && (totales[k] == null || !isFinite(+totales[k]))) return;
@@ -87,7 +87,7 @@ function syncCuentasDesdeCartera(totales, generado, opts) {
     if (!acc) {
       acc = S.accounts.find(a => !a.fuente && nombres.includes(norm(a.name)));
       if (!acc) {
-        if (!crear || !(+totales[k] > 0)) return;
+        if (!crear || crear.auto === false || !(+totales[k] > 0)) return;   // la de dólares no se crea sola: el patrimonio suma saldos sin convertir moneda
         acc = { id: uid(), name: crear.name, type: 'invest', balance: 0, currency: cur, icon: crear.icon, fuente };
         S.accounts.push(acc); cambioVinculo = true;
       } else { acc.fuente = fuente; cambioVinculo = true; }
