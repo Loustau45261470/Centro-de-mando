@@ -6,7 +6,7 @@ const { test, expect } = require('./support/fixtures');
 const { abrirTarjetas, cerrarTarjetas, abrirCompraDesdeMovimientos, llenarCompra, guardarCompra } = require('./support/tarjetas-ui');
 
 const SHOTS = process.env.SHOTS_DIR || '';
-const foto = async (page, nombre) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${nombre}.png` }); };
+const foto = async (page, nombre) => { if (SHOTS) { await page.waitForTimeout(900); await page.screenshot({ path: `${SHOTS}/${nombre}.png` }); } };
 
 // ── F1 · $ con negativos ──
 test('F1) _fmtARSShort con negativos: signo delante y mismo formato que los positivos', async ({ cmPage, consoleErrors }) => {
