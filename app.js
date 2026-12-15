@@ -1053,7 +1053,9 @@ function _eq(a, b) {
 // ediciones locales y volvían cosas borradas. Cubierto por tests/sync-merge-profundo.spec.js.
 const _esObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const _idsUnicos = a => Array.isArray(a) && a.length > 0 && a.every(x => _esObj(x) && x.id != null) && new Set(a.map(x => String(x.id))).size === a.length;
-function _merge3(base, local, cloud) {
+// _confColl: solo visibilidad. _mergeStates lo arma para juntar las rutas donde el mismo dato cambió distinto en los dos lados (gana la nube, como siempre).
+let _confColl = null;
+function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
   if (_eq(local, base)) return cloud;
   if (_eq(cloud, base)) return local;
@@ -1062,7 +1064,7 @@ function _merge3(base, local, cloud) {
     const out = {};
     const keys = new Set([...Object.keys(cloud), ...Object.keys(local)]);
     keys.forEach(k => {
-      const v = _merge3(b[k], local[k], cloud[k]);
+      const v = _merge3(b[k], local[k], cloud[k], ruta === undefined ? undefined : ruta + '.' + k);
       if (v !== undefined) out[k] = v;
     });
     return out;
@@ -1075,7 +1077,7 @@ function _merge3(base, local, cloud) {
       const res = [];
       cloud.forEach(c => {
         const id = String(c.id);
-        if (mL.has(id)) res.push(_merge3(mB.get(id), mL.get(id), c));
+        if (mL.has(id)) res.push(_merge3(mB.get(id), mL.get(id), c, ruta === undefined ? undefined : ruta + '.' + id));
         else if (!mB.has(id)) res.push(c);                       // alta de la nube
         else if (!_eq(c, mB.get(id))) res.push(c);               // local lo borró pero la nube lo editó: queda
         // si no: local lo borró y la nube no lo tocó → se va
@@ -1097,6 +1099,7 @@ function _merge3(base, local, cloud) {
     local.forEach(l => { if (!sB.has(s(l)) && !sC.has(s(l))) res.push(l); });   // + altas locales
     return res;
   }
+  if (_confColl && ruta !== undefined) _confColl.push(ruta);   // D2-3 conflicto visible: mismo dato cambiado distinto en los dos lados, gana la nube
   return cloud;
 }
 
@@ -1122,6 +1125,15 @@ function _mergeSesion(b, l, c) {
 
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
+  const _prev = _confColl, confs = _confColl = [];
+  try { return _mergeStatesIn(base, local, cloud); }
+  finally {
+    _confColl = _prev;
+    confs.slice(0, 10).forEach(c => _syncEv('conflicto', { clave: String(c).slice(0, 80) }));   // solo registro: quién gana no cambia
+    if (confs.length > 10) _syncEv('conflicto', { clave: '(+' + (confs.length - 10) + ' más)' });
+  }
+}
+function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
@@ -1133,7 +1145,7 @@ function _mergeStates(base, local, cloud) {
     // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
     // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
-    else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k]); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   return out;
 }

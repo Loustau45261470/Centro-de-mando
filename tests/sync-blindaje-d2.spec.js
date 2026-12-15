@@ -43,3 +43,36 @@ test.describe('D2-5: dato remoto no borra lo que se está escribiendo', () => {
     expect(await eventos(p)).not.toContain('redibujo-diferido');
   });
 });
+
+test.describe('D2-3: conflictos visibles (solo visibilidad: gana la nube como siempre)', () => {
+  test('mismo dato cambiado distinto en los dos equipos: evento «conflicto» con la clave y el resultado no cambia', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      localStorage.setItem('_syncEvents', '[]');
+      const base = { nota: 'a', otra: 1, anidado: { campo: 'x', solo: 1 }, lista: [{ id: 'i1', t: 'a' }] };
+      const local = { nota: 'b', otra: 2, anidado: { campo: 'y', solo: 1 }, lista: [{ id: 'i1', t: 'L' }] };
+      const nube = { nota: 'c', otra: 1, anidado: { campo: 'z', solo: 1 }, lista: [{ id: 'i1', t: 'N' }] };
+      const out = _mergeStates(base, local, nube);
+      return { out, ev: JSON.parse(localStorage.getItem('_syncEvents')).filter(e => e.tipo === 'conflicto').map(e => e.clave).sort() };
+    });
+    expect(r.out.nota, 'gana la nube (igual que antes)').toBe('c');
+    expect(r.out.otra, 'solo cambió local: gana local (sin conflicto)').toBe(2);
+    expect(r.out.anidado.campo).toBe('z');
+    expect(r.out.lista[0].t).toBe('N');
+    expect(r.ev).toEqual(['anidado.campo', 'lista.i1.t', 'nota']);
+  });
+
+  test('sin choque no se registra nada', async ({ cmPage: p }) => {
+    const ev = await p.evaluate(() => {
+      localStorage.setItem('_syncEvents', '[]');
+      _mergeStates({ a: 1, b: 1 }, { a: 2, b: 1 }, { a: 1, b: 3 });
+      _mergeStates({ a: 1 }, { a: 2 }, { a: 2 });   // los dos cambiaron igual: no es choque
+      return JSON.parse(localStorage.getItem('_syncEvents')).filter(e => e.tipo === 'conflicto').length;
+    });
+    expect(ev).toBe(0);
+  });
+
+  test('el diagnóstico lo muestra en lenguaje legible', async ({ cmPage: p }) => {
+    await p.evaluate(() => { localStorage.setItem('_syncEvents', '[]'); _mergeStates({ goals: { x: 1 } }, { goals: { x: 2 } }, { goals: { x: 3 } }); CMSyncDiag.open(); });
+    await expect(p.locator('#sdiag-overlay.open .sdiag-eventos')).toContainText('Choque: metas.x cambió en los dos equipos; quedó lo de la nube');
+  });
+});
