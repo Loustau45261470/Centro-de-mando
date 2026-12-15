@@ -115,15 +115,16 @@ test.describe('E6 plato de comidas', () => {
     await expect(p.locator('#comPlato .com-plato-ct b')).toHaveText('2/4');
     await p.waitForTimeout(900);   // termina la transición
     const est = await p.evaluate(() => {
-      const probe = document.createElement('i'); probe.style.color = 'var(--c-salud)'; document.body.appendChild(probe);
-      const sec = getComputedStyle(probe).color; probe.remove();
+      const probe = document.createElement('i'); probe.style.color = 'var(--ok)'; document.body.appendChild(probe);
+      const ok = getComputedStyle(probe).color; probe.style.color = 'var(--danger)'; const peligro = getComputedStyle(probe).color; probe.remove();
       const cs = (sel) => getComputedStyle(document.querySelector(sel));
       const s = cs('#comPlato .com-plato-p.s[data-i="0"]'), n = cs('#comPlato .com-plato-p.n[data-i="0"]');
-      return { sec, sStroke: s.stroke, nStroke: n.stroke, sW: parseFloat(s.strokeWidth), nW: parseFloat(n.strokeWidth) };
+      return { ok, peligro, sStroke: s.stroke, nStroke: n.stroke, sW: parseFloat(s.strokeWidth), nW: parseFloat(n.strokeWidth) };
     });
-    expect(est.sStroke).toBe(est.sec);
-    expect(est.nStroke).toBe(est.sec);                 // mismo color de la sección…
-    expect(est.nW * 2.5).toBeLessThan(est.sW);         // …pero la no sana es una línea fina y la sana una banda gruesa (se distingue de un vistazo)
+    expect(est.sStroke).not.toBe(est.nStroke);         // sana y no sana se distinguen por color (F8)…
+    expect(est.sStroke).toBe(est.ok);                  // …sana en verde (token --ok)
+    expect(est.nStroke).toBe(est.peligro);             // …no sana en rojo (token --danger)
+    expect(est.nW * 2.5).toBeLessThan(est.sW);         // y además la no sana es una línea fina y la sana una banda gruesa
     const pintados = await p.evaluate(() => [...document.querySelectorAll('#comPlato .com-plato-p')].filter((e) => { const d = e.style.strokeDasharray.split(/[ ,]+/).map(Number); return d[2] > 0; }).length);
     expect(pintados).toBe(3);                          // desayuno sana + desayuno no sana + almuerzo sana
     await p.screenshot(SHOT('e6-' + (await p.evaluate(() => innerWidth))));
