@@ -759,10 +759,10 @@ function extraerDetalle(d) {
   return { comision, moneda: d && d.moneda ? (esUsd(d.moneda) ? 'USD' : 'ARS') : null };
 }
 
-// /api/v2/estadocuenta → efectivo por moneda. `disponible` es lo disponible hoy. `saldo` es el saldo PROYECTADO a la liquidación
-// más lejana que informa IOL en `saldos[]` (inmediato → hrs24 → hrs48 → hrs72 → masHrs72): una venta a 24 hs ya cuenta como efectivo
-// (pedido de Tobías 15/12: el `saldo` de la cuenta es solo el inmediato y la venta de ese día no aparecía). Cada plazo de IOL es el saldo
-// que vas a tener en ese momento (acumulado), por eso se toma el último y no la suma. `plazos` queda crudo para mostrar el desglose.
+// /api/v2/estadocuenta → efectivo por moneda. `disponible` es lo disponible hoy. `saldo` es el efectivo TOTAL contando lo pendiente
+// de liquidar: una venta a 24 hs ya cuenta como efectivo (pedido de Tobías 15/12). Cada plazo de `saldos[]` trae SOLO lo que se
+// liquida en ese plazo (verificado con la respuesta real el 15/12: inmediato 901,36 · hrs24 405.443,69 · resto 0 → total 406.345,05,
+// que coincide con total − titulosValorizados), por eso se SUMAN. Una compra pendiente entra negativa en su plazo. `plazos` queda crudo.
 const PLAZOS_IOL = ['inmediato', 'hrs24', 'hrs48', 'hrs72', 'mashrs72'];
 function transformarEstadoCuenta(d) {
   const cuentas = Array.isArray(d && d.cuentas) ? d.cuentas : [];
@@ -772,14 +772,14 @@ function transformarEstadoCuenta(d) {
     if (!c) continue;
     const mon = esUsd(c.moneda) || esUsd(c.tipo) ? 'USD' : 'ARS';
     out[mon].disponible += numOrNull(c.disponible) || 0;
-    let proyectado = numOrNull(c.saldo) || 0, orden = -1;
+    let proyectado = numOrNull(c.saldo) || 0, hayPlazos = false, suma = 0;
     for (const s of Array.isArray(c.saldos) ? c.saldos : []) {
       const k = String(s && s.liquidacion || '').toLowerCase(), i = PLAZOS_IOL.indexOf(k), v = numOrNull(s && s.saldo);
       if (i < 0 || v == null) continue;
       out[mon].plazos[k] = (out[mon].plazos[k] || 0) + v;
-      if (i > orden) { orden = i; proyectado = v; }
+      suma += v; hayPlazos = true;
     }
-    out[mon].saldo += proyectado;
+    out[mon].saldo += hayPlazos ? Math.round(suma * 100) / 100 : proyectado;
     hay = true;
   }
   return hay ? out : null;
