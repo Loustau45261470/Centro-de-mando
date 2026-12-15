@@ -4310,6 +4310,7 @@ function _fmtARS(n) {
 
 function _fmtARSShort(n) {
   if (n === null || n === undefined) return '—';
+  if (n < 0) return '−' + _fmtARSShort(-n);   // el signo va delante del $, igual que los positivos (antes salía «$-1200000»)
   if (n >= 1000000) return '$' + fmtNum(n / 1000000, 1).replace(',0', '') + 'M';
   if (n >= 1000)    return '$' + (n / 1000).toFixed(0) + 'k';
   return '$' + n;

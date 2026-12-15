@@ -1100,6 +1100,13 @@
       "desc": "Cierre del año en dos fases: 15/12-31/12 lo que no llegó es «En curso · NN%» (con lo que falta) y no se propone arrastrar; desde el 1/1 balance final + arrastre. Un confirmar/descartar de diciembre (fase:'dic') no tapa la card de enero.",
       "file": "objetivos.js",
       "marker": "function _cieCerrado(e, fase)"
+    },
+    {
+      "id": "fmt-ars-corto-negativos",
+      "fecha": "2026-12-15",
+      "desc": "_fmtARSShort con negativos: el signo va delante del $ y mismo formato que los positivos (antes salia «$-1200000» en «vs esperado» de Objetivos financieros).",
+      "file": "app.js",
+      "marker": "if (n < 0) return '−' + _fmtARSShort(-n);"
     }
   ]
 }
