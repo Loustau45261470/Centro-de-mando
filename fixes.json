@@ -1065,6 +1065,13 @@
       "desc": "Restaurar (historial/snap/backup) pasa por _applyRemoteState con savedAt y reemplaza el ancestro; si el forzado no se escribe, se vuelve a la foto de antes de restaurar (_preForzado), no a lo restaurado.",
       "file": "app.js",
       "marker": "if (_forceSaveOnce && !_preForzado)"
+    },
+    {
+      "id": "ventana-ceder-espera-tomada",
+      "fecha": "2026-12-15",
+      "desc": "La ventana que cedio no pide el candado en segundo plano hasta el 'tomada' de la nueva activa (o 20 s): si lo pedia enseguida lo ganaba al recargar la que pidio, que volvia a ver el aviso.",
+      "file": "ventana-unica.js",
+      "marker": "tomadaTid = setTimeout("
     }
   ]
 }

@@ -139,3 +139,42 @@ test('recargar la única ventana no la deja en espera (el candado de la página 
   await esActiva(p1);
   expect(await p1.evaluate(() => window._ventanaEspera)).toBe(false);
 });
+
+// D2-2: carrera al ceder. La que cedió NO debe pedir el candado hasta el 'tomada' de la nueva activa (o 20 s): si lo pedía enseguida,
+// al recargar la que pidió soltaba el candado un instante y la que cedió lo ganaba (la que pidió volvía a ver el aviso).
+test('10 traspasos seguidos: siempre queda activa la que pidió', async ({ cmPage: p1, consoleErrors }) => {
+  test.setTimeout(150000);
+  await esActiva(p1);
+  const p2 = await abrirSegunda(p1.context());
+  await expect(p2.locator('#cm-ventana-aviso')).toBeVisible({ timeout: 10000 });
+  let activa = p1, espera = p2;
+  for (let i = 0; i < 10; i++) {
+    const pidio = espera, cedio = activa;
+    await pidio.evaluate(() => { window.__antesDeRecargar = true; });
+    await cedio.evaluate(() => { window.__nuncaRecarga = true; });
+    await pidio.click('#cm-ventana-usar');
+    await pidio.waitForFunction(() => !window.__antesDeRecargar && window.CMVentana && CMVentana.activa && _estadoCargado === true, null, { timeout: 20000 });
+    // la que cedió quedó con el aviso y NO ganó el candado tras la recarga (se le da tiempo para equivocarse)
+    await expect(cedio.locator('#cm-ventana-aviso')).toBeVisible({ timeout: 10000 });
+    await pidio.waitForTimeout(400);
+    expect(await pidio.evaluate(() => ({ a: CMVentana.activa, esp: window._ventanaEspera, aviso: !!document.getElementById('cm-ventana-aviso') })), `traspaso ${i + 1}: la que pidió sigue activa`).toEqual({ a: true, esp: false, aviso: false });
+    expect(await cedio.evaluate(() => ({ esp: window._ventanaEspera, mismaPagina: window.__nuncaRecarga === true })), `traspaso ${i + 1}: la que cedió sigue en espera y no tomó el candado ni recargó`).toEqual({ esp: true, mismaPagina: true });
+    // la que cedió ya recibió el 'tomada' y dejó su pedido en cola (para el próximo traspaso / si la activa se cierra)
+    await pidio.waitForFunction(async () => (await navigator.locks.query()).pending.length === 1, null, { timeout: 10000 });
+    activa = pidio; espera = cedio;
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('si la que pidió se cierra sin llegar a tomar, la que cedió vuelve a quedar activa', async ({ cmPage: p1, consoleErrors }) => {
+  await esActiva(p1);
+  const p2 = await abrirSegunda(p1.context());
+  await expect(p2.locator('#cm-ventana-aviso')).toBeVisible({ timeout: 10000 });
+  await p1.evaluate(() => { CMVentana.tomadaMs = 2500; window.__antesDeRecargar = true; });   // plazo corto solo para no esperar 20 s en la prueba
+  await p2.click('#cm-ventana-usar');
+  await expect(p1.locator('#cm-ventana-aviso')).toBeVisible({ timeout: 10000 });
+  await p2.close();   // la que pidió se cierra (tomó el candado o no): nadie manda 'tomada'
+  await p1.waitForFunction(() => !window.__antesDeRecargar && window.CMVentana && CMVentana.activa && _estadoCargado === true, null, { timeout: 20000 });
+  expect(await p1.evaluate(() => !!document.getElementById('cm-ventana-aviso'))).toBe(false);
+  expect(consoleErrors).toEqual([]);
+});

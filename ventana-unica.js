@@ -9,15 +9,18 @@
 //    y se muestra un aviso que bloquea la pantalla con «Usar acá».
 //  · «Usar acá» → BroadcastChannel('cm-ventana') manda 'ceder'; la ACTIVA sube lo pendiente (tope 8 s), suelta el candado y pasa a espera.
 //    La que pidió ya tenía un request de candado esperando: al obtenerlo RECARGA (arranca limpia, como cualquier arranque).
+//    La que cedió NO pide el candado enseguida (lo ganaría en el instante en que la que pidió recarga y lo suelta): espera el 'tomada' que
+//    la nueva activa manda por el canal al quedar activa, o 20 s (si la que pidió se cerró sin tomarlo, pide igual y vuelve a quedar activa).
 //  · la activa se cierra → el candado pasa a la que espera, que recarga y queda activa.
 // Sin navigator.locks / BroadcastChannel: comportamiento de siempre (activa) con _syncEv('sin-locks').
 // Con 3+ ventanas, el candado va por orden de llegada: «Usar acá» en la tercera puede entregárselo antes a la segunda (se vuelve a pedir).
 // ════════════════════════════════════════════════════════════════════════
 (() => {
   const LOCK = 'cm-ventana-activa', CANAL = 'cm-ventana', TOPE_CEDER_MS = 8000, REINTENTO_MS = 1000;
-  const V = window.CMVentana = { activa: false, espera: false };
+  const V = window.CMVentana = { activa: false, espera: false, pidiendo: false };
   window._ventanaEspera = false;   // lo leen los guardas de app.js (saveState, _fbSave, _fbDoSave, onSnapshot, _syncOnFocus, _applyRemoteState)
-  let soltar = null, bc = null, cediendo = false;
+  const TOMADA_MS = 20000;   // si la que pidió no avisa 'tomada' en este plazo, la que cedió pide el candado igual
+  let soltar = null, bc = null, cediendo = false, pidiendo = false, tomadaTid = null;
   const ev = (t, x) => { try { if (typeof _syncEv === 'function') _syncEv(t, x); } catch (e) {} };
   const dormir = ms => new Promise(r => setTimeout(r, ms));
 
@@ -36,6 +39,9 @@
 
   // Request en segundo plano: cuando la activa se va (cierra o cede), esta toma el candado y recarga para arrancar limpia.
   function esperarCandado() {
+    if (pidiendo) return;   // un solo pedido por página
+    pidiendo = true; V.pidiendo = true;
+    if (tomadaTid) { clearTimeout(tomadaTid); tomadaTid = null; }
     try {
       navigator.locks.request(LOCK, () => {
         ev('ventana-activa', { tomo: true });
@@ -69,7 +75,9 @@
     V.activa = false; V.espera = true; window._ventanaEspera = true;
     if (soltar) { soltar(); soltar = null; }
     ev('ventana-espera', { tras: 'ceder' });
-    esperarCandado();   // si la que pidió se cierra antes de tomarlo, éste pasa a esta
+    // NO pide el candado enseguida: cuando la que pidió recarga lo suelta un instante y esta lo ganaría (la que pidió volvería a ver el aviso).
+    // Espera el 'tomada' que manda la nueva activa al quedar activa; si no llega (se cerró sin tomarlo), pide igual y queda activa ella.
+    tomadaTid = setTimeout(() => { tomadaTid = null; ev('ventana-tomada-timeout'); esperarCandado(); }, V.tomadaMs || TOMADA_MS);
     cediendo = false;
   }
 
@@ -85,8 +93,8 @@
     let ok = await intentar();
     // Tras una recarga el candado de la página anterior puede tardar un instante en soltarse: se reintenta antes de dar la ventana por ocupada.
     for (const fin = Date.now() + REINTENTO_MS; !ok && Date.now() < fin;) { await dormir(100); ok = await intentar(); }
-    try { bc = new BroadcastChannel(CANAL); bc.onmessage = e => { if (e && e.data === 'ceder') ceder(); }; } catch (e) {}
-    if (ok) { V.activa = true; ev('ventana-activa'); return true; }
+    try { bc = new BroadcastChannel(CANAL); bc.onmessage = e => { if (!e) return; if (e.data === 'ceder') ceder(); else if (e.data === 'tomada' && V.espera && tomadaTid) esperarCandado(); }; } catch (e) {}
+    if (ok) { V.activa = true; ev('ventana-activa'); try { if (bc) bc.postMessage('tomada'); } catch (e) {} return true; }
     entrarEspera();
     return false;
   };
@@ -171,6 +179,7 @@
     const btn = el.querySelector('#cm-ventana-usar'), estado = el.querySelector('#cm-ventana-estado');
     btn.onclick = () => {
       if (!bc) return;
+      esperarCandado();   // si esta ventana había cedido y aún espera el 'tomada', pide ya: la activa de ahora va a soltar el candado
       btn.disabled = true; btn.textContent = 'Pidiendo la ventana…';
       estado.textContent = 'Esperando que la otra guarde';
       try { bc.postMessage('ceder'); } catch (e) {}
