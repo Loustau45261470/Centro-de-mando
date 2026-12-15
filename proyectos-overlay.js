@@ -90,11 +90,14 @@ function _poBreadcrumb() {
   return `<div class="po-crumbs">${crumbs.join('')}</div>`;
 }
 
+// Nombre de la sección desde la que se abrió el overlay (eyebrow)
+const _PO_SECCION = { vida: 'VIDA', salud: 'SALUD', finanzas: 'FINANZAS', conocimiento: 'CONOCIMIENTO', ia: 'IA' };
+
 // Raíz: lista de proyectos (carpetas de primer nivel)
 function _poRenderRoot(children) {
   const cards = children.map((n, i) => _poFolderCard(n, i)).join('');
   return `<div class="cm-ov-head">
-      <div class="cm-ov-eyebrow">CONOCIMIENTO · PROYECTOS</div>
+      <div class="cm-ov-eyebrow">${_PO_SECCION[_poTab] || String(_poTab).toUpperCase()} · PROYECTOS</div>
       <div class="cm-ov-title">Proyectos</div>
     </div>
     <div class="po-sec">
