@@ -1135,6 +1135,27 @@
       "desc": "El Worker incluye efectivo en /cartera; si /estadocuenta falla, efectivo null y /cartera sigue",
       "file": "cf-worker/src/index.js",
       "marker": "datos.efectivo = null"
+    },
+    {
+      "id": "historial-ventas-iol",
+      "fecha": "2026-12-15",
+      "desc": "Cartera > Historial lista las ventas hechas en IOL (Worker /rendimiento/operaciones) junto a las manuales, sin duplicar",
+      "file": "tenencias.js",
+      "marker": "function ventasHistorial("
+    },
+    {
+      "id": "venta-no-mueve-cuentas-sync",
+      "fecha": "2026-12-15",
+      "desc": "registrarVentaCartera no mueve saldo en cuentas con fuente cartera:* (las reescribe el sync con IOL) y pide cartera fresca",
+      "file": "finanzas.js",
+      "marker": "Las cuentas vinculadas a IOL (fuente 'cartera:*')"
+    },
+    {
+      "id": "efectivo-iol-plazos-comprometido",
+      "fecha": "2026-12-15",
+      "desc": "El efectivo de IOL suma los plazos de saldos[] menos lo comprometido (venta a 24 hs ya es efectivo; una compra ya no). Verificado con respuestas reales",
+      "file": "cf-worker/src/index.js",
+      "marker": "sal - (numOrNull(s && s.comprometido) || 0)"
     }
   ]
 }
