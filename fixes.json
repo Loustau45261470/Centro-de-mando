@@ -1177,6 +1177,13 @@
       "desc": "El cliente del Radar sincroniza con la cartera y separa activas de archivadas (Biblioteca)",
       "file": "radar.js",
       "marker": "/radar/sincronizar"
+    },
+    {
+      "id": "habitos-mes-en-curso-dias-pasados",
+      "fecha": "2026-12-16",
+      "desc": "Gráfico del año de hábitos: el mes en curso cuenta solo los días habilitados que ya pasaron (antes los futuros contaban como incumplidos)",
+      "file": "habitos.js",
+      "marker": "días que ya pasaron"
     }
   ]
 }
