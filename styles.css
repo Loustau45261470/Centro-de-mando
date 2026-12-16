@@ -9773,3 +9773,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
   #modal-unidades .fu-list { display: none; }
   #modal-unidades .fu-calw { display: block; margin-top: 12px; }
 }
+
+/* Regla 2b (decisión de Tobías 16/12): todos los botones del Centro con la letra seria — sin MAYÚSCULAS forzadas ni letter-spacing ancho.
+   Va al final y con !important porque hay reglas por sección más específicas que los ponían en mayúsculas espaciadas. */
+:is(button, .btn, [role="tab"]), :is(button, .btn, [role="tab"]) * { text-transform: none !important; letter-spacing: .01em !important; }
