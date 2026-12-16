@@ -858,27 +858,70 @@ function renderCredit() {
   renderCardsOverlay();
 }
 
+// Días hasta que el calendario llega a «dia» del mes (hoy = 0; si ya pasó, el mes que viene; el día se acorta a fin de mes). Solo presentación.
+function _varaDiasA(dia, today) {
+  const y = +today.slice(0, 4), m = +today.slice(5, 7), d = +today.slice(8, 10), ult = (yy, mm) => new Date(yy, mm, 0).getDate();
+  const now = Date.UTC(y, m - 1, d); let t = Date.UTC(y, m - 1, Math.min(dia, ult(y, m)));
+  if (t < now) { const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; t = Date.UTC(ny, nm - 1, Math.min(dia, ult(ny, nm))); }
+  return Math.round((t - now) / 864e5);
+}
+const _VARA_ACENTOS = ['#3DE8FF', '#FF6AD5', '#F5A623', '#8C7BFF', '#5BE38F'];
+const _varaTonoHex = pct => pct > 100 ? '#FF3358' : pct >= 70 ? '#F5A623' : '#10E07C';
+// Medidor por tarjeta: anillo de 32 LED con el % del límite usado, y por fuera los 30 días del ciclo hacia el cierre (el actual en blanco).
+function _varaAnilloTarjeta(pct, falta, ac) {
+  const pt = (a, r) => [50 + r * Math.cos(a * Math.PI / 180), 50 + r * Math.sin(a * Math.PI / 180)];
+  const arco = (a0, a1, r) => { const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r); return 'M' + x0.toFixed(2) + ' ' + y0.toFixed(2) + 'A' + r + ' ' + r + ' 0 0 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2); };
+  const col = _varaTonoHex(pct), n = 32, on = Math.round(Math.max(0, Math.min(100, pct)) / 100 * n);
+  let ring = ''; for (let i = 0; i < n; i++) { const a0 = -90 + i * 360 / n + 2, a1 = a0 + 360 / n - 4; ring += '<path class="vcr-s ' + (i < on ? 'on" style="--i:' + i + ';stroke:' + col : 'off') + '" d="' + arco(a0, a1, 33) + '"/>'; }
+  const N = 30, pas = Math.max(0, Math.min(N, N - falta)); let ciclo = '';
+  for (let i = 0; i < N; i++) { const a0 = -90 + i * 12 + 1.5, cls = i < pas - 1 ? 'off' : i === pas - 1 ? 'now' : 'on'; ciclo += '<path class="vcr-c ' + cls + '" d="' + arco(a0, a0 + 9, 45) + '"/>'; }
+  return '<svg class="vcr-ring" viewBox="0 0 100 100" aria-hidden="true" style="--ac:' + ac + '"><circle class="vcr-rot" cx="50" cy="50" r="28" fill="none"/>' + ring + ciclo + '</svg>';
+}
 function _ccCompactHtml() {
   const cards = Array.isArray(S.cards) ? S.cards : [];
   if (!cards.length) return '<div class="cc-empty-min">Sin tarjetas · tocá para agregar</div>';
+  const hoy = getActiveDate();
   const tUsed = cards.reduce((s, c) => s + cardUsed(c), 0);
   const tLimit = cards.reduce((s, c) => s + (+c.limit || 0), 0);
   const tPct = tLimit > 0 ? Math.round(tUsed * 100 / tLimit) : 0, tTone = _creditTone(tPct);
   const R = 20, C = 2 * Math.PI * R, off = C * (1 - Math.max(0, Math.min(100, tPct)) / 100);
-  const lines = cards.map(c => {
+  const lines = cards.map((c, k) => {
     const used = cardUsed(c), avail = cardAvailable(c);
     const pct = Math.round(used * 100 / c.limit), tone = _creditTone(pct);
-    return `<div class="cc-line cc-${tone}" data-card-id="${escHtml(c.id)}">
+    const ac = _VARA_ACENTOS[k % _VARA_ACENTOS.length];
+    const dc = c.closeDay ? _varaDiasA(+c.closeDay, hoy) : null;
+    const tagCierre = dc == null ? '' : `<span class="vcr-tag${dc <= 5 ? ' w' : ''}"><i class="vt-dot"></i>${dc === 0 ? 'Cierra hoy' : dc === 1 ? 'Cierra mañana' : 'Cierra en ' + dc + ' días'}</span>`;
+    const tagVence = c.dueDay ? `<span class="vcr-tag n">Vence el ${escHtml(String(c.dueDay))}</span>` : '';
+    return `<div class="cc-line cc-${tone}" data-card-id="${escHtml(c.id)}" style="--ac:${ac}">
+      <div class="vcr-gauge">${_varaAnilloTarjeta(pct, dc == null ? 30 : dc, ac)}<div class="vcr-ctr"><b>${pct}<small>%</small></b><span>del límite</span><em>${escHtml(_varaShort(avail).replace('ARS ', '$'))} libres</em></div></div>
       <div class="cc-line-top">
         <span class="cc-name">${escHtml(c.name)}</span>
         <span class="cc-line-nums"><b class="cc-used">${_creditPesos(used)}</b> / <b class="cc-avail">${_creditPesos(avail)}</b></span>
       </div>
+      <div class="vcr-tags">${tagCierre}${tagVence}</div>
       <div class="cc-line-bar">
         <div class="cc-bar" role="img" aria-label="${pct}% del límite usado"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>
         <span class="cc-pct" data-tone="${tone}">${pct}%</span>
       </div>
     </div>`;
   }).join('');
+  // Próximo pago: el vencimiento más cercano entre todas las tarjetas (mismo motor que el calendario de pagos; no calcula nada nuevo)
+  let prox = null;
+  if (window.CMTarjetas) cards.forEach(c => {
+    const d = CMTarjetas.pendingDues(c, S.cardCharges || [], hoy, '2999-12-31', Array.isArray(S.cardDues) ? S.cardDues : [], S.cardPayments)[0];
+    if (d && d.amount > 0 && (!prox || d.dueDate < prox.d.dueDate)) prox = { c, d };
+  });
+  let proxHtml = '';
+  if (prox) {
+    const dd = Math.max(0, Math.round((Date.UTC(+prox.d.dueDate.slice(0, 4), +prox.d.dueDate.slice(5, 7) - 1, +prox.d.dueDate.slice(8, 10)) - Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7) - 1, +hoy.slice(8, 10))) / 864e5));
+    const det = prox.d.paidAmount > 0 ? 'ya adelantaste ' + _ccPesos(prox.d.paidAmount)
+      : prox.d.debtAmount > 0 ? (prox.d.installmentsAmount > 0 ? 'compras nuevas ' + _ccPesos(prox.d.installmentsAmount) + ' + ' : '') + 'saldo de arranque ' + _ccPesos(prox.d.debtAmount) : '';
+    proxHtml = `<div class="vcr-prox" id="ccProximoPago">
+      <div class="vcr-prox-t"><div class="vcr-prox-k"><i class="vt-dot"></i>Próximo pago · ${dd === 0 ? 'hoy' : dd === 1 ? 'mañana' : 'en ' + dd + ' días'}</div>
+        <div class="vcr-prox-n">${escHtml(prox.c.name)} · ${_ccDM(prox.d.dueDate)}</div>${det ? '<div class="vcr-prox-d">' + escHtml(det) + '</div>' : ''}</div>
+      <div class="vcr-prox-r"><b>${_ccPesos(prox.d.amount)}</b><small>vence el ${_ccDM(prox.d.dueDate)}</small></div>
+      ${_varaLed(1 - Math.min(dd, 30) / 30, 30, 'var(--warn)', 'thin')}</div>`;
+  }
   return `<div class="cc-total cc-${tTone}" id="creditTotal">
       <svg class="cc-ring" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="${tPct}% del límite total usado">
         <circle class="cc-ring-track" cx="24" cy="24" r="${R}" fill="none" stroke-width="5"/>
@@ -890,9 +933,10 @@ function _ccCompactHtml() {
         <div class="cc-total-nums"><b class="cc-used">${_creditPesos(tUsed)}</b> / <span class="cc-limit">${_creditPesos(tLimit)}</span></div>
         <div class="cc-total-cap">usado / límite</div>
       </div>
+      ${_varaLed(tLimit > 0 ? tUsed / tLimit : 0, 40, _varaTonoHex(tPct), 'tall')}
     </div>
     <div class="cc-lines-hdr"><span>Tarjeta</span><span>usado / disponible</span></div>
-    <div class="cc-lines">${lines}</div>${cards.map(c => _ccChequeoHtml(_ccChequeo(c))).join('')}${_ccCuotasAccesoHtml()}`;
+    <div class="cc-lines">${lines}</div>${proxHtml}${cards.map(c => _ccChequeoHtml(_ccChequeo(c))).join('')}${_ccCuotasAccesoHtml()}`;
 }
 
 // Acceso a la vista propia de Cuotas (cuotas.js). stopPropagation: la card entera abre Tarjetas.

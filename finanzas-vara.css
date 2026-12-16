@@ -149,5 +149,68 @@
   #budgetSummaryBody .bsum-cat-fill { transition: none; }
 }
 
+/* ═══════════ 2 · Crédito: medidor por tarjeta, próximo pago y cuotas ═══════════ */
+#creditBody .cc-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-bottom: 12px; border-bottom: 0; margin-bottom: 8px; }
+#creditBody .cc-total-txt { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+#creditBody .cc-total-nums { font-size: var(--fs-14); font-weight: 600; }
+#creditBody .cc-total-cap { font-size: var(--fs-12-5); color: var(--ts); }
+#creditBody .cc-total > .vt-led { margin-top: 2px; }
+#creditBody .cc-ring-prog { filter: drop-shadow(0 0 4px var(--cc-c)); }
+#creditBody .cc-lines-hdr { display: none; }
+#creditBody .cc-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 6px 0 12px; }
+#creditBody .cc-line { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px 12px; border: 1px solid color-mix(in srgb, var(--ac) 45%, transparent); border-radius: 14px; overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--ac) 12%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--ac) 7%, transparent), rgba(7,12,22,.5));
+  box-shadow: 0 0 26px -12px var(--ac), inset 0 0 30px -20px var(--ac), inset 0 1px 0 rgba(255,255,255,.05); }
+#creditBody .cc-line::before { content: ''; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-top: 2px solid var(--ac); border-left: 2px solid var(--ac); border-top-left-radius: 12px; filter: drop-shadow(0 0 4px var(--ac)); animation: vt-lat 3.2s ease-in-out infinite; }
+#creditBody .cc-line::after { content: ''; position: absolute; left: -40%; bottom: 0; width: 40%; height: 1px; background: linear-gradient(90deg, transparent, var(--ac), transparent); box-shadow: 0 0 6px var(--ac); animation: vcr-sweep 4.6s linear infinite; }
+@keyframes vcr-sweep { 0% { left: -40%; } 60%, 100% { left: 110%; } }
+.vcr-gauge { position: relative; width: min(100%, 176px); aspect-ratio: 1; }
+.vcr-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.vcr-s { fill: none; stroke-width: 6; }
+.vcr-s.off { stroke: rgba(255,255,255,.07); }
+.vcr-s.on { filter: drop-shadow(0 0 3px var(--ac)); animation: vt-fon .5s steps(2) both; animation-delay: calc(var(--i) * 25ms + .3s); }
+.vcr-c { fill: none; stroke-width: 3.2; }
+.vcr-c.off { stroke: rgba(255,255,255,.07); }
+.vcr-c.on { stroke: var(--ac); filter: drop-shadow(0 0 2px var(--ac)); }
+.vcr-c.now { stroke: #fff; filter: drop-shadow(0 0 4px #fff); animation: vt-lat 1s steps(2) infinite; }
+.vcr-rot { stroke: var(--ac); stroke-opacity: .5; stroke-width: .7; stroke-dasharray: 8 5; transform-origin: 50px 50px; animation: vt-spin 18s linear infinite; }
+.vcr-ctr { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+.vcr-ctr b { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; text-shadow: 0 0 16px var(--ac); }
+.vcr-ctr b small { font-size: 14px; color: var(--ts); margin-left: 1px; }
+.vcr-ctr span { font-size: var(--fs-12); color: var(--ts); margin-top: 3px; }
+.vcr-ctr em { font-style: normal; font-size: var(--fs-12-5); font-weight: 700; color: var(--tp); margin-top: 3px; font-variant-numeric: tabular-nums; }
+#creditBody .cc-line-top { flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+#creditBody .cc-line-top .cc-name { flex: none; max-width: 100%; font-size: 15px; font-weight: 800; text-align: center; }
+#creditBody .cc-line-nums { font-size: var(--fs-12-5); color: var(--ts); text-align: center; }
+.vcr-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.vcr-tag { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; font-size: var(--fs-12); font-weight: 700; line-height: 1; white-space: nowrap; color: #9BF3FF; border: 1px solid rgba(61,232,255,.5); background: rgba(61,232,255,.07); }
+.vcr-tag.w { color: #FFD08A; border-color: rgba(245,166,35,.55); background: rgba(245,166,35,.08); }
+.vcr-tag.n { color: var(--ts); border-color: var(--border); background: transparent; }
+/* el % y la barra de siempre quedan en el documento (lectores de pantalla) pero el anillo ya los muestra */
+#creditBody .cc-line-bar { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.vcr-prox { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; margin-top: 4px; padding: 12px 14px; border: 1px solid rgba(245,166,35,.55); border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(245,166,35,.13), rgba(7,12,22,.6)); box-shadow: 0 0 28px -12px var(--warn), inset 0 0 26px -16px var(--warn); }
+.vcr-prox::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 35%, rgba(245,166,35,.1) 50%, transparent 65%); background-size: 260% 100%; animation: vt-shim 4.2s linear infinite; }
+.vcr-prox-k { display: flex; align-items: center; gap: 7px; font-size: var(--fs-12-5); font-weight: 700; color: #FFD08A; }
+.vcr-prox-k .vt-dot { color: var(--warn); }
+.vcr-prox-n { font-size: 16px; font-weight: 800; margin-top: 2px; color: var(--tp); }
+.vcr-prox-d { font-size: var(--fs-12-5); color: var(--ts); margin-top: 3px; line-height: 1.4; }
+.vcr-prox-r { text-align: right; }
+.vcr-prox-r b { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-shadow: 0 0 18px rgba(245,166,35,.55); white-space: nowrap; }
+.vcr-prox-r small { font-size: var(--fs-12-5); color: var(--ts); }
+.vcr-prox > .vt-led { grid-column: 1 / -1; margin-top: 4px; }
+#creditBody .cc-cuotas-open { margin-top: 10px; position: relative; overflow: hidden; }
+#creditBody .cc-cuotas-open::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--sc, var(--ok)), transparent); box-shadow: 0 0 8px var(--sc, var(--ok)); opacity: .7; }
+@media (max-width: 420px) {
+  #creditBody .cc-lines { gap: 8px; }
+  #creditBody .cc-line { padding: 12px 6px 10px; }
+  .vcr-ctr b { font-size: 23px; }
+  .vcr-prox { grid-template-columns: minmax(0, 1fr); }
+  .vcr-prox-r { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vcr-s.on, .vcr-c.now, .vcr-rot, #creditBody .cc-line::before, #creditBody .cc-line::after, .vcr-prox::after { animation: none !important; }
+}
+
 /* títulos de las cuatro tarjetas: Geist normal, sin MAYÚSCULAS espaciadas (regla 2b) */
 #budget-summary-card > .card-title, #activity-card > .card-title, #credit-card > .card-title, #wish-top5-card > .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
