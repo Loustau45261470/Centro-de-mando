@@ -25,6 +25,7 @@ const SEMILLA = () => ({
 
 async function armar(page) {
   await page.click('.nav-btn[data-tab="vida"]');
+  await page.addStyleTag({ content: '#dayPlannerList .alin-oculta { display: flex !important; }' });   // este spec prueba la selección, no la alineación con Hábitos (que oculta filas lejos de la hora actual)
   await expect(page.locator('#tab-vida')).toHaveClass(/active/);
   await page.evaluate(([h, m, s]) => {
     window.getActiveDate = () => h; window.getTomorrow = () => m;
