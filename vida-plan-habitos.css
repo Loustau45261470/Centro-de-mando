@@ -118,7 +118,7 @@
 .vph-card .pcal-list .pcal-row.done .pcal-row-time::before { background: var(--area-c, var(--hud)); }
 .vph-card .pcal-list .pcal-text { font-size: 13.5px; font-weight: 600; flex: 1; min-width: 0; }
 .vph-card .pcal-list .pcal-row-tag { font-size: 10.5px; font-weight: 600; text-transform: none; letter-spacing: normal; color: var(--area-c, var(--hud)); background: none; border: 1px solid color-mix(in srgb, var(--area-c, var(--hud)) 60%, transparent); padding: 3px 7px; }
-.vph-card .pcal-list .pcal-row .pcal-del { order: 8; opacity: .5; }
+.vph-card .pcal-list .pcal-row .pcal-del { opacity: .5; margin: 0 -3px 0 0; }   /* la ✕ va a la IZQUIERDA, antes del texto (pedido 12/11; le gana a la maqueta) */
 .vph-card .pcal-list .pcal-row .pcal-check { order: 9; margin-left: auto; }   /* la casilla, siempre al final a la derecha */
 .vph-card .pcal-list .pcal-row .pcal-check input { width: 22px; height: 22px; }
 .vph-card .pcal-list .pcal-row .pcal-row-tag { margin-left: auto; }
@@ -140,7 +140,18 @@
 .vph-card .pcal-list .pcal-row.pcal-hab.late { border-color: rgba(245,166,35,.6); }
 /* Línea de ahora: el punto late con anillos */
 .vph-card .pcal-row.pcal-ahora-antes::before, .vph-card .pcal-row.pcal-ahora-fin::after { left: -18px; filter: drop-shadow(0 0 7px var(--vph-c)); animation: vph-blink 2.4s ease-in-out infinite; }
-.vph-card .empty-state { font-size: 13.5px; line-height: 1.5; text-transform: none; letter-spacing: normal; color: var(--ts); padding: 12px; border: 1px dashed color-mix(in srgb, var(--vph-c) 32%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--vph-c) 3.5%, transparent); }
+#tab-vida #dayPlannerCard.vph-card .empty-state { font-family: var(--sans); font-size: 13.5px; letter-spacing: normal; text-transform: none; color: var(--ts); padding: 12px; }
+.vph-vacio { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; border: 1px dashed color-mix(in srgb, var(--vph-c) 32%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--vph-c) 3.5%, transparent); }
+.vph-vacio-t { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ts); }
+.vph-vacio-t b { color: var(--tp); }
+.vph-gh { display: grid; gap: 8px; width: 180px; }
+.vph-gh .g { display: grid; grid-template-columns: 52px 20px minmax(0, 1fr); gap: 8px; align-items: center; }
+.vph-gh .g span { font-size: 11px; color: var(--tt); text-align: right; }
+.vph-gh .g i { justify-self: center; width: 9px; height: 9px; border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--vph-c) 50%, transparent); }
+.vph-gh .g b { height: 30px; border-radius: 8px; border: 1px dashed color-mix(in srgb, var(--vph-c) 30%, transparent); background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--vph-c) 10%, transparent) 50%, transparent 70%); background-size: 250% 100%; animation: vph-shim 2.8s linear infinite; animation-delay: calc(var(--k) * .3s); }
+.vph-add { margin-top: 9px; border: 1px solid color-mix(in srgb, var(--vph-c) 55%, transparent); background: color-mix(in srgb, var(--vph-c) 10%, transparent); color: var(--tp); border-radius: 8px; padding: 6px 12px; min-height: 30px; font: 600 12.5px var(--sans); cursor: pointer; box-shadow: 0 0 12px -5px var(--vph-c); }
+.vph-add:hover { box-shadow: 0 0 16px -3px var(--vph-c); }
+@media (max-width: 480px) { .vph-vacio { grid-template-columns: minmax(0, 1fr); } .vph-gh { width: 100%; max-width: 220px; } }
 
 @media (max-width: 480px) {
   .vph-card .pcal-list { padding-left: 60px; }

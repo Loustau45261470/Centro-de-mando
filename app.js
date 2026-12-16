@@ -4215,7 +4215,7 @@ function buildDayList(containerEl, date) {
   const filas = tasks.map(t => ({ m: _timeToMin(t.time), h: plannerListRowHTML(date, t) })).concat(habs.map(x => ({ m: x.pos, h: habitDiaRowHTML(x) }))).sort((a, b) => a.m - b.m);
   const body = filas.length
     ? `<div class="pcal-list">${filas.map(f => f.h).join('')}</div>`
-    : endia ? '' : '<p class="empty-state">Sin actividades planificadas para hoy.</p>';
+    : endia ? '' : `<div class="empty-state vph-vacio"><div class="vph-gh" aria-hidden="true">${['09:00','13:00','18:00'].map((h,k)=>`<div class="g" style="--k:${k}"><span>${h}</span><i></i><b></b></div>`).join('')}</div><div><p class="vph-vacio-t"><b>Hoy no tenés nada planificado.</b> Tocá la tarjeta para abrir la agenda y sumá una actividad con su horario. Las tareas con hora, los finales y las clases de la cursada aparecen solos acá.</p>${date === getActiveDate() ? `<button type="button" class="vph-add" onclick="openPlanModal('${escHtml(date)}')">+ Actividad</button>` : ''}</div></div>`;
   containerEl.innerHTML = plannerDaybarHTML(date, true) + endia + body;
   if (date === getActiveDate()) plannerAhoraPintar(containerEl);
 }

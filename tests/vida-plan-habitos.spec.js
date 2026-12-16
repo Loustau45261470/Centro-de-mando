@@ -131,6 +131,22 @@ test.describe('Vida: Planificación del día y gráfico del año de Hábitos', (
     await expect(page.locator('#habit-chart-wrap-vida .vph-col').nth(11).locator('.vph-v')).toHaveCSS('opacity', '1');
   });
 
+  test('el estado vacío de la planificación enseña qué hacer: Geist sin mayúsculas, filas fantasma y + Actividad que abre el alta', async ({ cmPage: page }) => {
+    for (const w of [1280, 390]) {
+      await preparar(page, w, { tareas: [] });
+      const v = page.locator('#dayPlannerCard .vph-vacio');
+      await expect(v).toBeVisible();
+      await expect(v.locator('.g')).toHaveCount(3);
+      await expect(v).toContainText('Hoy no tenés nada planificado');
+      const est = await v.locator('.vph-vacio-t').evaluate((e) => { const s = getComputedStyle(e); return { tt: s.textTransform, ls: s.letterSpacing, ff: s.fontFamily }; });
+      expect(est.tt).toBe('none'); expect(est.ls).toBe('normal'); expect(est.ff).toMatch(/Geist/);
+      expect(await sinScrollH(page)).toBe(true);
+      await foto(page, '#dayPlannerCard', 'app-p3-vacio-' + w + '.png');
+    }
+    await page.locator('#dayPlannerCard .vph-add').click();
+    await expect(page.locator('#modal-plan-activity')).toHaveClass(/open/);
+  });
+
   test('mitad de animación del gráfico (solo capturas)', async ({ cmPage: page }) => {
     test.skip(!SHOTS, 'solo con VPH_SHOTS');
     await preparar(page, 1280);
