@@ -71,6 +71,10 @@ test.describe('Vida: Planificación del día y gráfico del año de Hábitos', (
     await expect(cols(page)).toHaveCount(12);
     await expect(wrap.locator('.vph-hy-x span')).toHaveText(['Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov']);
     const v = await cols(page).evaluateAll((l) => l.map((c) => c.getAttribute('aria-label').split(': ')[1]));
+    await expect(wrap.locator('.vph-nd')).toHaveText('sin datos');   // un solo rótulo para los meses sin datos del principio
+    await expect(wrap.locator('.vph-nd')).toHaveCount(1);
+    const nd = await page.evaluate(() => { const l = document.querySelector('#habit-chart-wrap-vida .vph-nd').getBoundingClientRect(), c = [...document.querySelectorAll('#habit-chart-wrap-vida .vph-col')]; return { izq: l.left - c[0].getBoundingClientRect().left, der: c[9].getBoundingClientRect().right - l.right }; });
+    expect(nd.izq).toBeGreaterThanOrEqual(-1); expect(nd.der).toBeGreaterThanOrEqual(-1);   // no pisa Oct ni Nov
     expect(v.slice(0, 9)).toEqual(Array(9).fill('sin datos'));   // antes del alta: sin datos, nunca un 0 inventado
     expect(v[9]).toBe('sin datos');
     expect(v[10]).toBe('66 %');

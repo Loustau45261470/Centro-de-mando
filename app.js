@@ -4200,7 +4200,7 @@ function plannerListRowHTML(date, t) {
     ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
     <i class="pcal-eje" aria-hidden="true"></i>
-    <span class="pcal-row-time">${range}</span>
+    <span class="pcal-row-time">${isGoal ? t.time : `${t.time}<small><span class="pcal-dash">–</span>${_minToTimeDisp(endMin)}</small>`}</span>
     ${isCla ? _PCAL_LOCK : ''}<div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
     ${isCla ? '<span class="pcal-row-tag">Cursada</span>' : isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? '<span class="pcal-row-tag">Tarea</span>' : ''}
     ${sel ? _plSelBoxHTML(t) : isFin || isCla ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}

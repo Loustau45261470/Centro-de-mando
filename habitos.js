@@ -826,15 +826,17 @@ function _renderHabitChart(section, habit) {
   const cols = rows.map((r, i) => {
     const nd = r.pct == null, on = nd ? 0 : Math.round(r.pct / 100 * N);
     const leds = Array.from({ length: N }, (_, k) => `<i class="${k < on ? 'on' : ''}${k === on - 1 ? ' top' : ''}" style="--i:${k}"></i>`).join('');
-    return `<button type="button" class="vph-col${nd ? ' nd' : ''}${r.cur ? ' cur' : ''}${!nd && r.pct < 50 ? ' lo' : ''}${i === sel ? ' sel' : ''}" data-i="${i}" style="--m:${i};--h:${nd ? 40 : r.pct}" aria-label="${r.lbl} ${r.y}: ${nd ? 'sin datos' : r.pct + ' %'}">${leds}<span class="vph-v">${nd ? (i === rows.findIndex(x => x.pct == null) ? 'sin datos' : '') : r.pct + ' %'}</span></button>`;
+    return `<button type="button" class="vph-col${nd ? ' nd' : ''}${r.cur ? ' cur' : ''}${!nd && r.pct < 50 ? ' lo' : ''}${i === sel ? ' sel' : ''}" data-i="${i}" style="--m:${i};--h:${nd ? 40 : r.pct}" aria-label="${r.lbl} ${r.y}: ${nd ? 'sin datos' : r.pct + ' %'}">${leds}<span class="vph-v">${nd ? '' : r.pct + ' %'}</span></button>`;
   }).join('');
   const yax = [100, 75, 50, 25, 0].map(v => `<span style="top:calc(20px + (100% - 20px) * ${(100 - v) / 100})">${v}</span>`).join('');
+  let lead = 0; while (lead < rows.length && rows[lead].pct == null) lead++;   // meses sin datos al principio: un solo rótulo que los abarca
+  const ndLbl = lead ? `<span class="vph-nd" style="--k:${lead}">sin datos</span>` : '';
   const avgLn = hay ? `<div class="vph-avg" style="bottom:calc((100% - 20px) * ${avg / 100})"><span>promedio ${avg} %</span></div>` : '';
   const tail = hay ? `<div class="vph-tip" aria-live="polite">${_vphTip(rows, sel)}</div>`
     : `<div class="vph-empty"><span class="vph-ring" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg"></i>`).join('')}</span><p><b>Este gráfico se llena con los días que marcás.</b> Marcá hoy en el calendario de arriba y se enciende la barra de este mes; cada mes cuenta solo los días que ya pasaron, sin los de descanso.</p></div>`;
   wrapEl.innerHTML = `<i class="vph-hc tl"></i><i class="vph-hc tr"></i><i class="vph-hc bl"></i><i class="vph-hc br"></i>
     <div class="vph-hy-h"><b>Cómo viene cada mes</b><small>% de los días cumplidos · últimos 12 meses</small></div>
-    <div class="vph-hy"><div class="vph-hy-y" aria-hidden="true">${yax}</div><div class="vph-hy-c">${avgLn}${cols}</div></div>
+    <div class="vph-hy"><div class="vph-hy-y" aria-hidden="true">${yax}</div><div class="vph-hy-c">${avgLn}${ndLbl}${cols}</div></div>
     <div class="vph-hy-x" aria-hidden="true">${rows.map(r => `<span class="${r.cur ? 'cur' : ''}">${r.lbl}</span>`).join('')}</div>${tail}`;
   if (!hay) return;
   const tip = wrapEl.querySelector('.vph-tip');
