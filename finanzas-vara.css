@@ -212,5 +212,24 @@
   .vcr-s.on, .vcr-c.now, .vcr-rot, #creditBody .cc-line::before, #creditBody .cc-line::after, .vcr-prox::after { animation: none !important; }
 }
 
+/* ═══════════ 3 · Top 5 y Objetivos financieros ═══════════ */
+#wishTop5Body .wt-rank { position: relative; width: 30px; height: 30px; border: 0; background: none; box-shadow: none; z-index: 0; }
+#wishTop5Body .wt-rank::before { content: ''; position: absolute; inset: 3px; transform: rotate(45deg); border: 1.5px solid color-mix(in srgb, var(--wt-accent) 60%, transparent); border-radius: 3px; box-shadow: 0 0 10px -2px var(--wt-accent); z-index: -1; }
+#wishTop5Body .wt-item:first-child .wt-rank::before { border-color: var(--wt-accent); background: color-mix(in srgb, var(--wt-accent) 25%, transparent); box-shadow: 0 0 14px -1px var(--wt-accent); animation: vt-lat 2.2s ease-in-out infinite; }
+#wishTop5Body .wt-dots { gap: 5px; align-items: center; }
+#wishTop5Body .wt-dot { width: 9px; height: 9px; border-radius: 2px; transform: rotate(45deg); background: transparent; border: 1.4px solid color-mix(in srgb, var(--wt-accent) 45%, transparent); }
+#wishTop5Body .wt-dot.on { background: var(--wt-accent); border-color: var(--wt-accent); box-shadow: 0 0 7px var(--wt-accent); animation: vt-pop .45s ease-out both; }
+@keyframes vt-pop { 0% { transform: rotate(45deg) scale(.3); } 70% { transform: rotate(45deg) scale(1.3); } 100% { transform: rotate(45deg) scale(1); } }
+#wishTop5Body .wt-amt { font-size: var(--fs-14); font-weight: 800; color: var(--tp); text-shadow: 0 0 12px color-mix(in srgb, var(--wt-accent) 40%, transparent); }
+#fin-objectives-wrap .law-lag-banner { gap: 8px; }
+#fin-objectives-wrap .law-lag-stat { position: relative; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ok) 25%, transparent); border-radius: 9px; background: linear-gradient(180deg, color-mix(in srgb, var(--ok) 8%, transparent), transparent); box-shadow: inset 0 0 18px -10px var(--ok); }
+#fin-objectives-wrap .law-lag-stat::before { content: ''; position: absolute; top: 0; left: 0; width: 9px; height: 9px; border-top: 1.5px solid var(--ok); border-left: 1.5px solid var(--ok); opacity: .85; }
+#fin-objectives-wrap .law-lag-stat::after { content: ''; position: absolute; left: -40%; bottom: 0; width: 40%; height: 1px; background: linear-gradient(90deg, transparent, var(--ok), transparent); box-shadow: 0 0 6px var(--ok); animation: vcr-sweep 4.2s linear infinite; }
+#fin-objectives-wrap .law-lag-num { font-variant-numeric: tabular-nums; text-shadow: 0 0 14px currentColor; }
+#fin-objectives-wrap .law-tbl td.num, #fin-objectives-wrap .law-tbl td.diff { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  #wishTop5Body .wt-item:first-child .wt-rank::before, #wishTop5Body .wt-dot.on, #fin-objectives-wrap .law-lag-stat::after { animation: none !important; }
+}
+
 /* títulos de las cuatro tarjetas: Geist normal, sin MAYÚSCULAS espaciadas (regla 2b) */
 #budget-summary-card > .card-title, #activity-card > .card-title, #credit-card > .card-title, #wish-top5-card > .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
