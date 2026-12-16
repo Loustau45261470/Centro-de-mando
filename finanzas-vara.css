@@ -96,17 +96,6 @@
 .vt-spark-hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .vt-spark-hd b { font-size: 13px; font-weight: 700; color: var(--tp); }
 .vt-spark-hd span { font-size: var(--fs-12-5); color: var(--ts); font-variant-numeric: tabular-nums; }
-.vt-spark-svg { display: block; width: 100%; height: auto; flex: 1; overflow: visible; }
-.vt-sbar { fill: color-mix(in srgb, var(--hud) 38%, transparent); }
-.vt-sline { fill: none; stroke: #3DE8FF; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px #3DE8FF); stroke-dasharray: 1; stroke-dashoffset: 0; animation: vt-draw 1.4s var(--ease-out-expo, ease-out) .3s backwards; }
-@keyframes vt-draw { from { stroke-dashoffset: 1; } }
-.vt-sprom { stroke: var(--warn); stroke-width: .9; stroke-dasharray: 3 3; opacity: .85; }
-.vt-sprom-t { fill: var(--warn); font-size: 7.5px; text-anchor: end; font-family: var(--sans); font-weight: 600; }
-.vt-stip { fill: #3DE8FF; filter: drop-shadow(0 0 4px #3DE8FF); }
-.vt-sping { fill: none; stroke: #3DE8FF; stroke-width: 1; transform-box: fill-box; transform-origin: center; animation: vt-ping 1.8s ease-out infinite 1.6s; opacity: 0; }
-@keyframes vt-ping { 0% { opacity: .8; transform: scale(1); } 100% { opacity: 0; transform: scale(3.2); } }
-.vt-sx { fill: var(--tt); font-size: 7.5px; text-anchor: middle; font-family: var(--sans); font-variant-numeric: tabular-nums; }
-.vt-sx.hoy { fill: var(--tp); font-weight: 700; }
 
 /* cifras de Actividad: filas con LED, no cajas */
 #tab-finanzas #activity-card #txnSummaryRow { display: flex; flex-direction: column; justify-content: center; gap: 9px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
@@ -143,9 +132,8 @@
 
 /* ═══════════ movimiento apagado ═══════════ */
 @media (prefers-reduced-motion: reduce) {
-  .vt-led i.on, .vt-dot, .bsum-orb, .bsum-orb2, .vt-sline, .vt-sping, .vt-stk i,
+  .vt-led i.on, .vt-dot, .bsum-orb, .bsum-orb2, .vt-stk i,
   #budgetSummaryBody .bsum-full::after, #activity-card .bsum-full::after, .bsum-cat-pas::before, .bsum-cat-rt::before { animation: none !important; }
-  .vt-sline { stroke-dashoffset: 0; }
   #budgetSummaryBody .bsum-cat-fill { transition: none; }
 }
 
@@ -336,3 +324,4 @@
 #fin-objectives-wrap .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); font-family: var(--sans); }
 #fin-objectives-wrap .law-lag-lbl { letter-spacing: 0; text-transform: none; }
 #fin-objectives-wrap .law-tbl th { letter-spacing: 0; text-transform: none; }
+.vt-act-cv { margin: 0; flex: 1; display: flex; align-items: flex-end; }

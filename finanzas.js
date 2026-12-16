@@ -5570,6 +5570,81 @@ function _varaShort(n, sign) {
   const a = Math.abs(n), s = n < 0 ? '−' : sign && n > 0 ? '+' : '', nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
   return s + 'ARS ' + (a >= 1e6 ? nf.format(a / 1e6) + ' M' : a >= 1e3 ? new Intl.NumberFormat('es-AR').format(Math.round(a / 1e3)) + ' k' : new Intl.NumberFormat('es-AR').format(Math.round(a)));
 }
+// Techo del gráfico diario: si un día aislado (alquiler, pago de tarjeta) es mucho más grande que el resto, no aplasta a los demás; ese día se dibuja cortado arriba con su monto.
+function _varaTopDia(dias) {
+  const v = dias.filter(x => x > 0).sort((a, b) => b - a);
+  if (!v.length) return 1;
+  for (let k = 1; k <= 2 && k < v.length; k++) if (v[k - 1] > v[k] * 2.5) return v[k] * 1.3; // hasta 2 días excepcionales se cortan
+  return v[0] * 1.1;
+}
+let _varaActAnim = null;
+// Pieza de presentación (maqueta vara T2): barras LED por día, trazo de luz por las puntas, promedio, «hoy» que late y detalle al pasar/tocar. No calcula plata: dibuja `dias`.
+function _varaActDibujar(sp, dias, dim, prom, esActual, mes) {
+  const cv = sp.querySelector('canvas'), wrap = cv.parentElement, tip = wrap.querySelector('.fo-tip');
+  if (_varaActAnim) _varaActAnim.cancel();
+  const rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const N = dim, D = dias, top = _varaTopDia(D), MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][mes - 1] || '';
+  const F = 'Geist, system-ui, sans-serif', st = { sel: -1, T: rm ? 9 : 0, raf: 0, t0: null };
+  const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+  const geo = () => { const W = cv.clientWidth, H = W < 300 ? 140 : 170, L = 4, T = 14, B = 18, w = W - 8, h = H - T - B, bw = w / N;
+    return { W, H, L, T, w, h, bw, X: i => L + bw * (i + .5), Y: v => T + h - Math.min(v, top) / top * h }; };
+  const draw = () => {
+    const g = geo(); if (g.W < 40) return; const t = st.T;
+    const dpr = Math.min(2, window.devicePixelRatio || 1); cv.style.height = g.H + 'px';
+    if (cv.width !== Math.round(g.W * dpr) || cv.height !== Math.round(g.H * dpr)) { cv.width = Math.round(g.W * dpr); cv.height = Math.round(g.H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.W, g.H);
+    // barras LED (una por día; los días que faltan del mes, apagadas)
+    for (let i = 0; i < N; i++) {
+      const x = g.L + g.bw * i + 1, w = Math.max(2, g.bw - 2);
+      if (i >= D.length) { c.strokeStyle = 'rgba(255,255,255,.08)'; c.setLineDash([2, 3]); c.strokeRect(x + .5, g.T + g.h - 6, w - 1, 6); c.setLineDash([]); continue; }
+      const hgt = (g.T + g.h - g.Y(D[i])) * ease((t - .2 - i * .03) / .6), cells = Math.floor(hgt / 4);
+      for (let k = 0; k < cells; k++) { c.fillStyle = i === st.sel ? 'rgba(255,255,255,.9)' : `rgba(43,214,154,${.22 + .5 * (k / Math.max(1, cells))})`; c.fillRect(x, g.T + g.h - (k + 1) * 4 + 1, w, 3); }
+      if (D[i] > top && hgt > g.h * .9) { // día cortado: tapa brillante + monto
+        c.fillStyle = '#7CFFB2'; c.shadowColor = '#2BD69A'; c.shadowBlur = 8; c.fillRect(x - 1, g.T - 2, w + 2, 2); c.shadowBlur = 0;
+        c.font = `600 9.5px ${F}`; c.fillStyle = '#BFFFE0'; c.textBaseline = 'bottom'; c.textAlign = x < 30 ? 'left' : x > g.W - 30 ? 'right' : 'center';
+        c.fillText(_varaShort(D[i]).replace('ARS ', '') + ' ↑', c.textAlign === 'left' ? x - 1 : c.textAlign === 'right' ? x + w + 1 : x + w / 2, g.T - 3);
+      }
+    }
+    // promedio
+    const yp = g.Y(prom); c.strokeStyle = 'rgba(245,166,35,.6)'; c.setLineDash([4, 4]); c.lineWidth = 1; c.beginPath(); c.moveTo(g.L, yp); c.lineTo(g.L + g.w, yp); c.stroke(); c.setLineDash([]);
+    c.font = `600 9.5px ${F}`; c.fillStyle = '#FFC46B'; c.textAlign = 'right'; c.textBaseline = 'bottom'; c.fillText('promedio', g.L + g.w, yp - 2);
+    // trazo de luz por las puntas (suavizado), con barrido mientras se dibuja
+    const R = D.map((v, i) => [g.X(i), g.Y(v)]);
+    if (R.length) {
+      const x0 = R[0][0], x1 = R[R.length - 1][0], pr = ease((t - .3) / 2), xd = x0 + (x1 - x0) * pr;
+      const cx = rm ? x1 : pr < 1 ? xd : x0 + (x1 - x0) * (.5 + .5 * Math.sin(t * .6 - 1.3));
+      const path = () => { c.beginPath(); R.forEach((p, i) => { if (!i) c.moveTo(p[0], p[1]); else { const q = R[i - 1], mm = (q[0] + p[0]) / 2; c.bezierCurveTo(mm, q[1], mm, p[1], p[0], p[1]); } }); };
+      const grad = c.createLinearGradient(x0, 0, Math.max(x1, x0 + 1), 0); grad.addColorStop(0, '#8C7BFF'); grad.addColorStop(.5, '#3DE8FF'); grad.addColorStop(1, '#10E07C');
+      c.save(); c.beginPath(); c.rect(0, 0, xd + 1, g.H); c.clip(); c.lineJoin = c.lineCap = 'round';
+      c.save(); c.beginPath(); c.rect(cx, 0, g.W, g.H); c.clip(); path(); c.strokeStyle = grad; c.globalAlpha = .35; c.lineWidth = 1.6; c.stroke(); c.restore();
+      c.save(); c.beginPath(); c.rect(0, 0, cx, g.H); c.clip(); path(); c.shadowColor = '#3DE8FF'; c.shadowBlur = 12; c.strokeStyle = grad; c.lineWidth = 2.2; c.stroke(); c.restore();
+      c.restore();
+      if (!rm) { c.save(); c.globalCompositeOperation = 'lighter'; const sg = c.createLinearGradient(cx - g.w * .08, 0, cx, 0); sg.addColorStop(0, 'rgba(61,232,255,0)'); sg.addColorStop(1, 'rgba(61,232,255,.2)'); c.fillStyle = sg; c.fillRect(cx - g.w * .08, g.T, g.w * .08, g.h); c.restore(); }
+      const tp = R[R.length - 1], pul = rm ? .5 : .5 + .5 * Math.sin(t * 4);
+      if (pr >= 1) { c.fillStyle = '#10E07C'; c.shadowColor = '#10E07C'; c.shadowBlur = 16; c.beginPath(); c.arc(tp[0], tp[1], 3 + 1.4 * pul, 0, 7); c.fill(); c.shadowBlur = 0;
+        if (!rm) { const f = (t * .8) % 1; c.strokeStyle = `rgba(16,224,124,${(1 - f) * .7})`; c.lineWidth = 1.4; c.beginPath(); c.arc(tp[0], tp[1], 4 + 12 * f, 0, 7); c.stroke(); } }
+    }
+    // eje de días
+    c.font = `600 9.5px ${F}`; c.textAlign = 'center'; c.textBaseline = 'top';
+    const hoyI = esActual ? D.length : 0;
+    [1, 8, 15, 22, 29].filter(d => d <= N && (!hoyI || Math.abs(d - hoyI) >= 3)).forEach(d => { c.fillStyle = '#5D7088'; c.fillText(d, g.X(d - 1), g.T + g.h + 4); });
+    if (hoyI) { c.fillStyle = '#EDF4FF'; c.fillText('hoy', g.X(hoyI - 1), g.T + g.h + 4); }
+  };
+  // un solo dibujo vivo por canvas: al redibujar la sección, el anterior se apaga entero (rAF y observadores), si no pisa al nuevo con datos viejos
+  let visible = true, vivo = true; const obs = [];
+  const loop = () => { if (rm || st.raf || !visible || !vivo || !cv.isConnected) return; st.raf = requestAnimationFrame(ts => { st.raf = 0; if (st.t0 == null) st.t0 = ts; st.T = (ts - st.t0) / 1000; draw(); loop(); }); };
+  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting; if (visible) loop(); }); io.observe(cv); obs.push(io); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => vivo && draw()); ro.observe(cv); obs.push(ro); }
+  _varaActAnim = { cancel() { vivo = false; cancelAnimationFrame(st.raf); st.raf = 0; obs.forEach(o => o.disconnect()); } };
+  const mostrar = e => { const b = cv.getBoundingClientRect(), g = geo(), i = Math.floor((e.clientX - b.left - g.L) / g.bw);
+    st.sel = i >= 0 && i < D.length ? i : -1;
+    if (st.sel < 0) { tip.hidden = true; draw(); return; }
+    tip.innerHTML = `<b>${i + 1} de ${MES}</b><br>Gastaste ${escHtml(_varaShort(D[i]))}`; tip.hidden = false;
+    tip.style.left = Math.min(Math.max(g.X(i), 60), g.W - 60) + 'px'; tip.style.top = (g.Y(D[i]) - 6) + 'px'; draw(); };
+  cv.onpointermove = mostrar; cv.onpointerdown = mostrar;
+  cv.onpointerleave = () => { st.sel = -1; tip.hidden = true; draw(); };
+  draw(); loop();
+}
 // Actividad (vara T2): gasto de cada día + LED en las tres cifras + nota. Lee lo que renderActivity ya calculó; no suma nada nuevo.
 function _varaActividad(filtered, totalInc, totalExp, bal) {
   const row = document.getElementById('txnSummaryRow'); if (!row || !row.parentNode) return;
@@ -5588,22 +5663,12 @@ function _varaActividad(filtered, totalInc, totalExp, bal) {
   const dim = new Date(y, m, 0).getDate(), hoy = getActiveDate(), esActual = hoy.slice(0, 7) === txnActiveMonth;
   const hasta = esActual ? +hoy.slice(8) : dim, dias = Array.from({ length: hasta }, () => 0);
   filtered.forEach(t => { if (t.type !== 'expense' || t.preview || t.refundOf || !t.date) return; const d = +t.date.slice(8, 10); if (d >= 1 && d <= hasta) dias[d - 1] += +t.amount || 0; });
-  const tot = dias.reduce((a, b) => a + b, 0), prom = hasta ? tot / hasta : 0, mx = Math.max(1, ...dias);
-  const W = 240, H = 104, X0 = 6, X1 = W - 6, Y0 = 8, Y1 = 84, xd = i => hasta > 1 ? X0 + i / (hasta - 1) * (X1 - X0) : (X0 + X1) / 2, yv = v => Y1 - v / mx * (Y1 - Y0);
-  const bw = Math.max(1.6, Math.min(5, (X1 - X0) / Math.max(hasta, 1) * .55));
-  const barras = dias.map((v, i) => v > 0 ? `<rect class="vt-sbar" x="${(xd(i) - bw / 2).toFixed(1)}" y="${yv(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y1 - yv(v)).toFixed(1)}" rx="1"/>` : '').join('');
-  const pts = dias.map((v, i) => [xd(i), yv(v)]);
-  const trazo = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-  const ult = pts[pts.length - 1] || [0, Y1];
-  const marcas = [1, 8, 15, 22, 29].filter(d => d <= dim && d < hasta - 1).map(d => `<text class="vt-sx" x="${xd(d - 1).toFixed(1)}" y="${H - 6}">${d}</text>`).join('')
-    + `<text class="vt-sx hoy" x="${ult[0].toFixed(1)}" y="${H - 6}">${esActual ? 'hoy' : hasta}</text>`;
-  sp.innerHTML = `<div class="vt-spark-hd"><b>Gasto de cada día</b><span>prom. ${_varaShort(prom)}</span></div>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto de cada día del mes, promedio ${escHtml(_varaShort(prom))}" class="vt-spark-svg">
-      <line class="vt-sprom" x1="${X0}" x2="${X1}" y1="${yv(prom).toFixed(1)}" y2="${yv(prom).toFixed(1)}"/>
-      <text class="vt-sprom-t" x="${X1}" y="${(yv(prom) - 3).toFixed(1)}">promedio</text>
-      ${barras}<path class="vt-sline" pathLength="1" d="${trazo}"/>
-      <circle class="vt-sping" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="3"/><circle class="vt-stip" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="2.6"/>${marcas}
-    </svg>`;
+  const tot = dias.reduce((a, b) => a + b, 0), prom = hasta ? tot / hasta : 0;
+  if (!sp.querySelector('canvas')) sp.innerHTML = `<div class="vt-spark-hd"><b>Gasto de cada día</b><span></span></div>
+    <div class="fo-cv vt-act-cv"><canvas role="img"></canvas><div class="fo-tip" hidden></div></div>`;
+  sp.querySelector('.vt-spark-hd span').textContent = 'prom. ' + _varaShort(prom);
+  sp.querySelector('canvas').setAttribute('aria-label', `Gasto de cada día del mes, promedio ${_varaShort(prom)} por día`);
+  _varaActDibujar(sp, dias, dim, prom, esActual, m);
   poner2(row, totalInc > 0 ? `Gastaste el ${Math.round(totalExp / totalInc * 100)} % de lo que entró. Promedio: ${_varaShort(prom)} por día.` : `Promedio: ${_varaShort(prom)} por día.`);
   function poner2(r, txt) { r.querySelectorAll('.vt-nota').forEach(n => n.remove()); r.insertAdjacentHTML('beforeend', `<div class="vt-nota">${escHtml(txt)}</div>`); }
 }

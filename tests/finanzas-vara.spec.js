@@ -32,12 +32,23 @@ test.describe('1280px', () => {
   test('Actividad: gasto de cada día, cifras con LED y «En qué se fue»', async ({ cmPage }) => {
     await sembrar(cmPage); await conEstilos(cmPage);
     const card = cmPage.locator('#activity-card');
-    await expect(card.locator('#varaActSpark svg')).toBeVisible();
+    await expect(card.locator('#varaActSpark canvas')).toBeVisible();
     await expect.poll(async () => digitos(await card.locator('#txnSumExpense').innerText())).toBe('793000');
     await expect.poll(async () => digitos(await card.locator('#txnSumIncome').innerText())).toBe('1450000');
     await expect(card.locator('.fin-summary-stat .vt-led, .fin-summary-stat .vt-dv')).toHaveCount(3);
     await expect(card.locator('.vt-stk i').first()).toBeVisible();
     expect(await card.locator('.vt-cat').count()).toBeGreaterThan(0);
+  });
+
+  test('Gasto de cada día: un día excepcional no aplasta al resto y redibujar no deja el gráfico vacío', async ({ cmPage }) => {
+    await sembrar(cmPage); await conEstilos(cmPage);
+    const tops = await cmPage.evaluate(() => [_varaTopDia([600000, 20000, 15000, 0]), _varaTopDia([100000, 80000, 0]), _varaTopDia([0, 0])]);
+    expect(tops).toEqual([26000, 110000.00000000001, 1]);
+    // varias vueltas de render + cambio de tamaño: el dibujo anterior no debe pisar al nuevo
+    await cmPage.evaluate(() => { renderFinanzasTab(); renderFinanzasTab(); });
+    await cmPage.setViewportSize({ width: 1100, height: 900 }); await cmPage.setViewportSize({ width: 1280, height: 900 });
+    await cmPage.locator('#varaActSpark').scrollIntoViewIfNeeded();
+    await expect.poll(() => cmPage.evaluate(() => { const c = document.querySelector('#varaActSpark canvas'), x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, Math.round(c.height * .5)).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; }), { timeout: 8000 }).toBeGreaterThan(200);
   });
 
   test('Presupuesto y Actividad: misma fila y misma altura', async ({ cmPage }) => {
