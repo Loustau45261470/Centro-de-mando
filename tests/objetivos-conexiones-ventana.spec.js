@@ -34,7 +34,7 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
   test('tocar «Conexiones» abre la ventana con las ramas adentro; la card no cambia de vista', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage);
     await expect(ov(cmPage)).toHaveCount(0);                                         // todavía no existe
-    const html = async () => (await card(cmPage).innerHTML()).replace(/ sr-in/g, '');   // sr-in = el reveal por scroll de la card, no es la vista
+    const html = async () => (await card(cmPage).innerHTML()).replace(/ sr-in/g, '').replace(/(<em class="qop-cu">)\d+/g, '$10');   // sr-in = el reveal por scroll de la card; qop-cu = número del panel que cuenta hacia arriba al entrar
     const antes = await html();
     await boton(cmPage).click();
     await expect(ov(cmPage)).toHaveClass(/show/);

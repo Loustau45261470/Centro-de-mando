@@ -57,7 +57,7 @@ test.describe('objetivos: panel de misión', () => {
     await expect(it.locator('.qop-bar')).toHaveAttribute('data-pct', '52');
     expect(await it.locator('.qobj-ritmo').evaluate(el => parseFloat(el.style.left))).toBeCloseTo(61.9565, 2);
     await expect(it.locator('.qop-led i.gap').first()).toBeVisible();   // lo que falta, en ámbar
-    await expect(it.locator('.qop-led i.on')).toHaveCount(15);          // 15 de 30 celdas encendidas
+    await expect(it.locator('.qop-led i.on')).toHaveCount(16);          // 31/60 = 51,7 %: 16 de 30 celdas encendidas
     // si va al día, lo dice y no hay tramo ámbar
     await cmPage.evaluate(() => { S.routineLog = { r1: Array.from({ length: 40 }, (_, i) => ({ id: 'e' + i, date: '2026-10-15' })) }; renderQuarterlyObjectives(); });
     await expect(it.locator('.qobj-ritmo-txt')).toHaveText('Vas al día');
@@ -77,15 +77,16 @@ test.describe('objetivos: panel de misión', () => {
     await expect(w.locator('.qop-n')).toContainText('0/2');
   });
 
-  test('editar abre el modal con el texto y borrar saca el objetivo', async ({ cmPage }) => {
+  test('editar abre el modal con el texto', async ({ cmPage }) => {
     await sembrar(cmPage, 'vida', 'Vida', [O(1, 'Ordenar papeles', 'Vida', null), O(2, 'Meditar', 'Vida', null)]);
-    const w = wrap(cmPage, 'vida');
-    await w.locator('.qop-it').first().locator('button[title="Editar"]').click();
+    await wrap(cmPage, 'vida').locator('.qop-it').first().locator('button[title="Editar"]').click();
     await expect(cmPage.locator('#modal-edit-qobj')).toBeVisible();
     await expect(cmPage.locator('#modal-edit-qobj input').first()).toHaveValue('Ordenar papeles');
-    await cmPage.keyboard.press('Escape');
-    await cmPage.evaluate(() => { const m = document.getElementById('modal-edit-qobj'); m && m.classList.remove('open'); });
-    cmPage.once('dialog', d => d.accept());
+  });
+
+  test('borrar saca el objetivo y actualiza la cabecera', async ({ cmPage }) => {
+    await sembrar(cmPage, 'vida', 'Vida', [O(1, 'Ordenar papeles', 'Vida', null), O(2, 'Meditar', 'Vida', null)]);
+    const w = wrap(cmPage, 'vida');
     await w.locator('.qop-it').first().locator('button[title="Eliminar"]').click();
     await expect(w.locator('.qop-it')).toHaveCount(1);
     await expect(w.locator('.qop-it .qop-t')).toHaveText('Meditar');
