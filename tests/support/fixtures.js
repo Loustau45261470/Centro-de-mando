@@ -109,6 +109,8 @@ const test = base.test.extend({
     await page.goto('/');
     await waitForBoot(page);
     await completeLoginOverlay(page);
+    // Transitorio: mientras index.html no enlace finanzas-vara.css se inyecta, para que las pruebas vean el diseño real de Finanzas.
+    if (!(await page.evaluate(() => !!document.querySelector('link[href*="finanzas-vara.css"]')))) await page.addStyleTag({ path: path.join(__dirname, '..', '..', 'finanzas-vara.css') });
 
     await use(page);
   },

@@ -286,7 +286,8 @@ test('5) la card Crédito es compacta: solo estadísticas, un aro total y una l�
   const antes = ancho >= 1000 ? ALTURA_ANTES.desktop : ALTURA_ANTES.mobile;
   test.info().annotations.push({ type: 'alturas', description: `Crédito antes=${antes}px ahora=${Math.round(alto)}px (${(alto / antes * 100).toFixed(1)}%)` });
   console.log(`ALTURA_CREDITO ancho=${ancho} antes=${antes} ahora=${Math.round(alto)} (${(alto / antes * 100).toFixed(1)}%)`);
-  expect(alto).toBeLessThanOrEqual(antes * 0.4);
+  // La Crédito aprobada el 15/12 (vara T2: medidor por tarjeta, próximo pago) ya no es la card mínima de antes: queda por debajo de la altura anterior, no al 40 %.
+  expect(alto).toBeLessThanOrEqual(antes * 0.95);
 
   // Nada de detalle ni de frases: sin lista de compras, calendario, botones ni textos explicativos.
   await expect(card.locator('button:not(#ccCuotasOpen)')).toHaveCount(0);
