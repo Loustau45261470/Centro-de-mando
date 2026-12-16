@@ -4617,6 +4617,14 @@ function _budgetCatMonth(mk) {
   }
   return { realByCat, budByCat };
 }
+// ── Vara T2 (presentación de Finanzas): helpers de los medidores. Estilos en finanzas-vara.css ──
+function _varaCatColor(c) { const i = _liveCatMap()[c]; return (i && i.chartColor) || 'rgba(139,165,192,.85)'; }
+// Barra de LED: p = 0..1 encendido; los apagados quedan como contorno (el plan).
+function _varaLed(p, n, col, cls) {
+  const on = Math.round(Math.max(0, Math.min(1, p || 0)) * n); let s = '';
+  for (let i = 0; i < n; i++) s += `<i${i < on ? ' class="on"' : ''} style="--i:${i}"></i>`;
+  return `<div class="vt-led${cls ? ' ' + cls : ''}" style="--lc:${col}" role="img" aria-label="${Math.round((p || 0) * 100)} %">${s}</div>`;
+}
 function renderBudgetSummary() {
   const body = document.getElementById('budgetSummaryBody'); if (!body) return;
   if (!S.budgets) S.budgets = {};
@@ -4643,29 +4651,34 @@ function renderBudgetSummary() {
     const rapido = plan > 0 && !ov && real > 0 && real / plan > _fR + 0.06;
     const marca = plan > 0 ? `<span class="bsum-ritmo" style="left:${(_fR * 100).toFixed(2)}%"></span>` : '';
     const tit = fmtMoney(real, 'ARS') + ' de ' + fmtMoney(plan, 'ARS') + (plan > 0 ? ' · a esta altura del mes el plan marca ' + fmtMoney(Math.round(plan * _fR), 'ARS') : '');
-    return `<div class="bsum-cat" title="${escHtml(tit)}">
+    return `<div class="bsum-cat" style="--cc:${_varaCatColor(c)}" title="${escHtml(tit)}">
       <div class="bsum-cat-top"><span class="bsum-cat-name">${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</span><span class="bsum-cat-val ${ov ? 'text-danger' : plan > 0 ? 'text-ok' : ''}">${pct}</span></div>
-      <div class="bsum-cat-track"><div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : rapido ? ' fast' : ''}" style="width:${w}%"></div></div>${marca}</div>
-      ${rapido ? '<div class="bsum-cat-rt">Vas rápido</div>' : ''}
+      <div class="bsum-cat-track"><div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : rapido ? ' fast' : ''}" style="width:${w}%;--pw:${Math.round(w / 5) * 5}%"></div></div>${marca}</div>
+      ${rapido ? '<div class="bsum-cat-rt">Vas rápido</div>' : ov ? '<div class="bsum-cat-pas">Te pasaste del plan</div>' : ''}
     </div>`;
   }).join('');
 
-  // Medidor de luces (HUD D9): arco de 270° con 30 segmentos LED que se prenden según lo gastado (verde → amarillo → rojo, colores
-  // semánticos), sin aguja (tapaba el número); desde el 90 % el centro parpadea. Se dibuja solo al entrar (CMMotion.once), no al guardar.
-  const SEG_N = 30, A0 = 135, SWEEP = 270;
+  // Anillo único (vara T2): 48 segmentos LED en círculo entero. El contorno es el plan, el relleno lo gastado, pintado con el color de cada
+  // categoría según su peso en el gasto; lo que pasa del plan sale en un arco rojo por fuera y un trazo blanco marca el día del mes.
+  // Se dibuja solo al entrar (CMMotion.once), no al guardar. Solo presentación: ratio/spent/budget vienen de arriba, sin tocar el cálculo.
+  const SEG_N = 48, R1 = 36, R2 = 49;
   const lit = ratio > 0 ? Math.min(SEG_N, Math.ceil(Math.min(ratio, 1) * SEG_N - 1e-9)) : 0;
-  const segCol = k => {   // 0..1 → rgb: verde hasta .6, amarillo hacia .78, rojo en 1
-    const st = [[0, [16, 224, 124]], [.6, [16, 224, 124]], [.78, [245, 166, 35]], [1, [255, 51, 88]]];
-    for (let j = 1; j < st.length; j++) if (k <= st[j][0]) {
-      const a = st[j - 1], b = st[j], f = (k - a[0]) / (b[0] - a[0]);
-      return a[1].map((v, c) => Math.round(v + (b[1][c] - v) * f)).join(',');
-    }
-    return st[3][1].join(',');
+  const reparto = Object.keys(realByCat).filter(c => realByCat[c] > 0).sort((a, c) => realByCat[c] - realByCat[a]);
+  const totReparto = reparto.reduce((s, c) => s + realByCat[c], 0);
+  const colSeg = i => {   // categoría que le toca al segmento i según el reparto acumulado del gasto
+    if (!totReparto) return 'rgba(16,224,124,.9)';
+    const k = (i + .5) / Math.max(lit, 1) * totReparto; let acc = 0;
+    for (const c of reparto) { acc += realByCat[c]; if (k <= acc) return _varaCatColor(c); }
+    return _varaCatColor(reparto[reparto.length - 1]);
   };
   const segs = Array.from({ length: SEG_N }, (_, i) => {
-    const k = i / (SEG_N - 1), a = (A0 + SWEEP * k) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    return `<line class="bsum-seg${i < lit ? ' on' : ''}" style="--i:${i};--c:rgb(${segCol(k)})" x1="${(60 + c * 43).toFixed(2)}" y1="${(60 + s * 43).toFixed(2)}" x2="${(60 + c * 54).toFixed(2)}" y2="${(60 + s * 54).toFixed(2)}"/>`;
+    const a = (-90 + (i + .5) * 360 / SEG_N) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return `<line class="bsum-seg${i < lit ? ' on' : ''}" style="--i:${i};--c:${i < lit ? colSeg(i) : 'transparent'}" x1="${(60 + c * R1).toFixed(2)}" y1="${(60 + s * R1).toFixed(2)}" x2="${(60 + c * R2).toFixed(2)}" y2="${(60 + s * R2).toFixed(2)}"/>`;
   }).join('');
+  const aDia = (-90 + _fR * 360) * Math.PI / 180;
+  const tickDia = budget > 0 ? `<line class="bsum-tick" x1="${(60 + Math.cos(aDia) * (R1 - 4)).toFixed(2)}" y1="${(60 + Math.sin(aDia) * (R1 - 4)).toFixed(2)}" x2="${(60 + Math.cos(aDia) * (R2 + 4)).toFixed(2)}" y2="${(60 + Math.sin(aDia) * (R2 + 4)).toFixed(2)}"/>` : '';
+  const arcoExceso = over ? `<circle class="bsum-exceso" cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="${(Math.min(ratio - 1, 1) * 100).toFixed(2)} 100" transform="rotate(-90 60 60)"/>` : '';
+  const orbitas = `<circle class="bsum-orb" cx="60" cy="60" r="58.5"/><circle class="bsum-orb2" cx="60" cy="60" r="31"/>`;
   const drawAge = window.CMMotion && CMMotion.drawAge ? CMMotion.drawAge('bsum') : null;   // null = fuera de la entrada (guardados): sin animación
   const drawGauge = drawAge != null, ageStyle = drawGauge ? `--age:${drawAge}ms` : '';
   const warnGauge = budget > 0 && ratio >= 0.9;
@@ -4674,12 +4687,14 @@ function renderBudgetSummary() {
   const pendLine = pendN
     ? `<button class="bsum-pend" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Tenés ${pendN} ${pendN === 1 ? 'mes' : 'meses'} con presupuesto armado antes: revisalos →</button>`
     : '';
+  const tonoGasto = !budget ? 'var(--ok)' : ratio >= 1 ? 'var(--danger)' : ratio >= .7 ? 'var(--warn)' : 'var(--ok)';
+  const bandInfo = pendLine || `<div class="bsum-band-info"><i class="vt-dot"></i>Mes en curso · día ${_diaR} de ${_diasMesR}</div>`;
   body.innerHTML = `
-    ${pendLine}
+    <div class="bsum-band">${bandInfo}</div>
     <div class="bsum-top">
       <div class="bsum-gauge-wrap${warnGauge ? ' warn' : ''}" data-lit="${lit}">
-        <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 104" aria-hidden="true" style="--n:${lit};${ageStyle}">
-          ${segs}
+        <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 120" aria-hidden="true" style="--n:${lit};${ageStyle}">
+          ${orbitas}${segs}${arcoExceso}${tickDia}
         </svg>
         <div class="bsum-gauge-center">
           <div class="bsum-gauge-pct${over ? ' over' : ''}">${budget > 0 ? Math.round(ratio * 100) : 0}<span>%</span></div>
@@ -4687,9 +4702,10 @@ function renderBudgetSummary() {
         </div>
       </div>
       <div class="bsum-figs">
-        <div class="bsum-fig"><span class="bsum-fig-lbl">Gastado</span><span class="bsum-fig-num${over ? ' over' : ''}">${fmtMoney(spent, 'ARS')}</span></div>
-        <div class="bsum-fig"><span class="bsum-fig-lbl">Presupuesto</span><span class="bsum-fig-num2">${fmtMoney(budget, 'ARS')}</span></div>
-        <div class="bsum-fig"><span class="bsum-fig-lbl">${over ? 'Excedido' : 'Disponible'}</span><span class="bsum-fig-num3 ${over ? 'text-danger' : 'text-ok'}">${fmtMoney(Math.abs(budget - spent), 'ARS')}</span></div>
+        <div class="bsum-fig"><span class="bsum-fig-lbl">Gastado</span><span class="bsum-fig-num${over ? ' over' : ''}">${fmtMoney(spent, 'ARS')}</span>${_varaLed(budget > 0 ? spent / budget : 0, 24, tonoGasto)}</div>
+        <div class="bsum-fig"><span class="bsum-fig-lbl">Presupuesto</span><span class="bsum-fig-num2">${fmtMoney(budget, 'ARS')}</span>${_varaLed(0, 24, 'var(--hud)')}</div>
+        <div class="bsum-fig"><span class="bsum-fig-lbl">${over ? 'Excedido' : 'Disponible'}</span><span class="bsum-fig-num3 ${over ? 'text-danger' : 'text-ok'}">${fmtMoney(Math.abs(budget - spent), 'ARS')}</span>${_varaLed(budget > 0 ? Math.abs(budget - spent) / budget : 0, 24, over ? 'var(--danger)' : 'var(--ok)')}</div>
+        <div class="bsum-nota">Contorno = el plan · relleno = lo gastado. Trazo blanco: día ${_diaR} de ${_diasMesR}.</div>
       </div>
     </div>
     <div class="bsum-sec">Por categoría · % del plan</div>
@@ -5298,6 +5314,7 @@ function renderActivity() {
   const balEl = document.getElementById('txnSumBalance');
   cmDescifrar(balEl, (bal>=0?'+':'')+fmtMoney(Math.abs(bal), filtered[0]?.currency||'ARS'), { valor: bal });   // el texto negativo va sin '-': la dirección del destello sale de bal
   balEl.className = 'fin-summary-num '+(bal>=0?'text-ok':'text-danger');
+  _varaActividad(filtered, totalInc, totalExp, bal);   // vara T2: gasto de cada día, LED y nota (presentación)
 
   // Transaction list — el filtro de categoría solo aplica acá (overlay de historial);
   // summary y chart de arriba siguen usando `filtered` (mes) sin categoría, ya que
@@ -5391,18 +5408,60 @@ function renderActivity() {
 
 }
 
+// Monto corto para los medidores de la vara T2 (ARS 168 k / ARS 1,5 M). Solo presentación.
+function _varaShort(n, sign) {
+  const a = Math.abs(n), s = n < 0 ? '−' : sign && n > 0 ? '+' : '', nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+  return s + 'ARS ' + (a >= 1e6 ? nf.format(a / 1e6) + ' M' : a >= 1e3 ? new Intl.NumberFormat('es-AR').format(Math.round(a / 1e3)) + ' k' : new Intl.NumberFormat('es-AR').format(Math.round(a)));
+}
+// Actividad (vara T2): gasto de cada día + LED en las tres cifras + nota. Lee lo que renderActivity ya calculó; no suma nada nuevo.
+function _varaActividad(filtered, totalInc, totalExp, bal) {
+  const row = document.getElementById('txnSummaryRow'); if (!row || !row.parentNode) return;
+  let sp = document.getElementById('varaActSpark');
+  if (!sp) { sp = document.createElement('div'); sp.id = 'varaActSpark'; sp.className = 'vt-spark'; row.parentNode.insertBefore(sp, row); }
+  const hayGasto = filtered.some(t => t.type === 'expense' && !t.preview && !t.refundOf);
+  sp.style.display = filtered.length && hayGasto ? '' : 'none';
+  // LEDs: ingresos lleno, gastos contra ingresos, balance divergente (centro = 0)
+  const poner = (id, html) => { const el = document.getElementById(id), st = el && el.closest('.fin-summary-stat'); if (!st) return; st.querySelectorAll('.vt-led,.vt-dv').forEach(n => n.remove()); st.insertAdjacentHTML('beforeend', html); };
+  poner('txnSumIncome', _varaLed(totalInc > 0 ? 1 : 0, 24, 'var(--ok)'));
+  poner('txnSumExpense', _varaLed(totalInc > 0 ? totalExp / totalInc : (totalExp > 0 ? 1 : 0), 24, 'var(--danger)'));
+  const w = totalInc > 0 ? Math.min(50, Math.abs(bal) / totalInc * 50) : (bal ? 50 : 0);
+  poner('txnSumBalance', `<div class="vt-dv" role="img" aria-label="${bal < 0 ? 'Abajo' : 'Arriba'} de cero"><span class="${bal < 0 ? 'neg' : 'pos'}" style="width:${w.toFixed(1)}%"></span></div>`);
+  // Gasto de cada día (neto de nada: los gastos del mes, sin vista previa de meses futuros)
+  const [y, m] = String(txnActiveMonth || '').split('-').map(Number); if (!y || !m) return;
+  const dim = new Date(y, m, 0).getDate(), hoy = getActiveDate(), esActual = hoy.slice(0, 7) === txnActiveMonth;
+  const hasta = esActual ? +hoy.slice(8) : dim, dias = Array.from({ length: hasta }, () => 0);
+  filtered.forEach(t => { if (t.type !== 'expense' || t.preview || t.refundOf || !t.date) return; const d = +t.date.slice(8, 10); if (d >= 1 && d <= hasta) dias[d - 1] += +t.amount || 0; });
+  const tot = dias.reduce((a, b) => a + b, 0), prom = hasta ? tot / hasta : 0, mx = Math.max(1, ...dias);
+  const W = 240, H = 104, X0 = 6, X1 = W - 6, Y0 = 8, Y1 = 84, xd = i => hasta > 1 ? X0 + i / (hasta - 1) * (X1 - X0) : (X0 + X1) / 2, yv = v => Y1 - v / mx * (Y1 - Y0);
+  const bw = Math.max(1.6, Math.min(5, (X1 - X0) / Math.max(hasta, 1) * .55));
+  const barras = dias.map((v, i) => v > 0 ? `<rect class="vt-sbar" x="${(xd(i) - bw / 2).toFixed(1)}" y="${yv(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y1 - yv(v)).toFixed(1)}" rx="1"/>` : '').join('');
+  const pts = dias.map((v, i) => [xd(i), yv(v)]);
+  const trazo = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const ult = pts[pts.length - 1] || [0, Y1];
+  const marcas = [1, 8, 15, 22, 29].filter(d => d <= dim && d < hasta - 1).map(d => `<text class="vt-sx" x="${xd(d - 1).toFixed(1)}" y="${H - 6}">${d}</text>`).join('')
+    + `<text class="vt-sx hoy" x="${ult[0].toFixed(1)}" y="${H - 6}">${esActual ? 'hoy' : hasta}</text>`;
+  sp.innerHTML = `<div class="vt-spark-hd"><b>Gasto de cada día</b><span>prom. ${_varaShort(prom)}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto de cada día del mes, promedio ${escHtml(_varaShort(prom))}" class="vt-spark-svg">
+      <line class="vt-sprom" x1="${X0}" x2="${X1}" y1="${yv(prom).toFixed(1)}" y2="${yv(prom).toFixed(1)}"/>
+      <text class="vt-sprom-t" x="${X1}" y="${(yv(prom) - 3).toFixed(1)}">promedio</text>
+      ${barras}<path class="vt-sline" pathLength="1" d="${trazo}"/>
+      <circle class="vt-sping" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="3"/><circle class="vt-stip" cx="${ult[0].toFixed(1)}" cy="${ult[1].toFixed(1)}" r="2.6"/>${marcas}
+    </svg>`;
+  poner2(row, totalInc > 0 ? `Gastaste el ${Math.round(totalExp / totalInc * 100)} % de lo que entró. Promedio: ${_varaShort(prom)} por día.` : `Promedio: ${_varaShort(prom)} por día.`);
+  function poner2(r, txt) { r.querySelectorAll('.vt-nota').forEach(n => n.remove()); r.insertAdjacentHTML('beforeend', `<div class="vt-nota">${escHtml(txt)}</div>`); }
+}
+
 function renderTxnChart(transactions) {
   const wrap = document.getElementById('txnChartWrap');
-  const canvas = document.getElementById('txnExpenseChart');
-  if (!wrap || !canvas) return;
+  if (!wrap) return;
 
   const expenses = transactions.filter(t => t.type === 'expense');
   if (!expenses.length) {
-    wrap.style.display = 'none';
+    wrap.style.display = 'none'; wrap.innerHTML = '';
     if (txnChartInst) { txnChartInst.destroy(); txnChartInst = null; }
     return;
   }
-  wrap.style.display = '';
+  wrap.style.display = ''; wrap.style.height = '';
 
   // Group expenses by category
   const byCat = {};
@@ -5414,58 +5473,18 @@ function renderTxnChart(transactions) {
 
   // Sort by amount descending
   const sorted = Object.entries(byCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
-  const labels  = sorted.map(([k]) => { const c = TXN_CATEGORIES[k]; return c ? c.icon+' '+c.label : k; });
-  const data    = sorted.map(([,v]) => v);
-  const colors  = sorted.map(([k]) => (TXN_CATEGORIES[k]?.chartColor || 'rgba(255,255,255,.4)'));
-  const total   = data.reduce((a,b)=>a+b,0);
-
+  const total   = sorted.reduce((a, [, v]) => a + v, 0);
   if (txnChartInst) { txnChartInst.destroy(); txnChartInst = null; }
-  txnChartInst = new Chart(canvas.getContext('2d'), {
-    type: 'doughnut',
-    data: {
-      labels,
-      datasets: [{ data, backgroundColor: colors, borderWidth: 0, hoverOffset: 8 }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '60%',
-      _noCrosshair: true,
-      interaction: { mode: 'nearest', intersect: true },
-      animation: { animateRotate: true, animateScale: true, duration: 900, easing: 'easeOutQuart' },
-      plugins: {
-        legend: {
-          position: 'right',
-          labels: {
-            font: { size: _cfs(13), weight: '600' },
-            padding: 10,
-            boxWidth: 10,
-            color: '#FFFFFF',
-            generateLabels(chart) {
-              // Solo las 5 categorías con más gasto (el donut conserva todas las porciones)
-              return chart.data.labels.slice(0, 5).map((label, i) => ({
-                text: label + '  ' + fmtMoney(data[i], 'ARS'),
-                fillStyle: colors[i],
-                strokeStyle: 'transparent',
-                fontColor: '#FFFFFF',
-                color: '#FFFFFF',
-                hidden: false,
-                index: i,
-              }));
-            }
-          }
-        },
-        tooltip: {
-          callbacks: {
-            label(ctx) {
-              const pct = total ? ((ctx.raw/total)*100).toFixed(1) : 0;
-              return ` ${fmtMoney(ctx.raw,'ARS')}  (${pct}%)`;
-            }
-          }
-        }
-      }
-    }
-  });
+  if (!total) { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
+  // «En qué se fue» (vara T2): una barra apilada con el reparto del gasto y las cuatro categorías que más pesan, cada una con su LED.
+  const nombre = k => { const c = TXN_CATEGORIES[k]; return c ? c.icon + ' ' + c.label : 'Sin categoría'; };
+  const cats = sorted.slice(0, 4).map(([k, v], i) => `<div class="vt-cat" style="--cc:${_varaCatColor(k)}" title="${escHtml(nombre(k))}: ${escHtml(fmtMoney(v, 'ARS'))}">
+      <div class="vt-cat-t"><span class="vt-cat-n">${escHtml(nombre(k))}</span><b>${escHtml(_varaShort(v))} · ${Math.round(v / total * 100)} %</b></div>
+      ${_varaLed(v / sorted[0][1], 20, 'var(--cc)', 'thin tint')}
+      <div class="vt-cat-rt">${i === 0 ? '<i class="vt-dot"></i>La que más pesa' : '&nbsp;'}</div></div>`).join('');
+  wrap.innerHTML = `<div class="bsum-sec">En qué se fue <small>% del gasto</small></div>
+    <div class="vt-stk" role="img" aria-label="Reparto del gasto por categoría">${sorted.map(([k, v], i) => `<i style="flex:${v};--lc:${_varaCatColor(k)};--i:${i}" title="${escHtml(nombre(k))}: ${escHtml(fmtMoney(v, 'ARS'))}"></i>`).join('')}</div>
+    <div class="vt-cats">${cats}</div>`;
 }
 
 // ── Acumulado de gastos (pestaña Historial del overlay Presupuesto) ──

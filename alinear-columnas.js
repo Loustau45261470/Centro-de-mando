@@ -90,13 +90,22 @@
     const card = wrap.closest('.card'); if (!card) return;
     const hc = [...hab.children].reverse().find(c => c.offsetHeight > 0) || hab.lastElementChild;   // tarjeta de Hábitos
     card.style.minHeight = ''; if (hc) hc.style.minHeight = '';
-    if (!activa('tab-finanzas') || !ladoALado('tab-finanzas') || !hab.children.length) { if (wrap.style.height) wrap.style.height = ''; return; }
+    if (!activa('tab-finanzas') || !ladoALado('tab-finanzas') || !hab.children.length) { if (wrap.style.height) wrap.style.height = ''; igualarPar(); return; }
     const cur = wrap.getBoundingClientRect().height;
     const target = fondo(hab);
     const h = Math.round(Math.max(FIN_MIN, target - (bot(card) - cur)) * 10) / 10;
     if (Math.abs(h - cur) > 0.5) wrap.style.height = h + 'px';
     // Un solo criterio: el gráfico crece/achica hasta llegar a Hábitos; si ni en su piso alcanza (Patrimonio más largo), se estira Hábitos.
     if (hc && bot(card) > target + 0.5) estirar(hc, bot(card)); else estirar(card, target);
+    igualarPar();
+  }
+  // Presupuesto · resumen y Actividad: si quedaron a la par (misma fila), la más baja se estira para terminar juntas (vara T2).
+  function igualarPar() {
+    const a = $('budget-summary-card'), b = $('activity-card'); if (!a || !b) return;
+    a.style.minHeight = ''; b.style.minHeight = '';
+    if (!activa('tab-finanzas') || !ladoALado('tab-finanzas') || Math.abs(y(a) - y(b)) > 3) return;
+    const ha = a.getBoundingClientRect().height, hb = b.getBoundingClientRect().height, h = Math.max(ha, hb);
+    if (ha < h - 0.5) a.style.minHeight = h + 'px'; else if (hb < h - 0.5) b.style.minHeight = h + 'px';
   }
 
   function correr() { [vida, finanzas].forEach(f => { try { f(); } catch (e) { console.warn('[alinear-columnas]', e); } }); }
@@ -105,7 +114,7 @@
   function iniciar() {
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(agendar);
-      ['vida-habits-wrap', 'qobj-wrap-vida', 'finanzas-habits-wrap', 'qobj-wrap-finanzas', 'accountList', 'nwLegend', 'nwTotal', 'tab-vida', 'tab-finanzas'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
+      ['vida-habits-wrap', 'qobj-wrap-vida', 'finanzas-habits-wrap', 'qobj-wrap-finanzas', 'accountList', 'nwLegend', 'nwTotal', 'budgetSummaryBody', 'txnChartWrap', 'activityList', 'tab-vida', 'tab-finanzas'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
     }
     window.addEventListener('resize', agendar);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) agendar(); });

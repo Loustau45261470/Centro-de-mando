@@ -138,22 +138,21 @@ test.describe('D9 · medidor de presupuesto', () => {
     await irA(cmPage, 'finanzas');
     await cmPage.waitForTimeout(1500);   // que cierre la ventana de entrada
     await pintar(cmPage, 0);
-    let s = await estado(cmPage); expect(s).toMatchObject({ total: 30, on: 0, warn: false, blink: 0 });
+    let s = await estado(cmPage); expect(s).toMatchObject({ total: 48, on: 0, warn: false, blink: 0 });
     await pintar(cmPage, 50);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 15, warn: false, blink: 0, pct: '50%' });
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 24, warn: false, blink: 0, pct: '50%' });
     // sin aguja ni círculo central: tapaban el número (pedido del usuario)
     await expect(cmPage.locator('#budgetSummaryBody .bsum-needle, #budgetSummaryBody .bsum-hub')).toHaveCount(0);
     await pintar(cmPage, 89);
     s = await estado(cmPage); expect(s).toMatchObject({ warn: false, blink: 0 });
     await pintar(cmPage, 95);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 29, warn: true, pct: '95%' });
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 46, warn: true, pct: '95%' });
     expect(s.blink).toBeGreaterThan(0);
     await pintar(cmPage, 130);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 30, warn: true, pct: '130%' });
-    // semáforo: primer segmento verde, último rojo
-    const cols = await cmPage.evaluate(() => { const l = document.querySelectorAll('#budgetSummaryBody .bsum-seg'); return [l[0].style.getPropertyValue('--c'), l[l.length - 1].style.getPropertyValue('--c')]; });
-    expect(cols[0]).toBe('rgb(16,224,124)');
-    expect(cols[1]).toBe('rgb(255,51,88)');
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 48, warn: true, pct: '130%' });
+    // anillo único (vara T2): relleno con el color de las categorías y arco rojo por fuera cuando se pasa del plan
+    await expect(cmPage.locator('#budgetSummaryBody .bsum-exceso')).toHaveCount(1);
+    await expect(cmPage.locator('#budgetSummaryBody .bsum-seg.on').first()).toHaveAttribute('style', /--c:/);
   });
 
   test('se dibuja al entrar a Finanzas, el re-render de la entrada lo retoma sin reiniciar y un guardado posterior no re-anima', async ({ cmPage }) => {
@@ -186,7 +185,7 @@ test.describe('D9 · medidor de presupuesto', () => {
     await irA(cmPage, 'finanzas');
     await pintar(cmPage, 95);
     const s = await estado(cmPage);
-    expect(s.on).toBe(29);
+    expect(s.on).toBe(46);
     expect(s.blink).toBe(0);
     const n = await cmPage.evaluate(() => document.getAnimations().filter(a => /^bsum-/.test(a.animationName || '')).length);
     expect(n).toBe(0);
