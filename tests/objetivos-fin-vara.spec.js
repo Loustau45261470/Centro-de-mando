@@ -14,6 +14,8 @@ test.describe('Objetivos financieros · trazo de luz', () => {
     expect(await cmPage.evaluate(() => !!(window.Chart && Chart.getChart && Chart.getChart(document.getElementById('fin-obj-chart'))))).toBe(false);
     // pinta de verdad: hay píxeles no transparentes
     await expect.poll(() => cv.evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })).toBeGreaterThan(500);
+    await cv.evaluate((c) => c.scrollIntoView({ block: 'center' }));
+    await cmPage.waitForTimeout(400);
     const b = await cv.boundingBox();
     await cmPage.mouse.move(b.x + 46 + (b.width - 72) * 0.3306, b.y + b.height / 2);   // sobre el punto de ene/26
     const tip = cmPage.locator('#fin-objectives-wrap .fo-tip');
