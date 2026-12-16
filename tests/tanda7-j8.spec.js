@@ -69,27 +69,27 @@ test.describe('J8 · Objetivos del trimestre', () => {
       sesiones: 31, minutos: 3480, ingresos: [1050000, 1050000],
     });
     // Oct 1 → Nov 26 = 31 + 26 = 57 días de 92 (hoy incluido): marca = 57/92 = 61,956 %
-    await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toHaveText('Pasaron 57 de 92 días · La marca blanca = hoy · Se supone un ritmo parejo');
+    await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toHaveText('Pasaron 57 de 92 días');
     await expect(page.locator('#qobj-wrap-vida .qobj-ritmo')).toHaveCount(4);
-    await expect(page.locator('#qobj-wrap-vida .qobj-gap')).toHaveCount(3);
+    await expect(page.locator('#qobj-wrap-vida .qop-bar.qop-atras')).toHaveCount(3);
     for (const n of [0, 1, 2, 3]) expect(await izq(item(page, n).locator('.qobj-ritmo'))).toBeCloseTo(61.9565, 2);
     // 1) 31 de 60 sesiones: toca 0,61957 × 60 = 37,17 → faltan 6,17 → 6 sesiones; lo hecho = 51,67 % de la barra
-    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: 6 sesiones');
-    expect(await item(page, 0).locator('.qobj-gap').evaluate(el => parseFloat(el.style.getPropertyValue('--g0')))).toBeCloseTo(51.6667, 2);
-    expect(await item(page, 0).locator('.qobj-gap').evaluate(el => parseFloat(el.style.getPropertyValue('--g1')))).toBeCloseTo(61.9565, 2);
+    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('6 sesiones atrás de la marca');
+    expect(await item(page, 0).locator('.qop-bar').evaluate(el => parseFloat(el.style.getPropertyValue('--g0')))).toBeCloseTo(51.6667, 2);
+    expect(await item(page, 0).locator('.qop-bar').evaluate(el => parseFloat(el.style.getPropertyValue('--g1')))).toBeCloseTo(61.9565, 2);
     // 2) 58 de 120 h: toca 74,35 → faltan 16,35 → 16 h
-    await expect(item(page, 1).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: 16 h');
+    await expect(item(page, 1).locator('.qobj-ritmo-txt')).toHaveText('16 h atrás de la marca');
     // 3) 2,1 M de 5 M: toca 3.097.826 → faltan 997.826 → se redondea para arriba al millar: 998.000
-    await expect(item(page, 2).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: ' + await money(page, 998000));
+    await expect(item(page, 2).locator('.qobj-ritmo-txt')).toHaveText(await money(page, 998000) + ' atrás de la marca');
     // 4) 2,1 M de 3 M: toca 1.858.696 → ya pasó la marca
     await expect(item(page, 3).locator('.qobj-ritmo-txt')).toHaveText('Vas al día');
-    await expect(item(page, 3).locator('.qobj-gap')).toHaveCount(0);
+    await expect(item(page, 3).locator('.qop-atras')).toHaveCount(0);
     // tope de gasto, gimnasio sin meta y objetivo sin vínculo: nada de marca ni de texto de ritmo
     for (const n of [4, 5, 6]) {
       await expect(item(page, n).locator('.qobj-ritmo')).toHaveCount(0);
       await expect(item(page, n).locator('.qobj-ritmo-txt')).toHaveCount(0);
     }
-    await expect(item(page, 4).locator('.qobj-link-bar')).toHaveCount(1);   // la barra de siempre sigue
+    await expect(item(page, 4).locator('.qop-bar')).toHaveCount(1);   // la barra de siempre sigue
     await foto(page, page.locator('#qobj-wrap-vida .card'), 'objetivos');
     expect(await sinScrollH(page)).toBe(true);
     expect(consoleErrors).toEqual([]);
@@ -101,7 +101,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
     await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toContainText('Pasaron 1 de 92 días');
     expect(await izq(item(page, 0).locator('.qobj-ritmo'))).toBeCloseTo(1.087, 2);   // 1/92
     await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('Vas al día');   // toca 0,65 sesiones
-    await expect(item(page, 1).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: 1 h');   // toca 1,30 h → 1
+    await expect(item(page, 1).locator('.qobj-ritmo-txt')).toHaveText('1 h atrás de la marca');   // toca 1,30 h → 1
     expect(consoleErrors).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
     await sembrarObj(page, { objs: [obj(1, 'Entrenar 60', gym(60)), obj(2, 'Estudiar 120 h', estudio(120))], sesiones: 50, minutos: 7200 });
     await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toContainText('Pasaron 92 de 92 días');
     expect(await izq(item(page, 0).locator('.qobj-ritmo'))).toBeCloseTo(100, 2);
-    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: 10 sesiones');   // 60 − 50
+    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('10 sesiones atrás de la marca');   // 60 − 50
     await expect(item(page, 1).locator('.qobj-ritmo-txt')).toHaveText('Vas al día');   // 120 h hechas de 120
     expect(consoleErrors).toEqual([]);
   });
@@ -118,7 +118,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
   test('un solo faltante dice «1 sesión» en singular', async ({ cmPage: page }) => {
     await fijar(page, 2026, 12, 31);
     await sembrarObj(page, { objs: [obj(1, 'Entrenar 60', gym(60))], sesiones: 59 });
-    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('Atrás de la marca · para ponerte al día: 1 sesión');
+    await expect(item(page, 0).locator('.qobj-ritmo-txt')).toHaveText('1 sesión atrás de la marca');
   });
 
   test('período ya terminado o todavía no empezado: sin marca ni cabecera (la barra de siempre sigue)', async ({ cmPage: page, consoleErrors }) => {
@@ -127,7 +127,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
       await sembrarObj(page, { objs: [obj(1, 'Entrenar 60', gym(60))], sesiones: 31 });
       await expect(item(page, 0).locator('.qobj-link-label')).toContainText('/60 sesiones');
       await expect(page.locator('#qobj-wrap-vida .qobj-ritmo')).toHaveCount(0);
-      await expect(page.locator('#qobj-wrap-vida .qobj-gap')).toHaveCount(0);
+      await expect(page.locator('#qobj-wrap-vida .qop-led i.gap')).toHaveCount(0);
       await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toHaveCount(0);
     }
     expect(consoleErrors).toEqual([]);
@@ -138,7 +138,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
     await sembrarObj(page, { objs: [obj(1, 'Sin vínculo', null), obj(2, 'Entrenar sin meta', gym(0)), obj(3, 'Estudiar sin meta', estudio(0)), obj(4, 'Tope', tope(500000))] });
     await expect(page.locator('#qobj-wrap-vida .qobj-item')).toHaveCount(4);
     await expect(page.locator('#qobj-wrap-vida .qobj-ritmo')).toHaveCount(0);
-    await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toHaveCount(0);
+    await expect(page.locator('#qobj-wrap-vida .qobj-ritmo-sub')).toHaveCount(1);   // el panel muestra la pista del trimestre siempre (aunque ningún objetivo lleve marca)
   });
 
   test('es solo lectura: dibujar y volver a dibujar objetivos y presupuesto no cambia S', async ({ cmPage: page }) => {
@@ -154,7 +154,7 @@ test.describe('J8 · Objetivos del trimestre', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await fijar(page, 2026, 11, 26);
     await sembrarObj(page, { objs: [obj(1, 'Entrenar 60', gym(60))], sesiones: 31 });
-    expect(await item(page, 0).locator('.qobj-gap').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+    expect(await item(page, 0).locator('.qop-bar').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   });
 });
 
