@@ -128,3 +128,6 @@ html.mo-in .tab-panel.active .qop-wrap .qop-hito i { animation: qop-pop .5s cubi
 @media (prefers-reduced-motion: reduce) {
   .qop-wrap *, .qop-wrap *::before, .qop-wrap *::after { animation: none !important; transition: none !important; }
 }
+
+/* título de la card: letra de la app, sin MAYÚSCULAS con letter-spacing ancho (regla 2b) */
+.qop-wrap > .card-title { text-transform: none; letter-spacing: normal; font-size: 15px; font-weight: 600; }
