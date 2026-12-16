@@ -119,3 +119,22 @@ test.describe('Top 5 · fondo de ahorro por compra (wish.fundId)', () => {
     expect(consoleErrors).toEqual([]);
   });
 });
+
+test.describe('Overlay de Presupuesto: Gastado · últimos 6 meses (variante A)', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test('avisos con los números del cálculo actual y canvas con trazo', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage); await conEstilos(cmPage);
+    await cmPage.evaluate(() => {
+      // jun..nov: plan 1.000.000; gastado 920k, 1.110k, 960k, 1.030k, 930k (dos pasados: +110k y +30k) — diciembre = lo sembrado
+      const ms = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'], g = [920000, 1110000, 960000, 1030000, 930000];
+      ms.forEach((mk, i) => { S.budgets[mk] = { fixed: [], reserved: [{ id: 'p' + i, name: 'Plan', category: 'home', amount: 1000000 }] }; S.transactions.push({ id: 'h' + i, date: mk + '-10', name: 'Gasto', type: 'expense', amount: g[i], currency: 'ARS', accountId: 'bco', category: 'home' }); });
+      openBudgetOverlay('presupuestos'); renderBudgetTrend();
+    });
+    const t = cmPage.locator('#bsum-trend-ov');
+    await expect(t.locator('.vtr-tag.r')).toContainText('Te pasaste en 2 de 5 meses · +$140 k en total');
+    await expect(t.locator('.vtr-tag.c')).toContainText('Diciembre en curso: 77 % al día 15 (el ritmo marca 48 %)');
+    await expect(t.locator('canvas.vtr-canvas')).toBeVisible();
+    await expect(t.locator('.bsum-tcol')).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+});

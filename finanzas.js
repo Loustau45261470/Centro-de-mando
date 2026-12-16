@@ -4805,22 +4805,87 @@ function renderBudgetSummary() {
     <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
   renderBudgetTrend();
 }
-// «Gastado · últimos 6 meses»: ya no está en la card de la sección (para que las dos columnas de Finanzas alineen); vive en el overlay de Presupuesto (#bsum-trend-ov, secciones-fab.js).
+// «Gastado · últimos 6 meses» (variante A aprobada 15/12): trazo de luz del % del plan sobre la banda del 100 %.
+// Datos = los de siempre (_spentMonth / _budgetMonthTotal); el mes en curso es parcial y el ritmo es día / días del mes. Sin dato nuevo.
 function renderBudgetTrend() {
   const el = document.getElementById('bsum-trend-ov'); if (!el) return;
-  const months = []; const now = new Date();
-  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
-  const trend = months.map(m => ({ m, spent: _spentMonth(m), budget: _budgetMonthTotal(m) }));
-  const maxT = Math.max(1, ...trend.map(t => Math.max(t.spent, t.budget)));
-  const cols = trend.map(t => {
-    const h = Math.round(t.spent / maxT * 100), bh = Math.round(t.budget / maxT * 100);
-    const [, mm] = t.m.split('-'); const ov = t.budget > 0 && t.spent > t.budget;
-    return `<div class="bsum-tcol" title="${CAL_MONTHS[+mm - 1]}: gastado ${fmtMoney(t.spent, 'ARS')} / plan ${fmtMoney(t.budget, 'ARS')}">
-      <div class="bsum-tbars"><div class="bsum-tbudget" style="height:${Math.max(bh, 2)}%"></div><div class="bsum-tspent${ov ? ' over' : ''}" style="height:${Math.max(h, 2)}%"></div></div>
-      <div class="bsum-tlbl">${CAL_MONTHS[+mm - 1].slice(0, 3)}</div>
-    </div>`;
-  }).join('');
-  el.innerHTML = `<div class="bsum-sec">Gastado · últimos 6 meses</div><div class="bsum-trend">${cols}</div>`;
+  const hoy = getActiveDate(), hy = +hoy.slice(0, 4), hm = +hoy.slice(5, 7), hd = +hoy.slice(8, 10), dim = new Date(hy, hm, 0).getDate(), rit = hd / dim;
+  const M = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(hy, hm - 1 - i, 1), mk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const s = _spentMonth(mk), p = _budgetMonthTotal(mk);
+    M.push({ mk, l: CAL_MONTHS[d.getMonth()], s, p, r: p > 0 ? s / p : null, cur: i === 0 });
+  }
+  const cerr = M.filter(m => !m.cur && m.r != null), ov = cerr.filter(m => m.r > 1), ex = ov.reduce((a, m) => a + m.s - m.p, 0), cu = M[5];
+  const tagA = !cerr.length ? '' : ov.length ? `<span class="vtr-tag r"><i class="vt-dot"></i>Te pasaste en ${ov.length} de ${cerr.length} meses · +${escHtml(_varaShort(ex).replace('ARS ', '$'))} en total</span>` : `<span class="vtr-tag">En plan los ${cerr.length} meses</span>`;
+  const tagB = cu.r != null ? `<span class="vtr-tag c"><i class="vt-dot"></i>${escHtml(cu.l)} en curso: ${Math.round(cu.r * 100)} % al día ${hd} (el ritmo marca ${Math.round(rit * 100)} %)</span>` : '';
+  el.innerHTML = `<div class="bsum-sec">Gastado · últimos 6 meses</div><div class="vtr-tags">${tagA}${tagB}</div>
+    <div class="vtr-cv"><canvas class="vtr-canvas" role="img" aria-label="Porcentaje del plan gastado por mes, últimos 6 meses"></canvas><div class="vtr-tip" hidden></div></div>
+    <div class="vtr-lg"><span><i class="plan"></i>Plan (100 %)</span><span><i class="exc"></i>Te pasaste</span><span><i class="par"></i>Mes en curso (parcial)</span></div>`;
+  const cv = el.querySelector('canvas'), tip = el.querySelector('.vtr-tip'), n = M.length, lo = .4, hi = 1.25;
+  const rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const st = { sel: -1, t0: null, pr: rm || el._vtrDone ? 1 : 0 };
+  const geo = () => { const W = cv.clientWidth, H = W < 420 ? 200 : 230, L = 44, Rr = 22, T = 36, B = W < 420 ? 38 : 26, w = W - L - Rr, h = H - T - B;
+    return { W, H, L, T, w, h, X: i => L + w * (i + .5) / n, Y: r => T + h - (Math.min(hi, Math.max(lo, r)) - lo) / (hi - lo) * h }; };
+  const draw = () => {
+    const g = geo(); if (g.W < 20) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1); cv.style.height = g.H + 'px'; cv.width = g.W * dpr; cv.height = g.H * dpr;
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.W, g.H);
+    const y1 = g.Y(1), F = 'Geist, system-ui, sans-serif';
+    let gr = c.createLinearGradient(0, g.T, 0, y1); gr.addColorStop(0, 'rgba(255,51,88,.13)'); gr.addColorStop(1, 'rgba(255,51,88,.02)'); c.fillStyle = gr; c.fillRect(g.L, g.T - 10, g.w, y1 - g.T + 10);
+    c.font = `500 10px ${F}`; c.textAlign = 'right'; c.textBaseline = 'middle';
+    [.6, .8, 1.2].forEach(r => { const y = g.Y(r); c.strokeStyle = 'rgba(255,255,255,.05)'; c.beginPath(); c.moveTo(g.L, y); c.lineTo(g.L + g.w, y); c.stroke(); c.fillStyle = '#5D7088'; c.fillText(Math.round(r * 100) + ' %', g.L - 8, y); });
+    for (let i = 0; i < n; i++) { c.strokeStyle = 'rgba(255,255,255,.035)'; c.beginPath(); c.moveTo(g.X(i), g.T - 8); c.lineTo(g.X(i), g.T + g.h); c.stroke(); }
+    const bg = c.createLinearGradient(0, y1 - 9, 0, y1 + 9); bg.addColorStop(0, 'rgba(43,214,154,0)'); bg.addColorStop(.5, 'rgba(43,214,154,.24)'); bg.addColorStop(1, 'rgba(43,214,154,0)'); c.fillStyle = bg; c.fillRect(g.L, y1 - 9, g.w, 18);
+    c.strokeStyle = '#2BD69A'; c.shadowColor = '#2BD69A'; c.shadowBlur = 10; c.lineWidth = 1.5; c.beginPath(); c.moveTo(g.L, y1); c.lineTo(g.L + g.w, y1); c.stroke(); c.shadowBlur = 0;
+    c.fillStyle = '#7CFFB2'; c.font = `700 10.5px ${F}`; c.fillText('plan', g.L - 8, y1);
+    const P = M.map((m, i) => m.r == null ? null : [g.X(i), g.Y(m.r)]), idx = P.map((p, i) => p ? i : -1).filter(i => i >= 0);
+    const xa = P[idx[0]] ? P[idx[0]][0] : g.L, xd = xa + (g.X(n - 1) - xa) * st.pr;
+    const path = (arr) => { c.beginPath(); arr.forEach((i, k) => { const p = P[i]; if (!k) c.moveTo(p[0], p[1]); else { const q = P[arr[k - 1]], m = (q[0] + p[0]) / 2; c.bezierCurveTo(m, q[1], m, p[1], p[0], p[1]); } }); };
+    const cer = idx.filter(i => !M[i].cur), tieneCur = idx.includes(n - 1);
+    c.save(); c.beginPath(); c.rect(0, 0, xd + 1, g.H); c.clip(); c.lineJoin = c.lineCap = 'round';
+    if (cer.length > 1) {
+      const x0 = P[cer[0]][0], xc = P[cer[cer.length - 1]][0];
+      c.save(); c.beginPath(); c.rect(g.L, 0, g.w, y1); c.clip(); path(cer); c.lineTo(xc, y1); c.lineTo(x0, y1); c.closePath();
+      const ar = c.createLinearGradient(0, g.T, 0, y1); ar.addColorStop(0, 'rgba(255,51,88,.55)'); ar.addColorStop(1, 'rgba(255,51,88,.12)'); c.fillStyle = ar; c.fill(); c.restore();
+      const grad = c.createLinearGradient(x0, 0, xc, 0); grad.addColorStop(0, '#8C7BFF'); grad.addColorStop(.5, '#3DE8FF'); grad.addColorStop(1, '#10E07C');
+      path(cer); c.shadowColor = '#3DE8FF'; c.shadowBlur = 14; c.strokeStyle = grad; c.lineWidth = 2.8; c.stroke(); c.shadowBlur = 0;
+      c.save(); c.beginPath(); c.rect(0, 0, g.W, y1); c.clip(); path(cer); c.shadowColor = '#FF3358'; c.shadowBlur = 16; c.strokeStyle = '#FF3358'; c.lineWidth = 3.2; c.stroke(); c.restore();
+      path(cer); c.strokeStyle = 'rgba(255,255,255,.65)'; c.lineWidth = .9; c.stroke();
+    }
+    if (tieneCur && cer.length) { path([cer[cer.length - 1], n - 1]); c.setLineDash([4, 5]); c.strokeStyle = 'rgba(61,232,255,.8)'; c.lineWidth = 1.8; c.stroke(); c.setLineDash([]); }
+    c.restore();
+    c.textAlign = 'center';
+    M.forEach((m, i) => { const p = P[i]; if (!p) return; const [x, y] = p; if (x > xd + 1) return; const over = m.r > 1 && !m.cur, s = i === st.sel;
+      if (m.cur) {
+        const yr = g.Y(rit); c.strokeStyle = 'rgba(255,255,255,.85)'; c.setLineDash([3, 3]); c.lineWidth = 1.4; c.beginPath(); c.moveTo(x - 13, yr); c.lineTo(x + 13, yr); c.stroke(); c.setLineDash([]);
+        c.font = `500 9.5px ${F}`; c.fillStyle = '#C9D6E4'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText('ritmo', x - 16, yr); c.textAlign = 'center';
+        c.fillStyle = '#020508'; c.strokeStyle = '#3DE8FF'; c.lineWidth = 2; c.shadowColor = '#3DE8FF'; c.shadowBlur = 12; c.beginPath(); c.arc(x, y, s ? 6.5 : 5.5, 0, 7); c.fill(); c.stroke(); c.shadowBlur = 0;
+        c.textBaseline = 'bottom'; c.font = `700 11.5px ${F}`; c.fillStyle = '#7EF0FF'; c.fillText(Math.round(m.r * 100) + ' %', x, y - 11);
+        c.font = `500 10px ${F}`; c.fillStyle = '#8BA5C0'; c.fillText('parcial', x, y - 25);
+      } else {
+        const col = over ? '#FF3358' : '#3DE8FF'; c.fillStyle = s ? '#fff' : col; c.shadowColor = col; c.shadowBlur = 10; c.beginPath(); c.arc(x, y, s ? 5.5 : over ? 4.6 : 3.6, 0, 7); c.fill(); c.shadowBlur = 0;
+        if (over) { c.strokeStyle = 'rgba(255,51,88,.6)'; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 9, 0, 7); c.stroke();
+          c.textBaseline = 'bottom'; c.font = `700 12px ${F}`; c.fillStyle = '#FF8DA0'; c.shadowColor = 'rgba(255,51,88,.8)'; c.shadowBlur = 8; c.fillText('+' + _varaShort(m.s - m.p).replace('ARS ', '$'), x, y - 12); c.shadowBlur = 0;
+          c.font = `600 10px ${F}`; c.fillStyle = '#FFB3C1'; c.fillText(Math.round(m.r * 100) + ' %', x, y - 27); }
+        else { c.textBaseline = 'top'; c.font = `600 10.5px ${F}`; c.fillStyle = '#9DB2C8'; c.fillText(Math.round(m.r * 100) + ' %', x, y + 10); }
+      } });
+    c.textBaseline = 'top'; const nar = g.W < 420;
+    M.forEach((m, i) => { c.font = `${m.cur ? 700 : 600} 10.5px ${F}`; c.fillStyle = m.cur ? '#7EF0FF' : m.r > 1 ? '#FF8DA0' : '#8BA5C0'; c.fillText(m.cur && !nar ? m.l.slice(0, 3) + ' · en curso' : m.l.slice(0, 3), g.X(i), g.T + g.h + 9); if (m.cur && nar) { c.font = `500 9.5px ${F}`; c.fillText('en curso', g.X(i), g.T + g.h + 22); } });
+  };
+  const anim = ts => { if (st.t0 == null) st.t0 = ts; st.pr = Math.min(1, (ts - st.t0) / 1400); draw(); if (st.pr < 1) requestAnimationFrame(anim); else el._vtrDone = true; };
+  const mostrar = i => { const m = M[i], g = geo(); st.sel = i; draw();
+    if (m.r == null) { tip.hidden = true; return; }
+    tip.innerHTML = m.cur ? `<b>${escHtml(m.l)} · en curso</b><br>Día ${hd} de ${dim}: ${escHtml(fmtMoney(m.s, 'ARS'))} de ${escHtml(fmtMoney(m.p, 'ARS'))}<br>${Math.round(m.r * 100)} % del plan · el ritmo marca ${Math.round(rit * 100)} %`
+      : `<b>${escHtml(m.l)}</b><br>Gastaste ${escHtml(fmtMoney(m.s, 'ARS'))} de ${escHtml(fmtMoney(m.p, 'ARS'))}<br>${Math.round(m.r * 100)} % del plan${m.r > 1 ? ` · te pasaste ${escHtml(fmtMoney(m.s - m.p, 'ARS'))}` : ` · te sobraron ${escHtml(fmtMoney(m.p - m.s, 'ARS'))}`}`;
+    tip.hidden = false; tip.style.left = Math.min(Math.max(g.X(i), 90), g.W - 90) + 'px'; tip.style.top = (g.Y(m.r) - 14) + 'px'; };
+  const ocultar = () => { st.sel = -1; tip.hidden = true; draw(); };
+  const idxDe = e => { const b = cv.getBoundingClientRect(), g = geo(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - b.left - g.L) / (g.w / n)))); };
+  cv.addEventListener('pointermove', e => mostrar(idxDe(e)));
+  cv.addEventListener('pointerdown', e => mostrar(idxDe(e)));
+  cv.addEventListener('pointerleave', ocultar);
+  if (window.ResizeObserver) { if (el._vtrRO) el._vtrRO.disconnect(); el._vtrRO = new ResizeObserver(() => { if (st.pr >= 1 || rm) draw(); }); el._vtrRO.observe(cv); }
+  if (st.pr >= 1) draw(); else if (cv.clientWidth > 20) requestAnimationFrame(anim); else { st.pr = 1; draw(); }
 }
 
 // Llena un <select> de categoría de transacción (#txnCategory / #editTxnCategory) desde

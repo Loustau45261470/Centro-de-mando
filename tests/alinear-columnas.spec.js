@@ -165,7 +165,7 @@ test('Finanzas: «Gastado · últimos 6 meses» sale de la sección y queda en e
   await expect(page.locator('#budget-summary-card .bsum-trend')).toHaveCount(0);
   await page.evaluate(() => openBudgetOverlay('presupuestos'));
   await expect(page.locator('#bd-pane-presupuestos #bsum-trend-ov')).toContainText('Gastado · últimos 6 meses');
-  await expect(page.locator('#bsum-trend-ov .bsum-tcol')).toHaveCount(6);
+  await expect(page.locator('#bsum-trend-ov canvas.vtr-canvas')).toHaveCount(1);   // variante A aprobada: trazo del % del plan (antes 6 columnas)
   await page.screenshot({ path: process.env.ALIN_DIR ? `${process.env.ALIN_DIR}/finanzas-overlay-presupuesto.png` : undefined });
 });
 

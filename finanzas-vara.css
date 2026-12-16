@@ -309,3 +309,21 @@
 @media (max-width: 420px) { .vtj-wallet { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { #ov-budget .budget-totals::after, .vtj-card, .vtj-card::after { animation: none !important; } }
 #budgetSummaryBody .bsum-top { gap: 26px; }
+
+/* Gastado · últimos 6 meses (variante A: trazo del % del plan) */
+#bsum-trend-ov .bsum-sec { font-family: var(--sans); font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
+#bsum-trend-ov .bsum-sec::before { content: none; }
+.vtr-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.vtr-tag { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 99px; font-size: var(--fs-12-5); font-weight: 700; color: var(--ts); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.vtr-tag.r { color: #FF8DA0; border-color: rgba(255,51,88,.55); background: rgba(255,51,88,.08); }
+.vtr-tag.r .vt-dot { color: var(--danger); }
+.vtr-tag.c { color: #9BF3FF; border-color: rgba(61,232,255,.5); background: rgba(61,232,255,.07); }
+.vtr-cv { position: relative; width: 100%; }
+.vtr-canvas { display: block; width: 100%; }
+.vtr-tip { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); background: rgba(2,8,14,.94); border: 1px solid rgba(61,232,255,.6); border-radius: 7px; padding: 6px 9px; font-size: var(--fs-12-5); line-height: 1.5; color: var(--tp); white-space: nowrap; box-shadow: 0 0 16px -4px #3DE8FF; font-variant-numeric: tabular-nums; }
+.vtr-tip[hidden] { display: none; }
+.vtr-lg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: var(--fs-12-5); color: var(--ts); }
+.vtr-lg i { display: inline-block; width: 14px; margin-right: 6px; vertical-align: 3px; }
+.vtr-lg i.plan { height: 2px; background: #2BD69A; box-shadow: 0 0 6px #2BD69A; }
+.vtr-lg i.exc { height: 8px; background: rgba(255,51,88,.5); box-shadow: 0 0 6px #FF3358; vertical-align: 0; }
+.vtr-lg i.par { height: 0; border-top: 2px dashed #3DE8FF; }
