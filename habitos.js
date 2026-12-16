@@ -286,17 +286,8 @@ const HABIT_CFG = {
   ia:           { title:'🤖 Hábitos de IA',            wrap:'ia-habits-wrap'           },
 };
 
-const HABIT_CHART_COLOR = {
-  vida:         'rgba(0,212,255,.5)',
-  finanzas:     'rgba(34,197,94,.5)',
-  salud:        'rgba(244,63,94,.5)',
-  conocimiento: 'rgba(75,123,236,.5)',
-  ia:           'rgba(212,220,232,.45)',
-};
-
 let _habitActiveId = { vida:null, finanzas:null, salud:null, conocimiento:null, ia:null };
 let _habitView = { vida:'month', finanzas:'month', salud:'month', conocimiento:'month', ia:'month' };
-let _habitChartInst = {};
 let _habitHeatSel = {};   // mapa del año: 'all' o id de hábito
 let _habitHeatOff = {};   // semanas hacia atrás respecto de la ventana más reciente
 
@@ -791,48 +782,67 @@ function renderHabitHeat(section) {
   el.querySelectorAll('.hh-pg').forEach(b => b.addEventListener('click', () => _habitHeatPage(section, +b.dataset.pg * N)));
 }
 
-function _renderHabitChart(section, habit) {
-  const wrapEl = document.getElementById(`habit-chart-wrap-${section}`);
-  const canvas = document.getElementById(`habit-chart-${section}`);
-  if (!wrapEl || !canvas) return;
-
-  const now = new Date(), dEf = habitDiasEf(habit);
-  const labels = [], data = [];
-  for (let i = 5; i >= 0; i--) {
-    const d   = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const y2  = d.getFullYear(), m2 = d.getMonth();
-    const dim = new Date(y2, m2+1, 0).getDate();
-    let done = 0, denom = 0;
+// Gráfico del año (pestaña Mes, bajo el calendario): 12 columnas LED, una por mes, con el % de los días cumplidos del hábito elegido.
+// Mismo cálculo de siempre (descansos fuera, parcial = 0,5, lo anterior al alta es descanso); en el mes en curso solo cuentan los días que ya pasaron.
+// Un mes sin días que cuenten es null («sin datos»), nunca un 0 inventado.
+function habitYearData(habit) {
+  const today = getActiveDate(), now = new Date(today + 'T00:00:00'), dEf = habitDiasEf(habit), out = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const y2 = d.getFullYear(), m2 = d.getMonth(), dim = new Date(y2, m2 + 1, 0).getDate();
+    let done = 0, den = 0;
     for (let dd = 1; dd <= dim; dd++) {
       const ds = _dStr(y2, m2, dd);
+      if (ds > today) break;                // los días que todavía no pasaron no cuentan
       const st = dEf[ds];
-      if (st==='rest') continue;            // los descansos no cuentan (incluye lo anterior al inicio, ALTA-1)
-      denom++;
-      if (st==='done'||st==='studied') done++;
-      else if (st==='partial')         done += 0.5;
+      if (st === 'rest') continue;          // los descansos no cuentan (incluye lo anterior al inicio, ALTA-1)
+      den++;
+      if (st === 'done' || st === 'studied') done++;
+      else if (st === 'partial') done += 0.5;
     }
-    labels.push(CAL_MONTHS[m2].slice(0,3));
-    data.push(denom ? Math.round(done / denom * 100) : null);   // sin días que cuenten: sin barra, no un 0 inventado
+    out.push({ y: y2, m: m2, lbl: CAL_MONTHS[m2].slice(0, 3), done, den, pct: den ? Math.round(done / den * 100) : null, cur: i === 0 });
   }
-
-  if (!data.some(v => v > 0)) { wrapEl.style.display='none'; return; }
-  wrapEl.style.display = '';
-
-  if (_habitChartInst[section]) { _habitChartInst[section].destroy(); _habitChartInst[section]=null; }
-  _habitChartInst[section] = new Chart(canvas.getContext('2d'), {
-    type:'bar',
-    data:{ labels, datasets:[{ data, backgroundColor: HABIT_CHART_COLOR[section]||'rgba(255,255,255,.3)', borderRadius:2, barThickness:2 }] },
-    options:{
-      animation:false,   // se recrea en cada entrada: animar 850 ms suma trabajo al cambiar de pestaña
-      indexAxis:'y',
-      responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{ display:false } },
-      scales:{
-        x:{ min:0, max:100, ticks:{ font:{size:_cfs(13)}, callback:v=>v+'%' } },
-        y:{ ticks:{ font:{size:_cfs(13)} } }
-      }
-    }
-  });
+  return out;
+}
+const _vphF = n => String(Math.round(n * 10) / 10).replace('.', ',');
+function _vphTip(rows, sel) {
+  const r = rows[sel];
+  const det = r.pct == null ? 'sin datos: no hay días que cuenten en este mes'
+    : `${r.pct} % · ${_vphF(r.done)} de ${r.den} días${r.cur ? ' que ya pasaron' : ''} (sin contar descansos)`;
+  const N = 24, on = r.pct == null ? 0 : Math.round(r.pct / 100 * N);
+  const leds = r.pct == null ? '' : `<span class="vph-leds" aria-hidden="true">${Array.from({ length: N }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</span>`;
+  return `<b>${r.lbl} ${r.y}${r.cur ? ' (en curso)' : ''}</b><span>${det}</span>${leds}`;
+}
+function _renderHabitChart(section, habit) {
+  const wrapEl = document.getElementById(`habit-chart-wrap-${section}`);
+  if (!wrapEl) return;
+  const rows = habitYearData(habit), N = 20;
+  const ok = rows.filter(r => r.pct != null && r.pct > 0), avg = ok.length ? Math.round(ok.reduce((a, r) => a + r.pct, 0) / ok.length) : 0;
+  const hay = rows.some(r => r.pct != null && r.pct > 0);
+  wrapEl.style.display = ''; wrapEl.style.height = 'auto'; wrapEl.style.margin = '';
+  wrapEl.className = 'vph-hy-wrap';
+  wrapEl.style.setProperty('--vph-c', `var(--c-${section}, var(--c-vida))`);
+  const sel = rows.length - 1;
+  const cols = rows.map((r, i) => {
+    const nd = r.pct == null, on = nd ? 0 : Math.round(r.pct / 100 * N);
+    const leds = Array.from({ length: N }, (_, k) => `<i class="${k < on ? 'on' : ''}${k === on - 1 ? ' top' : ''}" style="--i:${k}"></i>`).join('');
+    return `<button type="button" class="vph-col${nd ? ' nd' : ''}${r.cur ? ' cur' : ''}${!nd && r.pct < 50 ? ' lo' : ''}${i === sel ? ' sel' : ''}" data-i="${i}" style="--m:${i};--h:${nd ? 40 : r.pct}" aria-label="${r.lbl} ${r.y}: ${nd ? 'sin datos' : r.pct + ' %'}">${leds}<span class="vph-v">${nd ? (i === rows.findIndex(x => x.pct == null) ? 'sin datos' : '') : r.pct + ' %'}</span></button>`;
+  }).join('');
+  const yax = [100, 75, 50, 25, 0].map(v => `<span style="top:calc(20px + (100% - 20px) * ${(100 - v) / 100})">${v}</span>`).join('');
+  const avgLn = hay ? `<div class="vph-avg" style="bottom:calc((100% - 20px) * ${avg / 100})"><span>promedio ${avg} %</span></div>` : '';
+  const tail = hay ? `<div class="vph-tip" aria-live="polite">${_vphTip(rows, sel)}</div>`
+    : `<div class="vph-empty"><span class="vph-ring" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg"></i>`).join('')}</span><p><b>Este gráfico se llena con los días que marcás.</b> Marcá hoy en el calendario de arriba y se enciende la barra de este mes; cada mes cuenta solo los días que ya pasaron, sin los de descanso.</p></div>`;
+  wrapEl.innerHTML = `<i class="vph-hc tl"></i><i class="vph-hc tr"></i><i class="vph-hc bl"></i><i class="vph-hc br"></i>
+    <div class="vph-hy-h"><b>Cómo viene cada mes</b><small>% de los días cumplidos · últimos 12 meses</small></div>
+    <div class="vph-hy"><div class="vph-hy-y" aria-hidden="true">${yax}</div><div class="vph-hy-c">${avgLn}${cols}</div></div>
+    <div class="vph-hy-x" aria-hidden="true">${rows.map(r => `<span class="${r.cur ? 'cur' : ''}">${r.lbl}</span>`).join('')}</div>${tail}`;
+  if (!hay) return;
+  const tip = wrapEl.querySelector('.vph-tip');
+  wrapEl.querySelectorAll('.vph-col').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.i;
+    wrapEl.querySelectorAll('.vph-col.sel').forEach(x => x.classList.remove('sel'));
+    b.classList.add('sel'); tip.innerHTML = _vphTip(rows, i);
+  }));
 }
 
 // Aplica un estado a un día del hábito: 'done' | 'partial' | 'missed' | 'rest' | null (borrar).
