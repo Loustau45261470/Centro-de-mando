@@ -287,24 +287,9 @@ function _qobjRitmoDe(periodId, p, alta) {
     title: 'A esta altura del ' + (String(periodId).charAt(0) === 'y' ? 'año' : 'trimestre') + ' te tocaría ir en ' + (money ? fmtMoney(Math.round(esperado), 'ARS') + ' de ' + fmtMoney(t, 'ARS') : num(esperado) + ' de ' + num(t) + uni)
   };
 }
-function qobjRitmoCabeceraHTML(periodId, objs) {
-  const d = _qobjDiasPeriodo(periodId);
-  if (!d || !objs.some(o => _qobjRitmoDe(periodId, qobjLinkProgress(periodId, o.link, o.text, _qobjAltaDe(o)), _qobjAltaDe(o)))) return '';
-  return `<div class="qobj-ritmo-sub">Pasaron <b>${d.pasados} de ${d.total} días</b> · La marca blanca = hoy · Se supone un ritmo parejo</div>`;
-}
-
 function qobjLinkHTML(periodId, link, text, conRitmo, alta) {
   const p = qobjLinkProgress(periodId, link, text, alta);
   if (!p) return '';
-  const rt = conRitmo ? _qobjRitmoDe(periodId, p, alta) : null;
-  if (rt) {
-    const gap = rt.atras ? `<span class="qobj-gap" style="--g0:${rt.vPct}%;--g1:${rt.f * 100}%"></span>` : '';
-    return `<div class="qobj-link-progress qobj-con-ritmo${p.exceeded?' led-low':''}">
-    <span class="qobj-link-label">${escHtml(p.label)}</span>
-    <div class="qobj-link-bar-wrap"><div class="qobj-link-bar${p.exceeded?' exceeded':''}" style="width:${p.pct}%"></div>${gap}<span class="qobj-ritmo" style="left:${rt.f * 100}%" title="${rt.title}"></span></div>
-    <span class="qobj-ritmo-txt ${rt.atras ? 'atras' : 'ok'}">${rt.txt}</span>
-  </div>`;
-  }
   if (p.kind === 'pct') {
     const marca = p.meta ? `<span class="qobj-link-meta" style="left:${p.meta}%"></span>` : '';
     const est = p.estado ? `<span class="qobj-link-estado ${p.ok ? 'ok' : 'low'}">${p.estado}</span>` : '';
@@ -719,6 +704,62 @@ function saveNewMonthlyGoal() {
   _refreshMonthly(_mgoalAddTab);
 }
 
+// ── Panel de misión (Objetivos trimestrales, variante A aprobada el 15/12). Solo presentación: usa los mismos cálculos de siempre.
+// Una columna LED por objetivo + pista del trimestre arriba; cada objetivo en su módulo con anillo LED, estado y barra LED con la marca de hoy.
+function _qopArc(cx, cy, r, a0, a1) {
+  const pt = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)], [x0, y0] = pt(a0), [x1, y1] = pt(a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function _qopRingHTML(p, sz, n, w, atras) {
+  const c = sz / 2, r = c - w / 2 - 2, gap = .05; let s = '';
+  for (let i = 0; i < n; i++) {
+    const a0 = -Math.PI / 2 + i / n * Math.PI * 2 + gap / 2, a1 = a0 + Math.PI * 2 / n - gap;
+    s += `<path class="${(i + .5) / n <= p ? 'on' : 'off'}" style="--i:${i}" stroke-width="${w}" d="${_qopArc(c, c, r, a0, a1)}"/>`;
+  }
+  return `<svg class="qop-rsvg${atras ? ' atras' : ''}" viewBox="0 0 ${sz} ${sz}" width="${sz}" height="${sz}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r - w - 3}" class="qop-rbg"/>${s}</svg>`;
+}
+function _qopLedsHTML(bar, n, f, atras) {
+  let s = '';
+  for (let i = 0; i < n; i++) { const x = (i + .5) / n; s += `<i class="${x <= bar ? 'on' : atras && x <= f ? 'gap' : ''}" style="--i:${i}"></i>`; }
+  return `<div class="qop-led">${s}</div>`;
+}
+// Modelo de un objetivo: p (0..1, anillo), bar (0..1 o null = sin barra), f (marca de hoy), meta, estado.
+function _qopModelo(periodId, o) {
+  if (o.done) return { p: 1, bar: null, ring: '✓', izq: 'hecho', der: '<span class="qobj-link-estado ok">✓ cumplido</span>' };
+  const alta = _qobjAltaDe(o), p = qobjLinkProgress(periodId, o.link, o.text, alta);
+  if (!p) return { p: 0, bar: null, ring: '—', izq: 'sin medición · se marca a mano', der: '' };
+  const rt = _qobjRitmoDe(periodId, p, alta);
+  const lbl = `<span class="qobj-link-label">${escHtml(p.label)}</span>`;
+  if (rt) {
+    const v = rt.vPct / 100, falta = rt.txt.split(': ')[1];
+    return { p: v, bar: v, f: rt.f, atras: rt.atras, vPct: rt.vPct, ring: Math.round(rt.vPct), title: rt.title, izq: lbl,
+      der: `<span class="qobj-link-estado qobj-ritmo-txt ${rt.atras ? 'atras' : 'ok'}">${rt.atras ? `${escHtml(falta)} atrás de la marca` : 'Vas al día'}</span>` };
+  }
+  if (p.kind === 'pct') {
+    const pp = p.meta ? Math.min(1, p.val / p.meta) : p.pct / 100;
+    return { p: pp, bar: p.pct / 100, meta: p.meta ? p.meta / 100 : 0, ring: Math.round(pp * 100), atras: false, title: 'Es el % de los días que ya pasaron', izq: lbl,
+      der: p.estado ? `<span class="qobj-link-estado ${p.ok ? 'ok' : 'low'}">${p.estado}</span>` : '' };
+  }
+  return { p: p.pct / 100, bar: p.pct / 100, ring: Math.round(p.pct), exceeded: !!p.exceeded, izq: lbl, der: '' };
+}
+function _qopPistaHTML(periodId) {
+  const d = _qobjDiasPeriodo(periodId), r = d ? _periodDateRange(periodId) : null;
+  if (!d || !r) return '';
+  const f = d.pasados / d.total, faltan = d.total - d.pasados, anio = String(periodId).charAt(0) === 'y';
+  const ms = s => { const [y, m, dd] = s.split('-').map(Number); return Date.UTC(y, m - 1, dd); };
+  const fecha = fr => { const t = new Date(ms(r[0]) + Math.round((ms(r[1]) - ms(r[0])) * fr / 864e5) * 864e5); return String(t.getUTCDate()).padStart(2, '0') + '/' + String(t.getUTCMonth() + 1).padStart(2, '0'); };
+  const hito = (fr, txt, dly) => `<span class="qop-hito${f >= fr ? ' done' : ''}" style="left:${fr * 100}%;--d:${dly}s"><i></i><span>${txt} · ${fecha(fr)}</span></span>`;
+  let leds = ''; for (let i = 0; i < 46; i++) leds += `<i class="${(i + .5) / 46 <= f ? 'on' : ''}" style="--i:${i}"></i>`;
+  return `<div class="qop-qh"><b>Faltan <em class="qop-cu">${faltan}</em> días del ${anio ? 'año' : 'trimestre'}</b><small class="qobj-ritmo-sub">Pasaron ${d.pasados} de ${d.total} días</small></div>
+    <div class="qop-rtk"><div class="qop-led">${leds}</div>${hito(.5, 'mitad', .9)}${hito(.75, '3/4', 1.1)}<span class="qop-hoy" style="left:${(f * 100).toFixed(1)}%"><span>hoy</span></span></div>`;
+}
+function _qopSumHTML(periodId, objs, done, total) {
+  const cols = (total ? objs.map(o => ({ o, g: _qopModelo(periodId, o) })) : [0, 1, 2, 3, 4].map(() => ({ o: null, g: { p: 0 } })))
+    .map(({ o, g }, k) => { let c = ''; for (let i = 0; i < 10; i++) c += `<i class="${(i + .5) / 10 <= g.p ? 'on' : ''}" style="--i:${i + k * 3}"></i>`;
+      return `<div class="qop-cell${o && o.done ? ' ok' : ''}${g.atras ? ' atras' : ''}"${o ? ` title="${escHtml(o.text)}"` : ''}><div class="qop-col">${c}</div><span>${k + 1}</span></div>`; }).join('');
+  return `<div class="qobj-progress-row qop-sum"><div class="qop-cells"><div class="qop-n"><b class="qop-cu">${done}</b><small>/${total}</small><span>hechos</span></div><div class="qop-grid">${cols}</div></div><div class="qop-q">${_qopPistaHTML(periodId)}</div></div>`;
+}
+
 function renderQObjForTab(tabName) {
   const wrap = document.getElementById('qobj-wrap-' + tabName);
   if (!wrap) return;
@@ -791,36 +832,35 @@ function renderQObjForTab(tabName) {
 
     const total = objs.length;
     const done  = objs.filter(o => o.done).length;
-    const barWidth = total ? Math.round(done / total * 100) : 0;
     const noteHTML = period.note ? `<div class="qobj-note">${period.note}</div>` : '';
 
     let listHTML;
     if (period.flat && !isVida) {
       listHTML = `<div class="empty-state" style="font-size:var(--fs-12-5);padding:16px 0">Sin categorías en este período</div>`;
     } else if (period.flat) {
-      listHTML = objs.map(o => qobjItemHTML(period.id, o)).join('');
+      listHTML = objs.map((o, k) => qobjItemHTML(period.id, o, k)).join('');
     } else {
+      let kk = 0;
       listHTML = cats.map(cat => {
         const items = period.objectives.filter(o => o.category === cat);
         const bodyId = `qobj-body-${period.id}-${cat.replace(/\W+/g,'_')}`;
+        const nd = items.filter(o => o.done).length;
         return `<div class="qobj-category-row" onclick="toggleQObjCat('${bodyId}',this)">
-          <span class="qobj-category-label">${cat}<span class="qobj-category-chevron">▾</span></span>
+          <span class="qobj-category-label qop-chip"><i></i>${cat}<span class="qobj-category-chevron">▾</span></span><span class="qop-ln"></span>
+          <span class="qop-cnt">${items.length ? `${nd} de ${items.length} hechos` : ''}</span>
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openAddQObj('${period.id}','${cat}')">+</button>
         </div>
         <div class="qobj-category-body" id="${bodyId}">
-          ${items.map(o => qobjItemHTML(period.id, o)).join('')}
+          ${items.map(o => qobjItemHTML(period.id, o, kk++)).join('')}
         </div>`;
       }).join('');
     }
+    if (!total && !(period.flat && !isVida)) {
+      const dnd = period.flat ? '' : ` Tocá <b>+</b> en ${cats.length === 1 ? cats[0] : 'una categoría'} para sumar el primero.`;
+      listHTML += `<div class="qop-empty"><div class="qop-ring">${_qopRingHTML(0, 60, 16, 5)}<span>0</span></div><p><b>Todavía no hay objetivos para ${escHtml(period.label)}.</b>${dnd} Si lo unís a un hábito o a una cifra, se llena solo y te dice si vas al día.</p></div>`;
+    }
 
-    const resumenHTML = `${noteHTML}${qobjRitmoCabeceraHTML(period.id, objs)}
-    <div class="qobj-progress-row">
-      <span class="qobj-progress-num">${done}</span>
-      <span class="qobj-progress-den">/${total}</span>
-      <div class="qobj-progress-bar-wrap">
-        <div class="qobj-progress-bar" style="width:${barWidth}%"></div>
-      </div>
-    </div>`;
+    const resumenHTML = `${noteHTML}${_qopSumHTML(period.id, objs, done, total)}`;
     contentHTML = `${resumenHTML}<div>${listHTML}</div>`;
   } else {
     const monthKey = activeView;
@@ -852,7 +892,7 @@ function renderQObjForTab(tabName) {
     <button class="btn btn-ghost btn-sm" onclick="openAddMonthlyGoal('${tabName}','${monthKey}')" style="margin-top:8px">+ Meta mensual</button>`;
   }
 
-  wrap.innerHTML = `<div class="card">
+  wrap.innerHTML = `<div class="card qop-wrap">
     <div class="card-title">🏆 Objetivos · ${titleCats}</div>
     ${delPeriodHTML}
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
@@ -861,6 +901,7 @@ function renderQObjForTab(tabName) {
     </div>
     ${contentHTML}
   </div>`;
+  if (typeof CMMotion !== 'undefined' && document.documentElement.classList.contains('mo-in')) wrap.querySelectorAll('.qop-cu').forEach(el => CMMotion.countUp(el, { from: 0 }));
 }
 
 function renderQuarterlyObjectives() {
@@ -902,12 +943,20 @@ function toggleQObjCat(bodyId, rowEl) {
   if (chevron) chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
 }
 
-function qobjItemHTML(periodId, o) {
+function qobjItemHTML(periodId, o, k) {
   // Sin chip «↑ meta del año» (14/12: amontonaba el texto del objetivo); la unión se ve en la ventana Conexiones.
-  return `<div class="qobj-item${o.done?' done':''}">
-    <div class="qobj-item-body">
-      <span class="qobj-item-text">${escHtml(o.text)}</span>
-      ${qobjLinkHTML(periodId, o.link, o.text, true, _qobjAltaDe(o))}
+  const g = _qopModelo(periodId, o);
+  let bar = '';
+  if (g.bar != null) {
+    const gap = g.atras ? ` style="--g0:${g.vPct}%;--g1:${g.f * 100}%"` : '';
+    bar = `<div class="qobj-link-bar-wrap qop-bar${g.atras ? ' qop-atras' : ''}" data-pct="${Math.round(g.bar * 100)}"${gap}>${_qopLedsHTML(g.bar, 30, g.f, g.atras)}${g.f != null ? `<span class="qobj-ritmo" style="left:${g.f * 100}%" title="${g.title}"></span>` : ''}${g.meta ? `<span class="qobj-link-meta" style="left:${g.meta * 100}%"></span>` : ''}</div>`;
+  }
+  return `<div class="qobj-item qop-it${o.done ? ' done' : ''}${g.exceeded ? ' exceeded' : ''}" style="--k:${k || 0}">
+    <i class="qop-oc tl"></i><i class="qop-oc br"></i>
+    <div class="qop-ring">${_qopRingHTML(g.p, 46, 18, 4, g.atras)}<span>${g.ring}</span></div>
+    <div class="qobj-item-body qop-b">
+      <span class="qobj-item-text qop-t">${escHtml(o.text)}</span>
+      <div class="qobj-link-progress qop-lk"${g.title ? ` title="${g.title}"` : ''}><div class="qop-lkh"><span>${g.izq}</span>${g.der}</div>${bar}</div>
     </div>
     <div class="qobj-item-actions">
       <button class="qobj-act-btn" onclick="openEditQObj('${periodId}',${o.id})" title="Editar">✎</button>
