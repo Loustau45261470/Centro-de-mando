@@ -4070,22 +4070,32 @@ function plannerBlockHTML(date, t, hourPx, compact, lay) {
 }
 
 // ── Barra de progreso del día + resumen de pendientes por prioridad ──
-function plannerDaybarHTML(date) {
+// Anillo LED (card de Vida): una celda por cada 1/4 de tarea, encendidas hasta el avance; el número va en el centro (.pdb-count).
+function _plnRingLED(frac, n) {
+  const sz = 66, w = 5, c = sz / 2, r = c - w / 2 - 2, gap = .05;
+  const arc = (a0, a1) => `M${(c + r * Math.cos(a0)).toFixed(2)} ${(c + r * Math.sin(a0)).toFixed(2)}A${r} ${r} 0 0 1 ${(c + r * Math.cos(a1)).toFixed(2)} ${(c + r * Math.sin(a1)).toFixed(2)}`;
+  let s = '';
+  for (let i = 0; i < n; i++) { const a0 = -Math.PI / 2 + i / n * Math.PI * 2 + gap / 2, a1 = a0 + Math.PI * 2 / n - gap; s += `<path class="vph-sg ${(i + .5) / n <= frac ? 'on' : ''}" style="--i:${i}" stroke-width="${w}" d="${arc(a0, a1)}"/>`; }
+  return `<span class="vph-ring" aria-hidden="true"><svg viewBox="0 0 ${sz} ${sz}" width="${sz}" height="${sz}">${s}</svg></span>`;
+}
+function plannerDaybarHTML(date, anillo) {
   const tasks = plannerDayAgenda(date).filter(t => !t._final && !t._clase);   // un final o una clase no son tareas para tachar: no suman al progreso
   const total = tasks.length;
   const done  = tasks.filter(t => t.done).length;
   const pct   = total ? Math.round(done / total * 100) : 0;
   const pend  = pr => tasks.filter(t => !t.done && t.priority === pr).length;
-  return `<div class="planner-daybar">
+  const dots = pr => anillo ? `<span class="vph-dots" aria-hidden="true">${[0, 1, 2].map(i => `<i class="${i < pend(pr) ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</span>` : '';
+  return `<div class="planner-daybar">${anillo ? _plnRingLED(total ? done / total : 0, total ? total * 4 : 16) : ''}
     <div class="pdb-prog">
       <div class="pdb-track"><div class="pdb-fill" style="width:${pct}%"></div></div>
       <span class="pdb-count">${done}/${total}</span>
     </div>
     <div class="pdb-prios">
-      <span class="pdb-pill prio-3">Alta ${pend(3)}</span>
-      <span class="pdb-pill prio-2">Media ${pend(2)}</span>
-      <span class="pdb-pill prio-1">Baja ${pend(1)}</span>
+      <span class="pdb-pill prio-3">Alta ${pend(3)}${dots(3)}</span>
+      <span class="pdb-pill prio-2">Media ${pend(2)}${dots(2)}</span>
+      <span class="pdb-pill prio-1">Baja ${pend(1)}${dots(1)}</span>
     </div>
+    ${anillo ? `<span class="vph-sub">${total ? `pendientes por prioridad · ${done} de ${total} hechas` : 'sin pendientes'}</span>` : ''}
   </div>${date === getActiveDate() ? plannerAtajosHTML(date) : ''}`;
 }
 
@@ -4206,7 +4216,7 @@ function buildDayList(containerEl, date) {
   const body = filas.length
     ? `<div class="pcal-list">${filas.map(f => f.h).join('')}</div>`
     : endia ? '' : '<p class="empty-state">Sin actividades planificadas para hoy.</p>';
-  containerEl.innerHTML = plannerDaybarHTML(date) + endia + body;
+  containerEl.innerHTML = plannerDaybarHTML(date, true) + endia + body;
   if (date === getActiveDate()) plannerAhoraPintar(containerEl);
 }
 
@@ -4271,9 +4281,17 @@ function buildWeekCalendar(containerEl, anchorDate) {
   if (scroller) scroller.scrollTop = 0;   // la semana arranca siempre desde arriba (05:00), no desde la hora actual
 }
 
+// Card de Vida con carcasa HUD (vida-plan-habitos.css): esquinas con luz. Se agregan una sola vez; el resto es CSS.
+function _plnHudCard() {
+  const card = document.getElementById('dayPlannerCard');
+  if (!card || card.querySelector(':scope > .vph-hc')) return;
+  card.classList.add('vph-card');
+  card.insertAdjacentHTML('beforeend', '<i class="vph-hc tl"></i><i class="vph-hc tr"></i><i class="vph-hc bl"></i><i class="vph-hc br"></i>');
+}
 function renderDayPlanner() {
   const today = getActiveDate();
   _initPlannerCardLink();
+  _plnHudCard();
 
   // Card standalone (pestaña Vida): siempre hoy, lista de actividades sin horas vacías.
   const listEl = document.getElementById('dayPlannerList');
