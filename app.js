@@ -4432,7 +4432,7 @@ function renderFinObjectives() {
         <div class="law-lag-lbl">vs esperado</div>
       </div>
     </div>
-    <div style="position:relative;height:160px;margin:0 14px 12px"><canvas id="fin-obj-chart"></canvas></div>
+    <div class="fo-cv"><canvas id="fin-obj-chart" role="img" aria-label="Objetivos financieros: lo esperado (punteado) y lo obtenido (trazo de luz) por mes"></canvas><div class="fo-tip" hidden></div></div>
     <table class="law-tbl">
       <thead><tr>
         <th>Fecha</th>
@@ -4448,41 +4448,74 @@ function renderFinObjectives() {
     </button>
   </div>`;
 
-  // Chart
-  requestAnimationFrame(() => {
-    const canvas = document.getElementById('fin-obj-chart');
-    if (!canvas) return;
-    if (_finObjChart) { _finObjChart.destroy(); _finObjChart = null; }
-    const labels   = objs.map(o => o.label);
-    const planned  = objs.map(o => o.expected);
-    const real     = objs.map(o => o.real);
-    _finObjChart = new Chart(canvas.getContext('2d'), {
-      type: 'line',
-      data: {
-        labels,
-        datasets: [
-          { label: 'Esperado', data: planned,
-            borderColor: 'rgba(0,158,106,.6)', backgroundColor: 'rgba(0,158,106,.06)',
-            borderDash: [5,4], tension: .35, pointRadius: 4,
-            pointBackgroundColor: 'rgba(0,158,106,.75)', spanGaps: false },
-          { label: 'Obtenido', data: real,
-            borderColor: 'rgba(0,212,255,.85)', backgroundColor: 'rgba(0,212,255,.07)',
-            tension: .35, pointRadius: 5,
-            pointBackgroundColor: 'rgba(0,212,255,.9)', spanGaps: false },
-        ]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: '#8CA2C0', font: { size: _cfs(13) }, boxWidth: 12 } } },
-        scales: {
-          x: { ticks: { color: '#556070', font: { size: _cfs(13) } }, grid: { color: 'rgba(255,255,255,.04)' } },
-          y: { ticks: { color: '#556070', font: { size: _cfs(13) },
-                 callback: v => v >= 1000000 ? '$' + fmtNum(v/1000000, 0) + 'M' : v >= 1000 ? '$' + (v/1000).toFixed(0) + 'k' : v },
-               grid: { color: 'rgba(255,255,255,.04)' }, min: 0 }
-        }
+  // Gráfico (vara T2): trazo de luz de lo obtenido sobre el esperado punteado con rombos. Mismos datos que antes (objs); el eje de fechas es proporcional al tiempo.
+  _finObjDibujar(objs, today);
+}
+
+// Pieza de presentación: dibuja el gráfico de objetivos financieros en #fin-obj-chart. No calcula plata: solo ubica los puntos de S.finObjectives.
+function _finObjDibujar(objs, today) {
+  const cv = document.getElementById('fin-obj-chart'); if (!cv) return;
+  const wrap = cv.parentElement, tip = wrap.querySelector('.fo-tip');
+  if (_finObjChart && _finObjChart.cancel) _finObjChart.cancel();
+  const P = objs.map(o => ({ o, t: _parseFinObjDate(o.date).getTime() })), n = P.length;
+  if (!n) { wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  const rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const t0 = P[0].t, t1 = P[n - 1].t, span = Math.max(1, t1 - t0), tx = today.getTime();
+  const vals = P.flatMap(p => [p.o.expected, p.o.real]).filter(v => v != null), top = Math.max(1, ...vals) * 1.12;
+  const st = { sel: -1, pr: rm ? 1 : 0, raf: 0, t0: null, T: 0 };
+  const geo = () => { const W = cv.clientWidth, H = W < 420 ? 170 : 200, L = 46, Rr = 26, T = 14, B = 26, w = Math.max(10, W - L - Rr), h = H - T - B;
+    return { W, H, L, T, w, h, X: t => L + (n > 1 ? (t - t0) / span : .5) * w, Y: v => T + h - Math.max(0, v) / top * h }; };
+  const corto = v => v >= 1e6 ? '$' + new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(v / 1e6) + ' M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + ' k' : '$' + v;
+  const F = 'Geist, system-ui, sans-serif';
+  const draw = () => {
+    const g = geo(); if (g.W < 20) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1); cv.style.height = g.H + 'px'; cv.width = g.W * dpr; cv.height = g.H * dpr;
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.W, g.H);
+    c.font = `500 10px ${F}`; c.fillStyle = '#5D7088'; c.textAlign = 'right'; c.textBaseline = 'middle';
+    [0, .33, .66].forEach(f => { const v = top * f, y = g.Y(v); c.strokeStyle = 'rgba(255,255,255,.05)'; c.beginPath(); c.moveTo(g.L, y); c.lineTo(g.L + g.w, y); c.stroke(); c.fillText(f ? corto(v) : '0', g.L - 8, y); });
+    c.textAlign = 'center'; c.textBaseline = 'top'; const salto = Math.ceil(n / Math.max(1, Math.floor(g.w / 52)));
+    P.forEach((p, i) => { if (i % salto === 0 || i === n - 1) c.fillText(p.o.label, g.X(p.t), g.T + g.h + 9); });
+    if (tx > t0 && tx < t1) { const xh = g.X(tx); c.strokeStyle = 'rgba(255,255,255,.18)'; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(xh, g.T); c.lineTo(xh, g.T + g.h); c.stroke(); c.setLineDash([]); c.fillStyle = '#8BA5C0'; c.textBaseline = 'bottom'; c.fillText('hoy', xh, g.T + 8); }
+    const xd = g.L + g.w * Math.min(1, st.pr) + 8;
+    // esperado: línea punteada + rombos
+    const E = P.filter(p => p.o.expected != null).map(p => [g.X(p.t), g.Y(p.o.expected)]);
+    c.save(); c.beginPath(); c.rect(0, 0, xd, g.H); c.clip();
+    if (E.length > 1) { c.strokeStyle = 'rgba(43,214,154,.75)'; c.lineWidth = 1.6; c.setLineDash([5, 4]); c.beginPath(); E.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke(); c.setLineDash([]); }
+    E.forEach(([x, y]) => { c.save(); c.translate(x, y); c.rotate(Math.PI / 4); c.shadowColor = '#2BD69A'; c.shadowBlur = 8; c.strokeStyle = '#2BD69A'; c.lineWidth = 1.5; c.strokeRect(-3.4, -3.4, 6.8, 6.8); c.restore(); });
+    c.restore();
+    // obtenido: trazo de luz
+    const R = P.filter(p => p.o.real != null).map(p => [g.X(p.t), g.Y(p.o.real)]);
+    if (R.length) {
+      const x0 = R[0][0], x1 = R[R.length - 1][0];
+      c.save(); c.beginPath(); c.rect(0, 0, xd, g.H); c.clip(); c.lineJoin = c.lineCap = 'round';
+      if (R.length > 1) {
+        const path = () => { c.beginPath(); R.forEach((p, i) => { if (!i) c.moveTo(p[0], p[1]); else { const q = R[i - 1], m = (q[0] + p[0]) / 2; c.bezierCurveTo(m, q[1], m, p[1], p[0], p[1]); } }); };
+        const grad = c.createLinearGradient(x0, 0, x1, 0); grad.addColorStop(0, '#8C7BFF'); grad.addColorStop(.5, '#3DE8FF'); grad.addColorStop(1, '#10E07C');
+        path(); c.lineTo(x1, g.T + g.h); c.lineTo(x0, g.T + g.h); c.closePath(); const yMin = Math.min(...R.map(p => p[1])), gg = c.createLinearGradient(0, yMin, 0, g.T + g.h); gg.addColorStop(0, 'rgba(56,189,248,.34)'); gg.addColorStop(1, 'rgba(56,189,248,0)'); c.fillStyle = gg; c.fill();
+        path(); c.shadowColor = '#3DE8FF'; c.shadowBlur = 16; c.strokeStyle = grad; c.lineWidth = 3; c.stroke(); c.shadowBlur = 0; c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1; c.stroke();
       }
-    });
-  });
+      R.forEach(([x, y], i) => { const sel = st.sel >= 0 && P[st.sel].o.real != null && x === g.X(P[st.sel].t); c.fillStyle = sel ? '#fff' : '#3DE8FF'; c.shadowColor = '#3DE8FF'; c.shadowBlur = 8; c.beginPath(); c.arc(x, y, sel ? 4.5 : 3.2, 0, 7); c.fill(); c.shadowBlur = 0; });
+      const tp = R[R.length - 1], pul = rm ? .5 : .5 + .5 * Math.sin(st.T * 4);
+      c.shadowColor = '#10E07C'; c.shadowBlur = 20; c.fillStyle = '#10E07C'; c.beginPath(); c.arc(tp[0], tp[1], 4 + 1.5 * pul, 0, 7); c.fill(); c.shadowBlur = 0;
+      if (!rm) { const f = (st.T * .8) % 1; c.lineWidth = 1.6; c.strokeStyle = `rgba(16,224,124,${(1 - f) * .7})`; c.beginPath(); c.arc(tp[0], tp[1], 5 + 16 * f, 0, 7); c.stroke(); }
+      c.restore();
+    }
+    if (st.sel >= 0) { const x = g.X(P[st.sel].t); c.strokeStyle = 'rgba(61,232,255,.5)'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x, g.T); c.lineTo(x, g.T + g.h); c.stroke(); c.setLineDash([]); }
+  };
+  // movimiento: el trazo se dibuja al entrar y la punta late mientras el gráfico está en pantalla (se frena fuera de vista y con reduced-motion)
+  let visible = true; if (window.IntersectionObserver) new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting; if (visible) loop(); }).observe(cv);
+  const loop = () => { if (rm || st.raf || !visible || !cv.isConnected) return; st.raf = requestAnimationFrame(ts => { st.raf = 0; if (st.t0 == null) st.t0 = ts; st.T = (ts - st.t0) / 1000; st.pr = Math.min(1, st.T / 1.8); draw(); loop(); }); };
+  _finObjChart = { cancel() { cancelAnimationFrame(st.raf); st.raf = 0; visible = false; } };
+  if (window.ResizeObserver) new ResizeObserver(() => draw()).observe(cv);
+  const idx = e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left, g = geo(), d = P.map((p, i) => [Math.abs(g.X(p.t) - x), i]).sort((a, b) => a[0] - b[0])[0]; return d[0] < 40 ? d[1] : -1; };
+  const mostrar = e => { const i = idx(e); st.sel = i; if (i < 0) { tip.hidden = true; draw(); return; }
+    const o = P[i].o, d = o.real != null && o.expected != null ? o.real - o.expected : null, g = geo();
+    tip.innerHTML = `<b>${escHtml(o.label)}</b><br>Esperado ${o.expected != null ? escHtml(_fmtARS(o.expected)) : '—'}<br>Obtenido ${o.real != null ? escHtml(_fmtARS(o.real)) : '—'}${d != null ? `<br>Diferencia <b>${d >= 0 ? '+' : ''}${escHtml(_fmtARSShort(d))}</b>` : ''}`;
+    tip.hidden = false; tip.style.left = Math.min(Math.max(g.X(P[i].t), 80), g.W - 80) + 'px'; tip.style.top = (g.Y(o.real != null ? o.real : o.expected) - 14) + 'px'; draw(); };
+  cv.addEventListener('pointermove', mostrar); cv.addEventListener('pointerdown', mostrar);
+  cv.addEventListener('pointerleave', () => { st.sel = -1; tip.hidden = true; draw(); });
+  draw(); loop();
 }
 
 function openAddFinObjective() {

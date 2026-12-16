@@ -327,3 +327,12 @@
 .vtr-lg i.plan { height: 2px; background: #2BD69A; box-shadow: 0 0 6px #2BD69A; }
 .vtr-lg i.exc { height: 8px; background: rgba(255,51,88,.5); box-shadow: 0 0 6px #FF3358; vertical-align: 0; }
 .vtr-lg i.par { height: 0; border-top: 2px dashed #3DE8FF; }
+
+/* Objetivos — Finanzas personales: gráfico con trazo de luz */
+.fo-cv { position: relative; margin: 0 14px 12px; }
+.fo-cv canvas { display: block; width: 100%; }
+.fo-tip { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); background: rgba(2,8,14,.94); border: 1px solid rgba(61,232,255,.6); border-radius: 7px; padding: 6px 9px; font-size: var(--fs-12-5); line-height: 1.5; color: var(--tp); white-space: nowrap; box-shadow: 0 0 16px -4px #3DE8FF; font-variant-numeric: tabular-nums; }
+.fo-tip[hidden] { display: none; }
+#fin-objectives-wrap .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); font-family: var(--sans); }
+#fin-objectives-wrap .law-lag-lbl { letter-spacing: 0; text-transform: none; }
+#fin-objectives-wrap .law-tbl th { letter-spacing: 0; text-transform: none; }
