@@ -233,3 +233,79 @@
 
 /* títulos de las cuatro tarjetas: Geist normal, sin MAYÚSCULAS espaciadas (regla 2b) */
 #budget-summary-card > .card-title, #activity-card > .card-title, #credit-card > .card-title, #wish-top5-card > .card-title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
+
+/* ═══════════ ajustes: padding interno (las cards de Finanzas traen padding 0), «usado de límite» y «Cuotas» ═══════════ */
+#budgetSummaryBody { padding: 16px; }
+#creditBody { padding: 14px 16px 16px; }
+#budgetSummaryBody .bsum-top { flex: 1 1 auto; }   /* el espacio que sobra al igualar con Actividad lo toma el cuerpo del anillo, no un hueco al pie */
+#budgetSummaryBody .bsum-cats { margin-bottom: 14px; }
+#tab-finanzas #activity-card { padding: 0 0 16px; }
+#tab-finanzas #activity-card > :not(.card-title) { margin-inline: 16px; }
+#tab-finanzas #activity-card > .card-title + * { margin-top: 14px; }
+#tab-finanzas #activity-card > #varaActSpark { margin-right: 0; }
+#tab-finanzas #activity-card > #txnSummaryRow { margin-left: 0; }
+#tab-finanzas #activity-card > #txnSummaryRow[style*="grid-column"], #tab-finanzas #activity-card:has(> #varaActSpark[style*="none"]) > #txnSummaryRow { margin-left: 16px; }
+.vcr-uso { font-size: var(--fs-12-5); color: var(--ts); text-align: center; font-variant-numeric: tabular-nums; }
+.vcr-uso b { color: var(--tp); font-weight: 700; }
+#creditBody .cc-line-nums { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* usado / disponible siguen en el documento; a la vista va «usado de límite» */
+#creditBody .cc-cuotas-open .cco-l { font-size: 13px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+@media (max-width: 700px) { #tab-finanzas #activity-card > #varaActSpark, #tab-finanzas #activity-card > #txnSummaryRow { margin-left: 16px; margin-right: 16px; } }
+
+/* Top 5: fondo de ahorro por compra */
+#wishTop5Body .wt-item { flex-wrap: wrap; }
+.wt-fund { flex: 0 0 100%; padding-left: 41px; min-width: 0; }
+.wt-fsel { max-width: 100%; border: 1px dashed color-mix(in srgb, var(--wt-accent) 45%, transparent); border-radius: 7px; padding: 4px 8px; background: transparent; color: var(--wt-accent); font: 600 var(--fs-12-5) var(--sans); cursor: pointer; }
+.wt-fsel option { background: #0b1220; color: var(--tp); }
+.wt-fbar { margin-top: 6px; }
+.wt-fsub { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: var(--fs-12); color: var(--ts); font-variant-numeric: tabular-nums; }
+.wt-fsub .ok { color: var(--ok); font-weight: 700; }
+
+/* ═══════════ 4 · Overlay de Presupuesto (sin el gráfico de 6 meses) ═══════════ */
+.vt-led i.ex { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+.vt-led.vt-track i:not(.on) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lc) 45%, transparent); }
+#ov-budget .budget-cmp-row { row-gap: 5px; }
+#ov-budget .budget-cmp-bar { grid-column: 1 / -1; }
+#ov-budget .budget-cmp-bar .vt-led { margin-top: 0; }
+#ov-budget .budget-block-hdr { display: flex; align-items: center; gap: 10px; border-bottom: 0; font-size: 13px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
+#ov-budget .budget-block-hdr::after { content: ''; order: 1; flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 50%, transparent), transparent); }
+#ov-budget .budget-block-hdr .btn { order: 2; }
+#ov-budget .budget-cmp-hdr { letter-spacing: 0; text-transform: none; }
+#ov-budget .budget-totals { position: relative; border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); border-radius: 12px; padding: 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--ok) 8%, transparent), rgba(7,12,22,.5)); box-shadow: 0 0 30px -14px var(--ok), inset 0 0 30px -20px var(--ok); overflow: hidden; }
+#ov-budget .budget-totals::before { content: ''; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-top: 2px solid var(--ok); border-left: 2px solid var(--ok); filter: drop-shadow(0 0 4px var(--ok)); }
+#ov-budget .budget-totals::after { content: ''; position: absolute; left: -40%; bottom: 0; width: 40%; height: 1px; background: linear-gradient(90deg, transparent, var(--ok), transparent); box-shadow: 0 0 6px var(--ok); animation: vcr-sweep 4.6s linear infinite; }
+#ov-budget .budget-total-lbl { letter-spacing: 0; text-transform: none; }
+#ov-budget .budget-total-num { font-variant-numeric: tabular-nums; text-shadow: 0 0 18px color-mix(in srgb, var(--ok) 55%, transparent); }
+
+/* ═══════════ 5 · Overlay de Tarjetas: billetera, cronograma de 12 meses y compras ═══════════ */
+.vtj-wallet { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.vtj-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px; text-align: left; cursor: pointer; color: var(--tp); border-radius: 14px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ac) 50%, transparent);
+  background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ac) 20%, transparent), transparent 62%), linear-gradient(160deg, rgba(14,22,40,.95), rgba(6,10,20,.95));
+  box-shadow: 0 0 26px -10px var(--ac), inset 0 1px 0 rgba(255,255,255,.07); animation: vt-rise .5s ease-out both; animation-delay: calc(var(--k) * 90ms); }
+@keyframes vt-rise { from { opacity: 0; transform: translateY(8px); } }
+.vtj-card[aria-pressed="true"] { border-color: var(--ac); box-shadow: 0 0 34px -6px var(--ac), inset 0 0 0 1px var(--ac); }
+.vtj-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.1) 50%, transparent 62%); background-size: 250% 100%; animation: vt-shim 5s linear infinite; }
+.vtj-card:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vtj-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vtj-top b { font-size: 15px; font-weight: 800; }
+.vtj-chip { width: 30px; height: 22px; fill: rgba(245,200,120,.22); stroke: rgba(255,214,150,.8); stroke-width: 1; }
+.vtj-mid { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; position: relative; }
+.vtj-ring { width: 96px; height: 96px; overflow: visible; grid-column: 1; grid-row: 1; }
+.vtj-pct { grid-column: 1; grid-row: 1; justify-self: center; align-self: center; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: 0 0 14px var(--ac); }
+.vtj-pct small { font-size: 11px; color: var(--ts); }
+.vtj-u { grid-column: 2; grid-row: 1; font-size: var(--fs-12-5); line-height: 1.6; color: var(--ts); }
+.vtj-u b { color: var(--tp); font-variant-numeric: tabular-nums; float: right; }
+.vtj-bot small { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: var(--fs-12-5); color: var(--ts); }
+.vtj-bot small em { font-style: normal; }
+/* cronograma de 12 meses: barras de LED en lugar de rellenos lisos */
+#ov-tarjetas .cc-cal-bar { height: 9px; border-radius: 0; background: color-mix(in srgb, var(--hud) 14%, transparent); overflow: hidden;
+  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0) 0 0 / 3.4% 100% repeat-x; mask: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0) 0 0 / 3.4% 100% repeat-x; }
+#ov-tarjetas .cc-cal-bar i { border-radius: 0; background: var(--ok); box-shadow: none; filter: drop-shadow(0 0 3px var(--ok)); }
+#ov-tarjetas .cc-cal-m { position: relative; }
+#ov-tarjetas .cc-cal-label { font-weight: 700; }
+/* compras y filas de tarjeta: barras de LED con brillo */
+#ov-tarjetas .cc-bar { border-radius: 0; background: color-mix(in srgb, var(--cc-c, var(--ok)) 14%, transparent); overflow: hidden;
+  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0) 0 0 / 3.4% 100% repeat-x; mask: linear-gradient(90deg, #000 calc(100% - 2px), transparent 0) 0 0 / 3.4% 100% repeat-x; }
+#ov-tarjetas .cc-bar i { border-radius: 0; filter: drop-shadow(0 0 3px var(--cc-c, var(--ok))); }
+@media (max-width: 420px) { .vtj-wallet { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { #ov-budget .budget-totals::after, .vtj-card, .vtj-card::after { animation: none !important; } }
+#budgetSummaryBody .bsum-top { gap: 26px; }

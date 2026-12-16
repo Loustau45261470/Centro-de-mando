@@ -81,3 +81,41 @@ test.describe('390px', () => {
     expect(await sinScrollH(cmPage)).toBe(true);
   });
 });
+
+test.describe('Top 5 · fondo de ahorro por compra (wish.fundId)', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  const sembrarFondos = (page) => page.evaluate(() => {
+    S.purchaseFunds = [{ id: 'pf1', name: 'Fondo bici', emoji: '🚲', monthlyAmount: 100000, accountId: 'bco', condition: null, createdMonth: '2026-08' }];
+    S.purchaseFundLog = { pf1: { '2026-10': { credited: 540000, met: true } } };
+    S.purchaseFundSpends = [];
+    renderWishTop5();
+  });
+
+  test('sin fundId se ve como hoy: lista de fondos para elegir y nada de barra', async ({ cmPage }) => {
+    await sembrar(cmPage); await conEstilos(cmPage); await sembrarFondos(cmPage);
+    const fila = cmPage.locator('#wishTop5Body .wt-item').first();
+    await expect(fila.locator('.wt-fsel')).toHaveValue('');
+    await expect(fila.locator('.wt-fbar')).toHaveCount(0);
+  });
+
+  test('elegir un fondo de la lista guarda fundId y muestra lo ahorrado contra el precio', async ({ cmPage }) => {
+    await sembrar(cmPage); await conEstilos(cmPage); await sembrarFondos(cmPage);
+    const fila = cmPage.locator('#wishTop5Body .wt-item').first();
+    await fila.locator('.wt-fsel').selectOption('pf1');
+    expect(await cmPage.evaluate(() => S.wishlist.find((w) => w.name === 'Bici de ruta').fundId)).toBe('pf1');
+    await expect(fila.locator('.wt-fbar .vt-led')).toHaveCount(1);
+    await expect(fila.locator('.wt-fsub')).toContainText('Fondo bici');
+    await expect(fila.locator('.wt-fsub')).toContainText('40 %');   // 540.000 de 1.350.000
+    await expect(cmPage.locator('#budget-summary-card')).toBeVisible();   // la card sigue en su lugar (el clic en la lista no la abrió)
+    await expect(cmPage.locator('#ov-adquisicion.show, #ov-adq.show')).toHaveCount(0);
+  });
+
+  test('un fundId de un fondo borrado se ignora sin romper', async ({ cmPage, consoleErrors }) => {
+    await sembrar(cmPage); await conEstilos(cmPage); await sembrarFondos(cmPage);
+    await cmPage.evaluate(() => { S.wishlist[0].fundId = 'fondo-que-ya-no-existe'; renderWishTop5(); });
+    await expect(cmPage.locator('#wishTop5Body .wt-item').first().locator('.wt-fbar')).toHaveCount(0);
+    await cmPage.locator('#wishTop5Body .wt-item').first().locator('.wt-fsel').selectOption('');
+    expect(await cmPage.evaluate(() => 'fundId' in S.wishlist[0])).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
+});

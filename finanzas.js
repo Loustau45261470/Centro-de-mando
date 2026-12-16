@@ -898,6 +898,7 @@ function _ccCompactHtml() {
         <span class="cc-name">${escHtml(c.name)}</span>
         <span class="cc-line-nums"><b class="cc-used">${_creditPesos(used)}</b> / <b class="cc-avail">${_creditPesos(avail)}</b></span>
       </div>
+      <div class="vcr-uso">usado <b>${_creditPesos(used)}</b> de <b>${_creditPesos(+c.limit || 0)}</b></div>
       <div class="vcr-tags">${tagCierre}${tagVence}</div>
       <div class="cc-line-bar">
         <div class="cc-bar" role="img" aria-label="${pct}% del límite usado"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>
@@ -971,7 +972,8 @@ function renderCardsOverlay() {
   // Compras
   const charges = [...(S.cardCharges || [])].filter(ch => ch && (!_ccCardFilter || ch.cardId === _ccCardFilter))
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.id < b.id ? 1 : -1)));
-  pCompras.innerHTML = `<div class="cc-pane-bar"><button class="btn btn-primary btn-sm" onclick="openTxnCardForm()">+ Compra con tarjeta</button>${filterHtml}</div>
+  const billetera = _vtjWalletHtml(cards, today);
+  pCompras.innerHTML = billetera + `<div class="cc-pane-bar"><button class="btn btn-primary btn-sm" onclick="openTxnCardForm()">+ Compra con tarjeta</button>${filterHtml}</div>
     <div id="cardChargeList">${charges.length ? charges.map(_ccChargeHtml).join('') : `<p class="cc-hint">${_ccCardFilter ? 'Esta tarjeta no tiene compras cargadas.' : 'Todavía no cargaste compras con tarjeta.'}</p>`}</div>`;
 
   // Calendario: lo que se paga en cada tarjeta (ya descontado lo que adelantaste) y los 12 meses
@@ -984,7 +986,7 @@ function renderCardsOverlay() {
     return `<div class="cc-due-card" data-card-id="${escHtml(c.id)}"><div class="cc-name">${escHtml(c.name)}</div>${venc}${
       dues.map(d => `<div class="cc-due">A pagar el ${_ccDM(d.dueDate)}: <b>${_ccPesos(d.amount)}</b>${d.paidAmount > 0 ? ` <span class="cc-due-paid">· ya adelantaste ${_ccPesos(d.paidAmount)}</span>` : ''}${d.ajusteAmount > 0 ? ` <span class="cc-due-paid">· ajuste ${_ccSigno(-d.ajusteAmount)}</span>` : ''}</div>`).join('')}</div>`;
   }).join('');
-  pCal.innerHTML = (filterHtml ? `<div class="cc-pane-bar">${filterHtml}</div>` : '') + dueCards + _ccCalendarHtml(today, shown);
+  pCal.innerHTML = billetera + (filterHtml ? `<div class="cc-pane-bar">${filterHtml}</div>` : '') + dueCards + _ccCalendarHtml(today, shown);
 
   // Tarjetas
   if (!cards.length) {
@@ -3295,13 +3297,33 @@ function setWishScore(id, n) {
   w.score = (w.score === n) ? 0 : n; // volver a tocar el mismo punto lo limpia (vuelve a derivar de prioridad)
   saveState(); renderWishlist(); renderWishTop5();
 }
+// Fondo de ahorro de una compra (opcional): wish.fundId apunta a un fondo existente de S.purchaseFunds. Se elige de una lista, nunca por nombre.
+// Un fundId que ya no existe se ignora (se ve como sin fondo) y no rompe nada.
+function setWishFund(id, fundId) {
+  const w = (S.wishlist || []).find(x => x.id === id); if (!w) return;
+  if (fundId && typeof _pfFund === 'function' && _pfFund(fundId)) w.fundId = fundId; else delete w.fundId;
+  saveState(); renderWishTop5();
+}
 // Top 5 adquisiciones más importantes/urgentes (por puntaje) — vista de sección.
 function renderWishTop5() {
   const body = document.getElementById('wishTop5Body'); if (!body) return;
   const items = [...(S.wishlist || [])].sort((a, b) => _wishScore(b) - _wishScore(a) || ((+a.amount || 0) - (+b.amount || 0))).slice(0, 5);
   if (!items.length) { body.innerHTML = '<div class="wt-empty">Sin objetivos de adquisición. Tocá esta tarjeta para cargarlos y puntuarlos.</div>'; return; }
+  const funds = Array.isArray(S.purchaseFunds) ? S.purchaseFunds : [];
   body.innerHTML = items.map((w, i) => {
     const sc = _wishScore(w);
+    const fund = w.fundId && typeof _pfFund === 'function' ? _pfFund(w.fundId) : null;
+    let extra = '';
+    if (funds.length) {
+      const sel = `<select class="wt-fsel" aria-label="Fondo de ahorro para ${escHtml(w.name)}" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()" onchange="event.stopPropagation();setWishFund('${escHtml(w.id)}',this.value)">
+        <option value="">${fund ? 'Sin fondo' : '+ Elegir un fondo para esta compra'}</option>${funds.map(f => `<option value="${escHtml(f.id)}"${fund && fund.id === f.id ? ' selected' : ''}>${escHtml((f.emoji || '🪙') + ' ' + f.name)}</option>`).join('')}</select>`;
+      let barra = '';
+      if (fund && (w.currency || 'ARS') === 'ARS' && +w.amount > 0) {
+        const ac = Math.max(0, pfAccumulated(fund.id)), p = Math.min(1, ac / +w.amount), lista = p >= 1;
+        barra = `<div class="wt-fbar">${_varaLed(p, 30, lista ? 'var(--ok)' : 'var(--hud)', 'thin')}<div class="wt-fsub"><span>${escHtml(fund.name)} · ${escHtml(_varaShort(ac))} de ${escHtml(_varaShort(+w.amount))}</span><span class="${lista ? 'ok' : ''}">${lista ? 'listo para comprar' : Math.round(p * 100) + ' %'}</span></div></div>`;
+      } else if (fund) barra = `<div class="wt-fsub"><span>${escHtml(fund.name)} · el fondo es en pesos: no se compara con una compra en ${escHtml(w.currency || '')}</span></div>`;
+      extra = `<div class="wt-fund">${sel}${barra}</div>`;
+    }
     return `<div class="wt-item">
       <span class="wt-rank">${i + 1}</span>
       <div class="wt-body">
@@ -3309,6 +3331,7 @@ function renderWishTop5() {
         <div class="wt-dots" aria-label="Puntaje ${sc} de 5">${[1, 2, 3, 4, 5].map(n => `<span class="wt-dot${n <= sc ? ' on' : ''}"></span>`).join('')}</div>
       </div>
       <span class="wt-amt mono">${fmtMoney(w.amount, w.currency)}</span>
+      ${extra}
     </div>`;
   }).join('');
 }
@@ -4563,6 +4586,7 @@ function renderBudget() {
       <span class="budget-cmp-num">${fmtMoney(plan, 'ARS')}</span>
       <span class="budget-cmp-num">${fmtMoney(real, 'ARS')}</span>
       <span class="budget-cmp-num ${saldo < 0 ? 'text-danger' : 'text-ok'}">${fmtMoney(saldo, 'ARS')}</span>
+      <div class="budget-cmp-bar">${_varaTrack(plan, real, 28, _varaCatColor(c))}</div>
     </div>`;
   }).join('');
   const comparison = allCats.length ? `
@@ -4668,6 +4692,30 @@ function _varaLed(p, n, col, cls) {
   const on = Math.round(Math.max(0, Math.min(1, p || 0)) * n); let s = '';
   for (let i = 0; i < n; i++) s += `<i${i < on ? ' class="on"' : ''} style="--i:${i}"></i>`;
   return `<div class="vt-led${cls ? ' ' + cls : ''}" style="--lc:${col}" role="img" aria-label="${Math.round((p || 0) * 100)} %">${s}</div>`;
+}
+// Pista de plan contra gastado (overlay de Presupuesto): el contorno es el plan, el relleno lo gastado y lo que pasa del plan va en rojo.
+function _varaTrack(plan, real, n, col) {
+  let on, bc;
+  if (!(plan > 0)) { on = real > 0 ? n : 0; bc = 0; }
+  else { const p = Math.max(0, real) / plan, sc = Math.max(1, p); on = Math.round(p / sc * n); bc = Math.round(n / sc); }
+  let s = ''; for (let i = 0; i < n; i++) s += `<i class="${i < on ? (i >= bc ? 'on ex' : 'on') : ''}" style="--i:${i}"></i>`;
+  const pct = plan > 0 ? Math.round(Math.max(0, real) / plan * 100) + ' % del plan' : 'sin plan';
+  return `<div class="vt-led thin vt-track" style="--lc:${col}" role="img" aria-label="${pct}">${s}</div>`;
+}
+// Billetera del overlay de Tarjetas: una tarjeta holográfica por tarjeta real; tocarla filtra Compras y Calendario (el mismo filtro de siempre).
+function _vtjWalletHtml(cards, today) {
+  if (!cards.length) return '';
+  const tarjetas = cards.map((c, k) => {
+    const used = cardUsed(c), avail = cardAvailable(c), pct = c.limit > 0 ? Math.round(used * 100 / c.limit) : 0;
+    const ac = _VARA_ACENTOS[k % _VARA_ACENTOS.length], dc = c.closeDay ? _varaDiasA(+c.closeDay, today) : null, on = _ccCardFilter === c.id;
+    const N = 30, falta = dc == null ? 0 : dc;
+    return `<button type="button" class="vtj-card" style="--ac:${ac};--k:${k}" aria-pressed="${on}" aria-label="Ver solo ${escHtml(c.name)}" onclick="setCcCardFilter('${on ? '' : escHtml(c.id)}')">
+      <span class="vtj-top"><b>${escHtml(c.name)}</b><svg class="vtj-chip" viewBox="0 0 30 22" aria-hidden="true"><rect x=".5" y=".5" width="29" height="21" rx="4"/><path d="M0 8h9M0 14h9M21 8h9M21 14h9M9 0v22M21 0v22"/></svg></span>
+      <span class="vtj-mid"><svg class="vtj-ring" viewBox="0 0 100 100" aria-hidden="true">${_varaAnilloTarjeta(pct, falta, ac).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg><span class="vtj-pct">${pct}<small>%</small></span>
+        <span class="vtj-u">Usado <b>${escHtml(_varaShort(used).replace('ARS ', '$'))}</b><br>Libre <b>${escHtml(_varaShort(avail).replace('ARS ', '$'))}</b><br>Límite <b>${escHtml(_varaShort(+c.limit || 0).replace('ARS ', '$'))}</b></span></span>
+      <span class="vtj-bot">${_varaLed((N - falta) / N, N, ac, 'thin')}<small><span>${dc == null ? '' : dc === 0 ? 'Cierra hoy' : dc === 1 ? 'Cierra mañana' : 'Cierra en ' + dc + ' días'}</span><em>${c.dueDay ? 'vence el ' + escHtml(String(c.dueDay)) : ''}</em></small></span></button>`;
+  }).join('');
+  return `<div class="vtj-wallet" role="group" aria-label="Tarjetas">${tarjetas}</div>`;
 }
 function renderBudgetSummary() {
   const body = document.getElementById('budgetSummaryBody'); if (!body) return;
