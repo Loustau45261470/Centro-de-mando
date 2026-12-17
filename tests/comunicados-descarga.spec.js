@@ -87,6 +87,49 @@ test.describe('trimestresDeSubmissions / sembrarCola', () => {
     expect(r).toEqual([{ trimestre: '2026-Q3', fecha_fin: '2026-09-30' }, { trimestre: '2026-Q2', fecha_fin: '2026-06-30' }, { trimestre: '2026-Q1', fecha_fin: '2026-03-31' }]);
     expect(D.trimestresDeSubmissions({ fiscalYearEnd: '1231', bloques: [] }, { max: 1, hoy: '2026-10-10' })[0]).toEqual({ trimestre: '2026-Q2', fecha_fin: '2026-06-30' });
   });
+  test('10 años: por defecto se arman hasta 40 trimestres (no 12)', () => {
+    const filas = [];
+    for (let i = 0; i < 45; i++) { const d = new Date(Date.UTC(2026, 8 - i * 3, 0)); filas.push(['10-Q', d.toISOString().slice(0, 10)]); } // 45 cierres trimestrales hacia atrás desde el 31/8/2026
+    const r = D.trimestresDeSubmissions({ fiscalYearEnd: '1231', bloques: [bloque(filas)] });
+    expect(r).toHaveLength(40);
+    expect(r[0].fecha_fin > r[39].fecha_fin).toBe(true);
+  });
+  test('el calendario de respaldo llega hasta 40 trimestres y no pasa de su primer filing ({ desde })', () => {
+    const sin = { fiscalYearEnd: '1231', bloques: [] };
+    expect(D.trimestresDeSubmissions(sin, { hoy: '2026-11-12' })).toHaveLength(40);
+    const r = D.trimestresDeSubmissions(sin, { hoy: '2026-11-12', desde: '2021-09-01' });
+    expect(r[r.length - 1].fecha_fin).toBe('2021-09-30');
+    expect(r).toHaveLength(21);
+  });
+  test('trimestresRecientes: el calendario de respaldo arranca en el primer filing de RESULTADOS (un Form D / F-1 previo a la salida a bolsa no cuenta)', async () => {
+    const json = o => ({ ok: true, status: 200, json: async () => o });
+    const paginas = {
+      'https://www.sec.gov/files/company_tickers.json': json({ 0: { cik_str: 555, ticker: 'NUEVA' } }),
+      'https://data.sec.gov/submissions/CIK0000000555.json': json({ fiscalYearEnd: '1231', filings: { recent: {
+        form: ['6-K', '20-F', 'F-1', 'D'], filingDate: ['2022-05-10', '2022-03-01', '2021-10-01', '2016-12-09'], reportDate: ['', '', '', ''] }, files: [] } }),
+    };
+    const sec = D.crearSec({ userAgent: 'Prueba prueba@ejemplo.test', fetchFn: async u => paginas[u] || { ok: false, status: 404 }, dormir: async () => {}, intervalo: 0 });
+    const r = await sec.trimestresRecientes(await sec.cik('NUEVA'), { hoy: '2026-11-12' });
+    expect(r[r.length - 1].fecha_fin).toBe('2021-12-31'); // 75 días antes del primer 20-F (1/3/2022) = 15/12/2021: el 31/12/2021 queda dentro, el 30/9/2021 no
+    expect(r.length).toBe(20);
+  });
+  test('extenderColas: agrega al FINAL lo que falta hasta 40, del cierre más reciente al más viejo entre todas las empresas, sin repetir etiqueta ni cierre ya conocido', () => {
+    const mk = (n, fin) => Array.from({ length: n }, (_, i) => { const d = new Date(Date.UTC(fin, 11 - i * 3, 31 - 0)); const f = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10); return { trimestre: 'T' + f, fecha_fin: f }; });
+    const sec = { AAA: mk(40, 2026), BBB: mk(8, 2026) };           // AAA tiene 10 años en la SEC; BBB solo 2 (empresa joven)
+    const estado = { v: 1, procesados: { AAA: [sec.AAA[0].trimestre, sec.AAA[1].trimestre] }, cola_backfill: [{ ticker: 'ZZZ', trimestre: '2020-Q1', fecha_fin: '2020-03-31' }], errores: [] };
+    const conocidas = { AAA: [{ trimestre: 'otra-etiqueta', fecha_fin: sec.AAA[2].fecha_fin }] }; // mismo cierre que AAA[2], con otra etiqueta: no se repite
+    const r = D.extenderColas(estado, sec, conocidas);
+    const cola = r.estado.cola_backfill;
+    expect(cola[0].ticker).toBe('ZZZ');                              // lo que ya estaba queda delante
+    const nuevas = cola.slice(1);
+    expect(nuevas.map(p => p.fecha_fin)).toEqual(nuevas.map(p => p.fecha_fin).slice().sort().reverse()); // orden global del más reciente al más viejo
+    expect(nuevas.filter(p => p.ticker === 'AAA').some(p => p.trimestre === sec.AAA[0].trimestre || p.trimestre === sec.AAA[1].trimestre || p.fecha_fin === sec.AAA[2].fecha_fin)).toBe(false);
+    expect(r.agregados.AAA).toBe(37);                                // 40 − 2 procesados − 1 conocido por fecha
+    expect(r.agregados.BBB).toBe(8);
+    expect(nuevas.filter(p => p.ticker === 'AAA').length + 3).toBe(40);
+    expect(estado.cola_backfill).toHaveLength(1);                     // no muta el original
+    expect(D.extenderColas(r.estado, sec, conocidas).estado.cola_backfill).toHaveLength(cola.length); // idempotente
+  });
   test('sembrarCola: los 4 más recientes al frente de la cola (primero se ven los números nuevos), el resto al final; no repite ni pisa lo que ya había', () => {
     const tri = ['2026-Q3|2026-09-30', '2026-Q2|2026-06-30', '2026-Q1|2026-03-31', '2025-Q4|2025-12-31', '2025-Q3|2025-09-30', '2025-Q2|2025-06-30'].map(s => { const [trimestre, fecha_fin] = s.split('|'); return { trimestre, fecha_fin }; });
     const estado = { v: 1, procesados: {}, cola_backfill: [par('NU', '2025-Q1', '2025-03-31')] };
@@ -110,6 +153,11 @@ test.describe('seleccionarPares', () => {
 
   test('la cola sale en orden y respeta el máximo', () => {
     expect(claves(D.seleccionarPares({ ...base, maxBackfill: 3 }))).toEqual(['backfill:ACME:2026-Q3', 'backfill:BETA:2026-Q3', 'backfill:ACME:2026-Q2']);
+  });
+  test('sin maxBackfill baja TODA la cola pendiente (ya no de a 12)', () => {
+    const grande = Array.from({ length: 80 }, (_, i) => ({ ticker: i % 2 ? 'ACME' : 'BETA', trimestre: `q${i}`, fecha_fin: '2020-03-31' }));
+    const { maxBackfill, ...sinTope } = base;
+    expect(D.seleccionarPares({ ...sinTope, estado: { procesados: {}, cola_backfill: grande } })).toHaveLength(80);
   });
   test('se saltea lo ya descargado y lo que falló 3 veces hace poco; vuelve a probar pasada la espera', () => {
     const metas = { 'ACME:2026-Q3': { estado: 'ok' }, 'BETA:2026-Q3': { estado: 'error', intentos: 3, ultimo_intento: '2026-11-10' }, 'ACME:2026-Q2': { estado: 'error', intentos: 2, ultimo_intento: '2026-11-11' } };
@@ -296,13 +344,37 @@ test.describe('correr (SEC falsa)', () => {
     expect(lineas.join('\n')).not.toMatch(/Cola sembrada/);
   });
 
-  test('una empresa con trimestres ya procesados (o con fuentes) NO se siembra: sigue el circuito normal', async () => {
+  test('una empresa con trimestres ya procesados (o con fuentes) NO se siembra de cero: se le EXTIENDE la historia hacia atrás, sin repetir lo procesado, y queda marcada', async () => {
     const f = crearSecFalsa();
     const dir = carpetaDatos({ cola: [], empresas: ['DELT'], extra: { 'kpis-DELT.json': { v: 1, ticker: 'DELT', trimestres: { '2026-Q1': { fecha_fin: '2025-11-30', kpis: {} } } } } });
     const est = leerJson(dir, 'comunicados', 'estado.json'); est.procesados = { DELT: ['2026-Q1'] };
     fs.writeFileSync(path.join(dir, 'comunicados', 'estado.json'), JSON.stringify(est));
-    await D.correr({ dir, sec: crearCliente(f), log: () => {}, hoy: '2026-11-12', ahora: 'x', argv: [] });
-    expect(leerJson(dir, 'comunicados', 'estado.json').cola_backfill).toEqual([]);
+    const lineas = [];
+    await D.correr({ dir, sec: crearCliente(f), log: l => lineas.push(l), hoy: '2026-11-12', ahora: 'x', argv: [] });
+    const e1 = leerJson(dir, 'comunicados', 'estado.json');
+    expect(e1.cola_backfill.map(p => p.trimestre)).toEqual(['2026-Q3', '2026-Q2', '2025-Q4', '2025-Q3']); // todo menos el 2026-Q1 ya procesado
+    expect(e1.historia_sembrada.DELT).toMatchObject({ tope: 40, fecha: '2026-11-12', encontrados: 5 });
+    expect(lineas.join('\n')).toMatch(/Cola extendida hacia atrás.*DELT \(\+4\)/);
+    expect(lineas.join('\n')).not.toMatch(/Cola sembrada/);
+    // una segunda corrida ya no le pregunta a la SEC por su historia
+    const lineas2 = [];
+    await D.correr({ dir, sec: crearCliente(crearSecFalsa()), log: l => lineas2.push(l), hoy: '2026-11-13', ahora: 'x', argv: [] });
+    expect(lineas2.join('\n')).not.toMatch(/Cola extendida|Cola sembrada|Extensión/);
+    expect(leerJson(dir, 'comunicados', 'estado.json').cola_backfill.map(p => p.trimestre)).toEqual(e1.cola_backfill.map(p => p.trimestre));
+  });
+
+  test('la corrida baja todo lo pendiente de una vez (más de 12 pares) y deja de empezar pares pasado el presupuesto de minutos', async () => {
+    const f = crearSecFalsa();
+    const cola = []; for (let i = 0; i < 15; i++) cola.push(par('GAMA', `2020-Q${(i % 4) + 1}-${i}`, '2020-03-31'));
+    const dir = carpetaDatos({ cola });
+    const lineas = [];
+    const r = await D.correr({ dir, sec: crearCliente(f), log: l => lineas.push(l), hoy: '2026-11-12', ahora: 'x', argv: [] });
+    expect(r.ok.length + r.error.length).toBe(15);                      // intentó los 15, no 12
+    const dir2 = carpetaDatos({ cola });
+    const lineas2 = [];
+    const r2 = await D.correr({ dir: dir2, sec: crearCliente(f), log: l => lineas2.push(l), hoy: '2026-11-12', ahora: 'x', argv: ['--presupuesto-min', '0.0000001'] });
+    expect(r2.ok.length + r2.error.length).toBeLessThan(15);
+    expect(lineas2.join('\n')).toMatch(/TIEMPO: pasaron .* quedan \d+ pares sin bajar/);
   });
 
   test('si la SEC no la conoce, no rompe: lo anota en el log y no escribe nada (se reintenta mañana)', async () => {

@@ -8,16 +8,20 @@
 // Actions sí llega a la SEC. Entonces se separa: este script (con red) deja el TEXTO de cada comunicado en el repo de datos y la
 // routine (sin red) lee solo ese texto.
 //
-//   node comunicados-descarga.js --datos <carpeta> [--max-backfill 12] [--tickers A,B] [--hoy YYYY-MM-DD]
+//   node comunicados-descarga.js --datos <carpeta> [--max-backfill N] [--tickers A,B] [--hoy YYYY-MM-DD] [--presupuesto-min M]
+//   (sin --max-backfill baja TODA la cola pendiente; --presupuesto-min = minutos tras los que deja de bajar y guarda lo hecho, por defecto 45)
 //   env SEC_USER_AGENT   obligatorio ("Nombre contacto@dominio"; la SEC bloquea los pedidos sin contacto real). Mismo secret del job de datos.
 //
 // Qué descarga (pares empresa-trimestre):
 //   · NUEVOS: el trimestre siguiente al más reciente conocido, cuando ya pasó su cierre + 14 días, aún no está procesado y
 //             mercado-<T>.json no dice que sus resultados son futuros.
-//   · BACKFILL: los primeros N de cola_backfill (estado.json) sin fuente descargada.
+//   · BACKFILL: todo lo que haya en cola_backfill (estado.json) sin fuente descargada (o los primeros N con --max-backfill).
 //   · SIEMBRA: una empresa sin NADA conocido (recién agregada al Radar por el Worker: sin procesados, cola, KPIs ni fuentes) recibe en
-//              cola_backfill sus últimos 12 trimestres sacados de la SEC (10-Q/10-K + fiscalYearEnd) y escribe comunicados/estado.json;
+//              cola_backfill sus últimos 40 trimestres (10 años) sacados de la SEC (10-Q/10-K + fiscalYearEnd) y escribe comunicados/estado.json;
 //              también crea su kpis-<T>.json vacío si falta (el validador lo exige para toda empresa de la config).
+//   · EXTENSIÓN: una empresa con menos de 40 trimestres conocidos y sin la marca estado.historia_sembrada[T] recibe en la cola los que le
+//              faltan hasta los 40 (sin repetir lo procesado, lo ya en cola ni lo que coincide en fecha de cierre) y queda marcada para no
+//              volver a preguntarle a la SEC. Orden de lo agregado: del cierre más reciente al más viejo (entre todas las empresas).
 //   · KPI NUEVO: trimestres ya procesados (los 4 más recientes de cada empresa) a los que les falta algún KPI que radar-config.json
 //                agregó después; la routine los completa con --merge leyendo la fuente descargada.
 // Para cada par ubica en EDGAR el 8-K (Item 2.02) o 6-K del trimestre y guarda en  comunicados/fuentes/<T>/<trimestre>/:
@@ -63,9 +67,11 @@ function siguienteTrimestre({ trimestre, fecha_fin }) {
 // ── Empresa nueva sin nada conocido: sembrar su cola de trimestres ──────────────
 // Una empresa que el Radar suma sola al comprarla (Worker /radar/sincronizar, `agregada_auto`) no tiene trimestre procesado, ni cola,
 // ni fuente: sin un trimestre «conocido» los NUEVOS nunca arrancan y el BACKFILL no tiene nada que bajar, o sea que nunca recibiría KPIs.
-// Se siembra su cola_backfill con sus últimos trimestres (hasta 12) sacados de la SEC: el cierre real de cada uno sale del 10-Q/10-K
+// Se siembra su cola_backfill con sus últimos trimestres (hasta 40) sacados de la SEC: el cierre real de cada uno sale del 10-Q/10-K
 // (reportDate) y la etiqueta fiscal del fin de año fiscal que declara la SEC (fiscalYearEnd, «MMDD»). Genérico: sin tickers listados.
-const TRIMESTRES_SEMBRADOS = 12;
+const TRIMESTRES_SEMBRADOS = 40; // 10 años
+const MAX_ARCHIVOS_SEC = 8; // archivos de presentaciones viejas de la SEC que se leen como máximo (cada uno ~2000 filings)
+const PRESUPUESTO_MIN_DEFECTO = 45; // minutos: pasado este tiempo deja de bajar pares y guarda lo hecho (el job tiene 60)
 const TRIMESTRES_AL_FRENTE = 4; // los 4 más recientes primero (misma regla de la cola original); el resto al final
 const DIAS_TRIMESTRE = 91.31;
 const esFechaISO = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && aISO(aFecha(s)) === s;
@@ -85,7 +91,8 @@ function trimestreFiscal(fechaFin, fiscalYearEnd) {
 // Trimestres recientes (más nuevo primero) de una empresa a partir de sus presentaciones. sub = { fiscalYearEnd, bloques:[filings.recent…] }.
 // Cierre = reportDate de cada 10-Q/10-K (el Q4 es el 10-K). Un emisor sin 10-Q/10-K (20-F, 6-K) cae al calendario del fin de año fiscal.
 // Con { hoy } solo se arma el calendario de respaldo (cierres ya vencidos hace más de 14 días); no hace falta para los 10-Q/10-K.
-function trimestresDeSubmissions(sub, { max = TRIMESTRES_SEMBRADOS, hoy } = {}) {
+// { desde } (YYYY-MM-DD) acota ese calendario: sin cierres anteriores (una empresa que empezó a presentar en 2021 no tiene comunicados de 2016).
+function trimestresDeSubmissions(sub, { max = TRIMESTRES_SEMBRADOS, hoy, desde } = {}) {
   const fye = sub.fiscalYearEnd, vistos = new Map();
   for (const r of sub.bloques || []) {
     for (let i = 0; i < (r.form || []).length; i++) {
@@ -98,9 +105,9 @@ function trimestresDeSubmissions(sub, { max = TRIMESTRES_SEMBRADOS, hoy } = {}) 
   let lista = [...vistos.values()];
   if (!lista.length && hoy && /^\d{4}$/.test(String(fye || ''))) {
     const mesFye = Number(String(fye).slice(0, 2)) - 1;
-    for (let k = 0; k < 40 && lista.length < max; k++) { // meses hacia atrás desde hoy; cierre = fin de mes cuyo (mes − mes del fin fiscal) es múltiplo de 3
+    for (let k = 0; k < max * 3 + 4 && lista.length < max; k++) { // meses hacia atrás desde hoy; cierre = fin de mes cuyo (mes − mes del fin fiscal) es múltiplo de 3
       const h = aFecha(hoy), m = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - k + 1, 0));
-      if (((m.getUTCMonth() - mesFye) % 3 + 3) % 3 !== 0 || sumarDias(aISO(m), 14) > hoy) continue;
+      if (((m.getUTCMonth() - mesFye) % 3 + 3) % 3 !== 0 || sumarDias(aISO(m), 14) > hoy || (desde && aISO(m) < desde)) continue; // antes de su primer filing en la SEC no hay comunicado que bajar
       const t = trimestreFiscal(aISO(m), fye);
       if (t) lista.push({ trimestre: t, fecha_fin: aISO(m) });
     }
@@ -118,6 +125,36 @@ function sembrarCola(estado, ticker, trimestres) {
   const nuevos = trimestres.filter(t => !hay(t.trimestre)).map(t => ({ ticker, trimestre: t.trimestre, fecha_fin: t.fecha_fin }));
   sig.cola_backfill = nuevos.slice(0, TRIMESTRES_AL_FRENTE).concat(sig.cola_backfill, nuevos.slice(TRIMESTRES_AL_FRENTE));
   return sig;
+}
+
+// Pura: EXTENSIÓN de la historia de empresas que ya existen. porTicker = { T: [{trimestre, fecha_fin}] (lo que dice la SEC), … };
+// conocidas = { T: [{trimestre?, fecha_fin}] } (lo procesado/en cola/con KPIs de la empresa). Agrega al FINAL de cola_backfill lo que
+// falta —ni la misma etiqueta ni un cierre a ≤10 días de uno conocido— ordenado por cierre del más reciente al más viejo entre todas
+// las empresas (así ninguna queda profunda mientras otra espera), sin pasar de los 40 trimestres conocidos por empresa.
+// Devuelve { estado, agregados: { T: n } }.
+function extenderColas(estado, porTicker, conocidas = {}, tope = TRIMESTRES_SEMBRADOS) {
+  const sig = JSON.parse(JSON.stringify(estado || {}));
+  sig.cola_backfill = sig.cola_backfill || [];
+  const nuevas = [], agregados = {};
+  const cercano = (a, b) => Math.abs(aFecha(a) - aFecha(b)) <= 10 * 864e5;
+  for (const [t, lista] of Object.entries(porTicker)) {
+    const hechos = ((sig.procesados || {})[t]) || [];
+    const conocidos = (conocidas[t] || []).concat(sig.cola_backfill.filter(p => p.ticker === t));
+    const etiquetas = new Set(hechos.concat(conocidos.map(c => c.trimestre).filter(Boolean)));
+    const fechas = conocidos.map(c => c.fecha_fin).filter(esFechaISO);
+    const total = new Set(etiquetas).size;
+    let cupo = Math.max(0, tope - Math.max(total, hechos.length, fechas.length));
+    for (const q of [...lista].sort((a, b) => b.fecha_fin.localeCompare(a.fecha_fin))) {
+      if (cupo <= 0) break;
+      if (etiquetas.has(q.trimestre) || fechas.some(f => cercano(f, q.fecha_fin))) continue;
+      nuevas.push({ ticker: t, trimestre: q.trimestre, fecha_fin: q.fecha_fin });
+      etiquetas.add(q.trimestre); fechas.push(q.fecha_fin); cupo--;
+      agregados[t] = (agregados[t] || 0) + 1;
+    }
+  }
+  nuevas.sort((a, b) => b.fecha_fin.localeCompare(a.fecha_fin));
+  sig.cola_backfill = sig.cola_backfill.concat(nuevas);
+  return { estado: sig, agregados };
 }
 
 // ── HTML → texto ────────────────────────────────────────────────────────────
@@ -212,7 +249,7 @@ function enEspera(meta, hoy) {
   return !!(meta && meta.estado === 'error' && (meta.intentos || 0) >= INTENTOS_ANTES_DE_ESPERAR && meta.ultimo_intento && sumarDias(meta.ultimo_intento, ESPERA_DIAS) > hoy);
 }
 function seleccionarPares(ctx) {
-  const { tickers, estado, kpis = {}, esperados = {}, mercadoFecha = {}, meta, hoy, maxBackfill = 12 } = ctx;
+  const { tickers, estado, kpis = {}, esperados = {}, mercadoFecha = {}, meta, hoy, maxBackfill = Infinity } = ctx;
   const cola = (estado && estado.cola_backfill) || [];
   const procesados = (estado && estado.procesados) || {};
   const hecho = (t, q) => { const m = meta(t, q); return !!(m && m.estado === 'ok'); };
@@ -285,11 +322,19 @@ function crearSec({ userAgent, fetchFn = fetch, dormir = dormirReal, intervalo =
     // Últimos trimestres de una empresa (más nuevo primero) para sembrar su cola: ver trimestresDeSubmissions.
     async trimestresRecientes(cik, { max = TRIMESTRES_SEMBRADOS, hoy } = {}) {
       const sub = await sec.json(`https://data.sec.gov/submissions/CIK${cik}.json`);
-      const bloques = [sub.filings.recent], archivos = sub.filings.files || []; // las presentaciones viejas están en archivos aparte
-      const armar = h => trimestresDeSubmissions({ fiscalYearEnd: sub.fiscalYearEnd, bloques }, { max, hoy: h });
-      let lista = armar();
-      for (let i = 0; lista.length < max && i < Math.min(archivos.length, 3); i++) { bloques.push(await sec.json('https://data.sec.gov/submissions/' + archivos[i].name)); lista = armar(); }
-      return lista.length ? lista : armar(hoy);
+      const archivos = sub.filings.files || []; // las presentaciones viejas están en archivos aparte
+      const bloques = [sub.filings.recent], leer = archivos.slice(0, MAX_ARCHIVOS_SEC);
+      const armar = (h, desde) => trimestresDeSubmissions({ fiscalYearEnd: sub.fiscalYearEnd, bloques }, { max, hoy: h, desde });
+      let lista = armar(), cargados = 0;
+      for (; lista.length < max && cargados < leer.length; cargados++) { bloques.push(await sec.json('https://data.sec.gov/submissions/' + leer[cargados].name)); lista = armar(); }
+      if (lista.length) return lista;
+      // Sin 10-Q/10-K (emisor extranjero: 20-F/6-K): calendario fiscal, acotado al primer filing de la empresa en la SEC si se leyó todo su historial.
+      for (; cargados < leer.length; cargados++) bloques.push(await sec.json('https://data.sec.gov/submissions/' + leer[cargados].name));
+      const completo = leer.length === archivos.length;
+      // «primer filing» = el primero de resultados/informes (no un F-1, un Form D ni un DRS previos a la salida a bolsa: Nubank presenta desde 2016 pero sus comunicados empiezan en 2022)
+      const FORMAS_RESULTADOS = ['6-K', '20-F', '40-F', '10-Q', '10-K', '8-K'];
+      const primero = completo ? bloques.flatMap(b => (b.filingDate || []).filter((d, i) => esFechaISO(d) && FORMAS_RESULTADOS.includes((b.form || [])[i]))).sort()[0] : null;
+      return armar(hoy, primero ? sumarDias(primero, -75) : undefined);
     },
     // 8-K con Item 2.02 y 6-K presentados entre desde y hasta (YYYY-MM-DD), de más viejo a más nuevo.
     async filings(cik, desde, hasta) {
@@ -410,34 +455,62 @@ async function correr({ dir, env = process.env, argv = [], sec, log = console.lo
     mercadoFecha[t] = (m && m.proximos_resultados && m.proximos_resultados.valor && m.proximos_resultados.valor.fecha) || null;
   }
   // Empresa sin nada conocido (ni procesados, ni cola, ni KPIs, ni fuentes): sembrar su cola con sus trimestres recientes (ver arriba).
-  const sembradas = [];
+  const sembradas = [], extendidas = [];
+  let estadoCambio = false;
+  const marcarHistoria = (t, n) => { estadoCambio = true; estado.historia_sembrada = { ...(estado.historia_sembrada || {}), [t]: { tope: TRIMESTRES_SEMBRADOS, fecha: hoy, encontrados: n } }; };
+  const porExtender = {}, conocidasExt = {};
   for (const t of tickers) {
     const hist = (estado.procesados && estado.procesados[t]) || [];
-    const nadaConocido = !hist.length && !(estado.cola_backfill || []).some(p => p.ticker === t) && !Object.keys((kpis[t] && kpis[t].trimestres) || {}).length
-      && !fs.existsSync(path.join(dir, 'comunicados', 'fuentes', t));
-    if (!nadaConocido) continue;
+    const enCola = (estado.cola_backfill || []).filter(p => p.ticker === t);
+    const triKpis = (kpis[t] && kpis[t].trimestres) || {};
+    const carpetaFuentes = path.join(dir, 'comunicados', 'fuentes', t);
+    const nadaConocido = !hist.length && !enCola.length && !Object.keys(triKpis).length && !fs.existsSync(carpetaFuentes);
+    const marcada = !!(estado.historia_sembrada && estado.historia_sembrada[t]);
+    if (nadaConocido) {
+      try {
+        const lista = await sec.trimestresRecientes(await sec.cik(t), { hoy });
+        if (!lista.length) throw new Error('la SEC no trae trimestres para ' + t);
+        estado = sembrarCola(estado, t, lista);
+        marcarHistoria(t, lista.length);
+        sembradas.push(`${t} (${lista.length} trimestres)`);
+      } catch (e) { log(`Siembra ${t}: ${e.message} (se reintenta en la próxima corrida)`); }
+      continue;
+    }
+    if (marcada) continue;
+    // Empresa existente con menos de 40 trimestres conocidos: se le extiende la historia hacia atrás (una sola vez, queda marcada).
+    const conocidos = hist.concat(enCola.map(p => p.trimestre), Object.keys(triKpis));
+    if (new Set(conocidos).size >= TRIMESTRES_SEMBRADOS) { marcarHistoria(t, new Set(conocidos).size); continue; }
     try {
       const lista = await sec.trimestresRecientes(await sec.cik(t), { hoy });
-      if (!lista.length) throw new Error('la SEC no trae trimestres para ' + t);
-      estado = sembrarCola(estado, t, lista);
-      sembradas.push(`${t} (${lista.length} trimestres)`);
-    } catch (e) { log(`Siembra ${t}: ${e.message} (se reintenta en la próxima corrida)`); }
+      if (!lista.length) { marcarHistoria(t, 0); log(`Extensión ${t}: la SEC no trae trimestres; queda marcada sin extender.`); continue; }
+      porExtender[t] = lista;
+      conocidasExt[t] = Object.entries(triKpis).map(([q, v]) => ({ trimestre: q, fecha_fin: v && v.fecha_fin }));
+    } catch (e) { log(`Extensión ${t}: ${e.message} (se reintenta en la próxima corrida)`); }
+  }
+  if (Object.keys(porExtender).length) {
+    const r = extenderColas(estado, porExtender, conocidasExt);
+    estado = r.estado;
+    for (const t of Object.keys(porExtender)) { marcarHistoria(t, porExtender[t].length); extendidas.push(`${t} (+${r.agregados[t] || 0})`); }
   }
   // Toda empresa de la config tiene su kpis-<T>.json (vacío si es nueva): comunicados/validar.js lo exige y, sin él, la rutina de respaldo no puede commitear.
   const vacios = tickers.filter(t => !fs.existsSync(path.join(dir, `kpis-${t}.json`)));
   for (const t of vacios) fs.writeFileSync(path.join(dir, `kpis-${t}.json`), JSON.stringify({ v: 1, ticker: t, actualizado: null, trimestres: {} }, null, 1) + '\n');
   if (vacios.length) log(`Archivo de KPIs vacío creado: ${vacios.join(', ')}`);
-  if (sembradas.length) {
+  if (estadoCambio) {
     fs.mkdirSync(path.join(dir, 'comunicados'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'comunicados', 'estado.json'), JSON.stringify(estado, null, 1) + '\n');
-    log(`Cola sembrada: ${sembradas.join(', ')}`);
+    if (sembradas.length) log(`Cola sembrada: ${sembradas.join(', ')}`);
+    if (extendidas.length) log(`Cola extendida hacia atrás (hasta ${TRIMESTRES_SEMBRADOS} trimestres): ${extendidas.join(', ')}`);
   }
-  const maxBackfill = Number(arg('--max-backfill')) || 12;
+  const maxBackfill = Number(arg('--max-backfill')) > 0 ? Number(arg('--max-backfill')) : Infinity; // sin tope: la SEC permite ≤10 pedidos/s y el reloj de abajo corta si hace falta
   const pares = seleccionarPares({ tickers, estado, kpis, esperados, mercadoFecha, meta: (t, q) => leerMeta(dir, t, q), hoy, maxBackfill });
   const cuenta = o => pares.filter(p => p.origen === o).length;
   log(`Pares a descargar: ${pares.length} (${cuenta('nuevo')} nuevos, ${cuenta('kpi_nuevo')} con KPI nuevo, ${cuenta('backfill')} de la cola)`);
-  const resumen = { ok: [], error: [], sembradas };
-  for (const par of pares) {
+  const resumen = { ok: [], error: [], sembradas, extendidas, sinBajar: 0 };
+  const presupuestoMs = (Number(arg('--presupuesto-min')) > 0 ? Number(arg('--presupuesto-min')) : PRESUPUESTO_MIN_DEFECTO) * 60000;
+  const t0 = Date.now();
+  for (const [i, par] of pares.entries()) {
+    if (Date.now() - t0 > presupuestoMs) { resumen.sinBajar = pares.length - i; log(`TIEMPO: pasaron ${Math.round(presupuestoMs / 60000)} min; quedan ${resumen.sinBajar} pares sin bajar (se retoman en la próxima corrida).`); break; }
     const etiqueta = `${par.ticker} ${par.trimestre}`;
     try {
       const cik = await sec.cik(par.ticker);
@@ -468,4 +541,4 @@ async function main(argv, env = process.env) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error('ERROR: ' + e.message); process.exit(1); });
-module.exports = { htmlATexto, parsearIndice, siguienteTrimestre, trimestreFiscal, trimestresDeSubmissions, sembrarCola, seleccionarPares, esComunicado, crearSec, bajarPar, correr, enEspera };
+module.exports = { htmlATexto, parsearIndice, siguienteTrimestre, trimestreFiscal, trimestresDeSubmissions, sembrarCola, extenderColas, seleccionarPares, esComunicado, crearSec, bajarPar, correr, enEspera };

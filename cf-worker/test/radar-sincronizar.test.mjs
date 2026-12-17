@@ -14,7 +14,7 @@ const b64 = (t) => Buffer.from(t, 'utf8').toString('base64');
 const emp = (ticker, extra = {}) => ({ ticker, nombre: 'Empresa ' + ticker, ir_url: 'https://example.test/' + ticker.toLowerCase(), financiera: false, kpis_especificos: [{ id: 'k1', nombre: 'KPI propio', unidad: '%' }], ...extra });
 const posicion = (simbolo, tipo = 'CEDEARS', extra = {}) => ({ titulo: { simbolo, descripcion: 'Descripcion ' + simbolo, tipo }, cantidad: 10, valorizado: 1000, ultimoPrecio: 100, ...extra });
 
-function armar({ empresas = [], activos = [], iolFalla = false, sinConfig = false } = {}) {
+function armar({ empresas = [], activos = [], iolFalla = false, sinConfig = false, descarga = 'ok' } = {}) {
   let src = SRC
     .replace(/^import .*$/m, "const buildPushPayload = () => { throw new Error('no se usa'); };")
     .replace('export class TimerAlarm', 'class TimerAlarm')
@@ -37,7 +37,7 @@ return { worker: __worker, CarteraGate };`;
     async list({ prefix = '' } = {}) { return new Map([...almacen].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1))); },
   };
 
-  const gh = { texto: JSON.stringify({ v: 1, empresas, kpis_generales: [] }, null, 2) + '\n', sha: 'sha-1', n: 1, puts: [], dispatches: [], gets: 0, forzar409: 0 };
+  const gh = { texto: JSON.stringify({ v: 1, empresas, kpis_generales: [] }, null, 2) + '\n', sha: 'sha-1', n: 1, puts: [], dispatches: [], descargas: [], gets: 0, forzar409: 0 };
   const iol = { portafolio: 0, token: 0 };
   const fetchFalso = async (url, init = {}) => {
     const u = String(url), m = init.method || 'GET';
@@ -62,6 +62,11 @@ return { worker: __worker, CarteraGate };`;
       return new Response('{}', { status: 200 });
     }
     if (u.endsWith('/actions/workflows/radar-datos.yml/dispatches')) { gh.dispatches.push(JSON.parse(init.body)); return new Response(null, { status: 204 }); }
+    if (u.endsWith('/actions/workflows/comunicados-descarga.yml/dispatches')) {
+      if (descarga === 'red') throw new Error('red caída');
+      if (descarga === '404') return new Response('{}', { status: 404 });
+      gh.descargas.push({ ...JSON.parse(init.body), auth: init.headers.Authorization }); return new Response(null, { status: 204 });
+    }
     if (/api\.github\.com\/repos\/[^/]+\/[^/]+$/.test(u)) return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
     throw new Error('fetch inesperado: ' + m + ' ' + u);
   };
@@ -257,4 +262,49 @@ test('Siguiendo reactiva una archivada aunque no se tenga (vuelve a la franja y 
   const j2 = await (await w.sync({ siguiendo: ['HALO'] })).json();
   assert.deepEqual([j2.archivadas, j2.reactivadas], [[], []]);
   assert.equal(w.gh.puts.length, 1);
+});
+
+test('descarga en el momento: sumar una empresa lanza la descarga de comunicados (y por ende la extracción) para ese ticker, además de radar-datos', async () => {
+  const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), posicion('NOVA')] });
+  const j = await (await w.sync({})).json();
+  assert.deepEqual(j.agregadas, ['NOVA']);
+  assert.deepEqual(w.gh.dispatches.map((d) => d.inputs.tickers), ['NOVA']);           // radar-datos, como antes
+  assert.equal(w.gh.descargas.length, 1);
+  assert.deepEqual(w.gh.descargas[0].inputs, { tickers: 'NOVA' });
+  assert.equal(w.gh.descargas[0].ref, 'main');
+  assert.equal(w.gh.descargas[0].auth, 'Bearer token-falso');
+  assert.deepEqual(j.descarga, { lanzada: true, tickers: ['NOVA'] });
+});
+
+test('descarga en el momento: reactivar una archivada también la lanza; archivar o no cambiar nada, no', async () => {
+  const w = armar({ empresas: [emp('KAEL'), emp('HALO', { archivada: '2026-11-01' })], activos: [posicion('KAEL'), posicion('HALO')] });
+  await w.sync({});
+  assert.deepEqual(w.gh.descargas.map((d) => d.inputs.tickers), ['HALO']);
+  const v = armar({ empresas: [emp('KAEL'), emp('HALO')], activos: [posicion('KAEL')] });          // venta total: archiva
+  const j = await (await v.sync({})).json();
+  assert.deepEqual(j.archivadas, ['HALO']);
+  assert.equal(v.gh.descargas.length, 0);
+  assert.equal(j.descarga, undefined);
+});
+
+test('descarga en el momento: si GitHub rechaza (404) o no hay red, la respuesta sigue siendo 200 con el alta y radar-datos lanzado, y el fallo queda anotado', async () => {
+  for (const modo of ['404', 'red']) {
+    const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), posicion('NOVA')], descarga: modo });
+    const res = await w.sync({});
+    assert.equal(res.status, 200, modo);
+    const j = await res.json();
+    assert.deepEqual(j.agregadas, ['NOVA'], modo);
+    assert.deepEqual(j.pedidos, ['NOVA'], modo);                                                     // radar-datos salió igual
+    assert.equal(j.descarga.lanzada, false, modo);
+    assert.match(j.descarga.error, /descarga de comunicados|GitHub/, modo);
+    assert.equal(j.pedidoError, undefined, modo);
+    assert.equal(w.config().empresas.some((e) => e.ticker === 'NOVA'), true, modo);                 // el config ya quedó escrito
+  }
+});
+
+test('descarga en el momento: respeta el freno de 10 min de /radar/pedir (la misma empresa no dispara dos descargas seguidas)', async () => {
+  const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), posicion('NOVA')] });
+  await w.sync({});
+  await w.sync({});
+  assert.equal(w.gh.descargas.length, 1);
 });

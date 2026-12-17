@@ -396,3 +396,70 @@ test('correr: --tickers y --max acotan la selección; sin clave (y sin --dry-run
   assert.deepStrictEqual(r.procesados, ['AAA 2026-Q3']);
   await assert.rejects(correr(crearDatos(), mockFetch([]), { env: { GEMINI_API_KEY: '' } }), /GEMINI_API_KEY/);
 });
+
+// ── Relanzamiento encadenado (la extracción sigue sola hasta vaciar la cola) ──
+test('decidirRelanzar: relanza solo si queda cola con fuente, la corrida avanzó, no se agotó el cupo, no hubo error fatal y no se llegó al tope diario', () => {
+  const ok = { procesados: 40, quedan_con_fuente: 120, corte_tipo: 'tiempo', encadenadas: 3 };
+  assert.deepStrictEqual(X.decidirRelanzar(ok).relanzar, true);
+  assert.deepStrictEqual(X.decidirRelanzar({ ...ok, corte_tipo: null }).relanzar, true);
+  assert.match(X.decidirRelanzar({ ...ok, corte_tipo: 'cupo' }).motivo, /cupo/);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, corte_tipo: 'cupo' }).relanzar, false);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, corte_tipo: 'fatal' }).relanzar, false);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, quedan_con_fuente: 0 }).relanzar, false);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, procesados: 0 }).relanzar, false);          // no avanzó ningún par: no hay bucle
+  assert.match(X.decidirRelanzar({ ...ok, procesados: 0 }).motivo, /no avanzó/);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, encadenadas: 19 }).relanzar, true);
+  assert.strictEqual(X.decidirRelanzar({ ...ok, encadenadas: 20 }).relanzar, false);         // tope por defecto: 20 al día
+  assert.strictEqual(X.decidirRelanzar({ ...ok, encadenadas: 5, tope: 5 }).relanzar, false);
+  assert.strictEqual(X.decidirRelanzar().relanzar, false);
+});
+
+test('--decidir: lee el resumen de la corrida y dice relanzar=true|false por stdout; sin resumen no relanza', () => {
+  const { execFileSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decidir-'));
+  const arch = path.join(dir, 'resumen.json');
+  const correrCli = (...a) => execFileSync(process.execPath, [path.join(__dirname, 'comunicados-extraer.js'), '--decidir', arch, ...a], { encoding: 'utf8' });
+  fs.writeFileSync(arch, JSON.stringify({ procesados: 30, errores: 1, quedan_con_fuente: 50, corte_tipo: 'tiempo' }));
+  assert.match(correrCli('--encadenadas', '2'), /^relanzar=true\nmotivo=quedan 50 pares con fuente; la corrida guardó 30\n$/);
+  assert.match(correrCli('--encadenadas', '20'), /^relanzar=false\nmotivo=tope de 20/);
+  fs.writeFileSync(arch, JSON.stringify({ procesados: 0, quedan_con_fuente: 50, corte_tipo: null }));
+  assert.match(correrCli('--encadenadas', '0'), /^relanzar=false\nmotivo=la corrida no avanzó/);
+  fs.unlinkSync(arch);
+  assert.match(correrCli(), /^relanzar=false\nmotivo=la corrida no dejó resumen/);
+});
+
+test('correr: deja el resumen (procesados, cuántos con fuente quedan, tipo de corte) para decidir el relanzamiento', integracion, async () => {
+  const dir = crearDatos({ tickers: ['AAA', 'BBB'] });
+  const arch = path.join(dir, 'resumen.json');
+  const f = mockFetch([gem(respuestaBuena())]);
+  const { r } = await correr(dir, f, { argv: ['--max', '1', '--resumen', arch] });
+  assert.deepStrictEqual(r.procesados, ['AAA 2026-Q3']);
+  // BBB tiene fuente descargada pero el tope de la corrida la dejó afuera: queda 1
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(arch, 'utf8')), { procesados: 1, errores: 0, quedan_con_fuente: 1, corte_tipo: null, modelo_final: r.modelo_final });
+});
+
+test('correr: pasado el presupuesto de minutos no empieza pares nuevos, corta con «TIEMPO» y lo guardado queda', integracion, async () => {
+  const dir = crearDatos({ tickers: ['AAA', 'BBB'] });
+  const arch = path.join(dir, 'resumen.json');
+  let ahoraMs = 0;
+  const f = mockFetch([() => { ahoraMs += 70 * 60000; return gem(respuestaBuena()); }]); // el primer par «tarda» 70 min
+  const { r, logs } = await correr(dir, f, { argv: ['--resumen', arch], extra: { ahoraMs: () => ahoraMs } });
+  assert.deepStrictEqual(r.procesados, ['AAA 2026-Q3']);
+  assert.match(r.corte, /^TIEMPO: pasaron 65 min/);
+  assert.ok(logs.some(l => /CORTE  TIEMPO/.test(l)));
+  assert.strictEqual(f.calls.length, 1);
+  const res = JSON.parse(fs.readFileSync(arch, 'utf8'));
+  assert.strictEqual(res.corte_tipo, 'tiempo');
+  assert.strictEqual(res.quedan_con_fuente, 1);
+  assert.strictEqual(X.decidirRelanzar({ ...res, encadenadas: 0 }).relanzar, true); // cortó por reloj, no por cupo: se relanza
+});
+
+test('correr: cupo agotado → el resumen dice «cupo» y NO se relanza', integracion, async () => {
+  const dir = crearDatos({ tickers: ['AAA', 'BBB'] });
+  const arch = path.join(dir, 'resumen.json');
+  const f = mockFetch([gem(respuestaBuena()), e429([reintento('1s')])]);
+  await correr(dir, f, { argv: ['--resumen', arch] });
+  const res = JSON.parse(fs.readFileSync(arch, 'utf8'));
+  assert.strictEqual(res.corte_tipo, 'cupo');
+  assert.strictEqual(X.decidirRelanzar({ ...res, encadenadas: 0 }).relanzar, false);
+});

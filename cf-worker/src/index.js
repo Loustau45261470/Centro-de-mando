@@ -746,6 +746,7 @@ const RADAR_PX_TTL_MS = 60 * 1000;
 const RADAR_NF_TTL_MS = 10 * 60 * 1000;
 const RADAR_PEDIDO_TTL_MS = 10 * 60 * 1000;
 const RADAR_WORKFLOW = 'radar-datos.yml';
+const RADAR_WORKFLOW_DESCARGA = 'comunicados-descarga.yml'; // baja los comunicados de la SEC (10 años) y, al terminar, encadena sola la extracción de KPIs
 const RADAR_REPORTES_ARCHIVO = 'reportes.json';
 const RADAR_CONFIG_ARCHIVO = 'radar-config.json';
 const RADAR_ETF_RE = /\b(etf|spdr|ishares|index|trust|fund|vanguard|invesco|select sector|proshares|ark)\b/i; // el Radar es de empresas (balances SEC): ETF y fondos no entran solos
@@ -1604,9 +1605,9 @@ async function handleRadar(request, env, ruta) {
       const { paraPedir, ...out } = r.json;
       // Tras escribir el config: se pide el dato de lo nuevo con el mismo freno de 10 min de /radar/pedir. Si el pedido falla, el config ya quedó bien.
       if (Array.isArray(paraPedir) && paraPedir.length) {
-        const p = await radarLanzarDatos(env, viaGate, paraPedir);
+        const p = await radarLanzarDatos(env, viaGate, paraPedir, { descarga: true });
         if (p.error) out.pedidoError = p.error.message;
-        else { out.pedidos = p.pedidos; out.yaPedidos = p.yaPedidos; }
+        else { out.pedidos = p.pedidos; out.yaPedidos = p.yaPedidos; if (p.descarga) out.descarga = p.descarga; }
       }
       return radarJson(200, out);
     } catch (e) {
@@ -1624,8 +1625,28 @@ async function handleRadar(request, env, ruta) {
   return r.error ? r.error.respuesta : radarJson(200, { pedidos: r.pedidos, yaPedidos: r.yaPedidos });
 }
 
+// Lanza comunicados-descarga.yml (input tickers) para los tickers recién sumados: la descarga y la extracción de sus 10 años de KPIs arrancan en el
+// momento, sin esperar al cron del día (la extracción se encadena sola cuando la descarga termina). Nunca tira: devuelve { lanzada, error? }.
+async function radarLanzarDescarga(repo, ref, gh, tickers) {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${RADAR_WORKFLOW_DESCARGA}/dispatches`, {
+      method: 'POST', headers: { ...gh, 'content-type': 'application/json' }, body: JSON.stringify({ ref, inputs: { tickers: tickers.join(',') } }),
+    });
+    if (res.status === 204 || res.ok) return { lanzada: true, tickers };
+    const error = res.status === 401 ? 'GitHub rechazó el token (¿venció?).'
+      : res.status === 403 || res.status === 404 ? 'GitHub no dejó lanzar la descarga de comunicados (permiso «Actions: Read and write» o archivo ' + RADAR_WORKFLOW_DESCARGA + ' ausente en el repo de datos).'
+      : 'GitHub respondió HTTP ' + res.status + ' al lanzar la descarga de comunicados.';
+    console.error('radar descarga dispatch', res.status);
+    return { lanzada: false, error };
+  } catch (e) {
+    console.error('radar descarga dispatch error', e && e.message);
+    return { lanzada: false, error: 'No se pudo consultar GitHub para lanzar la descarga de comunicados.' };
+  }
+}
+
 // Lanza radar-datos.yml para los tickers que no se pidieron en los últimos 10 min (freno guardado en el DO). Devuelve { pedidos, yaPedidos } o { error: { message, respuesta } }.
-async function radarLanzarDatos(env, viaGate, tickers) {
+// Con { descarga: true } (alta/reactivación desde /radar/sincronizar) lanza además comunicados-descarga.yml; si eso falla no cambia el resultado: queda en `descarga`.
+async function radarLanzarDatos(env, viaGate, tickers, { descarga = false } = {}) {
   const repo = env.DATOS_REPO || DATOS_REPO_DEFAULT;
   const gh = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GH_DATA_TOKEN}`, 'User-Agent': 'cdm-push-worker', 'X-GitHub-Api-Version': '2022-11-28' };
   const falla = (code, message) => ({ error: { message, respuesta: radarError(502, code, message) } });
@@ -1638,6 +1659,7 @@ async function radarLanzarDatos(env, viaGate, tickers) {
     if (!env.DATOS_REF) {
       try { const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: gh }); if (r.ok) { const j = await r.json(); if (j && j.default_branch) ref = j.default_branch; } } catch (_) { /* queda main */ }
     }
+    const resDescarga = descarga ? await radarLanzarDescarga(repo, ref, gh, nuevos) : undefined; // independiente: si radar-datos falla igual se intenta, y al revés
     const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${RADAR_WORKFLOW}/dispatches`, {
       method: 'POST', headers: { ...gh, 'content-type': 'application/json' }, body: JSON.stringify({ ref, inputs: { tickers: nuevos.join(',') } }),
     });
@@ -1645,7 +1667,7 @@ async function radarLanzarDatos(env, viaGate, tickers) {
     if (res.status === 403 || res.status === 404) return falla('github_permiso', 'GitHub no dejó lanzar la actualización: el token necesita el permiso «Actions: Read and write» sobre el repo de datos, y el archivo ' + RADAR_WORKFLOW + ' tiene que estar subido a ese repo.');
     if (!res.ok) return falla('github_error', 'GitHub respondió HTTP ' + res.status + ' al lanzar la actualización (¿rama «' + ref + '» o archivo ' + RADAR_WORKFLOW + ' inexistentes?).');
     await viaGate('marcar', { tickers: nuevos });
-    return { pedidos: nuevos, yaPedidos: ya };
+    return { pedidos: nuevos, yaPedidos: ya, ...(resDescarga ? { descarga: resDescarga } : {}) };
   } catch (e) {
     console.error('radar pedir error', e);
     return falla('github_unavailable', 'No se pudo consultar GitHub.');

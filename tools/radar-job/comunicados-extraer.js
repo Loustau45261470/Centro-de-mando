@@ -10,13 +10,15 @@
 // extracción son las MISMAS (este script lee INSTRUCCIONES.md y esquema.md en cada corrida y se las pasa al modelo; si se editan,
 // la próxima corrida las aplica sola).
 //
-//   node comunicados-extraer.js --datos <carpeta> [--max N] [--tickers A,B] [--modelo id] [--dry-run]
+//   node comunicados-extraer.js --datos <carpeta> [--max N] [--tickers A,B] [--modelo id] [--dry-run] [--presupuesto-min M] [--resumen archivo.json]
+//   node comunicados-extraer.js --decidir <resumen.json> --encadenadas N [--tope T]   (imprime relanzar=true|false y el motivo; ver decidirRelanzar)
 //   env GEMINI_API_KEY        obligatoria salvo --dry-run. Va SOLO en el header x-goog-api-key; nunca se imprime ni se escribe.
 //   env GEMINI_MODEL          modelo (por defecto gemini-3.8-flash; --modelo gana sobre la variable).
 //   env GEMINI_MODEL_RESPALDO modelo al que se pasa si el principal agota su cupo diario (por defecto gemini-3.6-flash; vacío = ninguno).
 //   env GEMINI_RPM            pedidos por minuto como máximo (por defecto 5: el nivel gratuito ya no publica sus cupos en la doc).
+//   env EXTRAER_PRESUPUESTO_MIN  minutos tras los que deja de empezar pares nuevos (por defecto 65; el job de Actions tiene 90). --presupuesto-min gana.
 //
-// Qué procesa (máx. N por grupo, N = 6 por defecto, el mismo tope que INSTRUCCIONES.md):
+// Qué procesa (máx. N por grupo, N = 60 por defecto; en la práctica manda el reloj de --presupuesto-min: un par tarda ~2 min con el modelo principal):
 //   1. NUEVOS: trimestres con fuente descargada (meta.json estado «ok»), que no están en procesados[T] ni en cola_backfill.
 //   2. BACKFILL: los primeros N de cola_backfill con fuente descargada, respetando el orden de la cola.
 // Por par: prompt (reglas + esquema + KPIs de la config + fuentes + trimestre anterior para los derivados) → JSON → post-proceso
@@ -35,7 +37,9 @@ const MODELO_DEFECTO = 'gemini-3.8-flash';
 const MODELO_RESPALDO = 'gemini-3.6-flash';
 const URL_API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const RPM_DEFECTO = 5;
-const MAX_PARES_DEFECTO = 6;
+const MAX_PARES_DEFECTO = 60;
+const PRESUPUESTO_MIN_DEFECTO = 65; // minutos: el job tiene 90 y después de este corte quedan el commit y el relanzamiento
+const TOPE_ENCADENADAS = 20; // relanzamientos seguidos por día como máximo
 const MAX_CITA = 200;
 const MAX_TOKENS_SALIDA = 32768;
 const REINTENTOS_429 = 3;
@@ -330,6 +334,20 @@ function parsearJson(texto) {
   throw new ErrorGemini('la respuesta no es un JSON válido');
 }
 
+// ── ¿Relanzar el workflow? (pura) ───────────────────────────────────────────
+// Se relanza solo si: quedan pares con fuente descargada, la corrida avanzó al menos un par, no se agotó el cupo de Gemini (el principal
+// ya pasó al respaldo; si el respaldo también se agotó, la corrida cortó con «cupo»), no hubo error fatal y no se llegó al tope de
+// corridas encadenadas del día. Cada condición corta el encadenado: sin bucles.
+function decidirRelanzar({ procesados = 0, quedan_con_fuente = 0, corte_tipo = null, encadenadas = 0, tope = TOPE_ENCADENADAS } = {}) {
+  const no = motivo => ({ relanzar: false, motivo });
+  if (corte_tipo === 'cupo') return no('cupo de Gemini agotado: sigue mañana');
+  if (corte_tipo === 'fatal') return no('error fatal en la corrida');
+  if (!(quedan_con_fuente > 0)) return no('no queda ningún par con fuente por extraer');
+  if (!(procesados > 0)) return no('la corrida no avanzó ningún par');
+  if (encadenadas >= tope) return no(`tope de ${tope} corridas encadenadas hoy`);
+  return { relanzar: true, motivo: `quedan ${quedan_con_fuente} pares con fuente; la corrida guardó ${procesados}` };
+}
+
 // Cliente: pausa entre pedidos (RPM), reintento de 429 con retryDelay, paso al modelo de respaldo si se agota el cupo diario.
 function crearGemini({ clave, fetch: f = globalThis.fetch, dormir = dormirReal, modelo, respaldo = null, rpm = RPM_DEFECTO, log = () => {}, ahoraMs = Date.now }) {
   const rpmMs = rpm > 0 ? Math.ceil(60000 / rpm) : 0;
@@ -537,6 +555,9 @@ async function correr({ dir, env = process.env, argv = [], fetch: f, dormir, log
   const kpisPor = {}; for (const t of tickers) kpisPor[t] = leerJson(dir, `kpis-${t}.json`);
   const meta = (t, q) => leerJson(dir, `comunicados/fuentes/${t}/${q}/meta.json`);
   const sel = seleccionarPares({ tickers, estado, kpis: kpisPor, fuentes: listarFuentes(dir, tickers), meta, max });
+  const reloj = ahoraMs || Date.now, t0 = reloj();
+  const presupuestoMs = (Number(arg('--presupuesto-min')) || Number(env.EXTRAER_PRESUPUESTO_MIN) || PRESUPUESTO_MIN_DEFECTO) * 60000;
+  const escribirResumenArchivo = r => { if (arg('--resumen')) fs.writeFileSync(arg('--resumen'), JSON.stringify(r, null, 1) + '\n'); };
   const cuenta = o => sel.pares.filter(p => p.origen === o).length;
   logSeguro(`Pares a extraer: ${sel.pares.length} (${cuenta('nuevo')} nuevos, ${cuenta('backfill')} de la cola). Quedan fuera por el tope: ${sel.restantes.nuevos} nuevos, ${sel.restantes.cola_con_fuente} de la cola con fuente.`);
 
@@ -566,6 +587,7 @@ async function correr({ dir, env = process.env, argv = [], fetch: f, dormir, log
   let intentados = 0;
   for (const par of sel.pares) {
     const etiqueta = `${par.ticker} ${par.trimestre}`;
+    if (reloj() - t0 >= presupuestoMs) { resumen.corte = `TIEMPO: pasaron ${Math.round(presupuestoMs / 60000)} min; el resto queda para la próxima corrida`; logSeguro(`CORTE  ${resumen.corte}`); break; }
     intentados++;
     try {
       const r = await procesarPar({ dir, par, config, esquema, instrucciones: sec.texto, herr, gemini, estado, ahora, log: logSeguro });
@@ -593,10 +615,23 @@ async function correr({ dir, env = process.env, argv = [], fetch: f, dormir, log
     `${resumen.citas_descartadas} cita(s) descartada(s) (${resumen.citas_recuperadas} recuperada(s) en el reintento); ${resumen.errores.length} par(es) con error; ` +
     `quedan ${restoCola.length} en la cola (${restoConFuente} con fuente). Modelo final: ${gemini.modelo}.${resumen.corte ? ' CORTE: ' + resumen.corte : ''}`);
   for (const e of resumen.errores) logSeguro('  error: ' + e);
+  // Lo que sigue con fuente descargada y sin extraer (lo que acaba de fallar también cuenta: si es lo único que queda, la próxima corrida no avanza y se corta).
+  const kpisFin = {}; for (const t of tickers) kpisFin[t] = leerJson(dir, `kpis-${t}.json`);
+  resumen.quedan_con_fuente = seleccionarPares({ tickers, estado, kpis: kpisFin, fuentes: listarFuentes(dir, tickers), meta, max: Infinity }).pares.length;
+  resumen.corte_tipo = !resumen.corte ? null : resumen.corte.startsWith('ERROR FATAL') ? 'fatal' : resumen.corte.startsWith('CUPO') ? 'cupo' : 'tiempo';
+  escribirResumenArchivo({ procesados: resumen.procesados.length, errores: resumen.errores.length, quedan_con_fuente: resumen.quedan_con_fuente, corte_tipo: resumen.corte_tipo, modelo_final: resumen.modelo_final });
   return resumen;
 }
 
 async function main(argv, env = process.env) {
+  const d = argv.indexOf('--decidir');
+  if (d >= 0) { // «¿relanzo?»: lee el resumen que dejó la corrida y lo dice por stdout (el workflow lo lee)
+    let r = null; try { r = JSON.parse(fs.readFileSync(argv[d + 1], 'utf8')); } catch (_) { /* sin resumen: no se relanza */ }
+    const num = n => { const i = argv.indexOf(n); return i >= 0 ? Number(argv[i + 1]) : undefined; };
+    const v = r ? decidirRelanzar({ ...r, encadenadas: num('--encadenadas') || 0, tope: num('--tope') || TOPE_ENCADENADAS }) : { relanzar: false, motivo: 'la corrida no dejó resumen' };
+    console.log('relanzar=' + v.relanzar); console.log('motivo=' + v.motivo);
+    return;
+  }
   const i = argv.indexOf('--datos');
   const dir = i >= 0 ? argv[i + 1] : null;
   if (!dir || !fs.existsSync(dir)) throw new Error('Falta --datos <carpeta del repo de datos>.');
@@ -612,5 +647,5 @@ if (require.main === module) {
 module.exports = {
   extraerSecciones, kpisEsperados, seleccionarPares, estimarFechaFin, trimestreAnterior, construirPrompt, construirReintento,
   limpiarKpi, normalizarKpis, recortarCita, armarDocs, verificarCitas, interpretar429, textoDeRespuesta, parsearJson,
-  crearGemini, crearRedactor, erroresDeValidacion, prepararPar, procesarPar, correr, MODELO_DEFECTO, MODELO_RESPALDO,
+  crearGemini, crearRedactor, erroresDeValidacion, prepararPar, procesarPar, correr, decidirRelanzar, MODELO_DEFECTO, MODELO_RESPALDO,
 };
