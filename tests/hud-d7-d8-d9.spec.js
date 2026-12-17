@@ -123,60 +123,53 @@ test.describe('D9 · medidor de presupuesto', () => {
     window._budgetMonthTotal = () => 100000; window._spentMonth = () => 100000 * p / 100;
     renderBudgetSummary();
   }, pct);
+  // El medidor es el anillo LED holográfico de Actividad (canvas, _vxAnillo, desde el 17/12): las celdas encendidas salen de _vbCv[0].lit (60 celdas).
   const estado = (page) => page.evaluate(() => {
-    const w = document.querySelector('#budgetSummaryBody .bsum-gauge-wrap');
+    const w = document.querySelector('#budgetSummaryBody .bsum-ring');
     return {
-      total: w.querySelectorAll('.bsum-seg').length,
-      on: w.querySelectorAll('.bsum-seg.on').length,
+      total: 60,
+      on: _vbCv[0].lit,
       warn: w.classList.contains('warn'),
       pct: w.querySelector('.bsum-gauge-pct').textContent.trim(),
       blink: document.getAnimations().filter(a => a.animationName === 'bsum-warn' && a.playState === 'running').length,
     };
   });
+  const pintados = (page) => page.evaluate(() => { const c = document.getElementById('bsumCv'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++; return n; });
 
-  test('segmentos encendidos proporcionales (0, 50, 95 y >100 %) y parpadeo solo desde 90 %', async ({ cmPage }) => {
+  test('celdas encendidas proporcionales (0, 50, 95 y >100 %) y parpadeo solo desde 90 %', async ({ cmPage }) => {
     await irA(cmPage, 'finanzas');
     await cmPage.waitForTimeout(1500);   // que cierre la ventana de entrada
     await pintar(cmPage, 0);
-    let s = await estado(cmPage); expect(s).toMatchObject({ total: 48, on: 0, warn: false, blink: 0 });
+    let s = await estado(cmPage); expect(s).toMatchObject({ total: 60, on: 0, warn: false, blink: 0 });
     await pintar(cmPage, 50);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 24, warn: false, blink: 0, pct: '50%' });
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 30, warn: false, blink: 0, pct: '50%' });
     // sin aguja ni círculo central: tapaban el número (pedido del usuario)
     await expect(cmPage.locator('#budgetSummaryBody .bsum-needle, #budgetSummaryBody .bsum-hub')).toHaveCount(0);
     await pintar(cmPage, 89);
     s = await estado(cmPage); expect(s).toMatchObject({ warn: false, blink: 0 });
     await pintar(cmPage, 95);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 46, warn: true, pct: '95%' });
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 57, warn: true, pct: '95%' });
     expect(s.blink).toBeGreaterThan(0);
     await pintar(cmPage, 130);
-    s = await estado(cmPage); expect(s).toMatchObject({ on: 48, warn: true, pct: '130%' });
-    // anillo único (vara T2): relleno con el color de las categorías y arco rojo por fuera cuando se pasa del plan
-    await expect(cmPage.locator('#budgetSummaryBody .bsum-exceso')).toHaveCount(1);
-    await expect(cmPage.locator('#budgetSummaryBody .bsum-seg.on').first()).toHaveAttribute('style', /--c:/);
+    s = await estado(cmPage); expect(s).toMatchObject({ on: 60, warn: true, pct: '130%' });
+    await expect(cmPage.locator('#budgetSummaryBody .bsum-gauge-pct')).toHaveClass(/over/);   // pasado del plan: el número va en rojo
+    await expect(cmPage.locator('#budgetSummaryBody canvas#bsumCv')).toHaveCount(1);
+    await expect.poll(() => pintados(cmPage), { timeout: 8000 }).toBeGreaterThan(500);
   });
 
-  test('se dibuja al entrar a Finanzas, el re-render de la entrada lo retoma sin reiniciar y un guardado posterior no re-anima', async ({ cmPage }) => {
-    const dibujando = () => cmPage.evaluate(() => document.getAnimations().filter(a => /^bsum-(seg-on|bar-rise)$/.test(a.animationName || '') && a.playState === 'running').length);
+  test('se enciende al entrar a Finanzas; un guardado sin cambios no lo reinicia y uno con cambios sí', async ({ cmPage }) => {
     await irA(cmPage, 'vida');
     await cmPage.waitForTimeout(1500);
     await cmPage.evaluate(() => { window._budgetMonthTotal = () => 100000; window._spentMonth = () => 60000; });
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
-    // la sección se pinta al entrar (en el cuadro siguiente al clic, no en el mismo instante): el medidor y las barras animan
-    await expect.poll(dibujando, { intervals: [30] }).toBeGreaterThan(0);
-    // re-render a mitad de la entrada (<700 ms): retoma donde iba (animation-delay negativo), no reinicia desde cero
-    await cmPage.waitForTimeout(250);
-    const r = await cmPage.evaluate(() => {
-      renderBudgetSummary();
-      const seg = document.querySelector('#budgetSummaryBody .bsum-seg.on').getAnimations().find(a => a.animationName === 'bsum-seg-on');   // el primer segmento encendido
-      return seg ? { t: seg.effect.getComputedTiming().localTime, state: seg.playState } : null;
-    });
-    expect(r === null || r.state === 'finished' || r.t >= 150).toBe(true);
-    await cmPage.waitForTimeout(1500);
-    expect(await dibujando()).toBe(0);
-    // guardar (re-render fuera de la ventana de entrada): sin animación y sin clase de dibujo
+    await cmPage.locator('#budget-summary-card').scrollIntoViewIfNeeded();
+    await cmPage.waitForFunction(() => typeof _vbCv !== 'undefined' && _vbCv.length === 1 && _vbCv[0].t > 3.2, null, { timeout: 15000 });
+    // guardar (re-render con el mismo dato): el anillo no vuelve a encenderse desde cero
+    await cmPage.evaluate(() => renderBudgetSummary());
+    expect(await cmPage.evaluate(() => _vbCv[0].t)).toBeGreaterThanOrEqual(4);
+    // el dato cambia de verdad: vuelve a encenderse
     await cmPage.evaluate(() => { window._spentMonth = () => 61000; renderBudgetSummary(); });
-    expect(await dibujando()).toBe(0);
-    await expect(cmPage.locator('#budgetSummaryBody .bsum-draw')).toHaveCount(0);
+    expect(await cmPage.evaluate(() => _vbCv[0].t)).toBeLessThan(1);
   });
 
   test('reduced-motion: estado final directo, sin animación ni parpadeo', async ({ cmPage }) => {
@@ -185,8 +178,10 @@ test.describe('D9 · medidor de presupuesto', () => {
     await irA(cmPage, 'finanzas');
     await pintar(cmPage, 95);
     const s = await estado(cmPage);
-    expect(s.on).toBe(46);
+    expect(s.on).toBe(57);
     expect(s.blink).toBe(0);
+    expect(await cmPage.evaluate(() => _vbCv[0].t)).toBe(99);   // quieto desde el primer cuadro
+    await expect.poll(() => pintados(cmPage), { timeout: 8000 }).toBeGreaterThan(500);
     const n = await cmPage.evaluate(() => document.getAnimations().filter(a => /^bsum-/.test(a.animationName || '')).length);
     expect(n).toBe(0);
   });
@@ -196,7 +191,7 @@ test.describe('D9 · medidor de presupuesto', () => {
     await irA(cmPage, 'finanzas');
     await pintar(cmPage, 70);
     const m = await cmPage.evaluate(() => {
-      const g = document.querySelector('#budgetSummaryBody .bsum-gauge').getBoundingClientRect();
+      const g = document.querySelector('#budgetSummaryBody .bsum-ring').getBoundingClientRect();
       return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, r: g.right, w: g.width };
     });
     expect(m.sw).toBeLessThanOrEqual(m.cw);

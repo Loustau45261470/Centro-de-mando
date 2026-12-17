@@ -15,12 +15,11 @@ const sinScrollH = (page) => page.evaluate(() => document.documentElement.scroll
 test.describe('1280px', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('Presupuesto: anillo único, tres cifras con LED y categorías; números = datos sembrados', async ({ cmPage, consoleErrors }) => {
+  test('Presupuesto: anillo LED (canvas), tres cifras con LED y categorías; números = datos sembrados', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage); await conEstilos(cmPage);
     const body = cmPage.locator('#budgetSummaryBody');
-    await expect(body.locator('svg.bsum-gauge .bsum-seg')).toHaveCount(48);
-    await expect(body.locator('.bsum-seg.on').first()).toBeVisible();
-    await expect(body.locator('.bsum-tick')).toHaveCount(1);
+    await expect(body.locator('canvas#bsumCv')).toHaveCount(1);                           // el anillo es el mismo canvas holográfico de Actividad (antes, 48 segmentos SVG)
+    await expect.poll(() => cmPage.evaluate(() => { const c = document.getElementById('bsumCv'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++; return n; }), { timeout: 8000 }).toBeGreaterThan(500);
     await expect(body.locator('.bsum-gauge-pct')).toHaveText('77%');                     // (607.000 de movimientos + 186.000 de la compra con tarjeta) / 1.035.000
     await expect.poll(async () => digitos(await body.locator('.bsum-fig-num').innerText())).toBe('793000');      // gastado
     expect(digitos(await body.locator('.bsum-fig-num2').innerText())).toBe('1035000');    // presupuesto

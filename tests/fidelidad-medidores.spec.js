@@ -67,16 +67,16 @@ for (const [w, h] of VIEWPORTS) {
       await page.evaluate(() => { window._budgetMonthTotal = () => 500000; window._spentMonth = () => 340000; renderBudgetSummary(); });
       await page.waitForTimeout(1600);
       await shot(page, page.locator('#budget-summary-card'), 'presupuesto', w);
-      const g = await page.locator('#budgetSummaryBody .bsum-gauge').boundingBox();
+      const g = await page.locator('#budgetSummaryBody .bsum-ring').boundingBox();
       console.log(`GAUGE ${w}`, JSON.stringify(g));
       expect(g.width).toBeGreaterThanOrEqual(MIN[w].gauge);
-      expect(g.height).toBeGreaterThanOrEqual(g.width * 0.8);   // el arco de 270° cabe en ~87% del alto del cuadrado
+      expect(g.height).toBeGreaterThanOrEqual(g.width * 0.8);   // el anillo es un cuadrado (canvas)
       const fs = await page.locator('#budgetSummaryBody .bsum-gauge-pct').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       expect(fs).toBeGreaterThanOrEqual(MIN[w].gaugePct);
       const card = await page.locator('#budget-summary-card').boundingBox();
       expect(g.x).toBeGreaterThanOrEqual(card.x); expect(g.x + g.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
-      // variante B aprobada (16/12): anillo al costado (<= 260px) con las cifras AL LADO en escritorio; en el celular van debajo
-      expect(g.width).toBeLessThanOrEqual(260);
+      // variante B aprobada (16/12): anillo al costado (<= 150px desde el 17/12: la dona chica con los efectos de Actividad) con las cifras AL LADO en escritorio; en el celular van debajo
+      expect(g.width).toBeLessThanOrEqual(150.5);
       const figsBox = await page.locator('#budgetSummaryBody .bsum-figs').boundingBox();
       if (w >= 1280) { expect(figsBox.x).toBeGreaterThanOrEqual(g.x + g.width); expect(figsBox.y).toBeLessThan(g.y + g.height); }
       else expect(figsBox.y).toBeGreaterThanOrEqual(g.y + g.height - 1);

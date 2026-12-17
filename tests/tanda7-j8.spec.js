@@ -182,7 +182,7 @@ test.describe('J8 · Presupuesto por categoría', () => {
     });
     // sin texto chico de «Día N de M» (pedido del usuario): la marca blanca alcanza
     await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveCount(0);
-    // hasta 8 categorías (variante B): entran las 5 (Libros, sin gasto, va última); con plan: clean_food, pet, friends, books (4). Sin plan (home): ninguna marca.
+    // hasta 6 categorías (variante B; 17/12: 3 filas de dos): entran las 5 (Libros, sin gasto, va última); con plan: clean_food, pet, friends, books (4). Sin plan (home): ninguna marca.
     await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(5);
     await expect(cat(page, 'Libros')).toHaveCount(1);
     await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(4);

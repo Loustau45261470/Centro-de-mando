@@ -1198,6 +1198,13 @@
       "desc": "Card Actividad: los movimientos en dólares se sumaban crudos a los pesos y la etiqueta tomaba la moneda del primer movimiento; ahora solo ARS",
       "file": "finanzas.js",
       "marker": "(t.currency || 'ARS') !== 'ARS') return; if (t.type==='income')"
+    },
+    {
+      "id": "presupuesto-pct-absurdo",
+      "fecha": "2026-12-17",
+      "desc": "Presupuesto · resumen: una categoría con plan simbólico ($1 = «prohibido») mostraba «6350000 %»; si lo gastado pasa 9,99 veces el plan, la fila muestra el exceso en plata («+$63 k») en vez del %",
+      "file": "finanzas.js",
+      "marker": "real / plan > 9.99 ? '+' + _vaMoneda(real - plan)"
     }
   ]
 }

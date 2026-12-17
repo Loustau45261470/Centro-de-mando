@@ -1,5 +1,5 @@
 // Presupuesto · resumen, variante B (maqueta aprobada T3): anillo al costado, tres cifras con LED, tira del mes (un segmento por día,
-// hoy marcado), hasta 8 categorías con marcador de ritmo y estado, y estado vacío. Datos inventados solo en memoria.
+// hoy marcado), hasta 6 categorías (3 filas de dos desde el 17/12) con marcador de ritmo y estado, y estado vacío. Datos inventados solo en memoria.
 // Fotos (maqueta vs app): PRES_SHOTS=<carpeta> las guarda; sin la variable no se escribe nada.
 'use strict';
 const { test, expect } = require('./support/fixtures');
@@ -62,7 +62,7 @@ async function fotoPar(page, nombre) {
 }
 
 test.describe('Presupuesto · resumen (variante B)', () => {
-  test('con datos: tira del mes (31 días, hoy marcado), 8 categorías, estado y cifras', async ({ cmPage: page, consoleErrors }) => {
+  test('con datos: tira del mes (31 días, hoy marcado), 6 categorías, estado y cifras', async ({ cmPage: page, consoleErrors }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await sembrar(page);
     const body = page.locator('#budgetSummaryBody');
@@ -74,8 +74,8 @@ test.describe('Presupuesto · resumen (variante B)', () => {
     await expect(body.locator('.bsum-mes i.f')).toHaveCount(16);
     await expect(body.locator('.bsum-mes-t')).toContainText('48 % del mes');
     await expect(body.locator('.bsum-mes-t')).toContainText('60 % gastado');
-    // hasta 8 categorías aunque haya 12 con gasto
-    await expect(body.locator('.bsum-cat')).toHaveCount(8);
+    // hasta 6 categorías (3 filas de dos) aunque haya 12 con gasto
+    await expect(body.locator('.bsum-cat')).toHaveCount(6);
     // estados: Casa 92 % → rápido, Salud 124 % → se pasó, Transporte 46 % → al ritmo
     await expect(body.locator('.bsum-cat', { hasText: 'Casa y servicios' }).locator('.bsum-cat-rt')).toHaveText('Vas rápido');
     await expect(body.locator('.bsum-cat', { hasText: 'Salud y farmacia' }).locator('.bsum-cat-pas')).toHaveText('Te pasaste del plan');
@@ -109,7 +109,7 @@ test.describe('Presupuesto · resumen (variante B)', () => {
   test('a 390 px no hay scroll horizontal ni desborde en la tarjeta', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await sembrar(page);
-    await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(8);
+    await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(6);
     expect(await sinScrollH(page)).toBe(true);
     const desborde = await page.evaluate(() => { const c = document.getElementById('budget-summary-card'); return c.scrollWidth - c.clientWidth; });
     expect(desborde).toBeLessThanOrEqual(1);

@@ -14,7 +14,7 @@ async function pintar(page, spent, budget) {
 const medir = (page) => page.evaluate(() => {
   const card = document.getElementById('budget-summary-card');
   const cs = getComputedStyle(card), cr = card.getBoundingClientRect();
-  const wrap = card.querySelector('.bsum-gauge-wrap').getBoundingClientRect();
+  const wrap = card.querySelector('.bsum-ring').getBoundingClientRect();
   const lbls = [...card.querySelectorAll('.bsum-fig-lbl')].map((e) => e.getBoundingClientRect());
   const nums = [...card.querySelectorAll('.bsum-fig-num, .bsum-fig-num2, .bsum-fig-num3')].map((e) => e.getBoundingClientRect());
   const fig = [...card.querySelectorAll('.bsum-fig, .bsum-figs, .bsum-top')].map((e) => e.scrollWidth - e.clientWidth);

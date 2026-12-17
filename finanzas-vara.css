@@ -35,19 +35,16 @@
 .bsum-band-info { display: flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--bsum-accent) 30%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--bsum-accent) 6%, transparent); box-shadow: inset 0 0 16px -8px var(--bsum-accent); font-size: var(--fs-12-5); font-weight: 600; color: var(--ts); font-variant-numeric: tabular-nums; }
 .bsum-band-info .vt-dot { color: var(--bsum-accent); }
 
-/* anillo único */
-#budgetSummaryBody .bsum-top { grid-template-columns: minmax(150px, 190px) minmax(0, 1fr); gap: 18px; min-height: var(--vt-main); margin-bottom: 4px; align-items: center; }
-#budgetSummaryBody .bsum-gauge-wrap { width: 100%; max-width: 190px; aspect-ratio: 1; justify-self: center; filter: drop-shadow(0 0 18px color-mix(in srgb, var(--bsum-accent) 22%, transparent)); }
-#budgetSummaryBody .bsum-seg { stroke: color-mix(in srgb, var(--hud) 34%, transparent); stroke-width: 3.2; fill: none; }
-#budgetSummaryBody .bsum-seg.on { stroke: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
-.bsum-orb { fill: none; stroke: var(--hud); stroke-opacity: .55; stroke-width: .6; stroke-dasharray: 2 5; transform-origin: 60px 60px; animation: vt-spin 60s linear infinite; }
-.bsum-orb2 { fill: none; stroke: var(--hud); stroke-opacity: .4; stroke-width: .5; stroke-dasharray: 1 3; transform-origin: 60px 60px; animation: vt-spin 40s linear infinite reverse; }
-.bsum-tick { stroke: #fff; stroke-width: 1.7; stroke-linecap: round; filter: drop-shadow(0 0 3px #fff); }
-.bsum-exceso { fill: none; stroke: var(--danger); stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 0 4px var(--danger)); }
-#budgetSummaryBody .bsum-gauge-center { justify-content: center; padding: 0; }
-#budgetSummaryBody .bsum-gauge-pct { font-size: 32px; text-shadow: 0 0 18px color-mix(in srgb, var(--bsum-accent) 80%, transparent); }
-#budgetSummaryBody .bsum-gauge-pct span { font-size: 15px; }
-#budgetSummaryBody .bsum-gauge-sub { font-family: var(--sans); font-size: var(--fs-12-5); letter-spacing: 0; text-transform: none; margin-top: 4px; }
+/* anillo: el mismo LED holográfico de Actividad (canvas, _vxAnillo), más chico. Un solo juego de reglas (antes había varias capas que se pisaban). */
+#budget-summary-card { --vc: #009E6A; --vcrgb: 0 158 106; --vcl: #2BD69A; }
+#budgetSummaryBody .bsum-top { grid-template-columns: 150px minmax(0, 1fr); gap: 26px; margin-bottom: 4px; align-items: center; }
+.bsum-ring { position: relative; width: 150px; aspect-ratio: 1; justify-self: center; }
+.bsum-ring canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bsum-ring.warn .bsum-gauge-center { animation: bsum-warn 1s ease-in-out infinite; }
+#budgetSummaryBody .bsum-gauge-center { justify-content: center; padding: 0; pointer-events: none; }   /* el texto del centro no tapa al mouse sobre el anillo */
+#budgetSummaryBody .bsum-gauge-pct { font-size: 26px; text-shadow: 0 0 18px color-mix(in srgb, var(--bsum-accent) 80%, transparent); }
+#budgetSummaryBody .bsum-gauge-pct span { font-size: 13px; }
+#budgetSummaryBody .bsum-gauge-sub { font-family: var(--sans); font-size: 11px; letter-spacing: 0; text-transform: none; margin-top: 3px; }
 
 /* cifras con LED */
 .bsum-figs .bsum-fig { padding-bottom: 8px; border-bottom: 0; }
@@ -96,7 +93,7 @@
 
 /* ═══════════ movimiento apagado ═══════════ */
 @media (prefers-reduced-motion: reduce) {
-  .vt-led i.on, .vt-dot, .bsum-orb, .bsum-orb2,
+  .vt-led i.on, .vt-dot,
   #budgetSummaryBody .bsum-full::after, #activity-card .bsum-full::after, .bsum-cat-pas::before, .bsum-cat-rt::before { animation: none !important; }
   #budgetSummaryBody .bsum-cat-fill { transition: none; }
 }
@@ -256,7 +253,6 @@
 #ov-tarjetas .cc-bar i { border-radius: 0; filter: drop-shadow(0 0 3px var(--cc-c, var(--ok))); }
 @media (max-width: 420px) { .vtj-wallet { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { #ov-budget .budget-totals::after, .vtj-card, .vtj-card::after { animation: none !important; } }
-#budgetSummaryBody .bsum-top { gap: 26px; }
 
 /* Gastado · últimos 6 meses (variante A: trazo del % del plan) */
 #bsum-trend-ov .bsum-sec { font-family: var(--sans); font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--tp); }
@@ -289,9 +285,6 @@
    Anillo al costado, tres cifras con LED, tira del mes (un segmento por día), 8 categorías con ritmo y estado, y estado vacío.
    Solo presentación; los números salen de renderBudgetSummary (sin cálculo nuevo). Todo movimiento se apaga al final del bloque. */
 #budgetSummaryBody { container-type: inline-size; }
-#budgetSummaryBody .bsum-top { grid-template-columns: minmax(150px, 240px) minmax(0, 1fr); }
-#budgetSummaryBody .bsum-gauge-wrap { max-width: 240px; }
-#budgetSummaryBody .bsum-gauge-pct { font-size: 34px; }
 @container (max-width: 440px) {
   #budgetSummaryBody .bsum-top { grid-template-columns: minmax(0, 1fr); justify-items: center; min-height: 0; }
   #budgetSummaryBody .bsum-figs { width: 100%; }
@@ -912,6 +905,14 @@
 
 /* «En qué se fue» */
 #tab-finanzas #activity-card > #txnChartWrap { margin-top: 16px; margin-bottom: 16px !important; padding: 0 !important; border: 0; }
+/* Actividad ocupa todo el alto que le da la fila (el de Presupuesto, si es más alto): «En qué se fue» crece y reparte sus filas, sin hueco vacío debajo. */
+/* (workspace.js mete el contenido de la tarjeta en un .card-body al iniciar; sin él, la propia tarjeta hace de columna) */
+#tab-finanzas #activity-card > .card-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+#tab-finanzas #activity-card #txnChartWrap { flex: 1 1 auto; display: flex; flex-direction: column; }
+#activity-card #verHistorialBtn { margin-top: auto; }
+#txnChartWrap > .vy { flex: 1 1 auto; display: flex; flex-direction: column; }
+#txnChartWrap .vy-dl { flex: 1 1 auto; }
+.vy-eq > .vy-r, .vy-eq > details.vy-o { flex: 1 1 auto; }
 .vy { container-type: inline-size; font-family: var(--sans); }
 .vy-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .vy-sec h4 { margin: 0; font: 700 12.5px var(--sans); letter-spacing: 0; text-transform: none; color: var(--tp); }

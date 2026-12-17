@@ -4532,7 +4532,7 @@ function _vxAnillo(cv, cats, ratio, tipF) {
   const TOT = cats.reduce((s, c) => s + c.real, 0) || 1, NC = 60, TAU = Math.PI * 2, S0 = -Math.PI / 2;
   const lit = cats.length && ratio > 0 ? Math.max(1, Math.round(Math.min(1, ratio) * NC)) : 0, owner = []; let acc = 0, k = 0; const ends = cats.map(c => (acc += c.real) / TOT);
   for (let i = 0; i < lit; i++) { const f = (i + .5) / lit; while (k < cats.length - 1 && ends[k] < f) k++; owner[i] = k; }
-  const o = { cv, h: w => w, hv: -1 };
+  const o = { cv, h: w => w, hv: -1, lit };   // lit: cuántas celdas quedan encendidas (los tests lo leen)
   o.draw = t => {
     const c = o.x, W = o.W, cx = W / 2, cy = W / 2, RO = W * .44, rm = _vaRM(); c.clearRect(0, 0, W, W);
     const g = c.createRadialGradient(cx, cy, 0, cx, cy, RO * 1.25); g.addColorStop(0, 'rgba(0,158,106,.16)'); g.addColorStop(1, 'rgba(0,158,106,0)'); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, RO * 1.25, 0, TAU); c.fill();
@@ -4980,18 +4980,36 @@ function _vtjWalletHtml(cards, today) {
   }).join('');
   return `<div class="vtj-wallet" role="group" aria-label="Tarjetas">${tarjetas}</div>`;
 }
+// ── Anillo del Presupuesto (resumen) ──
+// Motor de dibujo propio, aparte del de Actividad (_vy) y del de Mínimo fijo (_vx): limpiar uno nunca apaga a los otros. Un rAF a ~30 fps, quieto con prefers-reduced-motion, pestaña oculta o fuera de pantalla.
+let _vbCv = [], _vbRaf = 0, _vbLast = 0, _vbObs = [], _vbSig = '';
+function _vbLimpiar() { cancelAnimationFrame(_vbRaf); _vbRaf = 0; _vbObs.forEach(o => o.disconnect()); _vbObs = []; _vbCv = []; }
+function _vbFrame(now) {
+  _vbRaf = 0; const run = _vbCv.filter(o => o.vis && o.cv.isConnected);
+  if (_vaRM() || document.hidden || !run.length) return;
+  const dt = (now - _vbLast) / 1000; if (dt < .03) { _vbRaf = requestAnimationFrame(_vbFrame); return; }
+  _vbLast = now; run.forEach(o => { if (o.x) { o.t += Math.min(.05, dt); o.draw(o.t); } }); _vbRaf = requestAnimationFrame(_vbFrame);
+}
+function _vbKick() { if (!_vbRaf && !_vaRM() && _vbCv.length) { _vbLast = performance.now(); _vbRaf = requestAnimationFrame(_vbFrame); } }
+document.addEventListener('visibilitychange', _vbKick);
+function _vbReg(o, quieto) {
+  o.t = _vaRM() ? 99 : quieto ? 4 : 0; o.vis = true; _vbCv.push(o); if (_vaSize(o)) o.draw(o.t);
+  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { o.vis = es[es.length - 1].isIntersecting; _vbKick(); }); io.observe(o.cv); _vbObs.push(io); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (o.cv.clientWidth !== o.W && _vaSize(o)) o.draw(o.t); }); ro.observe(o.cv); _vbObs.push(ro); }
+}
 function renderBudgetSummary() {
   const body = document.getElementById('budgetSummaryBody'); if (!body) return;
+  _vbLimpiar();   // el anillo se arma de nuevo más abajo (el estado vacío no lleva anillo)
   if (!S.budgets) S.budgets = {};
   const mk = _curMonthKey();
   const budget = _budgetMonthTotal(mk), spent = _spentMonth(mk);
   const ratio = budget > 0 ? spent / budget : 0;
   const over = budget > 0 && spent > budget;
 
-  // Por categoría (plan vs real), top 8 por gasto real (cuatro filas de dos; variante B de la maqueta T3)
+  // Por categoría (plan vs real), top 6 por gasto real (tres filas de dos; variante B de la maqueta T3)
   const { realByCat, budByCat } = _budgetCatMonth(mk);
   const cats =[...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
-    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 8);
+    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 6);
 
   // Marca de ritmo (J8): el mes calendario de hoy (día 1 = 1 de N; hoy cuenta como día pasado). Solo categorías con plan > 0; ritmo parejo todo el mes.
   const _hoyR = getActiveDate(), _diaR = +_hoyR.slice(8), _diasMesR = new Date(+_hoyR.slice(0, 4), +_hoyR.slice(5, 7), 0).getDate();
@@ -5001,7 +5019,8 @@ function renderBudgetSummary() {
     const w = plan > 0 ? Math.min(real / plan * 100, 100) : (real > 0 ? 100 : 0);
     const ov = plan > 0 && real > plan;
     // Opción C (03/12): en dos columnas con el % del plan; los montos quedan en el title (tocar/pasar el mouse).
-    const pct = plan > 0 ? Math.round(real / plan * 100) + ' %' : 'sin plan';
+    // Plan simbólico (ej. $1 = «prohibido»): pasarse más de 9,99 veces el plan da un % absurdo («6350000 %»); ahí va el exceso en plata.
+    const pct = plan > 0 ? (real / plan > 9.99 ? '+' + _vaMoneda(real - plan) : Math.round(real / plan * 100) + ' %') : 'sin plan';
     // Rápido = gastó más que lo que marca el día, con 6 puntos de margen; si ya se pasó del plan manda el rojo de siempre.
     const rapido = plan > 0 && !ov && real > 0 && real / plan > _fR + 0.06;
     const marca = plan > 0 ? `<span class="bsum-ritmo" style="left:${(_fR * 100).toFixed(2)}%"></span>` : '';
@@ -5013,29 +5032,15 @@ function renderBudgetSummary() {
     </div>`;
   }).join('');
 
-  // Anillo único (vara T2): 48 segmentos LED en círculo entero. El contorno es el plan, el relleno lo gastado, pintado con el color de cada
-  // categoría según su peso en el gasto; lo que pasa del plan sale en un arco rojo por fuera y un trazo blanco marca el día del mes.
-  // Se dibuja solo al entrar (CMMotion.once), no al guardar. Solo presentación: ratio/spent/budget vienen de arriba, sin tocar el cálculo.
-  const SEG_N = 48, R1 = 36, R2 = 49;
-  const lit = ratio > 0 ? Math.min(SEG_N, Math.ceil(Math.min(ratio, 1) * SEG_N - 1e-9)) : 0;
-  const reparto = Object.keys(realByCat).filter(c => realByCat[c] > 0).sort((a, c) => realByCat[c] - realByCat[a]);
-  const totReparto = reparto.reduce((s, c) => s + realByCat[c], 0);
-  const colSeg = i => {   // categoría que le toca al segmento i según el reparto acumulado del gasto
-    if (!totReparto) return 'rgba(16,224,124,.9)';
-    const k = (i + .5) / Math.max(lit, 1) * totReparto; let acc = 0;
-    for (const c of reparto) { acc += realByCat[c]; if (k <= acc) return _varaCatColor(c); }
-    return _varaCatColor(reparto[reparto.length - 1]);
-  };
-  const segs = Array.from({ length: SEG_N }, (_, i) => {
-    const a = (-90 + (i + .5) * 360 / SEG_N) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    return `<line class="bsum-seg${i < lit ? ' on' : ''}" style="--i:${i};--c:${i < lit ? colSeg(i) : 'transparent'}" x1="${(60 + c * R1).toFixed(2)}" y1="${(60 + s * R1).toFixed(2)}" x2="${(60 + c * R2).toFixed(2)}" y2="${(60 + s * R2).toFixed(2)}"/>`;
-  }).join('');
-  const aDia = (-90 + _fR * 360) * Math.PI / 180;
-  const tickDia = budget > 0 ? `<line class="bsum-tick" x1="${(60 + Math.cos(aDia) * (R1 - 4)).toFixed(2)}" y1="${(60 + Math.sin(aDia) * (R1 - 4)).toFixed(2)}" x2="${(60 + Math.cos(aDia) * (R2 + 4)).toFixed(2)}" y2="${(60 + Math.sin(aDia) * (R2 + 4)).toFixed(2)}"/>` : '';
-  const arcoExceso = over ? `<circle class="bsum-exceso" cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="${(Math.min(ratio - 1, 1) * 100).toFixed(2)} 100" transform="rotate(-90 60 60)"/>` : '';
-  const orbitas = `<circle class="bsum-orb" cx="60" cy="60" r="58.5"/><circle class="bsum-orb2" cx="60" cy="60" r="31"/>`;
-  const drawAge = window.CMMotion && CMMotion.drawAge ? CMMotion.drawAge('bsum') : null;   // null = fuera de la entrada (guardados): sin animación
-  const drawGauge = drawAge != null, ageStyle = drawGauge ? `--age:${drawAge}ms` : '';
+  // Anillo LED holográfico: el mismo de Actividad (_vxAnillo), más chico. Un tramo por categoría según su peso en el gasto; las celdas encendidas son lo gastado del plan.
+  // Solo presentación: ratio/spent/budget/realByCat vienen de arriba, sin tocar el cálculo.
+  const nomCat = k => { const ci = getCatInfo(k, 'expense'); return ((ci.icon ? ci.icon + ' ' : '') + (ci.label || k)).trim(); };
+  const sortedR = Object.entries(realByCat).filter(([, v]) => v > 0).sort((a, c) => c[1] - a[1]);
+  const itemR = ([k, v]) => ({ n: nomCat(k), c: _vaRgb(_vxCol(_varaCatColor(k))), real: v });
+  // Las 5 que más pesan + «Otras N categorías» con el resto (una sola sobrante se muestra sola), como en Actividad.
+  let ringCats = sortedR.map(itemR);
+  if (!ringCats.length && ratio > 0) ringCats = [{ n: 'Gasto del mes', c: _vaRgb('#10E07C'), real: spent }];   // gasto sin categorías a la vista: el anillo igual muestra cuánto del plan se usó
+  if (sortedR.length > 6) { const resto = sortedR.slice(5); ringCats = sortedR.slice(0, 5).map(itemR); ringCats.push({ n: `Otras ${resto.length} categorías`, c: _vaRgb('#8BA5C0'), real: resto.reduce((a, [, v]) => a + v, 0) }); }
   const warnGauge = budget > 0 && ratio >= 0.9;
   // Aviso corto (solo si hay meses por decidir) que lleva a la pantalla de presupuestos, donde está la lista.
   const pendN = _budgetPendingMonths(mk).length;
@@ -5069,14 +5074,13 @@ function renderBudgetSummary() {
   body.innerHTML = `
     <div class="bsum-band">${bandInfo}</div>
     <div class="bsum-top">
-      <div class="bsum-gauge-wrap${warnGauge ? ' warn' : ''}" data-lit="${lit}">
-        <svg class="bsum-gauge${drawGauge ? ' bsum-draw' : ''}" viewBox="0 0 120 120" aria-hidden="true" style="--n:${lit};${ageStyle}">
-          ${orbitas}${segs}${arcoExceso}${tickDia}
-        </svg>
+      <div class="bsum-ring${warnGauge ? ' warn' : ''}">
+        <canvas id="bsumCv" role="img" aria-label="Anillo del gasto del mes: ${budget > 0 ? Math.round(ratio * 100) : 0} % del presupuesto"></canvas>
         <div class="bsum-gauge-center">
           <div class="bsum-gauge-pct${over ? ' over' : ''}">${budget > 0 ? Math.round(ratio * 100) : 0}<span>%</span></div>
           <div class="bsum-gauge-sub">usado</div>
         </div>
+        <div class="vx-tip bsum-tip"></div>
       </div>
       <div class="bsum-figs">
         <div class="bsum-fig"><span class="bsum-fig-lbl">Gastado</span><span class="bsum-fig-num${over ? ' over' : ''}">${fmtMoney(spent, 'ARS')}</span>${_varaLed(budget > 0 ? spent / budget : 0, 24, tonoGasto)}</div>
@@ -5088,6 +5092,13 @@ function renderBudgetSummary() {
     <div class="bsum-sec">Por categoría <small>% del plan</small></div>
     ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
     ${btnFull}`;
+  // Repintado sin cambios (cualquier guardado): el anillo no vuelve a encenderse desde cero. Solo cuenta si ya estaba a la vista.
+  const cv = body.querySelector('#bsumCv');
+  if (cv) {
+    const sig = JSON.stringify([ringCats.map(c => [c.n, c.c, Math.round(c.real * 100)]), Math.round(ratio * 1000)]), visible = cv.clientWidth >= 20, quieto = visible && sig === _vbSig;
+    if (visible) _vbSig = sig;
+    _vbReg(_vxAnillo(cv, ringCats, ratio, (ct, T) => `<b>${escHtml(ct.n)}</b><br>${escHtml(fmtMoney(ct.real, 'ARS'))} · ${Math.round(ct.real / T * 100)} % del gasto`), quieto);
+  }
   renderBudgetTrend();
 }
 // «Gastado · últimos 6 meses» (variante A aprobada 15/12): trazo de luz del % del plan sobre la banda del 100 %.

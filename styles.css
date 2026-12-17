@@ -5872,22 +5872,13 @@ input:focus, select:focus, textarea:focus {
 /* Fidelidad a la maqueta (D9): el medidor es el centro de la tarjeta (grande, con el % bien visible) y las cifras van debajo. */
 /* Opción C (03/12): medidor chico a la izquierda y las tres cifras al lado, para que la card quede a la altura de Actividad */
 .bsum-top { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 24px; margin-bottom: 18px; }
-.bsum-gauge-wrap { position: relative; width: 128px; aspect-ratio: 120 / 104; flex: none; }
 .bsum-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
 .bsum-cats .bsum-cat { margin-bottom: 0; min-width: 0; }
 .bsum-cats .bsum-cat-val { font-weight: 700; font-variant-numeric: tabular-nums; }
 .bsum-cats .bsum-cat-val.text-ok { color: var(--ok); }
 .bsum-cats .bsum-cat-val.text-danger { color: var(--danger); }
 .bsum-cats .bsum-cat-bar { height: 5px; }
-.bsum-gauge { display: block; width: 100%; height: 100%; overflow: visible; }
-/* Medidor de luces (HUD D9): 30 segmentos LED (verde/amarillo/rojo semánticos), sin aguja. Se prenden en ola solo al entrar (.bsum-draw la pone finanzas.js vía CMMotion.once), no en cada re-render por datos */
-.bsum-seg { stroke: rgba(100,150,210,.16); stroke-width: 3; stroke-linecap: round; }
-.bsum-seg.on { stroke: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
-/* --age: ms que ya corrió la entrada si la sección se repinta dentro de la ventana (delay negativo = retoma, no reinicia) */
-.bsum-draw .bsum-seg.on { animation: bsum-seg-on .3s ease-out backwards; animation-delay: calc(var(--i) * 14ms - var(--age, 0ms)); }
-@keyframes bsum-seg-on { from { stroke: rgba(100,150,210,.16); filter: none; } }
 /* Desde el 90 % el centro parpadea */
-.bsum-gauge-wrap.warn .bsum-gauge-center { animation: bsum-warn 1s ease-in-out infinite; }
 @keyframes bsum-warn { 50% { opacity: .35; } }
 .bsum-gauge-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 3%; }
 .bsum-gauge-pct { font-size: 26px; font-weight: 800; letter-spacing: -.03em; color: var(--tp); line-height: 1; font-variant-numeric: tabular-nums; }
@@ -5906,7 +5897,7 @@ input:focus, select:focus, textarea:focus {
 .bsum-tspent { transform-origin: 50% 100%; }
 .bsum-trend.bsum-draw .bsum-tspent { animation: bsum-bar-rise var(--dur-slow) var(--ease-out-expo) both; animation-delay: calc(0ms - var(--age, 0ms)); }
 @keyframes bsum-bar-rise { from { transform: scaleY(0); opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .bsum-seg, .bsum-tspent, .bsum-gauge-center { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .bsum-tspent, .bsum-gauge-center { animation: none !important; } }
 
 /* ════════════════════ FONDOS DE COMPRA · fila propia ════════════════════
    Antes reusaba .sub-row (pensada para suscripciones) y el acumulado —el dato
