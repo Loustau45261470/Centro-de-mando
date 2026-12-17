@@ -5863,143 +5863,95 @@ function _varaShort(n, sign) {
   const a = Math.abs(n), s = n < 0 ? '−' : sign && n > 0 ? '+' : '', nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
   return s + 'ARS ' + (a >= 1e6 ? nf.format(a / 1e6) + ' M' : a >= 1e3 ? new Intl.NumberFormat('es-AR').format(Math.round(a / 1e3)) + ' k' : new Intl.NumberFormat('es-AR').format(Math.round(a)));
 }
-// Techo del gráfico diario: si un día aislado (alquiler, pago de tarjeta) es mucho más grande que el resto, no aplasta a los demás; ese día se dibuja cortado arriba con su monto.
-function _varaTopDia(dias) {
-  const v = dias.filter(x => x > 0).sort((a, b) => b - a);
-  if (!v.length) return 1;
-  for (let k = 1; k <= 2 && k < v.length; k++) if (v[k - 1] > v[k] * 2.5) return v[k] * 1.3; // hasta 2 días excepcionales se cortan
-  return v[0] * 1.1;
+// ── Actividad (maqueta aprobada T6, variante A con la lista de B): tres cifras con LED y barra divergente + dona holográfica con el reparto del gasto y, al lado, la lista (ícono con luz, LED de peso, monto y %). ──
+// Solo presentación: lee lo que renderActivity ya suma (ingresos, gastos y balance) y el gasto por categoría neto de reintegros. Estilos: finanzas-vara.css, prefijo vy-.
+// Motor de dibujo propio (el de Mínimo fijo se limpia al pintar el Presupuesto y el de Acumulado al pintar el Historial): un rAF a ~30 fps, quieto con prefers-reduced-motion, pestaña oculta o fuera de pantalla.
+let _vyCv = [], _vyRaf = 0, _vyLast = 0, _vyObs = [], _vySig = '';
+function _vyLimpiar() { cancelAnimationFrame(_vyRaf); _vyRaf = 0; _vyObs.forEach(o => o.disconnect()); _vyObs = []; _vyCv = []; }
+function _vyFrame(now) {
+  _vyRaf = 0; const run = _vyCv.filter(o => o.vis && o.cv.isConnected);
+  if (_vaRM() || document.hidden || !run.length) return;
+  const dt = (now - _vyLast) / 1000; if (dt < .03) { _vyRaf = requestAnimationFrame(_vyFrame); return; }
+  _vyLast = now; run.forEach(o => { if (o.x) { o.t += Math.min(.05, dt); o.draw(o.t); } }); _vyRaf = requestAnimationFrame(_vyFrame);
 }
-let _varaActAnim = null;
-// Pieza de presentación (maqueta vara T2): barras LED por día, trazo de luz por las puntas, promedio, «hoy» que late y detalle al pasar/tocar. No calcula plata: dibuja `dias`.
-function _varaActDibujar(sp, dias, dim, prom, esActual, mes) {
-  const cv = sp.querySelector('canvas'), wrap = cv.parentElement, tip = wrap.querySelector('.fo-tip');
-  if (_varaActAnim) _varaActAnim.cancel();
-  const rm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const N = dim, D = dias, top = _varaTopDia(D), MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][mes - 1] || '';
-  const F = 'Geist, system-ui, sans-serif', st = { sel: -1, T: rm ? 9 : 0, raf: 0, t0: null };
-  const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
-  const geo = () => { const W = cv.clientWidth, H = W < 300 ? 140 : 170, L = 4, T = 14, B = 18, w = W - 8, h = H - T - B, bw = w / N;
-    return { W, H, L, T, w, h, bw, X: i => L + bw * (i + .5), Y: v => T + h - Math.min(v, top) / top * h }; };
-  const draw = () => {
-    const g = geo(); if (g.W < 40) return; const t = st.T;
-    const dpr = Math.min(2, window.devicePixelRatio || 1); cv.style.height = g.H + 'px';
-    if (cv.width !== Math.round(g.W * dpr) || cv.height !== Math.round(g.H * dpr)) { cv.width = Math.round(g.W * dpr); cv.height = Math.round(g.H * dpr); }
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.W, g.H);
-    // barras LED (una por día; los días que faltan del mes, apagadas)
-    for (let i = 0; i < N; i++) {
-      const x = g.L + g.bw * i + 1, w = Math.max(2, g.bw - 2);
-      if (i >= D.length) { c.strokeStyle = 'rgba(255,255,255,.08)'; c.setLineDash([2, 3]); c.strokeRect(x + .5, g.T + g.h - 6, w - 1, 6); c.setLineDash([]); continue; }
-      const hgt = (g.T + g.h - g.Y(D[i])) * ease((t - .2 - i * .03) / .6), cells = Math.floor(hgt / 4);
-      for (let k = 0; k < cells; k++) { c.fillStyle = i === st.sel ? 'rgba(255,255,255,.9)' : `rgba(43,214,154,${.22 + .5 * (k / Math.max(1, cells))})`; c.fillRect(x, g.T + g.h - (k + 1) * 4 + 1, w, 3); }
-      if (D[i] > top && hgt > g.h * .9) { // día cortado: tapa brillante + monto
-        c.fillStyle = '#7CFFB2'; c.shadowColor = '#2BD69A'; c.shadowBlur = 8; c.fillRect(x - 1, g.T - 2, w + 2, 2); c.shadowBlur = 0;
-        c.font = `600 9.5px ${F}`; c.fillStyle = '#BFFFE0'; c.textBaseline = 'bottom'; c.textAlign = x < 30 ? 'left' : x > g.W - 30 ? 'right' : 'center';
-        c.fillText(_varaShort(D[i]).replace('ARS ', '') + ' ↑', c.textAlign === 'left' ? x - 1 : c.textAlign === 'right' ? x + w + 1 : x + w / 2, g.T - 3);
-      }
-    }
-    // promedio
-    const yp = g.Y(prom); c.strokeStyle = 'rgba(245,166,35,.6)'; c.setLineDash([4, 4]); c.lineWidth = 1; c.beginPath(); c.moveTo(g.L, yp); c.lineTo(g.L + g.w, yp); c.stroke(); c.setLineDash([]);
-    c.font = `600 9.5px ${F}`; c.fillStyle = '#FFC46B'; c.textAlign = 'right'; c.textBaseline = 'bottom'; c.fillText('promedio', g.L + g.w, yp - 2);
-    // trazo de luz por las puntas (suavizado), con barrido mientras se dibuja
-    const R = D.map((v, i) => [g.X(i), g.Y(v)]);
-    if (R.length) {
-      const x0 = R[0][0], x1 = R[R.length - 1][0], pr = ease((t - .3) / 2), xd = x0 + (x1 - x0) * pr;
-      const cx = rm ? x1 : pr < 1 ? xd : x0 + (x1 - x0) * (.5 + .5 * Math.sin(t * .6 - 1.3));
-      const path = () => { c.beginPath(); R.forEach((p, i) => { if (!i) c.moveTo(p[0], p[1]); else { const q = R[i - 1], mm = (q[0] + p[0]) / 2; c.bezierCurveTo(mm, q[1], mm, p[1], p[0], p[1]); } }); };
-      const grad = c.createLinearGradient(x0, 0, Math.max(x1, x0 + 1), 0); grad.addColorStop(0, '#8C7BFF'); grad.addColorStop(.5, '#3DE8FF'); grad.addColorStop(1, '#10E07C');
-      c.save(); c.beginPath(); c.rect(0, 0, xd + 1, g.H); c.clip(); c.lineJoin = c.lineCap = 'round';
-      c.save(); c.beginPath(); c.rect(cx, 0, g.W, g.H); c.clip(); path(); c.strokeStyle = grad; c.globalAlpha = .35; c.lineWidth = 1.6; c.stroke(); c.restore();
-      c.save(); c.beginPath(); c.rect(0, 0, cx, g.H); c.clip(); path(); c.shadowColor = '#3DE8FF'; c.shadowBlur = 12; c.strokeStyle = grad; c.lineWidth = 2.2; c.stroke(); c.restore();
-      c.restore();
-      if (!rm) { c.save(); c.globalCompositeOperation = 'lighter'; const sg = c.createLinearGradient(cx - g.w * .08, 0, cx, 0); sg.addColorStop(0, 'rgba(61,232,255,0)'); sg.addColorStop(1, 'rgba(61,232,255,.2)'); c.fillStyle = sg; c.fillRect(cx - g.w * .08, g.T, g.w * .08, g.h); c.restore(); }
-      const tp = R[R.length - 1], pul = rm ? .5 : .5 + .5 * Math.sin(t * 4);
-      if (pr >= 1) { c.fillStyle = '#10E07C'; c.shadowColor = '#10E07C'; c.shadowBlur = 16; c.beginPath(); c.arc(tp[0], tp[1], 3 + 1.4 * pul, 0, 7); c.fill(); c.shadowBlur = 0;
-        if (!rm) { const f = (t * .8) % 1; c.strokeStyle = `rgba(16,224,124,${(1 - f) * .7})`; c.lineWidth = 1.4; c.beginPath(); c.arc(tp[0], tp[1], 4 + 12 * f, 0, 7); c.stroke(); } }
-    }
-    // eje de días
-    c.font = `600 9.5px ${F}`; c.textAlign = 'center'; c.textBaseline = 'top';
-    const hoyI = esActual ? D.length : 0;
-    [1, 8, 15, 22, 29].filter(d => d <= N && (!hoyI || Math.abs(d - hoyI) >= 3)).forEach(d => { c.fillStyle = '#5D7088'; c.fillText(d, g.X(d - 1), g.T + g.h + 4); });
-    if (hoyI) { c.fillStyle = '#EDF4FF'; c.fillText('hoy', g.X(hoyI - 1), g.T + g.h + 4); }
-  };
-  // un solo dibujo vivo por canvas: al redibujar la sección, el anterior se apaga entero (rAF y observadores), si no pisa al nuevo con datos viejos
-  let visible = true, vivo = true; const obs = [];
-  const loop = () => { if (rm || st.raf || !visible || !vivo || !cv.isConnected) return; st.raf = requestAnimationFrame(ts => { st.raf = 0; if (st.t0 == null) st.t0 = ts; st.T = (ts - st.t0) / 1000; draw(); loop(); }); };
-  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting; if (visible) loop(); }); io.observe(cv); obs.push(io); }
-  if (window.ResizeObserver) { const ro = new ResizeObserver(() => vivo && draw()); ro.observe(cv); obs.push(ro); }
-  _varaActAnim = { cancel() { vivo = false; cancelAnimationFrame(st.raf); st.raf = 0; obs.forEach(o => o.disconnect()); } };
-  const mostrar = e => { const b = cv.getBoundingClientRect(), g = geo(), i = Math.floor((e.clientX - b.left - g.L) / g.bw);
-    st.sel = i >= 0 && i < D.length ? i : -1;
-    if (st.sel < 0) { tip.hidden = true; draw(); return; }
-    tip.innerHTML = `<b>${i + 1} de ${MES}</b><br>Gastaste ${escHtml(_varaShort(D[i]))}`; tip.hidden = false;
-    tip.style.left = Math.min(Math.max(g.X(i), 60), g.W - 60) + 'px'; tip.style.top = (g.Y(D[i]) - 6) + 'px'; draw(); };
-  cv.onpointermove = mostrar; cv.onpointerdown = mostrar;
-  cv.onpointerleave = () => { st.sel = -1; tip.hidden = true; draw(); };
-  draw(); loop();
+function _vyKick() { if (!_vyRaf && !_vaRM() && _vyCv.length) { _vyLast = performance.now(); _vyRaf = requestAnimationFrame(_vyFrame); } }
+document.addEventListener('visibilitychange', _vyKick);
+function _vyReg(o, quieto) {
+  o.t = _vaRM() ? 99 : quieto ? 4 : 0; o.vis = true; _vyCv.push(o); if (_vaSize(o)) o.draw(o.t);
+  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { o.vis = es[es.length - 1].isIntersecting; _vyKick(); }); io.observe(o.cv); _vyObs.push(io); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (o.cv.clientWidth !== o.W && _vaSize(o)) o.draw(o.t); }); ro.observe(o.cv); _vyObs.push(ro); }
 }
-// Actividad (vara T2): gasto de cada día + LED en las tres cifras + nota. Lee lo que renderActivity ya calculó; no suma nada nuevo.
+// Las tres cifras de arriba: LED de ingresos lleno, gastos contra ingresos y balance divergente (centro = 0). Las esquinas HUD y el barrido de la tarjeta se ponen una sola vez.
 function _varaActividad(filtered, totalInc, totalExp, bal) {
-  const row = document.getElementById('txnSummaryRow'); if (!row || !row.parentNode) return;
-  let sp = document.getElementById('varaActSpark');
-  if (!sp) { sp = document.createElement('div'); sp.id = 'varaActSpark'; sp.className = 'vt-spark'; row.parentNode.insertBefore(sp, row); }
-  const hayGasto = filtered.some(t => t.type === 'expense' && !t.preview && !t.refundOf);
-  sp.style.display = filtered.length && hayGasto ? '' : 'none';
-  // LEDs: ingresos lleno, gastos contra ingresos, balance divergente (centro = 0)
-  const poner = (id, html) => { const el = document.getElementById(id), st = el && el.closest('.fin-summary-stat'); if (!st) return; st.querySelectorAll('.vt-led,.vt-dv').forEach(n => n.remove()); st.insertAdjacentHTML('beforeend', html); };
-  poner('txnSumIncome', _varaLed(totalInc > 0 ? 1 : 0, 24, 'var(--ok)'));
-  poner('txnSumExpense', _varaLed(totalInc > 0 ? totalExp / totalInc : (totalExp > 0 ? 1 : 0), 24, 'var(--danger)'));
+  const card = document.getElementById('activity-card'); if (!card) return;
+  if (!card.querySelector('.vy-hc')) card.insertAdjacentHTML('beforeend', '<i class="vy-hc tl" aria-hidden="true"></i><i class="vy-hc tr" aria-hidden="true"></i><i class="vy-hc bl" aria-hidden="true"></i><i class="vy-hc br" aria-hidden="true"></i><i class="vy-scan" aria-hidden="true"></i>');
+  // Si el medidor no cambió no se vuelve a armar: así el encendido de los LED no se repite en cada repintado.
+  const poner = (id, html) => { const el = document.getElementById(id), st = el && el.closest('.fin-summary-stat'); if (!st || st.dataset.vyLed === html) return; st.dataset.vyLed = html; st.querySelectorAll('.vt-led,.vt-dv').forEach(n => n.remove()); st.insertAdjacentHTML('beforeend', html); };
+  poner('txnSumIncome', _varaLed(totalInc > 0 ? 1 : 0, 14, 'var(--ok)'));
+  poner('txnSumExpense', _varaLed(totalInc > 0 ? totalExp / totalInc : (totalExp > 0 ? 1 : 0), 14, 'var(--danger)'));
   const w = totalInc > 0 ? Math.min(50, Math.abs(bal) / totalInc * 50) : (bal ? 50 : 0);
-  poner('txnSumBalance', `<div class="vt-dv" role="img" aria-label="${bal < 0 ? 'Abajo' : 'Arriba'} de cero"><span class="${bal < 0 ? 'neg' : 'pos'}" style="width:${w.toFixed(1)}%"></span></div>`);
-  // Gasto de cada día (neto de nada: los gastos del mes, sin vista previa de meses futuros)
-  const [y, m] = String(txnActiveMonth || '').split('-').map(Number); if (!y || !m) return;
-  const dim = new Date(y, m, 0).getDate(), hoy = getActiveDate(), esActual = hoy.slice(0, 7) === txnActiveMonth;
-  const hasta = esActual ? +hoy.slice(8) : dim, dias = Array.from({ length: hasta }, () => 0);
-  filtered.forEach(t => { if (t.type !== 'expense' || t.preview || t.refundOf || !t.date) return; const d = +t.date.slice(8, 10); if (d >= 1 && d <= hasta) dias[d - 1] += +t.amount || 0; });
-  const tot = dias.reduce((a, b) => a + b, 0), prom = hasta ? tot / hasta : 0;
-  if (!sp.querySelector('canvas')) sp.innerHTML = `<div class="vt-spark-hd"><b>Gasto de cada día</b><span></span></div>
-    <div class="fo-cv vt-act-cv"><canvas role="img"></canvas><div class="fo-tip" hidden></div></div>`;
-  sp.querySelector('.vt-spark-hd span').textContent = 'prom. ' + _varaShort(prom);
-  sp.querySelector('canvas').setAttribute('aria-label', `Gasto de cada día del mes, promedio ${_varaShort(prom)} por día`);
-  _varaActDibujar(sp, dias, dim, prom, esActual, m);
-  poner2(row, totalInc > 0 ? `Gastaste el ${Math.round(totalExp / totalInc * 100)} % de lo que entró. Promedio: ${_varaShort(prom)} por día.` : `Promedio: ${_varaShort(prom)} por día.`);
-  function poner2(r, txt) { r.querySelectorAll('.vt-nota').forEach(n => n.remove()); r.insertAdjacentHTML('beforeend', `<div class="vt-nota">${escHtml(txt)}</div>`); }
+  poner('txnSumBalance', `<div class="vt-dv" role="img" aria-label="${bal < 0 ? 'Abajo' : 'Arriba'} de cero"><i class="vy-tk" style="left:25%"></i><i class="vy-tk" style="left:75%"></i><span class="${bal < 0 ? 'neg' : 'pos'}" style="width:${w.toFixed(1)}%"></span></div>`);
 }
 
+// «En qué se fue»: la dona con el reparto del gasto del mes y la lista de categorías. Mismo cálculo de siempre: gasto por categoría neto de reintegros (reintegros.js).
 function renderTxnChart(transactions) {
   const wrap = document.getElementById('txnChartWrap');
   if (!wrap) return;
-
-  const expenses = transactions.filter(t => t.type === 'expense');
-  if (!expenses.length) {
-    wrap.style.display = 'none'; wrap.innerHTML = '';
-    if (txnChartInst) { txnChartInst.destroy(); txnChartInst = null; }
-    return;
-  }
   wrap.style.display = ''; wrap.style.height = '';
+  const abierto = !!wrap.querySelector('details.vy-o[open]');   // «Otras N categorías» desplegado: sobrevive al repintado
 
-  // Group expenses by category
   const byCat = {};
-  expenses.forEach(t => {
-    const k = t.category || 'other';
-    byCat[k] = (byCat[k] || 0) + t.amount;
-  });
+  transactions.filter(t => t.type === 'expense').forEach(t => { const k = t.category || 'other'; byCat[k] = (byCat[k] || 0) + t.amount; });
   _reintRestar(byCat, txnActiveMonth);   // el reintegro resta del gasto de su categoría (reintegros.js)
+  const sorted = Object.entries(byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = sorted.reduce((a, [, v]) => a + v, 0);
 
-  // Sort by amount descending
-  const sorted = Object.entries(byCat).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
-  const total   = sorted.reduce((a, [, v]) => a + v, 0);
-  if (txnChartInst) { txnChartInst.destroy(); txnChartInst = null; }
-  if (!total) { wrap.style.display = 'none'; wrap.innerHTML = ''; return; }
-  // «En qué se fue» (vara T2): una barra apilada con el reparto del gasto y las cuatro categorías que más pesan, cada una con su LED.
   const nombre = k => { const c = TXN_CATEGORIES[k]; return c ? c.icon + ' ' + c.label : 'Sin categoría'; };
-  const cats = sorted.slice(0, 4).map(([k, v], i) => `<div class="vt-cat" style="--cc:${_varaCatColor(k)}" title="${escHtml(nombre(k))}: ${escHtml(fmtMoney(v, 'ARS'))}">
-      <div class="vt-cat-t"><span class="vt-cat-n">${escHtml(nombre(k))}</span><b>${escHtml(_varaShort(v))} · ${Math.round(v / total * 100)} %</b></div>
-      ${_varaLed(v / sorted[0][1], 20, 'var(--cc)', 'thin tint')}
-      <div class="vt-cat-rt">${i === 0 ? '<i class="vt-dot"></i>La que más pesa' : '&nbsp;'}</div></div>`).join('');
-  wrap.innerHTML = `<div class="bsum-sec">En qué se fue <small>% del gasto</small></div>
-    <div class="vt-stk" role="img" aria-label="Reparto del gasto por categoría">${sorted.map(([k, v], i) => `<i style="flex:${v};--lc:${_varaCatColor(k)};--i:${i}" title="${escHtml(nombre(k))}: ${escHtml(fmtMoney(v, 'ARS'))}"></i>`).join('')}</div>
-    <div class="vt-cats">${cats}</div>`;
+  const item = ([k, v]) => { const c = TXN_CATEGORIES[k]; return { n: nombre(k), lb: c ? c.label : 'Sin categoría', ic: c ? c.icon : '·', c: _vxCol(_varaCatColor(k)), real: v }; };
+  // Las 5 que más pesan + «Otras N categorías» con el resto (una sola categoría sobrante se muestra sola: «Otras 1 categorías» no existe).
+  let top = sorted, resto = [];
+  if (sorted.length > 6) { top = sorted.slice(0, 5); resto = sorted.slice(5); }
+  const T = top.map(item);
+  if (resto.length) T.push({ rest: resto.map(item), n: `Otras ${resto.length} categorías`, c: '#8BA5C0', real: resto.reduce((a, [, v]) => a + v, 0) });
+  const pct = v => Math.round(v / total * 100), mx = Math.max(...T.map(c => c.real), 1);
+  const mes = escHtml(_ccMonthLabel(txnActiveMonth).toLowerCase()), E = !total, sinMov = !transactions.length;
+
+  const row = (c, i) => {
+    const tit = escHtml(`${c.n}: ${fmtMoney(c.real, 'ARS')}`);
+    const ico = `<span class="vy-i" style="--ac:${escHtml(c.c)}" aria-hidden="true">${c.rest ? '+' + c.rest.length : escHtml(c.ic)}</span>`;
+    const nom = c.rest ? `<span class="vy-n">${escHtml(c.n)}<span class="vy-mas"><span class="x1">ver ›</span><span class="x2">ocultar ‹</span></span></span>` : `<span class="vy-n">${escHtml(c.lb)}</span>`;
+    const led = _varaLed(c.real / mx, 18, escHtml(c.c), 'thin tint');
+    const val = `<span class="vy-v"><b data-vf-n="${Math.round(c.real)}" data-vf-key="vy-r${i}">${escHtml(_vaMoneda(c.real))}</b><small>${pct(c.real)} %</small></span>`;
+    const cls = 'vy-r' + (i === 0 ? ' top' : ''), st = `style="--k:${i};--ac:${escHtml(c.c)}" data-ci="${i}" data-monto="${c.real}"`;
+    return c.rest
+      ? `<details class="vy-o"><summary class="${cls}" ${st} title="${tit}">${ico}${nom}${led}${val}</summary><div class="vy-ol">${c.rest.map(r => `<div style="--lc:${escHtml(r.c)}" title="${escHtml(`${r.n}: ${fmtMoney(r.real, 'ARS')}`)}"><i></i><span>${escHtml(r.n)}</span><b>${escHtml(_vaMoneda(r.real))}</b></div>`).join('')}</div></details>`
+      : `<div class="${cls}" ${st} title="${tit}">${ico}${nom}${led}${val}</div>`;
+  };
+  const cuantas = sorted.length === 1 ? '1 categoría' : sorted.length + ' categorías';
+  const sec = `<div class="vy-sec"><h4>En qué se fue <small>% del gasto</small></h4><span class="vy-ln"></span>${E ? '' : `<span class="vy-eqt">${cuantas}</span>`}</div>`;
+  const ring = `<div class="vy-ring"><canvas id="vyCv" role="img" aria-label="${E ? 'Sin gastos todavía' : `Dona: reparto del gasto de ${mes} por categoría`}"></canvas>
+      <div class="vy-ctr">${E ? '<b>$0</b><span>sin gastos</span>' : `<b data-vf-n="${Math.round(total)}" data-vf-key="vy-tot">${escHtml(_vaMoneda(total))}</b><span>gastado</span>`}</div><div class="vx-tip vy-tip"></div></div>`;
+  const vacioBox = `<div class="vy-empty"><svg class="vy-ei" viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="22"/><circle class="rr" cx="32" cy="32" r="28"/><path class="pl" d="M16 36h8l4-10 6 18 4-8h10"/></svg>
+      <div><b>Todavía no hay movimientos en ${mes}</b><p>Cargá el primero con «+ Movimiento». Acá vas a ver lo que entró, lo que salió, el balance y la dona con en qué se fue.</p></div></div>`;
+  const nada = `<p class="vy-eqe">${sinMov ? '' : `Todavía no hay gastos en ${mes}. `}La dona reparte lo que gastes por categoría; al lado, la lista con el monto y el % de cada una, de la que más pesa a la que menos.</p>`;
+  wrap.innerHTML = `<div class="vy">${sinMov ? vacioBox : ''}${sec}<div class="vy-dl${E ? ' vy-nada' : ''}">${ring}${E ? nada : `<div class="vy-eq">${T.map(row).join('')}</div>`}</div></div>`;
+  if (abierto) { const d = wrap.querySelector('details.vy-o'); if (d) d.open = true; }
+
+  // Anillo LED: un tramo por categoría. Repintado sin cambios (cualquier guardado): no vuelve a encenderse desde cero.
+  const root = wrap.querySelector('.vy'), cv = root.querySelector('#vyCv');
+  _vyLimpiar();
+  const cats = E ? [] : T.map(c => ({ n: c.n, c: _vaRgb(c.c), real: c.real, rest: !!c.rest }));
+  const sig = JSON.stringify([E, cats.map(c => [c.n, c.c, Math.round(c.real * 100)])]), visible = cv.clientWidth >= 20, quieto = visible && sig === _vySig;
+  if (visible) _vySig = sig;
+  root.classList.toggle('vy-still', quieto);
+  const o = _vxAnillo(cv, cats, E ? 0 : 1, (ct, TOT) => `<b>${escHtml(ct.n)}</b><br>${escHtml(fmtMoney(ct.real, 'ARS'))} · ${Math.round(ct.real / TOT * 100)} % del gasto`);
+  _vyReg(o, quieto);
+  // Pasar por una fila ilumina su tramo de la dona.
+  root.querySelectorAll('[data-ci]').forEach(r => {
+    r.addEventListener('pointerenter', () => { o.hv = +r.dataset.ci; r.classList.add('hl'); if (_vaRM() && o.x) o.draw(o.t); });
+    r.addEventListener('pointerleave', () => { o.hv = -1; r.classList.remove('hl'); if (_vaRM() && o.x) o.draw(o.t); });
+  });
+  _vfCount(root);
 }
 
 // ── Acumulado de gastos (pestaña Historial del overlay Presupuesto) ──
