@@ -5571,49 +5571,35 @@ function renderActivity() {
   // Total recortable del mes: solo ARS (mismo criterio que getMonthlyExpenses) para no
   // sumar monedas distintas en un solo número. Se calcula sobre `filtered` (el mes entero),
   // no sobre la lista filtrada, así el número no cambia al filtrar por categoría.
+  const vmHost = document.getElementById('ov-historial-host');
+  if (vmHost) _vmPrepara(vmHost);   // maqueta T3 pieza 6 (Movimientos): solo presentación de la lista
   const badTotEl = document.getElementById('txnHistBadTotal');
   if (badTotEl) {
     const badTot = filtered
       .filter(t => t.type === 'expense' && t.verdict === 'bad' && t.currency === 'ARS')
       .reduce((s, t) => s + (+t.amount || 0), 0);
+    const gastadoArs = filtered.filter(t => t.type === 'expense' && t.currency === 'ARS').reduce((s, t) => s + (+t.amount || 0), 0);
     badTotEl.style.display = badTot ? '' : 'none';
-    badTotEl.textContent = `👎 Recortable: ${fmtMoney(badTot, 'ARS')}`;
+    _vmRec(badTotEl, badTot, gastadoArs);
   }
+  const vmSub = document.getElementById('vmSub');
+  if (vmSub) vmSub.textContent = `${_ccMonthLabel(txnActiveMonth).replace(/^./, c => c.toUpperCase())} · ${txnHistSort === 'amount' ? 'de mayor a menor monto' : 'lo más nuevo arriba'}`;
+  // La entrada animada de las filas corre al abrir o al cambiar de mes/filtro; los repintados por un cambio de datos quedan quietos (sin parpadeo).
+  const vmSig = [txnActiveMonth, txnHistSort, txnHistCatFilter, txnHistVerdictFilter, txnHistCardFilter].join('|'), vmVisible = !!vmHost && vmHost.offsetParent !== null;
+  const vmNuevo = !vmVisible || vmSig !== _vmSig;
+  if (vmNuevo) _vmT = performance.now();
+  const vmQuieto = !vmNuevo && performance.now() - _vmT > 2500;
+  _vmSig = vmVisible ? vmSig : '';
+  if (vmHost) vmHost.classList.toggle('vm-still', vmQuieto);
 
   const colHdr = document.getElementById('activityColHdr');
   if (!filteredForList.length) {
-    list.innerHTML=''; empty.classList.remove('hidden');
+    list.innerHTML=''; empty.classList.remove('hidden'); _vmVacio(empty, filtered.length > 0);
     if (colHdr) colHdr.style.display = 'none';
   } else {
     empty.classList.add('hidden');
     if (colHdr) colHdr.style.display = '';
-    list.innerHTML = filteredForList.map(t => {
-      const cat = getCatInfo(t.category, t.type);
-      const src = srcOf(t);
-      const catBadge = t.category
-        ? `<span style="font-size:var(--fs-12-5);padding:1px 7px;border-radius:99px;font-weight:700;background:${cat.color};border:1px solid ${cat.border};color:var(--ts);margin-left:4px">${escHtml(cat.icon)} ${escHtml(cat.label)}</span>`
-        : '';
-      const pendingBadge = (t.pending ? `<span class="txn-pending-badge">⏳ Pendiente</span>` : '')
-        + (t.refundOf ? `<span style="font-size:var(--fs-12-5);padding:1px 7px;border-radius:99px;font-weight:700;background:rgba(107,227,164,.1);border:1px solid rgba(107,227,164,.3);color:var(--ts);margin-left:4px">↩ Reintegro</span>` : '');
-      const verdictBtns = t.type === 'expense' && !t.preview
-        ? `<div class="txn-verdict">
-            <button class="txn-verdict-btn${t.verdict==='good'?' on':''}" onclick="toggleTxnVerdict('${t.id}','good')" title="Gasto que vale la pena" aria-label="Marcar como gasto que vale la pena" aria-pressed="${t.verdict==='good'}">👍</button>
-            <button class="txn-verdict-btn${t.verdict==='bad'?' on':''}" onclick="toggleTxnVerdict('${t.id}','bad')" title="Gasto recortable" aria-label="Marcar como gasto recortable" aria-pressed="${t.verdict==='bad'}">👎</button>
-          </div>`
-        : '';
-      return `<div class="activity-row"${t.preview ? ` data-preview="1" onclick="${t._open}" style="cursor:pointer"` : ''}>
-        <div class="act-icon" style="background:${t.type==='income'?'rgba(107,227,164,.1)':'rgba(255,107,107,.1)'}">${escHtml(cat.icon||(t.type==='income'?'💚':'🔴'))}</div>
-        <div class="act-info">
-          <div class="act-name" style="display:flex;align-items:center;flex-wrap:wrap;gap:2px">${escHtml(t.name)}${catBadge}${pendingBadge}${typeof repBadgeHtml === 'function' ? repBadgeHtml(t) : ''}</div>
-          <div class="act-date">${fmtDate(t.date)}${src?` <span style="color:var(--ts)">· ${src}</span>`:''}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          ${verdictBtns}
-          <div class="act-amount ${t.type}">${t.type==='expense'?'-':'+'} ${fmtMoney(t.amount,t.currency)}${_actTagsHtml(t)}</div>
-          <div class="txn-actions"><button class="icon-btn" onclick="${t.preview ? `event.stopPropagation();${t._open}` : `openEditTxn('${t.id}')`}" title="Editar"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></div>
-        </div>
-      </div>`;
-    }).join('');
+    list.innerHTML = _vmLista(filteredForList, srcOf);
   }
 
   // Expense chart
@@ -5625,6 +5611,102 @@ function renderActivity() {
   const verHistBtn = document.getElementById('verHistorialBtn');
   if (verHistBtn) verHistBtn.style.display = S.transactions.length ? '' : 'none';
 
+}
+
+// ── Movimientos (maqueta aprobada T3, pieza 6): la lista del historial con luz. Solo presentación: lee lo que renderActivity ya filtró. Estilos: finanzas-vara.css, prefijo vm-. ──
+let _vmSig = '', _vmT = 0;
+const _VM_DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const _VM_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v11H3V10zM7 10l4-8a3 3 0 013 3v4h6a2 2 0 012 2.3l-1.4 8A2 2 0 0118.6 21H7"/></svg>';
+const _VM_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 14V3h4v11zM17 14l-4 8a3 3 0 01-3-3v-4H4a2 2 0 01-2-2.3l1.4-8A2 2 0 015.4 3H17"/></svg>';
+const _VM_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
+// La estructura del historial (en secciones-fab.js) se reordena una sola vez: la lista pasa a ser una pieza con esquinas HUD, barrido, encabezado y los filtros adentro.
+function _vmPrepara(host) {
+  if (host.dataset.vm) return; host.dataset.vm = '1'; host.classList.add('vm');
+  host.insertAdjacentHTML('afterbegin', '<i class="vm-hc tl" aria-hidden="true"></i><i class="vm-hc tr" aria-hidden="true"></i><i class="vm-hc bl" aria-hidden="true"></i><i class="vm-hc br" aria-hidden="true"></i><i class="vm-scan" aria-hidden="true"></i>'
+    + `<div class="vm-head"><span class="vm-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg></span>
+      <div class="vm-ttl"><span class="vm-title">Movimientos</span><small id="vmSub"></small></div>
+      <button type="button" class="vm-btn" onclick="openModal('modal-add-txn')">+ Movimiento</button>
+      <button type="button" class="vm-ibtn" id="vmFold" aria-label="Plegar los movimientos" aria-expanded="${!activityListCollapsed}" onclick="toggleActivityList();this.setAttribute('aria-expanded',String(!activityListCollapsed))"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button></div>`);
+  const filtros = document.querySelector('.txn-hist-filters');
+  if (filtros) host.querySelector('.vm-head').after(filtros);
+  const viejo = document.getElementById('txnHistBadTotal');   // el total recortable pasa a ser un botón que filtra solo los recortables
+  if (viejo) {
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'txnHistBadTotal'; b.className = 'vm-rec'; b.title = 'Ver solo los recortables'; b.style.display = 'none';
+    b.addEventListener('click', () => { setTxnHistVerdict(txnHistVerdictFilter === 'bad' ? '' : 'bad'); if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter(); });
+    viejo.replaceWith(b);
+  }
+  const vacio = document.getElementById('activityEmpty'); if (vacio) vacio.classList.add('vm-empty');
+}
+// «Recortable»: monto en ARS con el medidor de cuánto pesa sobre lo gastado. Se repinta solo si cambió el dato (así el LED no vuelve a encenderse en cada repintado).
+function _vmRec(el, badTot, gastado) {
+  el.setAttribute('aria-pressed', String(txnHistVerdictFilter === 'bad'));
+  const sig = badTot + '|' + gastado; if (el.dataset.sig === sig) return;
+  const prev = +el.dataset.v || 0; el.dataset.sig = sig; el.dataset.v = badTot;
+  const p = gastado > 0 ? Math.min(1, badTot / gastado) : 0;
+  el.innerHTML = `<span class="vm-rt">${_VM_DN}Recortable: <b>${escHtml(fmtMoney(badTot, 'ARS'))}</b></span><span class="vm-rp">${gastado > 0 ? Math.round(p * 100) + ' % de lo gastado' : ''}</span>`
+    + _varaLed(p, 30, '#FF3358', 'tint').replace(/aria-label="[^"]*"/, 'aria-label="Recortable sobre lo gastado"');
+  if (badTot !== prev) _vaContar(el.querySelector('b'), badTot);
+}
+function _vmVacio(el, hayFiltro) {
+  const mes = _ccMonthLabel(txnActiveMonth).split(' ')[0].toLowerCase();
+  el.innerHTML = `<svg class="vm-ei" viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="22"/><circle class="rr" cx="32" cy="32" r="28"/><path class="pl" d="M24 20v24M24 44l-5-5M24 44l5-5M40 44V20M40 20l-5 5M40 20l5 5"/></svg>
+    <div><b>${hayFiltro ? 'Ningún movimiento coincide con estos filtros' : `Todavía no hay movimientos en ${escHtml(mes)}`}</b>
+    <p>${hayFiltro ? 'Probá con otra categoría o tarjeta, o volvé a «Todos los gastos».' : 'Cada gasto o ingreso que cargues aparece acá. Marcá con el pulgar abajo los gastos que podrías recortar y arriba se suma cuánto es.'}</p>
+    ${hayFiltro ? '' : '<button type="button" class="vm-btn" onclick="openModal(\'modal-add-txn\')">+ Movimiento</button>'}</div>`;
+}
+function _vmDiaLabel(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return y ? `${_VM_DIAS[new Date(y, m - 1, d).getDay()]} ${d} ${_CC_MES3[m - 1]}` : '';
+}
+function _vmLista(items, srcOf) {
+  const porFecha = txnHistSort !== 'amount';
+  const orden = porFecha ? items.map((t, i) => [t, i]).sort((a, b) => String(b[0].date).localeCompare(String(a[0].date)) || a[1] - b[1]).map(x => x[0]) : items;
+  const mx = {};   // el gasto más grande de cada moneda: el peso de cada fila se mide contra su propia moneda, nunca mezcladas
+  orden.forEach(t => { if (t.type === 'expense') { const c = t.currency || ''; mx[c] = Math.max(mx[c] || 0, +t.amount || 0); } });
+  const grupos = [];
+  if (porFecha) {
+    orden.forEach(t => { const g = grupos[grupos.length - 1]; if (g && g.fecha === t.date) g.filas.push(t); else grupos.push({ fecha: t.date, filas: [t] }); });
+    grupos.forEach(g => g.filas.forEach(r => {   // el reintegro va justo debajo de su compra (si es del mismo día)
+      if (!r.refundOf) return; const i = g.filas.indexOf(r), j = g.filas.findIndex(p => p.id === r.refundOf);
+      if (j >= 0 && i !== j + 1) { g.filas.splice(i, 1); g.filas.splice(g.filas.findIndex(p => p.id === r.refundOf) + 1, 0, r); }
+    }));
+  } else grupos.push({ fecha: null, filas: orden });
+  const gastoDia = g => g.filas.reduce((s, t) => s + (t.type === 'expense' && t.currency === 'ARS' ? (+t.amount || 0) : 0), 0);
+  const maxDia = Math.max(1, ...grupos.map(gastoDia));
+  let k = 0;
+  return grupos.map(g => {
+    let cab = '';
+    if (g.fecha !== null) {
+      const net = {}; g.filas.forEach(t => { const c = t.currency || ''; net[c] = Math.round(((net[c] || 0) + (t.type === 'expense' ? -1 : 1) * (+t.amount || 0)) * 100) / 100; });
+      const prog = g.filas.every(t => t.pending || t.preview);
+      cab = `<div class="vm-dg" role="presentation"><span class="vm-dl">${escHtml(_vmDiaLabel(g.fecha))}</span>${prog ? '<span class="vm-tag"><i class="vm-dot"></i>programado</span>' : ''}<span class="ln"></span>`
+        + _varaLed(gastoDia(g) / maxDia, 8, '#FF3358', 'thin tint').replace(/aria-label="[^"]*"/, 'aria-label="Gastado ese día"')
+        + Object.entries(net).map(([c, v]) => `<span class="vm-dn">${v < 0 ? '−' : v > 0 ? '+' : ''}${escHtml(fmtMoney(Math.abs(v), c))}</span>`).join('') + '</div>';
+    }
+    return cab + g.filas.map((t, i) => _vmFila(t, srcOf, mx, Math.min(k++, 14), g.filas[i - 1])).join('');
+  }).join('');
+}
+function _vmFila(t, srcOf, mx, k, prev) {
+  const exp = t.type === 'expense', cat = getCatInfo(t.category, t.type), src = srcOf(t), cur = t.currency || '';
+  const rf = !!t.refundOf, cut = t.verdict === 'bad', ac = rf || (!exp && !t.category) ? '#10E07C' : _varaCatColor(t.category);
+  const cls = (rf ? ' rf' : '') + (rf && prev && prev.id === t.refundOf ? ' rfh' : '') + (cut ? ' cut' : '') + (t.pending ? ' pnd' : '');
+  const chip = t.category && !rf ? `<span class="vm-cc"><i></i>${escHtml(cat.label)}</span>` : '';
+  const marcas = (t.pending ? '<span class="txn-pending-badge vm-tag">Pendiente</span>' : '') + (rf ? '<span class="vm-cc vm-cc-rf"><i></i>Reintegro</span>' : '');
+  const vd = exp && !t.preview
+    ? `<span class="vm-vd" role="group" aria-label="¿Valió la pena?"><button type="button" class="g" onclick="toggleTxnVerdict('${t.id}','good')" title="Gasto que vale la pena" aria-label="Marcar como gasto que vale la pena" aria-pressed="${t.verdict === 'good'}">${_VM_UP}</button><button type="button" class="b" onclick="toggleTxnVerdict('${t.id}','bad')" title="Gasto recortable" aria-label="Marcar como gasto recortable" aria-pressed="${t.verdict === 'bad'}">${_VM_DN}</button></span>`
+    : '<span class="vm-novd"></span>';
+  const w = exp && mx[cur] > 0 ? Math.max(1, Math.round((+t.amount || 0) / mx[cur] * 6)) : 0;
+  const peso = exp ? `<span class="vm-wt" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i class="${i < w ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</span>` : '';
+  return `<div class="activity-row vm-r${cls}" style="--ac:${escHtml(ac)};--k:${k}${t.preview ? ';cursor:pointer' : ''}"${t.preview ? ` data-preview="1" onclick="${t._open}"` : ''}>
+    <span class="act-icon vm-ti" aria-hidden="true">${escHtml(rf ? '↩' : cat.icon || (exp ? '🔴' : '💚'))}</span>
+    <div class="act-info vm-in">
+      <div class="act-name vm-nm">${escHtml(t.name)}${chip}${marcas}${typeof repBadgeHtml === 'function' ? repBadgeHtml(t) : ''}</div>
+      <div class="act-date vm-sub">${fmtDate(t.date)}${src ? ` <span>· ${src}</span>` : ''}</div>
+    </div>
+    ${vd}
+    <div class="act-amount ${t.type} vm-am"><b class="${exp ? 'out' : 'in'}">${exp ? '−' : '+'}${escHtml(fmtMoney(t.amount, t.currency))}</b>${_actTagsHtml(t)}${peso}</div>
+    <button type="button" class="vm-ibtn" onclick="${t.preview ? `event.stopPropagation();${t._open}` : `openEditTxn('${t.id}')`}" title="Editar" aria-label="Editar ${escHtml(t.name)}">${_VM_EDIT}</button>
+  </div>`;
 }
 
 // Monto corto para los medidores de la vara T2 (ARS 168 k / ARS 1,5 M). Solo presentación.

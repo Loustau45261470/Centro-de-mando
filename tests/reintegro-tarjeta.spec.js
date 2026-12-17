@@ -282,7 +282,7 @@ test('11) Movimientos: el ingreso se ve como "Reintegro", con la tarjeta; el fil
   await cmPage.selectOption('#txnHistCardSel', '');
   // El control (lápiz) va a la derecha del texto de la fila y es chico
   const g = await cmPage.locator('#activityList .activity-row', { hasText: 'Reintegro 25% · Zapatillas' }).evaluate((row) => {
-    const b = row.querySelector('button.icon-btn').getBoundingClientRect(), t = row.querySelector('.act-info').getBoundingClientRect();
+    const b = row.querySelector('button[title="Editar"]').getBoundingClientRect(), t = row.querySelector('.act-info').getBoundingClientRect();
     return { izq: b.left, derTexto: t.right, ancho: b.width, alto: b.height };
   });
   expect(g.izq).toBeGreaterThanOrEqual(g.derTexto - 1);
