@@ -506,7 +506,7 @@
     const pcTxt = c.pct == null ? '—' : `<span class="cu" data-to="${c.pct}">${c.pct}</span><small>%</small>`;
     const bul = c.pct == null ? '' : `<div class="bul"><i class="pv" style="width:${p.pct == null ? 0 : p.pct}%"></i><u style="width:${c.pct}%"></u>${p.pct == null ? '' : `<s style="left:${p.pct}%" title="mes pasado"></s>`}</div>`;
     const nom = (h.name || 'Hábito');
-    return `<button class="tile hb" type="button" data-sec="${sec}" data-hid="${_esc(h.id)}" style="--sd:${(-i * 1.1).toFixed(1)}s" aria-label="${_esc(nom)}: ${c.pct == null ? 'sin datos todavía' : c.pct + '% del mes'}, mes pasado ${p.pct == null ? 'sin datos' : p.pct + '%'}. Abrir su calendario"><span class="hb-go" aria-hidden="true">VER CALENDARIO ›</span>
+    return `<button class="tile hb" type="button" data-sec="${sec}" data-hid="${_esc(h.id)}" style="--sd:${(-i * 1.1).toFixed(1)}s" aria-label="${_esc(nom)}: ${c.pct == null ? 'sin datos todavía' : c.pct + '% del mes'}, mes pasado ${p.pct == null ? 'sin datos' : p.pct + '%'}. Abrir su calendario"><span class="hb-go" aria-hidden="true">Ver calendario ›</span>
       <div class="hb-n"><span class="em">${_esc(h.emoji || '📌')}</span>${_esc(nom)}</div>
       <div class="hb-x"><b>${_f1(c.done)}×</b> · antes ${p.pct == null ? '—' : _f1(p.done) + '×'}</div>
       <div class="lane" style="--day:${day};--dim:${dim}" aria-hidden="true"><span class="nowl"></span><div class="strip" style="--pw:${(day / dim * 100).toFixed(1)}%">${cells}</div><div class="ghost" style="--dim:${dim}">${ghost}</div></div>

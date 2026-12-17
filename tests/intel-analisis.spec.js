@@ -190,7 +190,7 @@ test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
     // sin un mousemove nuevo, el navegador no recalcula :hover → la pista queda en opacidad 0 (~1 de cada 6). Acá se la trae de golpe a la vista y se mueve el mouse real al centro
     // ACTUAL del botón en cada intento: pasar el mouse por encima sigue siendo lo que muestra la pista.
     await t.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
-    await expect(t.locator('.hb-go')).toHaveText(/VER CALENDARIO/);
+    await expect(t.locator('.hb-go')).toHaveText(/Ver calendario/);
     await expect.poll(async () => {
       const b = await t.boundingBox(); if (!b) return -1;
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
