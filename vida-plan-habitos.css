@@ -106,6 +106,8 @@
 .vph-card .pcal-list .pcal-row:nth-child(3) { animation-delay: .32s; }
 .vph-card .pcal-list .pcal-row:nth-child(4) { animation-delay: .38s; }
 .vph-card .pcal-list .pcal-row:nth-child(n+5) { animation-delay: .44s; }
+/* El vph-rise de arriba le ganaba al destello de fin de actividad (styles.css .pcal-fin): se lo devuelve, sin demora de entrada */
+.vph-card .pcal-list .pcal-row.pcal-fin { animation: pcalFin .9s ease-out 0s; }
 .vph-card .pcal-list .pcal-row-time { position: absolute; left: -76px; top: 50%; transform: translateY(-50%); width: 52px; padding: 0; background: none; text-align: right; line-height: 1.25; font-size: 12px; font-weight: 600; letter-spacing: normal; color: var(--ts); }
 .vph-card .pcal-list .pcal-row-time small { display: block; font-size: 11px; font-weight: 500; color: var(--tt); }
 .vph-card .pcal-list .pcal-dash { display: none; }
