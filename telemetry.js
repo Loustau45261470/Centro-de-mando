@@ -8,7 +8,7 @@
   const style = document.createElement('style');
   style.textContent = `
     #ticker-left,#ticker-right{position:absolute;top:0;height:var(--ticker);display:flex;align-items:center;gap:7px;
-      z-index:3;padding:0 12px;font-family:var(--mono);font-size:var(--fs-12-5);font-weight:600;letter-spacing:.06em;color:var(--ts);pointer-events:none}
+      z-index:3;padding:0 12px;font-family:var(--mono);font-size:var(--fs-12-5);font-weight:600;letter-spacing:.02em;color:var(--ts);pointer-events:none}
     #ticker-left{left:0;background:linear-gradient(90deg, rgba(5,9,15,0.96) 72%, rgba(5,9,15,0))}
     #ticker-right{right:0;flex-direction:row-reverse;background:linear-gradient(270deg, rgba(5,9,15,0.96) 72%, rgba(5,9,15,0))}
     #ticker-left .tk-dim,#ticker-right .tk-dim{color:var(--tt)}
@@ -21,7 +21,7 @@
   const left = document.createElement('div'); left.id = 'ticker-left';
   left.innerHTML = '<span class="tk-dot"></span><span id="tk-time">--:--:--</span>';
   const right = document.createElement('div'); right.id = 'ticker-right';
-  right.innerHTML = '<span id="tk-sync" class="tk-ok">● SYNC</span><span id="tk-size" class="tk-dim">--</span><span id="tk-dev" class="tk-dim" style="display:none"></span>';
+  right.innerHTML = '<span id="tk-sync" class="tk-ok">● Sync</span><span id="tk-size" class="tk-dim">--</span><span id="tk-dev" class="tk-dim" style="display:none"></span>';
   ticker.appendChild(left); ticker.appendChild(right);
 
   const p2 = n => String(n).padStart(2, '0');
@@ -61,7 +61,7 @@
   function syncInfo() {
     if (!navigator.onLine) return { t: '⚠ OFFLINE', c: 'tk-off' };
     let pending = false; try { pending = !!_fbSaveTid; } catch (e) {}
-    return pending ? { t: '◌ SYNC…', c: 'tk-save' } : { t: '● SYNC', c: 'tk-ok' };
+    return pending ? { t: '◌ Sync…', c: 'tk-save' } : { t: '● Sync', c: 'tk-ok' };
   }
   // Atribución de la última escritura: de qué dispositivo vino y hace cuánto.
   // Sirve para diagnosticar un problema de sync entre celular y PC sin abrir la consola.

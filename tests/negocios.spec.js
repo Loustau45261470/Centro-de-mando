@@ -96,7 +96,7 @@ async function desborde(page) {
 
 test('crear un negocio, cambiarle el estado, renombrarlo y filtrar por estado', async ({ cmPage: page, consoleErrors }) => {
   await abrirNegocios(page);
-  await expect(page.locator(`${NEG} .cm-ov-eyebrow`)).toHaveText('FINANZAS · NEGOCIOS');
+  await expect(page.locator(`${NEG} .cm-ov-eyebrow`)).toHaveText('Finanzas · Negocios');
   await expect(page.locator(`${NEG} .nt-empty`).first()).toContainText('Todavía no tenés negocios');
 
   await crearNegocio(page, 'Mermeladas de ejemplo', 'idea');

@@ -2112,9 +2112,9 @@ function renderTabHeader(metaId) {
   const el = document.getElementById(metaId);
   if (!el) return;
   const now = new Date();
-  const months = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
-  const days   = ['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'];
-  el.innerHTML = `<span class="thm-ok">● OPERATIVO</span>${days[now.getDay()]} ${now.getDate()} ${months[now.getMonth()]}<strong>${now.getFullYear()}</strong>`;
+  const months = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const days   = ['dom','lun','mar','mié','jue','vie','sáb'];
+  el.innerHTML = `<span class="thm-ok">● Operativo</span>${days[now.getDay()]} ${now.getDate()} ${months[now.getMonth()]}<strong>${now.getFullYear()}</strong>`;
 }
 
 // Barra inferior con luz que se desliza (HUD E1, celular): una raya sigue a la pestaña activa con el color de la sección. Solo se anima al cambiar de sección; el resto (arranque, resize) la coloca sin animar.
@@ -2482,7 +2482,7 @@ function cmRegistrarInicioDia() {
 }
 // Cortes de las fases como fracción del rango despierto (25/50/75/90 %); el rango arranca en el inicio del día.
 const DAY_CUTS = [0, .25, .5, .75, .9, 1];
-const DAY_NAMES = ['MAÑANA', 'MEDIODÍA', 'TARDE', 'NOCHE', 'HORA DE DORMIR'];
+const DAY_NAMES = ['Mañana', 'Mediodía', 'Tarde', 'Noche', 'Hora de dormir'];
 const _hAmPm = (m, corto) => { m = Math.round(m); const h = Math.floor(m/60)%24, mi = m%60; return `${h%12||12}${mi || !corto ? ':'+String(mi).padStart(2,'0') : ''} ${h>=12?'PM':'AM'}`; };
 
 function updateDayProgress() {
@@ -2507,7 +2507,7 @@ function updateDayProgress() {
   const p = Math.max(0, Math.min(1, (cm-T0)/(T1-T0)));
   const si = cm < T0 ? -1 : seg.findIndex(s => cm < s.b);
   pctEl.textContent = cm < T0 ? '—' : Math.round(p*100)+'%';
-  phaseEl.textContent = cm < T0 ? 'DURMIENDO' : seg[si].n;
+  phaseEl.textContent = cm < T0 ? 'Durmiendo' : seg[si].n;
   const rest = Math.max(0, T1 - Math.max(cm, T0));
   leftEl.textContent = `Quedan ${Math.floor(rest/60)} h ${rest%60} min`;
   nowEl.textContent = 'Ahora · ' + hora;
@@ -5894,7 +5894,7 @@ function showMissionBanner() {
   `;
   el.innerHTML = `
     <div style="font-size:36px;line-height:1;margin-bottom:6px">🏆</div>
-    <div style="font-size:22px;font-weight:900;letter-spacing:.06em;color:#6BE3A4;text-shadow:0 0 30px rgba(107,227,164,.8)">¡MISIÓN CUMPLIDA!</div>
+    <div style="font-size:22px;font-weight:900;letter-spacing:.02em;color:#6BE3A4;text-shadow:0 0 30px rgba(107,227,164,.8)">¡Misión cumplida!</div>
     <div style="font-size:var(--fs-14);color:rgba(255,255,255,.7);margin-top:5px;font-weight:600">Todas las tareas del día completadas</div>
   `;
   document.body.appendChild(el);
@@ -5973,7 +5973,7 @@ function showFailBanner() {
   `;
   el.innerHTML = `
     <div style="font-size:32px;line-height:1;margin-bottom:6px">🔥💀🔥</div>
-    <div style="font-size:18px;font-weight:900;letter-spacing:.06em;color:#FF6B6B;text-shadow:0 0 30px rgba(255,107,107,.8)">METAS SIN CUMPLIR</div>
+    <div style="font-size:18px;font-weight:900;letter-spacing:.02em;color:#FF6B6B;text-shadow:0 0 30px rgba(255,107,107,.8)">Metas sin cumplir</div>
     <div style="font-size:var(--fs-13);color:rgba(255,255,255,.65);margin-top:5px;font-weight:600">A recuperarlas mañana — sin excusas</div>
   `;
   document.body.appendChild(el);

@@ -19,14 +19,14 @@
     .cmdk-prompt{color:var(--hud);font-family:var(--mono);font-weight:800;font-size:var(--fs-16);text-shadow:0 0 10px var(--hud-dim)}
     #cmdk-input{flex:1;background:none;border:none;outline:none;color:var(--tp);font-family:var(--mono);font-size:var(--fs-16);letter-spacing:.02em;min-width:0}
     #cmdk-input::placeholder{color:var(--tt)}
-    .cmdk-hint{font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt);letter-spacing:.1em;border:1px solid var(--border);border-radius:5px;padding:2px 6px}
+    .cmdk-hint{font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt);letter-spacing:.02em;border:1px solid var(--border);border-radius:5px;padding:2px 6px}
     #cmdk-list{position:relative;overflow-y:auto;padding:6px}
     .cmdk-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;cursor:pointer;border:1px solid transparent}
     .cmdk-item .ci-ic{width:22px;display:flex;justify-content:center;flex-shrink:0}
     .cmdk-item .ci-ic i{width:7px;height:7px;border-radius:50%;background:var(--c,var(--hud));box-shadow:0 0 8px var(--c,var(--hud))}
     .cmdk-item .ci-lbl mark{background:none;color:var(--hud-bright);font-weight:700;text-shadow:0 0 8px var(--hud)}
     .cmdk-item .ci-lbl{flex:1;font-size:var(--fs-14);color:var(--ts);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .cmdk-item .ci-cat{font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.1em;text-transform:uppercase;color:var(--tt);flex-shrink:0}
+    .cmdk-item .ci-cat{font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.02em;color:var(--tt);flex-shrink:0}
     /* Barra de color que se desliza entre resultados (HUD E4): la pinta .cmdk-hl con el color de la sección del resultado elegido. */
     .cmdk-hl{position:absolute;left:6px;right:6px;top:0;height:0;border-radius:9px;border-left:2px solid var(--hc,var(--hud));background:linear-gradient(90deg,color-mix(in srgb,var(--hc,var(--hud)) 22%,transparent),transparent 85%);box-shadow:inset 0 0 18px -8px var(--hc,var(--hud));pointer-events:none;transition:transform .22s cubic-bezier(.3,1.2,.5,1),height .22s,border-color .2s}
     .cmdk-hl.nt{transition:none}
@@ -34,7 +34,7 @@
     @media (max-width:520px){.cmdk-ft .cmdk-ft-k{display:none}}
     .cmdk-item.sel .ci-lbl{color:var(--tp)}
     .cmdk-item .ci-sub{font-family:var(--mono);font-size:var(--fs-12-5);color:var(--tt);flex-shrink:0;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .cmdk-sep{padding:10px 12px 4px;font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.12em;text-transform:uppercase;color:var(--tt);border-top:1px solid var(--border);margin-top:4px}
+    .cmdk-sep{padding:10px 12px 4px;font-family:var(--mono);font-size:var(--fs-12-5);letter-spacing:.02em;color:var(--tt);border-top:1px solid var(--border);margin-top:4px}
     .cmdk-sep:first-child{border-top:none;margin-top:0}
     .cmdk-empty{padding:22px;text-align:center;color:var(--tt);font-family:var(--mono);font-size:var(--fs-12-5)}
     /* Barrido (HUD E4): al abrir pasa una luz por el panel; los resultados se encienden uno tras otro (máx. 6 escalones, ≤ 0.3 s). Solo visual: el tipeo y las teclas no esperan. */

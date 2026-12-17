@@ -20,25 +20,25 @@ const esperar = (page) => page.evaluate(() => new Promise((r) => requestAnimatio
 // Inicio del día por defecto: 05:00 (rango 5–24 = 1140 min). Con la 1.ª entrada a las 8:00 (INICIO_8) el rango es 8–24 (960 min).
 // [hora, min, % mostrado, fase, índice de fase actual (-1 = antes del inicio), texto de hora, texto "quedan"]
 const INICIO_5 = [
-  [4, 30, '—', 'DURMIENDO', -1, '4:30 AM', 'Quedan 19 h 0 min'],
-  [5, 0, '0%', 'MAÑANA', 0, '5:00 AM', 'Quedan 19 h 0 min'],
-  [8, 0, '16%', 'MAÑANA', 0, '8:00 AM', 'Quedan 16 h 0 min'],
-  [10, 0, '26%', 'MEDIODÍA', 1, '10:00 AM', 'Quedan 14 h 0 min'],
-  [14, 30, '50%', 'TARDE', 2, '2:30 PM', 'Quedan 9 h 30 min'],
-  [21, 0, '84%', 'NOCHE', 3, '9:00 PM', 'Quedan 3 h 0 min'],
-  [22, 30, '92%', 'HORA DE DORMIR', 4, '10:30 PM', 'Quedan 1 h 30 min'],
-  [23, 59, '100%', 'HORA DE DORMIR', 4, '11:59 PM', 'Quedan 0 h 1 min'],
+  [4, 30, '—', 'Durmiendo', -1, '4:30 AM', 'Quedan 19 h 0 min'],
+  [5, 0, '0%', 'Mañana', 0, '5:00 AM', 'Quedan 19 h 0 min'],
+  [8, 0, '16%', 'Mañana', 0, '8:00 AM', 'Quedan 16 h 0 min'],
+  [10, 0, '26%', 'Mediodía', 1, '10:00 AM', 'Quedan 14 h 0 min'],
+  [14, 30, '50%', 'Tarde', 2, '2:30 PM', 'Quedan 9 h 30 min'],
+  [21, 0, '84%', 'Noche', 3, '9:00 PM', 'Quedan 3 h 0 min'],
+  [22, 30, '92%', 'Hora de dormir', 4, '10:30 PM', 'Quedan 1 h 30 min'],
+  [23, 59, '100%', 'Hora de dormir', 4, '11:59 PM', 'Quedan 0 h 1 min'],
 ];
 const INICIO_8 = [
-  [6, 0, '—', 'DURMIENDO', -1, '6:00 AM', 'Quedan 16 h 0 min'],
-  [8, 0, '0%', 'MAÑANA', 0, '8:00 AM', 'Quedan 16 h 0 min'],
-  [10, 0, '13%', 'MAÑANA', 0, '10:00 AM', 'Quedan 14 h 0 min'],
-  [12, 0, '25%', 'MEDIODÍA', 1, '12:00 PM', 'Quedan 12 h 0 min'],
-  [14, 30, '41%', 'MEDIODÍA', 1, '2:30 PM', 'Quedan 9 h 30 min'],
-  [17, 30, '59%', 'TARDE', 2, '5:30 PM', 'Quedan 6 h 30 min'],
-  [21, 0, '81%', 'NOCHE', 3, '9:00 PM', 'Quedan 3 h 0 min'],
-  [22, 30, '91%', 'HORA DE DORMIR', 4, '10:30 PM', 'Quedan 1 h 30 min'],
-  [23, 59, '100%', 'HORA DE DORMIR', 4, '11:59 PM', 'Quedan 0 h 1 min'],
+  [6, 0, '—', 'Durmiendo', -1, '6:00 AM', 'Quedan 16 h 0 min'],
+  [8, 0, '0%', 'Mañana', 0, '8:00 AM', 'Quedan 16 h 0 min'],
+  [10, 0, '13%', 'Mañana', 0, '10:00 AM', 'Quedan 14 h 0 min'],
+  [12, 0, '25%', 'Mediodía', 1, '12:00 PM', 'Quedan 12 h 0 min'],
+  [14, 30, '41%', 'Mediodía', 1, '2:30 PM', 'Quedan 9 h 30 min'],
+  [17, 30, '59%', 'Tarde', 2, '5:30 PM', 'Quedan 6 h 30 min'],
+  [21, 0, '81%', 'Noche', 3, '9:00 PM', 'Quedan 3 h 0 min'],
+  [22, 30, '91%', 'Hora de dormir', 4, '10:30 PM', 'Quedan 1 h 30 min'],
+  [23, 59, '100%', 'Hora de dormir', 4, '11:59 PM', 'Quedan 0 h 1 min'],
 ];
 
 async function leer(page) {

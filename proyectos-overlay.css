@@ -58,7 +58,7 @@
 
 .po-back {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
-  font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .5px; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 600; letter-spacing: .02em;
   color: var(--ts); background: rgba(120,150,220,.06); border: 1px solid var(--border); border-radius: 9px; padding: 6px 11px 6px 8px;
   transition: color .15s, border-color .15s, transform .12s; margin-bottom: 4px;
 }
@@ -82,7 +82,7 @@
 }
 .po-title:focus { outline: none; border-bottom-color: color-mix(in oklab, var(--po-accent) 55%, transparent); }
 
-.po-flbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .5px; font-weight: 600; color: var(--ts); margin: 12px 0 3px; text-transform: uppercase; }
+.po-flbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; font-weight: 600; color: var(--ts); margin: 12px 0 3px; }
 .po-details {
   background: rgba(10,16,30,.5); border: 1px solid var(--border); border-radius: 12px;
   color: var(--ts); font-family: var(--sans); font-size: var(--fs-14); line-height: 1.5; padding: 11px 13px; width: 100%; resize: vertical; min-height: 58px;
@@ -104,7 +104,7 @@
 .po-sec { margin-top: 18px; }
 .po-sec-h {
   display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
-  font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ts);
+  font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .02em; color: var(--ts);
 }
 .po-sec-h::before { content: '▸'; color: var(--po-accent); margin-right: -4px; }
 .po-sec-h > span:first-child { flex: 1; padding-left: 8px; }

@@ -98,7 +98,7 @@
 .lb-q-pag { font-family: var(--mono); font-size: var(--fs-12-5); color: var(--tt); }
 .lb-sueltas { margin-top: 28px; }
 .lb-sueltas-vacio { padding: 10px 2px; font-size: var(--fs-13-5); color: var(--tt); }
-.lb-sueltas-ttl { margin-bottom: 10px; font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .08em; text-transform: uppercase; color: var(--tt); }
+.lb-sueltas-ttl { margin-bottom: 10px; font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--tt); }
 .lb-sueltas .lb-q-pag { overflow-wrap: anywhere; font-family: inherit; }
 .lb-fav.on { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 55%, var(--border)); }
 .lb-fav.on svg { fill: currentColor; }
@@ -133,7 +133,7 @@
 
 /* ── Frase del día (pantalla Conocimiento) ── */
 .lb-dia { position: relative; padding: 14px 16px 20px; }
-.lb-dia-lbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: 2px; text-transform: uppercase; color: var(--ts); margin-bottom: 8px; }
+.lb-dia-lbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--ts); margin-bottom: 8px; }
 .lb-dia-q { margin: 0; font-size: var(--fs-16); line-height: 1.5; color: var(--tp); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lb-dia-q::before { content: '«'; } .lb-dia-q::after { content: '»'; }
 .lb-dia-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }

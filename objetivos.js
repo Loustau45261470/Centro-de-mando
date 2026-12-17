@@ -993,7 +993,7 @@ function toggleQObj(periodId, objId) {
       `;
       el.innerHTML = `
         <div style="font-size:38px;line-height:1;margin-bottom:8px">🏅</div>
-        <div style="font-size:22px;font-weight:900;letter-spacing:.06em;color:#F2C063;text-shadow:0 0 35px rgba(242,192,99,.9)">¡${period.label} COMPLETADO!</div>
+        <div style="font-size:22px;font-weight:900;letter-spacing:.02em;color:#F2C063;text-shadow:0 0 35px rgba(242,192,99,.9)">¡${period.label} completado!</div>
         <div style="font-size:var(--fs-13);color:rgba(255,255,255,.7);margin-top:6px;font-weight:600">Todos los objetivos del trimestre logrados</div>
       `;
       document.body.appendChild(el);
@@ -2386,7 +2386,7 @@ function _cxPintarOv() {   // dibuja (o redibuja) la vista adentro de la ventana
   if (!tab || !host || !period) return;
   const body = host.closest('.cm-ov-body'), y = body ? body.scrollTop : 0;
   const ov = host.closest('#ov-conexiones'), eb = ov && ov.querySelector('#ocx-eyebrow');
-  if (eb) eb.textContent = `OBJETIVOS · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ').toUpperCase()} · ${/^t[1-4]-\d{4}$/.test(period.id) ? _annYearOfPeriod(period.id) : period.label}`;   // trimestre calendario: se ve TODO el año; período plano o a medida: solo ese período
+  if (eb) eb.textContent = `Objetivos · ${(QOBJ_TAB_CATS[tab] || [tab]).join(' & ')} · ${/^t[1-4]-\d{4}$/.test(period.id) ? _annYearOfPeriod(period.id) : period.label}`;   // trimestre calendario: se ve TODO el año; período plano o a medida: solo ese período
   host.innerHTML = _cxVistaHTML(tab, period);
   _cxMontar(tab);
   if (body) body.scrollTop = y;
@@ -2502,7 +2502,7 @@ function _cxNodoT(n, delay, ms) {
 function _cxNodoM(n, delay) {
   const loose = !n.par;
   return `<div class="ocx-nd ocx-nd-m${n.g.done ? ' done' : ''}${loose ? ' loose' : ''}" tabindex="0" data-k="${escHtml(n.k)}" style="--nd:${delay}ms">${loose ? '<i class="ocx-port"></i>' : ''}
-    <span class="ocx-dot" aria-hidden="true"></span><span class="ocx-mtag">${_MONTH_SHORT[+n.mk.slice(5) - 1].toUpperCase()}</span>
+    <span class="ocx-dot" aria-hidden="true"></span><span class="ocx-mtag">${_MONTH_SHORT[+n.mk.slice(5) - 1]}</span>
     <span class="ocx-tx">${escHtml(n.g.text)}</span>
     ${loose ? `<button type="button" class="ocx-unir" data-cx-unir="${escHtml(n.k)}" aria-label="Unir a un trimestral">${_CX_ICO.plug}Unir</button>` : ''}
     <input type="checkbox" class="ocx-cb" data-cx-done="${escHtml(n.k)}" ${n.g.done ? 'checked' : ''} aria-label="Meta hecha"></div>`;

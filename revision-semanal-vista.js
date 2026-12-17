@@ -675,7 +675,7 @@
     if (!X || X.sem.desde !== M.sem.desde) crearX(M); else X.M = M;
     const s = M.sem, G = gastoBloque(M);
     const ahora = new Date(), hh = String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
-    const head = '<div class="cm-ov-head rsm-head"><div class="cm-ov-eyebrow">VIDA · REVISIÓN SEMANAL</div><div class="cm-ov-title">Semana ' + s.num + ' · ' + DIAS[1] + ' ' + dm(s.desde) + ' al domingo ' + dm(s.hasta) + '</div>'
+    const head = '<div class="cm-ov-head rsm-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Semana ' + s.num + ' · ' + DIAS[1] + ' ' + dm(s.desde) + ' al domingo ' + dm(s.hasta) + '</div>'
       + '<div class="rsm-sub">Se compara con la semana ' + s.numAnterior + ' y con el promedio de las semanas ' + s.numPrevias[0] + ' a ' + s.numPrevias[1] + '</div>'
       + (typeof cierreAnualVentana === 'function' && cierreAnualVentana(s.hoy) ? '<div class="rsm-sub"><button type="button" class="rsm-gb v" data-a="cierre-anual">✦ Cerrar el año ' + cierreAnualVentana(s.hoy) + ' y armar el ' + (+cierreAnualVentana(s.hoy) + 1) + '</button></div>' : '')
       + '<div class="rsm-pills">' + (s.enCurso ? '<span class="rsm-pill live">Domingo en curso</span>' : '') + '<span class="rsm-pill">Abierta el ' + DIAS[parse(s.hoy).getDay()] + ' ' + dm(s.hoy) + ' · ' + hh + '</span></div></div>';
@@ -723,7 +723,7 @@
     const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: () => { if (_tmr) guardar(); } });
     _ov = overlay; _ovBody = body;
     let html;
-    try { html = render(modelo(hoy)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · REVISIÓN SEMANAL</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
+    try { html = render(modelo(hoy)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
     body.innerHTML = html;
     if (!body.dataset.rsmEv) { body.dataset.rsmEv = '1'; eventos(body); }
     enlazar();

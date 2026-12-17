@@ -98,7 +98,7 @@ const Cursada = (() => {
     if (typeof CMOverlay === 'undefined') return null;
     const { overlay, body } = CMOverlay.build({ id: 'ov-cursada', accent: '#3B82F6' });
     if (!overlay._cuBuilt) {
-      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · CURSADA</div><div class="cm-ov-title">Cursada</div></div>
+      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Cursada</div><div class="cm-ov-title">Cursada</div></div>
         <div class="cm-ov-host">
           <div id="ov-cursada-form"></div>
           <div class="curs-chips" id="ov-cursada-filters"></div>
@@ -187,9 +187,9 @@ const Cursada = (() => {
     const filt = it => _filtTipo === 'todos' || it.tipo === _filtTipo;
     const act = pendientes().filter(filt), hist = historial().filter(filt);
     el.innerHTML = `
-      <div style="font-size:var(--fs-12-5);font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tt);margin-bottom:6px">Pendientes (${act.length})</div>
+      <div style="font-size:var(--fs-12-5);font-weight:800;letter-spacing:.02em;color:var(--tt);margin-bottom:6px">Pendientes (${act.length})</div>
       ${act.length ? act.map(filaActiva).join('') : '<div class="empty-state" style="padding:8px 0">Sin ítems cargados.</div>'}
-      ${hist.length ? `<div style="font-size:var(--fs-12-5);font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tt);margin:14px 0 6px">Historial (${hist.length})</div>${hist.map(filaHist).join('')}` : ''}`;
+      ${hist.length ? `<div style="font-size:var(--fs-12-5);font-weight:800;letter-spacing:.02em;color:var(--tt);margin:14px 0 6px">Historial (${hist.length})</div>${hist.map(filaHist).join('')}` : ''}`;
   }
 
   function refresh() { renderList(); renderPrincipal(); if (typeof refreshRemindersView === 'function') refreshRemindersView('conocimiento'); }

@@ -293,7 +293,7 @@
     '#archivo-banner .ab-txt{flex:1;min-width:0;line-height:1.4}',
     '#archivo-banner .ab-txt b{color:var(--tp);font-weight:700}',
     '#archivo-banner button{flex-shrink:0;padding:7px 11px;border-radius:8px;cursor:pointer;',
-    '  font-family:var(--mono);font-size:var(--fs-12-5);font-weight:700;letter-spacing:.05em;',
+    '  font-family:var(--mono);font-size:var(--fs-12-5);font-weight:700;letter-spacing:.02em;',
     '  background:var(--warn);border:none;color:#0a0800}',
     '#archivo-banner.crit button{background:var(--danger);color:#fff}',
     '#archivo-banner .ab-x{background:none;border:1px solid var(--border);color:var(--tt);padding:7px 9px}',

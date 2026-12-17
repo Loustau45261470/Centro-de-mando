@@ -568,7 +568,7 @@ function renderRutinas() {
       <div class="rtn-section-hdr" onclick="toggleRtnSection('rutinas')">
         <span id="rtn-section-chev-rutinas" style="display:inline-block;transition:transform .2s;transform:${_rutinaOpen ? 'rotate(0deg)' : 'rotate(-90deg)'}">▾</span>
         <span style="flex:1">Mis rutinas</span>
-        <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openModal('modal-add-routine')" style="font-size:var(--fs-12-5);letter-spacing:.06em">+ Nueva</button>
+        <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openModal('modal-add-routine')" style="font-size:var(--fs-12-5);letter-spacing:.02em">+ Nueva</button>
       </div>
       <div id="rtn-section-rutinas" style="display:${_rutinaOpen ? 'block' : 'none'}">${cards}</div>`;
   const _tab = _entTab;
@@ -953,7 +953,7 @@ function _scanLayer(view, idx, counts, maxCount) {
 // Visor fluido: video del cuerpo girando 360 (decorativo, sin interacción)
 function buildSpinViewer() {
   return `<div style="margin:6px 0 18px">
-    <div style="font-size:var(--fs-12);font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,150,40,.6);margin-bottom:8px">◈ GIRO 360°</div>
+    <div style="font-size:var(--fs-12);font-weight:800;letter-spacing:.02em;color:rgba(255,150,40,.6);margin-bottom:8px">◈ Giro 360°</div>
     <div class="spin-stage">
       <video class="spin-video" src="assets/body-360.mp4" autoplay muted loop playsinline></video>
       <div class="body-scan-line"></div>
@@ -968,7 +968,7 @@ function buildMuscleHeatmap(muscleCounts) {
   const dots = SCAN_VIEWS.map((v, i) => `<button class="scan-dot${i === 0 ? ' on' : ''}" data-dot="${i}" onclick="scanSetView(${i})" title="${v.key}"></button>`).join('');
   return `<div style="margin:10px 0 6px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-      <span style="font-size:var(--fs-12);font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:rgba(0,200,255,0.45)">◈ MAPA DE ENTRENAMIENTO</span>
+      <span style="font-size:var(--fs-12);font-weight:800;letter-spacing:.02em;color:rgba(0,200,255,0.45)">◈ Mapa de entrenamiento</span>
       <span style="font-size:var(--fs-12);color:rgba(0,200,255,0.4)">toca un músculo</span>
     </div>
     <div class="body-scan-stage" id="scan-stage">

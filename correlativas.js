@@ -476,7 +476,7 @@ const Correlativas = (() => {
     if (typeof CMOverlay === 'undefined') return null;
     const { overlay, body } = CMOverlay.build({ id: 'ov-carrera', accent: '#3B82F6' });
     if (!overlay._crBuilt) {
-      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · CARRERA</div><div class="cm-ov-title">Plan de carrera</div></div>
+      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Carrera</div><div class="cm-ov-title">Plan de carrera</div></div>
         <div class="cm-ov-host">
           <div id="constelacion-wrap"></div>
           <div class="corr-sticky">

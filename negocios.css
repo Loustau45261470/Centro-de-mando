@@ -65,7 +65,7 @@
 .ng-mes-lbl { flex: 1; text-align: center; font-weight: 800; font-size: var(--fs-16); color: var(--tp); }
 .ng-sum { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .ng-sum-card { padding: 12px 13px; border-radius: 14px; border: 1px solid var(--border); background: linear-gradient(180deg, rgba(140,170,235,.06), rgba(10,16,30,.45)); }
-.ng-sum-lbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .5px; text-transform: uppercase; color: var(--ts); margin-bottom: 7px; }
+.ng-sum-lbl { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--ts); margin-bottom: 7px; }
 .ng-sum-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ng-cur { font-family: var(--mono); font-size: var(--fs-12-5); color: var(--tt); }
 .ng-sum-val { font-size: var(--fs-18, 18px); font-weight: 800; color: var(--tp); font-variant-numeric: tabular-nums; }

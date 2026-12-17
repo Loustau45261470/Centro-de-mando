@@ -817,7 +817,7 @@ function prAbrir(sub) {
   if (typeof CMOverlay === 'undefined') return;
   const { overlay, body } = CMOverlay.build({ id: 'ov-principios', accent: '#6B8EFF', onClose: _prVuelca });
   if (!overlay._prBuilt) {
-    body.innerHTML = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · PRINCIPIOS</div><div class="cm-ov-title">Principios</div></div><div id="principios-root"></div>';
+    body.innerHTML = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Principios</div><div class="cm-ov-title">Principios</div></div><div id="principios-root"></div>';
     overlay._prBuilt = true;
   }
   if (sub) Principios.sub(sub); else prRender();

@@ -22,7 +22,7 @@
 
     .rs-pane { animation: cm-panel-in .28s var(--ease-out-expo) both; }
     @media (prefers-reduced-motion: reduce) { .rs-pane { animation: none !important; } }
-    .rs-sub { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: 1.5px; text-transform: uppercase; color: var(--ts); margin: 16px 2px 9px; }
+    .rs-sub { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--ts); margin: 16px 2px 9px; }
     .rs-sub:first-child { margin-top: 2px; }
     .rs-sub::before { content: '▸'; color: var(--c-vida, var(--hud)); margin-right: 6px; }
 
@@ -330,7 +330,7 @@
     _rsStep = 1;
     const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semanal', accent: '#00D4FF', onClose: _rsFlushInputs });
     body.innerHTML = `
-      <div class="cm-ov-head"><div class="cm-ov-eyebrow">VIDA · RITUAL SEMANAL</div><div class="cm-ov-title">Revisión semanal</div></div>
+      <div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Ritual semanal</div><div class="cm-ov-title">Revisión semanal</div></div>
       <div class="rs-steps">
         <span class="rs-step-dot" data-s="1"></span><span class="rs-step-dot" data-s="2"></span><span class="rs-step-dot" data-s="3"></span><span class="rs-step-dot" data-s="4"></span>
         <span class="rs-step-label" id="rs-step-label" aria-live="polite" role="status"></span>

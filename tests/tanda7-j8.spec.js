@@ -182,10 +182,10 @@ test.describe('J8 · Presupuesto por categoría', () => {
     });
     // sin texto chico de «Día N de M» (pedido del usuario): la marca blanca alcanza
     await expect(page.locator('#budgetSummaryBody .bsum-ritmo-sub')).toHaveCount(0);
-    // solo las 4 con más gasto (Libros, sin gasto, queda afuera); con plan: clean_food, pet, friends (3). Sin plan (home): ninguna marca.
-    await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(4);
-    await expect(cat(page, 'Libros')).toHaveCount(0);
-    await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(3);
+    // hasta 8 categorías (variante B): entran las 5 (Libros, sin gasto, va última); con plan: clean_food, pet, friends, books (4). Sin plan (home): ninguna marca.
+    await expect(page.locator('#budgetSummaryBody .bsum-cat')).toHaveCount(5);
+    await expect(cat(page, 'Libros')).toHaveCount(1);
+    await expect(page.locator('#budgetSummaryBody .bsum-ritmo')).toHaveCount(4);
     for (const n of ['Alimentación Sana', 'Mascota', 'Amigos']) expect(await izq(cat(page, n).locator('.bsum-ritmo'))).toBeCloseTo(40, 2);   // 12/30
     // Mascota: 60.000 / 100.000 = 60 % > 40 % + 6 puntos → rápido (ámbar)
     await expect(cat(page, 'Mascota').locator('.bsum-cat-fill')).toHaveClass(/fast/);
@@ -194,6 +194,7 @@ test.describe('J8 · Presupuesto por categoría', () => {
     // Amigos: 44 % ≤ 46 % → neutro
     await expect(cat(page, 'Amigos').locator('.bsum-cat-fill')).not.toHaveClass(/fast/);
     await expect(cat(page, 'Amigos').locator('.bsum-cat-rt')).toHaveCount(0);
+    await expect(cat(page, 'Amigos').locator('.bsum-cat-ok')).toHaveText('Al ritmo');
     // Alimentación Sana: 130 % → ya se pasó del plan, manda el rojo de siempre (no «rápido»)
     await expect(cat(page, 'Alimentación Sana').locator('.bsum-cat-fill')).toHaveClass(/over/);
     await expect(cat(page, 'Alimentación Sana').locator('.bsum-cat-fill')).not.toHaveClass(/fast/);

@@ -1043,7 +1043,7 @@
     const dx = host.querySelector('[data-dx]');
     if (dx) pintarDatosClave(dx, emp, ctx.datos, ctx.hoy);
     const live = host.closest('#rda') && host.closest('#rda').querySelector('.rda-hd .rda-live');
-    if (live) live.textContent = m.precio ? 'MERCADO ' + fechaCorta(m.precio.fecha).toUpperCase() : 'SIN PRECIO';
+    if (live) live.textContent = m.precio ? 'Mercado ' + fechaCorta(m.precio.fecha) : 'Sin precio';
     const pctx = Object.assign({ modelo: m, T: emp.ticker }, ctx);
     H.swInit(host.querySelector('.rda-it .rda-sw'), k => { _tab = k; guardarTab(k); pintarPanel(host, pctx); });
     pintarPanel(host, pctx);

@@ -290,7 +290,7 @@
   let _abrirOv = null;
   root.openCascadaOverlay = function () {
     if (!root.CMOverlay) return;
-    if (!_abrirOv) _abrirOv = CMOverlay.relocate({ id: 'ov-cascada', accent: '#22C55E', eyebrow: 'FINANZAS · PATRIMONIO', title: 'Variación del mes', sourceId: 'nwCascada' });
+    if (!_abrirOv) _abrirOv = CMOverlay.relocate({ id: 'ov-cascada', accent: '#22C55E', eyebrow: 'Finanzas · Patrimonio', title: 'Variación del mes', sourceId: 'nwCascada' });
     _abrirOv();
     requestAnimationFrame(dibujar);
   };

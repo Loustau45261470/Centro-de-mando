@@ -421,7 +421,7 @@ function _rvVer(periodo, clave) {
   _rvEd = { periodo, clave, key: CMReportes.repItemKey(periodo, clave), base: (_rvItems()[CMReportes.repItemKey(periodo, clave)] || {}).editadoEn || null };
   const rep = _rvConstruir(periodo, clave);
   const { overlay, body } = CMOverlay.build({ id: 'ov-reporte', accent: '#6B8EFF' });
-  body.innerHTML = '<div class="cm-ov-head rv-head"><div class="cm-ov-eyebrow">REVISIONES · REPORTE</div><div class="cm-ov-title">' + _rvEsc(RV_PERIODOS.find(p => p[0] === periodo)[1] + ' · ' + _rvEtiqueta(periodo, clave)) + '</div>'
+  body.innerHTML = '<div class="cm-ov-head rv-head"><div class="cm-ov-eyebrow">Revisiones · Reporte</div><div class="cm-ov-title">' + _rvEsc(RV_PERIODOS.find(p => p[0] === periodo)[1] + ' · ' + _rvEtiqueta(periodo, clave)) + '</div>'
     + '<div class="rv-sub">' + _rvEsc(_rvFechaCorta(rep.rango.desde) + ' – ' + _rvFechaCorta(rep.rango.hasta) + ' ' + rep.rango.hasta.slice(0, 4) + ' · se compara con ' + _rvEtiqueta(periodo, rep.antClave)) + '</div>'
     + (rep.parcial ? '<div class="rv-banner">Período en curso: se compara contra los mismos días del anterior</div>' : '')
     + '<div class="rv-conflicto" id="rv-conf" role="alert" hidden>Este reporte se editó en otro dispositivo. Copiá lo que escribiste y volvé a abrir el reporte.</div></div>'

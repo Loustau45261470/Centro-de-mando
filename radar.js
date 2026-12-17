@@ -626,7 +626,7 @@ const Radar = (() => {
     if (F()) {
       el.innerHTML = `<div class="rd-root">
       <div id="rda"><div class="rda-apw"><div class="rda-halo"></div><div class="rda-ap" style="--c2:var(--lux)">
-        <div class="rda-hd"><b>Radar · ficha</b><div class="rda-vsw"></div><span class="rda-live">EMPRESAS PARA EXPLORAR</span></div>
+        <div class="rda-hd"><b>Radar · ficha</b><div class="rda-vsw"></div><span class="rda-live">Empresas para explorar</span></div>
         <div class="rd-franja" role="group" aria-label="Empresas para explorar"></div>
         <p class="rd-estado rda-estado" role="status" aria-live="polite"></p>
         <div class="rd-ficha" aria-live="polite"></div>

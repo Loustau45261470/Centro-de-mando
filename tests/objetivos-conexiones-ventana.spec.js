@@ -39,7 +39,7 @@ test.describe('objetivos · «Conexiones» en ventana aparte', () => {
     await boton(cmPage).click();
     await expect(ov(cmPage)).toHaveClass(/show/);
     await expect(ov(cmPage).locator('.cm-ov-title')).toHaveText('Conexiones');
-    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toHaveText('OBJETIVOS · VIDA · 2026');
+    await expect(ov(cmPage).locator('.cm-ov-eyebrow')).toHaveText('Objetivos · Vida · 2026');
     await expect(ov(cmPage).locator('.ocx-nd-a')).toHaveCount(2);
     await expect(ov(cmPage).locator('.ocx-nd-t')).toHaveCount(3);
     await expect(ov(cmPage).locator('.ocx-nd-m')).toHaveCount(4);

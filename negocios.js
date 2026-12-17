@@ -193,7 +193,7 @@ function _ngList() {
       ${s.texto ? `<div class="ng-note-body">${_ngRich(s.texto, false)}</div>` : ''}
       ${d.items.length ? `<select class="nt-input ng-mover" data-chg="suelta-mover" data-id="${_ngEsc(s.id)}" aria-label="Mover idea a un negocio"><option value="">Mover a…</option>${opts}</select>` : ''}
     </div>`).join('');
-  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · NEGOCIOS</div><div class="cm-ov-title">Negocios</div></div>
+  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Negocios</div><div class="cm-ov-title">Negocios</div></div>
     <div class="ng-bar">${chips}<button class="nt-btn nt-add ng-addbtn" data-act="nuevo"><span class="nt-add-plus">+</span> Negocio</button></div>
     ${form}
     <div class="ng-grid">${cards}</div>${empty}
@@ -218,7 +218,7 @@ function _ngNegocio(n) {
   if (NG_NOTE_CATS.includes(_ngV.tab)) pane = _ngNotasPane(n, _ngV.tab);
   else if (_ngV.tab === 'economia') pane = _ngEcoPane(n);
   else pane = _ngTareasPane(n);
-  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · NEGOCIOS</div></div>
+  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Negocios</div></div>
     <button class="nt-btn ng-back" data-act="volver">‹ Negocios</button>
     <div class="ng-titlerow">
       <input class="nt-input ng-name" id="ng-nombre" type="text" maxlength="80" value="${_ngEsc(n.nombre)}" data-chg="nombre" aria-label="Nombre del negocio">

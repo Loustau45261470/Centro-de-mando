@@ -29,7 +29,7 @@
 
 /* ── Franja "EMPRESAS PARA EXPLORAR" ── */
 .rd-strip { margin-bottom: 12px; }
-.rd-strip-t { margin: 0 0 8px 3px; font: 700 11px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--ts); }
+.rd-strip-t { margin: 0 0 8px 3px; font: 700 11px/1 var(--mono); letter-spacing: .02em; color: var(--ts); }
 .rd-strip-row {
   display: flex; align-items: center; gap: 4px; padding: 7px; overflow-x: auto; overflow-y: hidden;
   scroll-snap-type: x proximity; scroll-padding-inline: 7px; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
@@ -63,7 +63,7 @@
 /* ── Ficha ── */
 .rd-fh { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .rd-fn { margin: 0; font-size: var(--fs-20, 20px); font-weight: 700; color: var(--tp); overflow-wrap: anywhere; }
-.rd-tk { margin-left: 6px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); vertical-align: middle; font: 700 11px/1 var(--mono); letter-spacing: .1em; color: var(--ts); }
+.rd-tk { margin-left: 6px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); vertical-align: middle; font: 700 11px/1 var(--mono); letter-spacing: .02em; color: var(--ts); }
 .rd-fpx { margin: 6px 0 0; font-size: var(--fs-15); color: var(--tp); }
 .rd-fpx b { font-size: var(--fs-18, 18px); }
 .rd-fpx i { font-style: normal; font-size: var(--fs-12-5); color: var(--ts); margin-left: 4px; }
@@ -71,7 +71,7 @@
 .rd-fi { max-width: none; }   /* ocupa todo el ancho de la sección (antes 1000px dejaba un hueco a la derecha) */
 .rd-nota { margin: 10px 2px 0; font-size: var(--fs-12-5); color: var(--ts); line-height: 1.5; overflow-wrap: anywhere; }
 .rd-sec { margin-top: 20px; }
-.rd-h3 { margin: 0 0 8px 2px; font: 700 var(--fs-13) / 1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ts); }
+.rd-h3 { margin: 0 0 8px 2px; font: 700 var(--fs-13) / 1.2 var(--mono); letter-spacing: .02em; color: var(--ts); }
 
 .rd-kpis { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: linear-gradient(180deg, rgba(140,170,235,.05), rgba(10,16,30,.42)); }
 .rd-kpi + .rd-kpi { border-top: 1px solid rgba(120,150,220,.1); }
@@ -82,7 +82,7 @@
 }
 .rd-k-n { grid-area: n; font-size: var(--fs-13); color: var(--tp); line-height: 1.3; overflow-wrap: anywhere; }
 .rd-k-n small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--ts); }
-.rd-tag { display: inline-block; padding: 0 6px; border-radius: 5px; border: 1px solid var(--border-h); font-size: 10.5px; color: var(--ts); text-transform: uppercase; letter-spacing: .06em; vertical-align: middle; }
+.rd-tag { display: inline-block; padding: 0 6px; border-radius: 5px; border: 1px solid var(--border-h); font-size: 10.5px; color: var(--ts); letter-spacing: .02em; vertical-align: middle; }
 .rd-k-vb { grid-area: v; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; }
 .rd-k-v {
   max-width: 100%; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--tp); text-align: right; cursor: pointer;
@@ -121,7 +121,7 @@
 .rd-k-f p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .rd-k-f b { color: var(--tp); font-weight: 600; }
 .rd-k-f a { color: var(--accent); }
-.rd-src-l { display: inline-block; margin-right: 6px; font: 700 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ts); }
+.rd-src-l { display: inline-block; margin-right: 6px; font: 700 10.5px var(--mono); letter-spacing: .02em; color: var(--ts); }
 .rd-largo { color: var(--tp); }
 .rd-ln { margin: 8px 0 0; display: flex; flex-direction: column; gap: 3px; }
 .rd-ln > div { display: flex; justify-content: space-between; gap: 12px; }

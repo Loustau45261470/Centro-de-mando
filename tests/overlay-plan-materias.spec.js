@@ -60,7 +60,7 @@ test('el overlay se llama Plan de materias, con pestañas Plan de materias e His
   await armar(cmPage);
   await abrir(cmPage);
   await expect(cmPage.locator('#ov-finales .cm-ov-title')).toHaveText('Plan de materias');
-  await expect(cmPage.locator('#ov-finales .cm-ov-eyebrow')).toHaveText('CONOCIMIENTO · PLAN DE MATERIAS');
+  await expect(cmPage.locator('#ov-finales .cm-ov-eyebrow')).toHaveText('Conocimiento · Plan de materias');
   await expect(cmPage.locator('#ov-finales .plov-tab')).toHaveText(['Plan de materias', 'Historial']);
   await expect(tab(cmPage, 'plan')).toHaveAttribute('aria-selected', 'true');
   await expect(pane(cmPage, 'plan')).toBeVisible();

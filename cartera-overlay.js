@@ -38,7 +38,7 @@ const CarteraOverlay = (() => {
     _rendimientoCargado = false;
     _radarCargado = false;
     body.innerHTML = `
-      <div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · CARTERA</div><div class="cm-ov-title">Cartera</div></div>
+      <div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Cartera</div><div class="cm-ov-title">Cartera</div></div>
       <div class="cov-quote" role="button" tabindex="0" aria-label="Siguiente frase" aria-live="polite"></div>
       <div class="plov-tabs" data-on="tenencias" role="tablist">
         <button class="plov-tab on" data-t="tenencias" role="tab" aria-selected="true" onclick="CarteraOverlay._tab('tenencias')">Mis tenencias</button>

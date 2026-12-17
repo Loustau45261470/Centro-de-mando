@@ -4724,10 +4724,10 @@ function renderBudgetSummary() {
   const ratio = budget > 0 ? spent / budget : 0;
   const over = budget > 0 && spent > budget;
 
-  // Por categoría (plan vs real), top 4 por gasto real (dos filas de dos)
+  // Por categoría (plan vs real), top 8 por gasto real (cuatro filas de dos; variante B de la maqueta T3)
   const { realByCat, budByCat } = _budgetCatMonth(mk);
   const cats =[...new Set([...Object.keys(budByCat), ...Object.keys(realByCat)])]
-    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 4);
+    .sort((a, c) => (realByCat[c] || 0) - (realByCat[a] || 0)).slice(0, 8);
 
   // Marca de ritmo (J8): el mes calendario de hoy (día 1 = 1 de N; hoy cuenta como día pasado). Solo categorías con plan > 0; ritmo parejo todo el mes.
   const _hoyR = getActiveDate(), _diaR = +_hoyR.slice(8), _diasMesR = new Date(+_hoyR.slice(0, 4), +_hoyR.slice(5, 7), 0).getDate();
@@ -4745,7 +4745,7 @@ function renderBudgetSummary() {
     return `<div class="bsum-cat" style="--cc:${_varaCatColor(c)}" title="${escHtml(tit)}">
       <div class="bsum-cat-top"><span class="bsum-cat-name">${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</span><span class="bsum-cat-val ${ov ? 'text-danger' : plan > 0 ? 'text-ok' : ''}">${pct}</span></div>
       <div class="bsum-cat-track"><div class="bsum-cat-bar"><div class="bsum-cat-fill${ov ? ' over' : rapido ? ' fast' : ''}" style="width:${w}%;--pw:${Math.round(w / 5) * 5}%"></div></div>${marca}</div>
-      ${rapido ? '<div class="bsum-cat-rt">Vas rápido</div>' : ov ? '<div class="bsum-cat-pas">Te pasaste del plan</div>' : ''}
+      ${rapido ? '<div class="bsum-cat-rt">Vas rápido</div>' : ov ? '<div class="bsum-cat-pas">Te pasaste del plan</div>' : plan > 0 ? '<div class="bsum-cat-ok">Al ritmo</div>' : ''}
     </div>`;
   }).join('');
 
@@ -4779,7 +4779,29 @@ function renderBudgetSummary() {
     ? `<button class="bsum-pend" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Tenés ${pendN} ${pendN === 1 ? 'mes' : 'meses'} con presupuesto armado antes: revisalos →</button>`
     : '';
   const tonoGasto = !budget ? 'var(--ok)' : ratio >= 1 ? 'var(--danger)' : ratio >= .7 ? 'var(--warn)' : 'var(--ok)';
-  const bandInfo = pendLine || `<div class="bsum-band-info"><i class="vt-dot"></i>Mes en curso · día ${_diaR} de ${_diasMesR}</div>`;
+  const mesNom = CAL_MONTHS[+mk.slice(5, 7) - 1] || '';
+  // Estado vacío (maqueta T3): sin plan ni gasto no hay nada que medir — una invitación a armarlo en vez de un anillo en cero.
+  const vacio = !(budget > 0) && !(spent > 0) && !catRows;
+  const bandInfo = pendLine || (vacio
+    ? `<div class="bsum-band-info n"><i class="vt-dot"></i>${escHtml(mesNom)} sin presupuesto</div>`
+    : `<div class="bsum-band-info"><i class="vt-dot"></i>Mes en curso · día ${_diaR} de ${_diasMesR}</div>`);
+  const btnFull = `<button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
+  if (vacio) {
+    body.innerHTML = `<div class="bsum-band">${bandInfo}</div>
+    <div class="bsum-vacio">
+      <svg class="bsum-vacio-ei" viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="22"/><circle class="rr" cx="32" cy="32" r="28"/><path class="pl" d="M32 24v16M24 32h16"/></svg>
+      <div><b>Todavía no armaste el presupuesto de ${escHtml(mesNom.toLowerCase())}</b>
+        <p>Poné un mínimo fijo (alquiler, súper) y lo que reservás para salidas. Después, cada gasto que cargues se ve acá contra el plan, categoría por categoría.</p>
+        <button type="button" class="bsum-vacio-btn" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Armar el presupuesto</button></div>
+    </div>
+    ${btnFull}`;
+    renderBudgetTrend();
+    return;
+  }
+  // Tira del mes: un segmento por día; los ya vividos encendidos, hoy titila y los que faltan quedan de contorno. Solo presentación (día y días del mes ya calculados arriba).
+  const tiraMes = Array.from({ length: _diasMesR }, (_, i) => `<i class="${i < _diaR - 1 ? 'p' : i === _diaR - 1 ? 'h' : 'f'}" style="--i:${i}"></i>`).join('');
+  const pctMes = Math.round(_fR * 100), pctGas = budget > 0 ? Math.round(ratio * 100) : null;
+  const tiraTxt = `<b>${pctMes} %</b> del mes` + (pctGas == null ? '' : ` · <b class="${ratio > _fR ? 'wr' : 'ok'}">${pctGas} %</b> gastado`);
   body.innerHTML = `
     <div class="bsum-band">${bandInfo}</div>
     <div class="bsum-top">
@@ -4796,12 +4818,12 @@ function renderBudgetSummary() {
         <div class="bsum-fig"><span class="bsum-fig-lbl">Gastado</span><span class="bsum-fig-num${over ? ' over' : ''}">${fmtMoney(spent, 'ARS')}</span>${_varaLed(budget > 0 ? spent / budget : 0, 24, tonoGasto)}</div>
         <div class="bsum-fig"><span class="bsum-fig-lbl">Presupuesto</span><span class="bsum-fig-num2">${fmtMoney(budget, 'ARS')}</span>${_varaLed(0, 24, 'var(--hud)')}</div>
         <div class="bsum-fig"><span class="bsum-fig-lbl">${over ? 'Excedido' : 'Disponible'}</span><span class="bsum-fig-num3 ${over ? 'text-danger' : 'text-ok'}">${fmtMoney(Math.abs(budget - spent), 'ARS')}</span>${_varaLed(budget > 0 ? Math.abs(budget - spent) / budget : 0, 24, over ? 'var(--danger)' : 'var(--ok)')}</div>
-        <div class="bsum-nota">Contorno = el plan · relleno = lo gastado. Trazo blanco: día ${_diaR} de ${_diasMesR}.</div>
       </div>
     </div>
-    <div class="bsum-sec">Por categoría · % del plan</div>
+    <div class="bsum-mes-row"><span class="bsum-mes-l">Mes</span><div class="bsum-mes" role="img" aria-label="Día ${_diaR} de ${_diasMesR}">${tiraMes}</div><span class="bsum-mes-t">${tiraTxt}</span></div>
+    <div class="bsum-sec">Por categoría <small>% del plan</small></div>
     ${catRows ? `<div class="bsum-cats">${catRows}</div>` : '<p class="empty-state">Sin movimientos este mes</p>'}
-    <button class="bsum-full" onclick="event.stopPropagation();if(window.openBudgetOverlay)openBudgetOverlay('presupuestos')">Ver presupuesto completo →</button>`;
+    ${btnFull}`;
   renderBudgetTrend();
 }
 // «Gastado · últimos 6 meses» (variante A aprobada 15/12): trazo de luz del % del plan sobre la banda del 100 %.

@@ -106,7 +106,7 @@ const T7B = (() => {
     } else if (d.pend.length) {
       cls += d.f < hoy() ? ' miss' : d.f === hoy() ? ' plan today' : ' plan';
       inner = `<span class="t7b-t">${esc(nombre)}</span><span class="t7b-min" style="color:var(--tt)">${d.f === hoy() ? 'hoy' : d.f < hoy() ? 'sin hacer' : '—'}</span>`;
-    } else { cls += ' rest'; inner = '<span class="t7b-t">DESC.</span>'; }
+    } else { cls += ' rest'; inner = '<span class="t7b-t">Desc.</span>'; }
     const v = d.hechos.length ? veredicto(d) : 'na';
     const aria = `${DIAS_N[i]} ${dnum(d.f)}${d.hechos.length ? ': ' + d.hechos.map(x => x.nombre).join(', ') : d.pend.length ? ': planeado, sin hacer' : ': descanso'}`;
     return `<button type="button" class="t7b-d${selDia === i ? ' sel' : ''}${d.f === hoy() ? ' hoy' : ''}" data-i="${i}" aria-label="${esc(aria)}" aria-pressed="${selDia === i}" onclick="T7B.dia(${i})"><span class="${cls}">${inner}</span><span class="t7b-dl">${DL[i]}<small>${dnum(d.f)}</small></span><span class="t7b-pg ${v === 'no' ? '' : v}" data-v="${v}"></span></button>`;

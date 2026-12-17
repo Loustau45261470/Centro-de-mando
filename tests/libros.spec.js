@@ -81,7 +81,7 @@ async function desborde(page) {
 
 test('crear un libro, editar sus campos (estado con fechas, puntaje, categoría) y volver a la lista', async ({ cmPage: page, consoleErrors }) => {
   await abrirLibros(page);
-  await expect(page.locator(`${LIB} .cm-ov-eyebrow`)).toHaveText('CONOCIMIENTO · LIBROS');
+  await expect(page.locator(`${LIB} .cm-ov-eyebrow`)).toHaveText('Conocimiento · Libros');
   await expect(page.locator(`${LIB} .nt-empty`)).toContainText('Todavía no cargaste libros');
 
   // Sin título no se crea.

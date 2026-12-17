@@ -75,7 +75,7 @@ function _sfEnsureBudget() {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', 'Presupuesto');
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · PRESUPUESTO</div><div class="cm-ov-title">Presupuesto</div></div>
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Presupuesto</div><div class="cm-ov-title">Presupuesto</div></div>
       <div class="plov-tabs" data-on="presupuestos" role="tablist" aria-label="Secciones de Presupuesto">
         <button class="plov-tab on" id="bd-tab-presupuestos" data-t="presupuestos" role="tab" aria-selected="true" aria-controls="bd-pane-presupuestos">Presupuestos</button>
         <button class="plov-tab" id="bd-tab-fondos" data-t="fondos" role="tab" aria-selected="false" aria-controls="bd-pane-fondos">Fondos</button>
@@ -172,7 +172,7 @@ function _sfEnsureTarjetas() {
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', 'Tarjetas');
     overlay.inert = true;
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · TARJETAS</div><div class="cm-ov-title">Tarjetas</div></div>
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Tarjetas</div><div class="cm-ov-title">Tarjetas</div></div>
       <div class="plov-tabs" data-on="compras" role="tablist" aria-label="Secciones de Tarjetas">
         <button class="plov-tab on" id="tj-tab-compras" data-t="compras" role="tab" aria-selected="true" aria-controls="tj-pane-compras">Compras</button>
         <button class="plov-tab" id="tj-tab-calendario" data-t="calendario" role="tab" aria-selected="false" aria-controls="tj-pane-calendario">Calendario</button>
@@ -237,7 +237,7 @@ function _sfEnsureSesionEstudio() {
     onClose: () => { if (window.Pomodoro) Pomodoro.pauseOnHide(); },
   });
   if (!overlay._sfBuilt) {
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · SESIÓN DE ESTUDIO</div><div class="cm-ov-title">Sesión de estudio</div></div>
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Sesión de estudio</div><div class="cm-ov-title">Sesión de estudio</div></div>
       <div class="plov-tabs" data-on="pomodoro" role="tablist" aria-label="Secciones de Sesión de estudio">
         <button class="plov-tab on" id="se-tab-pomodoro" data-t="pomodoro" role="tab" aria-selected="true" aria-controls="se-pane-pomodoro">Pomodoro</button>
         <button class="plov-tab" id="se-tab-finales" data-t="finales" role="tab" aria-selected="false" aria-controls="se-pane-finales">Preparación de finales</button>
@@ -282,7 +282,7 @@ function _sfEnsureBienestarHist() {
     onClose: () => { if (_wbHistChart) { _wbHistChart.destroy(); _wbHistChart = null; } },
   });
   if (!overlay._sfBuilt) {
-    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">SALUD · BIENESTAR</div><div class="cm-ov-title">Historial de bienestar</div></div>
+    body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Salud · Bienestar</div><div class="cm-ov-title">Historial de bienestar</div></div>
       <div class="cm-ov-host" id="ov-bienestar-hist-host"></div>`;
     overlay._sfBuilt = true;
     if (typeof mountBienestarHistory === 'function') mountBienestarHistory(document.getElementById('ov-bienestar-hist-host'));
@@ -325,18 +325,18 @@ function _sfMount() {
     visibleWhen: () => !!(tabConoc && tabConoc.classList.contains('active')),
   });
 
-  const openGym = R({ id: 'ov-gym', accent: '#F43F5E', eyebrow: 'SALUD · ENTRENAMIENTO', title: 'Entrenamiento', sourceId: 'rutinas-wrap' });
+  const openGym = R({ id: 'ov-gym', accent: '#F43F5E', eyebrow: 'Salud · Entrenamiento', title: 'Entrenamiento', sourceId: 'rutinas-wrap' });
   window.openGymOverlay = openGym;
-  const openDieta = R({ id: 'ov-dieta', accent: '#10E07C', eyebrow: 'SALUD · DIETA', title: 'Dieta', sourceId: 'dieta-card' });
+  const openDieta = R({ id: 'ov-dieta', accent: '#10E07C', eyebrow: 'Salud · Dieta', title: 'Dieta', sourceId: 'dieta-card' });
   window.openDietaOverlay = openDieta;
   // Objetivos de adquisición: se abre desde la tarjeta Top 5 de Finanzas (patrón .cc-card-link); ya no hay entrada en el abanico.
-  const openGoals = R({ id: 'ov-goals', accent: '#F5A623', eyebrow: 'FINANZAS · ADQUISICIÓN', title: 'Objetivos de adquisición', sourceId: 'wishlist-card' });
+  const openGoals = R({ id: 'ov-goals', accent: '#F5A623', eyebrow: 'Finanzas · Adquisición', title: 'Objetivos de adquisición', sourceId: 'wishlist-card' });
   window.openAdquisicionOverlay = openGoals;
   const openBudget = () => _sfOpenBudget('presupuestos');
   // Historial de objetivos financieros: se abre desde el botón de la card, no del abanico.
-  window.openFinObjHistorial = R({ id: 'ov-finobj', accent: '#22C55E', eyebrow: 'FINANZAS · OBJETIVOS', title: 'Historial de objetivos', sourceId: 'finobj-hist-card' });
+  window.openFinObjHistorial = R({ id: 'ov-finobj', accent: '#22C55E', eyebrow: 'Finanzas · Objetivos', title: 'Historial de objetivos', sourceId: 'finobj-hist-card' });
   // Historial de Seguimiento de Avance (Conocimiento): se abre desde el botón de la card.
-  window.openLawMsHistorial = R({ id: 'ov-lawms', accent: '#3B82F6', eyebrow: 'CONOCIMIENTO · CARRERA', title: 'Seguimiento de avance', sourceId: 'lawms-hist-card' });
+  window.openLawMsHistorial = R({ id: 'ov-lawms', accent: '#3B82F6', eyebrow: 'Conocimiento · Carrera', title: 'Seguimiento de avance', sourceId: 'lawms-hist-card' });
   const proyItem = tab => ({ icon: _SF_ICONS.proy, label: 'Proyectos', accent: '#38BDF8', onClick: () => { if (window.ProyectosOverlay) ProyectosOverlay.open(tab); } });
 
   const sections = [

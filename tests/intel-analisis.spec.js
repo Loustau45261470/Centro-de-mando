@@ -199,7 +199,7 @@ test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
     expect(await page.evaluate(() => _habitActiveId.vida)).toBe('hm');
 
     await t.click();
-    await expect(page.locator('#habit-cal-vida .study-cal-title')).toHaveText('DICIEMBRE 2026');
+    await expect(page.locator('#habit-cal-vida .study-cal-title')).toHaveText('Diciembre 2026');
     await expect(page.locator('#vida-habits-wrap .habit-tab-btn.active')).toHaveAttribute('data-id', 'ho');
     expect(await page.evaluate(() => _habitView.vida)).toBe('month');
     await expect.poll(() => page.locator('#vida-habits-wrap').evaluate(el => { const r = el.getBoundingClientRect(); return r.top < innerHeight * 0.6 && r.bottom > 0; }), { timeout: 5000 }).toBe(true);
@@ -215,7 +215,7 @@ test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
     await expect(t).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#finanzas-habits-wrap .habit-tab-btn.active')).toHaveAttribute('data-id', 'hf');
-    await expect(page.locator('#habit-cal-finanzas .study-cal-title')).toHaveText('DICIEMBRE 2026');
+    await expect(page.locator('#habit-cal-finanzas .study-cal-title')).toHaveText('Diciembre 2026');
   });
 });
 

@@ -80,7 +80,7 @@ function _snHome() {
       </span>
     </button>`;
   }).join('');
-  return `<div class="nt-head"><div class="nt-head-eyebrow">SALUD · NOTAS</div><div class="nt-home-title">Notas de salud</div></div><div class="nt-rects">${cards}</div>`;
+  return `<div class="nt-head"><div class="nt-head-eyebrow">Salud · Notas</div><div class="nt-home-title">Notas de salud</div></div><div class="nt-rects">${cards}</div>`;
 }
 
 function _snCat(cat) {

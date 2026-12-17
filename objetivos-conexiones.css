@@ -23,7 +23,7 @@
 .ocx-st { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px 11px; background: radial-gradient(130% 100% at 50% 0%, rgba(0,212,255,.08), transparent 72%), rgba(4,10,18,.5); }
 .ocx-st::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--s, var(--cx-vida)) 20%, var(--s, var(--cx-vida)) 80%, transparent); box-shadow: 0 0 12px var(--s, var(--cx-vida)); }
 .ocx-st.am { --s: var(--warn); background: radial-gradient(130% 100% at 50% 0%, rgba(245,166,35,.09), transparent 72%), rgba(4,10,18,.5); }
-.ocx-st-l { font: 600 9.5px var(--cx-mono); letter-spacing: .13em; text-transform: uppercase; color: var(--ts); }
+.ocx-st-l { font: 600 9.5px var(--cx-mono); letter-spacing: .02em; color: var(--ts); }
 .ocx-st-n { display: flex; align-items: baseline; gap: 6px; margin: 5px 0 7px; font: 700 22px/1 var(--cx-mono); letter-spacing: -.03em; color: var(--tp); text-shadow: 0 0 16px color-mix(in srgb, var(--s, var(--cx-vida)) 55%, transparent); }
 .ocx-st-n small { font: 500 11px var(--cx-mono); color: var(--ts); letter-spacing: 0; }
 .ocx-dots { display: flex; gap: 3px; }
@@ -31,7 +31,7 @@
 .ocx-dots i.on { background: var(--s, var(--cx-vida)); box-shadow: 0 0 6px var(--s, var(--cx-vida)); }
 .ocx-entra .ocx-st { animation: ocx-rise .5s var(--cx-ease) both; }
 .ocx-entra .ocx-dots i.on { animation: ocx-flick .7s steps(1) both; animation-delay: calc(500ms + var(--i) * 80ms); }
-@container (max-width: 500px) { .ocx-stats { gap: 6px; } .ocx-st { padding: 8px 8px 9px; } .ocx-st-l { font-size: 8.5px; letter-spacing: .08em; } .ocx-st-n { font-size: 18px; } }
+@container (max-width: 500px) { .ocx-stats { gap: 6px; } .ocx-st { padding: 8px 8px 9px; } .ocx-st-l { font-size: 8.5px; letter-spacing: .02em; } .ocx-st-n { font-size: 18px; } }
 
 .ocx-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; font: 500 11.5px var(--cx-mono); color: var(--ts); }
 .ocx-leg { display: flex; gap: 12px; flex-wrap: wrap; }
@@ -43,7 +43,7 @@
 /* cadena en texto (al tocar una meta) */
 .ocx-chain { display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--hud-bright) 35%, transparent); border-radius: 9px; background: linear-gradient(90deg, rgba(125,211,252,.08), transparent); font-size: 12.5px; animation: ocx-rise .35s var(--cx-ease) both; }
 .ocx-chain.on { display: flex; }
-.ocx-chain > em { font: 600 9.5px var(--cx-mono); font-style: normal; letter-spacing: .14em; text-transform: uppercase; color: var(--hud-bright); margin-right: 2px; }
+.ocx-chain > em { font: 600 9.5px var(--cx-mono); font-style: normal; letter-spacing: .02em; color: var(--hud-bright); margin-right: 2px; }
 .ocx-chain .ck { padding: 2px 8px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--a) 45%, transparent); background: color-mix(in srgb, var(--a) 12%, transparent); color: var(--tp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .ocx-chain .ck.me { box-shadow: 0 0 12px -3px var(--a); border-color: var(--a); }
 .ocx-chain .ar { color: var(--hud-bright); font-family: var(--cx-mono); text-shadow: 0 0 8px var(--hud-bright); }
@@ -74,7 +74,7 @@
 .ocx-nd-t { display: flex; gap: 10px; align-items: center; }
 .ocx-nd-m { --a: var(--cx-m); display: flex; gap: 9px; align-items: center; padding: 7px 9px; border-radius: 8px; }
 .ocx-body { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.ocx-lbl { font: 600 9px var(--cx-mono); letter-spacing: .15em; text-transform: uppercase; color: var(--a); }
+.ocx-lbl { font: 600 9px var(--cx-mono); letter-spacing: .02em; color: var(--a); }
 .ocx-tx { font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .ocx-nd-a .ocx-tx { font-size: 15px; font-weight: 650; }
 .ocx-nd-m .ocx-tx { font-size: 12.5px; font-weight: 500; flex: 1; }
@@ -90,7 +90,7 @@
 .ocx-mdots { display: flex; gap: 3px; align-items: center; }
 .ocx-mdots i { width: 6px; height: 6px; border-radius: 50%; border: 1.3px solid var(--cx-m); opacity: .8; }
 .ocx-mdots i.on { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 6px var(--ok); opacity: 1; }
-.ocx-mtag { flex: none; font: 600 9.5px var(--cx-mono); letter-spacing: .08em; color: var(--a); border: 1px solid color-mix(in srgb, var(--a) 40%, transparent); border-radius: 5px; padding: 1px 5px; background: color-mix(in srgb, var(--a) 10%, transparent); }
+.ocx-mtag { flex: none; font: 600 9.5px var(--cx-mono); letter-spacing: .02em; color: var(--a); border: 1px solid color-mix(in srgb, var(--a) 40%, transparent); border-radius: 5px; padding: 1px 5px; background: color-mix(in srgb, var(--a) 10%, transparent); }
 .ocx-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--cx-m); box-shadow: 0 0 6px -1px var(--cx-m); animation: ocx-breath 2.4s ease-in-out infinite; }
 .ocx-nd-m.done .ocx-dot { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 8px var(--ok); animation: none; }
 .ocx-nd-m.done .ocx-tx { color: var(--ts); }
@@ -127,7 +127,7 @@
 .ocx-port { position: absolute; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--warn); background: var(--bg); box-shadow: 0 0 8px var(--warn); animation: ocx-blink 1.6s steps(1) infinite; z-index: 2; left: -5px; top: 17px; }
 .ocx-nd-m .ocx-port { top: 50%; margin-top: -4.5px; }
 @keyframes ocx-blink { 0% { opacity: 1; } 70% { opacity: .25; } 85% { opacity: 1; } }
-.ocx-unir { flex: none; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); color: #FFD69A; border-radius: 7px; padding: 4px 9px; font: 700 10.5px var(--cx-mono); letter-spacing: .06em; box-shadow: 0 0 12px -5px var(--warn); transition: all .15s; }
+.ocx-unir { flex: none; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); color: #FFD69A; border-radius: 7px; padding: 4px 9px; font: 700 10.5px var(--cx-mono); letter-spacing: .02em; box-shadow: 0 0 12px -5px var(--warn); transition: all .15s; }
 .ocx-unir:hover, .ocx-unir.open { background: color-mix(in srgb, var(--warn) 24%, transparent); color: #fff; box-shadow: 0 0 16px -3px var(--warn); }
 .ocx-unir svg { width: 12px; height: 12px; }
 
@@ -180,7 +180,7 @@
 .ocx-kids2 { display: flex; flex-direction: column; gap: 7px; padding-left: 40px; }
 .ocx-loosebox { margin-top: 18px; border: 1px dashed color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 12px; padding: 10px 10px 12px; position: relative;
   background: repeating-linear-gradient(135deg, rgba(245,166,35,.035) 0 8px, transparent 8px 16px), linear-gradient(180deg, rgba(245,166,35,.05), transparent); }
-.ocx-loose-h { display: flex; align-items: center; gap: 8px; font: 600 9.5px var(--cx-mono); letter-spacing: .16em; text-transform: uppercase; color: #FFC96B; margin: 0 0 10px; }
+.ocx-loose-h { display: flex; align-items: center; gap: 8px; font: 600 9.5px var(--cx-mono); letter-spacing: .02em; color: #FFC96B; margin: 0 0 10px; }
 .ocx-loose-h i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--warn); box-shadow: 0 0 8px var(--warn); animation: ocx-blink 1.6s steps(1) infinite; }
 .ocx-loose-h span { color: var(--ts); letter-spacing: .04em; text-transform: none; font-weight: 500; }
 .ocx-loosebox .ocx-kids { padding-left: 6px; }
@@ -199,7 +199,7 @@
   background: linear-gradient(var(--k), var(--k)) 0 0/9px 1.5px no-repeat, linear-gradient(var(--k), var(--k)) 0 0/1.5px 9px no-repeat, linear-gradient(var(--k), var(--k)) 100% 0/9px 1.5px no-repeat, linear-gradient(var(--k), var(--k)) 100% 0/1.5px 9px no-repeat,
   linear-gradient(var(--k), var(--k)) 0 100%/9px 1.5px no-repeat, linear-gradient(var(--k), var(--k)) 0 100%/1.5px 9px no-repeat, linear-gradient(var(--k), var(--k)) 100% 100%/9px 1.5px no-repeat, linear-gradient(var(--k), var(--k)) 100% 100%/1.5px 9px no-repeat; }
 @keyframes ocx-popin { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
-.ocx-pop-h { font: 600 9.5px var(--cx-mono); letter-spacing: .15em; text-transform: uppercase; color: var(--hud-bright); margin-bottom: 3px; }
+.ocx-pop-h { font: 600 9.5px var(--cx-mono); letter-spacing: .02em; color: var(--hud-bright); margin-bottom: 3px; }
 .ocx-pop-t { font-size: 13.5px; font-weight: 600; margin-bottom: 9px; overflow-wrap: anywhere; }
 .ocx-pop-t small { display: block; font: 500 11px var(--cx-mono); color: var(--ts); font-weight: 500; margin-top: 2px; }
 .ocx-pop-n { font: 500 11.5px/1.45 var(--cx-mono); color: var(--ts); padding: 6px 2px 8px; }
@@ -277,11 +277,11 @@
 }
 @media (max-width: 480px) { #ov-conexiones .cm-panel { padding-left: 10px; padding-right: 10px; } #ov-conexiones .cm-panel::before { inset: 4px; } }
 /* rótulo de trimestre dentro de cada meta del año (T1 · ene – mar): línea de luz que se dibuja + punto con halo */
-.ocx-qsep { position: relative; display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px; font: 600 10px var(--cx-mono, var(--mono)); letter-spacing: .16em; text-transform: uppercase; color: var(--ts); }
+.ocx-qsep { position: relative; display: flex; align-items: center; gap: 8px; margin: 4px 0 -2px; font: 600 10px var(--cx-mono, var(--mono)); letter-spacing: .02em; color: var(--ts); }
 .ocx-qsep:first-child { margin-top: 0; }
 .ocx-qsep i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--cx-t); box-shadow: 0 0 9px var(--cx-t), 0 0 2px #fff inset; animation: ocx-blink 2.4s ease-in-out infinite; }
 .ocx-qsep b { color: var(--cx-t); font-weight: 700; text-shadow: 0 0 10px color-mix(in srgb, var(--cx-t) 70%, transparent); }
-.ocx-qsep span { letter-spacing: .08em; }
+.ocx-qsep span { letter-spacing: .02em; }
 .ocx-qsep::after { content: ''; flex: 1; height: 1px; transform-origin: left; background: linear-gradient(90deg, color-mix(in srgb, var(--cx-t) 55%, transparent), transparent); box-shadow: 0 0 6px color-mix(in srgb, var(--cx-t) 35%, transparent); animation: ocx-qsep-in .9s var(--cx-ease, cubic-bezier(.25,1,.5,1)) both .2s; }
 @keyframes ocx-qsep-in { from { transform: scaleX(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

@@ -164,7 +164,7 @@ function renderHabitCalendar(calKey, wrapId, title, labelPlural, labelSingle) {
       else if (days[ds] === 'partial')     mdone += 0.5;
     }
     if (mtotal > 0) monthComp.push({
-      label: CAL_MONTHS[cm].slice(0, 3).toUpperCase(),
+      label: CAL_MONTHS[cm].slice(0, 3),
       pct: Math.round(mdone / mtotal * 100),
       done: mdone, total: mtotal
     });
@@ -643,7 +643,7 @@ function renderHabitCal(section) {
   calEl.innerHTML = toggle + `
     <div class="study-cal-header" style="margin-top:8px">
       <button class="study-cal-nav" onclick="_habitMonthNav('${section}',-1)">‹</button>
-      <div class="study-cal-title">${CAL_MONTHS[m].toUpperCase()} ${y}</div>
+      <div class="study-cal-title">${CAL_MONTHS[m]} ${y}</div>
       <button class="study-cal-nav" onclick="_habitMonthNav('${section}',1)">›</button>
     </div>
     <div class="study-cal-weekdays">

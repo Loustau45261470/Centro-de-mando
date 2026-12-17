@@ -133,7 +133,7 @@
     #cm-ventana-aviso .vu-btn:active:not(:disabled){transform:scale(.98)}
     #cm-ventana-aviso .vu-btn:disabled{opacity:.7;cursor:default}
     #cm-ventana-aviso .vu-btn:focus-visible{outline:2px solid #EDF4FF;outline-offset:3px}
-    #cm-ventana-aviso .vu-estado{min-height:18px;margin-top:12px;color:#48596E;font:600 12px ui-monospace,'Cascadia Mono',Consolas,monospace;letter-spacing:.8px;text-transform:uppercase}
+    #cm-ventana-aviso .vu-estado{min-height:18px;margin-top:12px;color:#48596E;font:600 12px ui-monospace,'Cascadia Mono',Consolas,monospace;letter-spacing:.02em}
     @keyframes cmvu-barrido{from{transform:translateY(0)}to{transform:translateY(calc(100vh + 280px))}}
     @keyframes cmvu-latido{0%,100%{box-shadow:0 0 0 1px rgba(56,189,248,.06) inset,0 0 30px rgba(56,189,248,.16),0 28px 70px rgba(0,0,0,.65)}50%{box-shadow:0 0 0 1px rgba(56,189,248,.1) inset,0 0 52px rgba(56,189,248,.34),0 28px 70px rgba(0,0,0,.65)}}
     @keyframes cmvu-gira{to{transform:rotate(360deg)}}

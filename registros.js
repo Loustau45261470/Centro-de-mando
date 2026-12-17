@@ -554,7 +554,7 @@ function _rgAbrirOv(id, eyebrow, titulo, hostId) {
 function _rgAbrirForm(reg, slot, resp) {
   _rgF = _rgBorrador(reg, slot, resp);
   _rgF.fichas = (!resp && reg.principal) ? rgFichasVentana(reg, slot) : []; _rgF.fOn = {};
-  const ov = _rgAbrirOv('ov-registro-resp', 'VIDA · REGISTROS', _rgEsc(reg.nombre), 'rg-form-host'); if (!ov) return;
+  const ov = _rgAbrirOv('ov-registro-resp', 'Vida · Registros', _rgEsc(reg.nombre), 'rg-form-host'); if (!ov) return;
   _rgFormRender(); CMOverlay.open(ov);
 }
 
@@ -601,7 +601,7 @@ function _rgAbrirEd(reg) {
   if (!_rgE.dias || !_rgE.dias.length) _rgE.dias = [0, 1, 2, 3, 4, 5, 6];
   if (!_rgE.desde) _rgE.desde = '09:00'; if (!_rgE.hasta) _rgE.hasta = '21:00';
   _rgE._orig = reg ? JSON.stringify([reg.frecuencia, reg.desde, reg.hasta, (reg.dias || []).slice().sort()]) : '';
-  const ov = _rgAbrirOv('ov-registro-ed', 'VIDA · REGISTROS', reg ? 'Editar registro' : 'Nuevo registro', 'rg-ed-host'); if (!ov) return;
+  const ov = _rgAbrirOv('ov-registro-ed', 'Vida · Registros', reg ? 'Editar registro' : 'Nuevo registro', 'rg-ed-host'); if (!ov) return;
   _rgEdRender(); CMOverlay.open(ov);
 }
 
@@ -898,7 +898,7 @@ const Registros = {
   },
   // Historial
   abrirHistorial() {
-    const ov = _rgAbrirOv('ov-registros-hist', 'VIDA · REGISTROS', 'Historial y resumen', 'rg-h-host'); if (!ov) return;
+    const ov = _rgAbrirOv('ov-registros-hist', 'Vida · Registros', 'Historial y resumen', 'rg-h-host'); if (!ov) return;
     _rgHRender(); CMOverlay.open(ov);
   },
   completarVacios() { const hoy = rgFechaDe(new Date()); Object.assign(_rgH, { preset: 'rango', desde: rgSumarDias(hoy, -1), hasta: hoy, val: '', sobre: '', categoria: '', texto: '', registroId: '' }); Registros.abrirHistorial(); },

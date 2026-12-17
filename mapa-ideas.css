@@ -15,7 +15,7 @@
 .mi-idd:hover { transform: translateY(-1px); border-color: color-mix(in oklab, var(--mi-accent) 55%, transparent); }
 .mi-idd-ico { font-size: 20px; flex: none; filter: drop-shadow(0 0 8px color-mix(in oklab, var(--mi-accent) 60%, transparent)); }
 .mi-idd-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.mi-idd-body b { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .5px; text-transform: uppercase; color: var(--mi-accent); }
+.mi-idd-body b { font-family: var(--mono); font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--mi-accent); }
 .mi-idd-body span { font-size: var(--fs-14); color: var(--ts); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Toolbar: tabs Lista/Grafo + buscador ── */
@@ -131,7 +131,7 @@
 }
 
 .mi-suggestions { margin-top: 18px; padding: 13px; border-radius: 13px; background: rgba(139,92,246,.06); border: 1px solid color-mix(in oklab, var(--mi-accent) 26%, var(--border)); }
-.mi-sec-h { font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--mi-accent); margin-bottom: 10px; }
+.mi-sec-h { font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .02em; color: var(--mi-accent); margin-bottom: 10px; }
 .mi-sugg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
 .mi-sugg:first-of-type { border-top: none; }
 .mi-sugg-score { font-family: var(--mono); font-size: 11px; color: var(--tt); }

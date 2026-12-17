@@ -150,7 +150,7 @@ const EntrenoProg = (() => {
     for (let i = 0; i < N; i++) { if ((N - 1 - i) % step) continue; s += `<text x="${x(i)}" y="${dy}" text-anchor="middle" font-size="11" fill="${i === sel ? '#fff' : '#5D6F87'}" font-weight="${i === sel ? 700 : 500}">${fechaCorta(ses[i].date)}</text>`; }
     [['INTENSIDAD', 'INT', 'int', 10], ['CONCENTRACIÓN', 'CON', 'con', 10], ['SENSACIÓN', 'SEN', 'sens', 5]].forEach(([L, l, k, max], r) => {
       const ry = r0 + r * (rh + rg);
-      s += `<text x="0" y="${ry + rh / 2 + 4}" font-size="${chico ? 10.5 : 11}" font-weight="700" letter-spacing="1.2" fill="#8BA5C0">${chico ? l : L}</text>`;
+      s += `<text x="0" y="${ry + rh / 2 + 4}" font-size="${chico ? 10.5 : 11}" font-weight="700" letter-spacing="0.3" fill="#8BA5C0">${chico ? l : L}</text>`;
       ses.forEach((q, i) => {
         const v = q.med && q.med[k], sl = i === sel, cx = lab + i * cw + 2;
         if (!v) { s += `<rect x="${cx}" y="${ry}" width="${cw - 4}" height="${rh}" rx="3" fill="none" stroke="${sl ? '#fff' : 'rgba(244,63,94,.22)'}" stroke-dasharray="3 3"/>`; return; }
@@ -208,7 +208,7 @@ const EntrenoProg = (() => {
     const wk = entrenosPorSemana(), alto = Math.max(4, Math.min(7, Math.max(...wk)));
     return `<section class="prg-card" id="prg-semanas"><span class="prg-h">Entrenos por semana</span>
       <div class="prg-wcol" style="--alto:${alto}">${wk.map((n, i) => `<div title="${n}" data-n="${n}">${Array.from({ length: alto }, (_, k) => `<i${k < n ? ' class="on"' : ''}></i>`).join('')}</div>`).join('')}</div>
-      <div class="prg-eje"><span>HACE ${SEM} SEM</span><span>ESTA</span></div></section>`;
+      <div class="prg-eje"><span>Hace ${SEM} sem</span><span>Esta</span></div></section>`;
   }
 
   function musculosHtml(c) {

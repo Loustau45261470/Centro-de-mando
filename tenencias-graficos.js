@@ -59,7 +59,7 @@ const TenGraf = (() => {
     const yp = v => (1 - (v - sc.lo) / (sc.hi - sc.lo)) * 100, z = yp(0), zh = 100 - z;
     const ticks = []; for (let v = sc.lo; v <= sc.hi + sc.st / 1e6; v += sc.st) ticks.push(v);
     box.querySelector('.ten-bar-t').innerHTML = M.titulo; box.querySelector('.ten-bar-s').textContent = M.sub;
-    box.querySelector('.ten-bar-nota').textContent = M.nota; box.querySelector('.ten-bar-yt').textContent = M.lbl.toUpperCase();
+    box.querySelector('.ten-bar-nota').textContent = M.nota; box.querySelector('.ten-bar-yt').textContent = M.lbl;
     box.setAttribute('aria-label', M.lbl + ': ' + ord.map(it => `${it.id} ${val(it) == null ? 'sin dato' : M.fmt(val(it))}`).join(', '));
     box.querySelector('.ten-bar-yl').innerHTML = ticks.map(v => `<span style="top:${yp(v)}%">${M.eje(v)}</span>`).join('');
     box.querySelector('.ten-bar-gl').innerHTML = ticks.map(v => `<div class="${Math.abs(v) < sc.st / 1e6 ? 'z' : ''}" style="top:${yp(v)}%"></div>`).join('');

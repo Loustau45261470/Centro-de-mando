@@ -82,7 +82,7 @@ function _fpRenderList() {
   return `<div class="nt-cat nt-cat-anim" style="--nt-accent:${FP_ACCENT}">
     <div class="nt-cat-bar">
       <span class="nt-cat-chip">${FP_ICON}</span>
-      <div class="nt-cat-ttl"><span class="nt-cat-tag">FICHERO</span><span class="nt-cat-name">Fichero</span></div>
+      <div class="nt-cat-ttl"><span class="nt-cat-tag">Fichero</span><span class="nt-cat-name">Fichero</span></div>
     </div>
     <div class="nt-tools">
       <div class="nt-search-wrap">

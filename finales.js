@@ -1002,7 +1002,7 @@ const Finales = (() => {
     el.hidden = false;
     const hr = horaDe(f), ini = hr ? minDe(hr.hora) : null, fin = hr ? ini + hr.durMin : null;
     const despues = _t7Rendi === f.id || (fin != null && ahoraMin() >= fin);
-    const com = comisionDe(f), tipo = esc(f.tipo).toUpperCase();
+    const com = comisionDe(f), tipo = esc(f.tipo);
     let cuerpo;
     if (!despues) {
       let der = '';
@@ -1030,7 +1030,7 @@ const Finales = (() => {
         </div>
         <div class="t7-xnota">Se guarda en tu plan de materias y el final pasa al historial.</div>`;
     }
-    el.innerHTML = `<div class="t7-xhero"><div class="t7-xey"><span class="t7-dot"></span>HOY RINDÉS · ${tipo}</div>${cuerpo}</div>`;
+    el.innerHTML = `<div class="t7-xhero"><div class="t7-xey"><span class="t7-dot"></span>Hoy rindés · ${tipo}</div>${cuerpo}</div>`;
   }
   function t7Llevar(fid, k) {
     const f = ensureF().find(x => x.id === fid); if (!f || !T7_LLEVAR.some(x => x[0] === k)) return;
@@ -1090,7 +1090,7 @@ const Finales = (() => {
     if (typeof CMOverlay === 'undefined') return null;
     const { overlay, body } = CMOverlay.build({ id: 'ov-finales', accent: '#6B8EFF' });
     if (!overlay._fBuilt) {
-      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · PLAN DE MATERIAS</div><div class="cm-ov-title">Plan de materias</div></div>
+      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Plan de materias</div><div class="cm-ov-title">Plan de materias</div></div>
         <div class="plov-tabs" data-on="plan" role="tablist" aria-label="Secciones de Plan de materias">
           <button class="plov-tab on" id="fin-tab-plan" data-t="plan" role="tab" aria-selected="true" aria-controls="fin-pane-plan">Plan de materias</button>
           <button class="plov-tab" id="fin-tab-historial" data-t="historial" role="tab" aria-selected="false" aria-controls="fin-pane-historial">Historial</button>
@@ -1206,7 +1206,7 @@ const Finales = (() => {
     const el = document.getElementById('ov-finales-list'); if (!el) return;
     const hist = historial();
     const editando = _editId && activos().find(f => f.id === _editId);
-    const head = 'font-size:var(--fs-12-5);font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tt);margin-bottom:6px';
+    const head = 'font-size:var(--fs-12-5);font-weight:800;letter-spacing:.02em;color:var(--tt);margin-bottom:6px';
     el.innerHTML = `${editando ? filaEdit(editando) : ''}
       <div style="${head}">Historial (${hist.length})</div>
       ${hist.length ? hist.map(filaHist).join('') : '<div class="empty-state" style="padding:8px 0">Todavía no rendiste ningún final.</div>'}`;

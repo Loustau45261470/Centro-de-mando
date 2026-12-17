@@ -35,7 +35,7 @@ test.describe('Inicio del día dinámico', () => {
     let r = await barra(page);
     expect(r.guardado).toEqual({ fecha: '2026-11-24', min: 312 });
     expect(r.rango).toBe('5:12 AM — 12:00 AM');
-    expect(r.fase).toBe('MAÑANA');
+    expect(r.fase).toBe('Mañana');
     expect(r.pct).toBe('0%');
     expect(r.cur).toBe(0);
     expect(r.quedan).toBe('Quedan 18 h 48 min');
@@ -45,7 +45,7 @@ test.describe('Inicio del día dinámico', () => {
     // 9:54 → 25 % exacto del rango (1128 min): pasa a MEDIODÍA.
     await fijar(page, 9, 54);
     r = await barra(page);
-    expect(r.fase).toBe('MEDIODÍA'); expect(r.pct).toBe('25%'); expect(r.cur).toBe(1);
+    expect(r.fase).toBe('Mediodía'); expect(r.pct).toBe('25%'); expect(r.cur).toBe(1);
 
     // Recarga real a las 6:00 del mismo día: el inicio se mantiene y la barra sigue sobre 5:12.
     await fijar(page, 6, 0);
@@ -53,7 +53,7 @@ test.describe('Inicio del día dinámico', () => {
     r = await barra(page);
     expect(r.guardado).toEqual({ fecha: '2026-11-24', min: 312 });
     expect(r.rango).toBe('5:12 AM — 12:00 AM');
-    expect(r.fase).toBe('MAÑANA'); expect(r.pct).toBe('4%');   // (360-312)/1128 = 4,3 %
+    expect(r.fase).toBe('Mañana'); expect(r.pct).toBe('4%');   // (360-312)/1128 = 4,3 %
 
     // Día siguiente a las 6:00: el inicio de ayer no cuenta (se registra uno nuevo en la entrada) y antes de entrar es 5:00.
     await fijar(page, 6, 0, 25);
@@ -71,7 +71,7 @@ test.describe('Inicio del día dinámico', () => {
     expect(r.inicio).toBe(300);
     expect(r.rango).toBe('5:00 AM — 12:00 AM');
     expect(r.marcas).toEqual(['5 AM', '9:45 AM', '2:30 PM', '7:15 PM', '12 AM']);
-    expect(r.fase).toBe('MAÑANA'); expect(r.pct).toBe('0%');
+    expect(r.fase).toBe('Mañana'); expect(r.pct).toBe('0%');
     expect(r.d).toEqual([285, 285, 285, 171, 114]);
   });
 
@@ -81,7 +81,7 @@ test.describe('Inicio del día dinámico', () => {
     await entrar(page);
     const r = await barra(page);
     expect(r.guardado).toBeNull();
-    expect(r.fase).toBe('DURMIENDO'); expect(r.pct).toBe('—');
+    expect(r.fase).toBe('Durmiendo'); expect(r.pct).toBe('—');
     expect(r.rango).toBe('5:00 AM — 12:00 AM');
     expect(r.arrancado).toBe(false);
   });
@@ -94,14 +94,14 @@ test.describe('Inicio del día dinámico', () => {
     expect(r.guardado).toEqual({ fecha: '2026-11-24', min: 540 });
     expect(r.rango).toBe('9:00 AM — 12:00 AM');
     expect(r.marcas).toEqual(['9 AM', '12:45 PM', '4:30 PM', '8:15 PM', '12 AM']);
-    expect(r.fase).toBe('MAÑANA'); expect(r.pct).toBe('0%');
+    expect(r.fase).toBe('Mañana'); expect(r.pct).toBe('0%');
     expect(r.d).toEqual([225, 225, 225, 135, 90]);
     // Una segunda entrada más tarde no mueve el inicio.
     await fijar(page, 14, 0);
     await entrar(page);
     r = await barra(page);
     expect(r.guardado).toEqual({ fecha: '2026-11-24', min: 540 });
-    expect(r.fase).toBe('MEDIODÍA'); expect(r.pct).toBe('33%');
+    expect(r.fase).toBe('Mediodía'); expect(r.pct).toBe('33%');
   });
 
   test('primera entrada a la tarde (17:32): no cuenta como inicio, el día va desde las 5:00', async ({ cmPage: page }) => {
@@ -111,7 +111,7 @@ test.describe('Inicio del día dinámico', () => {
     const r = await barra(page);
     expect(r.guardado).toBeNull();
     expect(r.rango).toBe('5:00 AM — 12:00 AM');
-    expect(r.fase).toBe('TARDE'); expect(r.pct).toBe('66%');
+    expect(r.fase).toBe('Tarde'); expect(r.pct).toBe('66%');
   });
 
   test('inicio viejo guardado después de las 11 (versión anterior) se ignora', async ({ cmPage: page }) => {
@@ -121,7 +121,7 @@ test.describe('Inicio del día dinámico', () => {
     await entrar(page);
     const r = await barra(page);
     expect(r.rango).toBe('5:00 AM — 12:00 AM');
-    expect(r.fase).toBe('TARDE');
+    expect(r.fase).toBe('Tarde');
   });
 
   test('entrada muy tarde (22:00): el día va desde las 5:00 y no se rompe', async ({ cmPage: page }) => {
@@ -131,7 +131,7 @@ test.describe('Inicio del día dinámico', () => {
     const r = await barra(page);
     expect(r.guardado).toBeNull();
     expect(r.rango).toBe('5:00 AM — 12:00 AM');
-    expect(r.fase).toBe('NOCHE'); expect(r.pct).toBe('89%');
+    expect(r.fase).toBe('Noche'); expect(r.pct).toBe('89%');
     expect(r.d.reduce((a, b) => a + b, 0)).toBeCloseTo(1140, 0);
   });
 
@@ -141,7 +141,7 @@ test.describe('Inicio del día dinámico', () => {
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
     const r = await barra(page);
     expect(r.guardado).toEqual({ fecha: '2026-11-24', min: 340 });
-    expect(r.fase).toBe('MAÑANA');
+    expect(r.fase).toBe('Mañana');
   });
 
   test('voz: no es noche desde las 5:00 (haya o no entrada); sí antes de las 5 y desde las 23', async ({ cmPage: page }) => {

@@ -28,7 +28,7 @@ for (const id of VENTANAS) {
     expect(Math.abs(r.right - m)).toBeLessThanOrEqual(1.5);   // pegada al borde derecho del contenido
     const tb = await t.evaluate(el => { const b = el.getBoundingClientRect(); return b.top + b.height / 2; });
     expect(Math.abs(r.cy - tb)).toBeLessThanOrEqual(1.5);   // centro vertical alineado con el título
-    expect(await t.evaluate(el => getComputedStyle(el).textTransform)).toBe('uppercase');
+    expect(await t.evaluate(el => getComputedStyle(el).textTransform)).not.toBe('uppercase');   // regla 2b: sin MAYÚSCULAS forzadas
     expect(await t.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(15);
     if (SHOTS && id === 'modal-add-qobj') {
       fs.mkdirSync(SHOTS, { recursive: true });

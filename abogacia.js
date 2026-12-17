@@ -161,7 +161,7 @@ function toggleLawSubject(yearId, subId) {
       `;
       el.innerHTML = `
         <div style="font-size:36px;line-height:1;margin-bottom:6px">🎓</div>
-        <div style="font-size:20px;font-weight:900;letter-spacing:.06em;color:#4B7BEC;text-shadow:0 0 30px rgba(75,123,236,.9)">¡${y.label.toUpperCase()} COMPLETADO!</div>
+        <div style="font-size:20px;font-weight:900;letter-spacing:.02em;color:#4B7BEC;text-shadow:0 0 30px rgba(75,123,236,.9)">¡${y.label} completado!</div>
         <div style="font-size:var(--fs-13);color:rgba(255,255,255,.7);margin-top:5px;font-weight:600">Todas las materias aprobadas</div>
       `;
       document.body.appendChild(el);

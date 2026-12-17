@@ -14,7 +14,7 @@
 .rv-pages::-webkit-scrollbar { display: none; }
 .rv-page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; scroll-snap-align: start; scroll-snap-stop: always; overflow-y: auto; padding: 4px 6px 16px; }
 .rv-pt { margin: 4px 0 10px; font: 700 var(--fs-18, 18px) var(--sans); color: var(--tp); }
-.rv-sec { margin: 14px 0 6px; font: 700 var(--fs-13) var(--sans); letter-spacing: 2px; text-transform: uppercase; color: var(--hud-bright); }
+.rv-sec { margin: 14px 0 6px; font: 700 var(--fs-13) var(--sans); letter-spacing: .02em; color: var(--hud-bright); }
 
 .rv-nav { flex: none; padding: 4px 0 2px; text-align: center; }
 .rv-dots { display: flex; justify-content: center; }

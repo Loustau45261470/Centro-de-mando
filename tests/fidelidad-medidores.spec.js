@@ -75,11 +75,11 @@ for (const [w, h] of VIEWPORTS) {
       expect(fs).toBeGreaterThanOrEqual(MIN[w].gaugePct);
       const card = await page.locator('#budget-summary-card').boundingBox();
       expect(g.x).toBeGreaterThanOrEqual(card.x); expect(g.x + g.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
-      // opción C: medidor chico (<= 140px) con las cifras AL LADO, no debajo
-      expect(g.width).toBeLessThanOrEqual(140);
+      // variante B aprobada (16/12): anillo al costado (<= 260px) con las cifras AL LADO en escritorio; en el celular van debajo
+      expect(g.width).toBeLessThanOrEqual(260);
       const figsBox = await page.locator('#budgetSummaryBody .bsum-figs').boundingBox();
-      expect(figsBox.x).toBeGreaterThanOrEqual(g.x + g.width);
-      expect(figsBox.y).toBeLessThan(g.y + g.height);
+      if (w >= 1280) { expect(figsBox.x).toBeGreaterThanOrEqual(g.x + g.width); expect(figsBox.y).toBeLessThan(g.y + g.height); }
+      else expect(figsBox.y).toBeGreaterThanOrEqual(g.y + g.height - 1);
       // cifras visibles, sin cortarse
       const figs = await page.locator('#budgetSummaryBody .bsum-fig-num, #budgetSummaryBody .bsum-fig-num2, #budgetSummaryBody .bsum-fig-num3').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
       figs.forEach((o) => expect(o).toBeLessThanOrEqual(0));

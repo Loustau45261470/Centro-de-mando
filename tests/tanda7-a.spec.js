@@ -83,7 +83,7 @@ test.describe('Tanda 7 A', () => {
       await expect(x).toBeVisible();
       await expect(page.locator('#tab-conocimiento')).toHaveClass(/t7-dia-examen/);
       await expect(page.locator('#tab-conocimiento .tab-header')).toBeHidden();
-      await expect(x.locator('.t7-xey')).toContainText('HOY RINDÉS · FINAL ORAL');
+      await expect(x.locator('.t7-xey')).toContainText('Hoy rindés · Final Oral');
       await expect(x.locator('.t7-xmat')).toHaveText('Beta');
       await expect(x.locator('.t7-xcd')).toContainText('Salí a las 13:00');
       await expect(x.locator('.t7-xcd .t7-h')).toHaveText('2');

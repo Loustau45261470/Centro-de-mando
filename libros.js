@@ -208,7 +208,7 @@ function _lbList() {
       <div class="nt-form-acts"><button class="nt-btn nt-add" data-act="crear">Crear libro</button><button class="nt-btn" data-act="nuevo">Cancelar</button></div>
     </div>` : '';
   const buscando = !!_lbV.q.trim();
-  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · LIBROS</div><div class="cm-ov-title">Libros</div></div>
+  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Libros</div><div class="cm-ov-title">Libros</div></div>
     <datalist id="lb-cats">${_lbCatSugeridas().map(c => `<option value="${_lbEsc(c)}"></option>`).join('')}</datalist>
     <div class="lb-bar">
       ${d.items.length ? `<div class="nt-search-wrap lb-search"><svg class="nt-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
@@ -268,7 +268,7 @@ function _lbLibro(l) {
   else if (_lbV.tab === 'frases') pane = _lbFrasesPane(l);
   else pane = _lbAplicarPane(l);
   const stars = [1, 2, 3, 4, 5].map(n => `<button class="lb-star${(l.pt || 0) >= n ? ' on' : ''}" data-act="pt" data-v="${n}" aria-label="Puntaje ${n} de 5" aria-pressed="${l.pt === n}">★</button>`).join('');
-  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">CONOCIMIENTO · LIBROS</div></div>
+  return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Libros</div></div>
     <button class="nt-btn lb-back" data-act="volver">‹ Libros</button>
     <datalist id="lb-cats">${_lbCatSugeridas().map(c => `<option value="${_lbEsc(c)}"></option>`).join('')}</datalist>
     <div class="lb-titlerow">

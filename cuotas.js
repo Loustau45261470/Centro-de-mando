@@ -306,7 +306,7 @@ const CMCuotas = (() => {
       overlay.setAttribute('role', 'dialog');
       overlay.setAttribute('aria-modal', 'true');
       overlay.setAttribute('aria-label', 'Cuotas');
-      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">FINANZAS · CRÉDITO</div><div class="cm-ov-title">Cuotas</div></div><div id="cq-host"></div>`;
+      body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Finanzas · Crédito</div><div class="cm-ov-title">Cuotas</div></div><div id="cq-host"></div>`;
       const host = body.querySelector('#cq-host');
       host.addEventListener('pointerover', e => { const x = e.pointerType === 'mouse' && e.target.closest('.cq-g [data-m]'); if (x) _hover(+x.dataset.m); });
       host.addEventListener('click', e => { const x = e.target.closest('.cq-g [data-m]'); if (x) _hover(+x.dataset.m); });

@@ -43,7 +43,7 @@
     /* bloques */
     .intel-card .blk{position:relative}
     .intel-card .bh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 2px 10px}
-    .intel-card .bh h3{order:1;margin:0;font:700 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--i-t2)}
+    .intel-card .bh h3{order:1;margin:0;font:700 13px var(--mono);letter-spacing:.02em;color:var(--i-t2)}
     .intel-card .bh small{order:3;font:500 12px var(--mono);color:var(--i-tt)}
     .intel-card .bh .bh-r{order:4;margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--i-ts)}
     .intel-card .bh .bh-r b{color:var(--i-fg)}
@@ -73,11 +73,11 @@
       .intel-card .ins .tile:first-child,.intel-card .ins .tile:last-child:nth-child(even){grid-column:span 2}
       .intel-card .ins .tile{min-height:0;padding:11px}
       .intel-card .t-main b{font-size:21px}
-      .intel-card .t-lbl{font-size:9.5px;letter-spacing:.08em}
+      .intel-card .t-lbl{font-size:9.5px;letter-spacing:.02em}
     }
     .intel-card .t-top{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
     .intel-card .t-ic{width:18px;height:18px;flex:none;display:grid;place-items:center;font-size:13px;line-height:1;color:var(--s);opacity:.9}
-    .intel-card .t-lbl{font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--i-ts);flex:1 1 90px}
+    .intel-card .t-lbl{font:600 11px var(--mono);letter-spacing:.02em;color:var(--i-ts);flex:1 1 90px}
     @media (min-width:561px){.intel-card .t-lbl{flex:1 0 auto}}
     .intel-card .t-main{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
     .intel-card .t-main b{font:700 24px var(--mono);letter-spacing:-.01em;color:var(--i-fg);text-shadow:0 0 14px ${m('--s',.22)}}
@@ -213,7 +213,7 @@
     }
     .intel-card .how{margin-top:12px;border:1px solid var(--i-bd);border-radius:10px;background:rgba(4,9,15,.72)}
     #tab-finanzas .intel-card .how{border-radius:4px;background:rgba(255,255,255,.014)}
-    .intel-card .how summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:10px 14px;font:600 12px var(--mono);letter-spacing:.06em;color:var(--i-ts)}
+    .intel-card .how summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:10px 14px;font:600 12px var(--mono);letter-spacing:.02em;color:var(--i-ts)}
     .intel-card .how summary::before{content:"ⓘ";color:var(--s)}
     .intel-card .how summary::-webkit-details-marker{display:none}
     .intel-card .how summary::after{content:"+";margin-left:auto;font-size:15px;color:var(--i-ts);transition:transform .2s}
