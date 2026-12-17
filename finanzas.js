@@ -3666,27 +3666,156 @@ function pfCancelCredit(fundId, mk) {
   showToast('Acreditación anulada');
 }
 
-// ── Render de la tarjeta de la sección ──
-function _pfStatusPill(fund) {
-  if (pfConditionBroken(fund)) return '<span class="pill pill-danger" style="font-size:var(--fs-12-5)">Condición rota</span>';
+// ── Render de la tarjeta de la sección (Fondos · variante aprobada de la maqueta T3; estilos en finanzas-vara.css, prefijo vf-) ──
+// Etiqueta de estado del mes en curso: { cls, txt } (cls vacío = ámbar; ok = verde; r = rojo; w = tenue; n = neutra).
+function _pfTagInfo(fund) {
+  if (pfConditionBroken(fund)) return { cls: 'r', txt: 'Condición rota' };
   const curMK = _pfMonthKey(new Date());
   const cur = _pfLog(fund.id)[curMK];
-  if (cur && +cur.credited > 0) return '<span class="pill pill-ok" style="font-size:var(--fs-12-5)">Acreditado</span>';
+  if (cur && +cur.credited > 0) return { cls: 'ok', txt: 'Acreditado' };
   if (!_pfAppliesToMonth(fund, curMK)) {
-    const txt = _pfIsQuarterly(fund) ? 'Acredita al cierre del trimestre' : `Acredita en ${_pfMonthLabel(fund.condition.periodKey)}`;
-    return `<span class="pill pill-ghost" style="font-size:var(--fs-12-5)">${txt}</span>`;
+    return { cls: 'n', txt: _pfIsQuarterly(fund) ? 'Acredita al cierre del trimestre' : `Acredita en ${_pfMonthLabel(fund.condition.periodKey)}` };
   }
-  if (!fund.condition) return '<span class="pill pill-ghost" style="font-size:var(--fs-12-5)">Sin condición</span>';
+  if (!fund.condition) return { cls: 'n', txt: 'Sin condición' };
   if (fund.condition.type === 'diario') {
     const d = pfDailyEarned(fund, curMK, true);
-    const cls = d.earned > 0 ? 'pill-ok' : 'pill-warn';
-    return `<span class="pill ${cls}" style="font-size:var(--fs-12-5)">Ganado: ${fmtMoney(d.earned, 'ARS')}</span>`;
+    return { cls: d.earned > 0 ? '' : 'w', txt: `Ganado: ${fmtMoney(d.earned, 'ARS')}` };
   }
   const r = pfEvalMonth(fund, curMK, true);
   const pct = r.pct === null || r.pct === undefined ? '' : ` ${Math.round(r.pct)}%`;
-  return r.met
-    ? `<span class="pill pill-ok" style="font-size:var(--fs-12-5)">Cumpliendo${pct}</span>`
-    : `<span class="pill pill-warn" style="font-size:var(--fs-12-5)">No cumple${pct}</span>`;
+  return r.met ? { cls: '', txt: `Cumpliendo${pct}` } : { cls: 'w', txt: `No cumple${pct}` };
+}
+
+// Acumulado al cierre de cada uno de los últimos 6 meses (el último es el disponible de hoy): acreditado hasta ese mes − compras hasta su último día.
+function _pfHist(fund, curMK) {
+  const log = _pfLog(fund.id), spends = _pfSpendsOf(fund.id), [y, m] = curMK.split('-').map(Number), out = [];
+  for (let i = 5; i >= 0; i--) {
+    if (i === 0) { out.push(pfAccumulated(fund.id)); continue; }
+    const mk = _pfMonthKey(new Date(y, m - 1 - i, 1)), last = _pfLastDay(mk);
+    const cr = Object.keys(log).filter(k => k <= mk).reduce((s, k) => s + (+log[k].credited || 0), 0);
+    const sp = spends.filter(s => !s.date || s.date <= last).reduce((s, x) => s + (+x.amount || 0), 0);
+    out.push(cr - sp);
+  }
+  return out;
+}
+
+function _vfRing(p, col) {
+  const n = 24, on = Math.round(Math.max(0, Math.min(1, p || 0)) * n), pt = (r, a) => [50 + r * Math.cos(a * Math.PI / 180), 50 + r * Math.sin(a * Math.PI / 180)];
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const a0 = -90 + i * 360 / n + 2, a1 = a0 + 360 / n - 4, [x0, y0] = pt(38, a0), [x1, y1] = pt(38, a1);
+    s += `<path class="s ${i < on ? 'on' : 'off'}" style="--i:${i}" d="M${x0.toFixed(2)} ${y0.toFixed(2)}A38 38 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="rot" cx="50" cy="50" r="47"/>${s}</svg>`;
+}
+function _vfSpark(vals) {
+  const mx = Math.max(...vals), mn = Math.min(...vals), W = 100, H = 20;
+  const pts = vals.map((v, i) => [i / (vals.length - 1) * W, H - 2 - (v - mn) / ((mx - mn) || 1) * (H - 4)]);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '), l = pts[pts.length - 1];
+  return `<svg class="vf-msp" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path class="ln" pathLength="1" d="${d}"/><circle class="tp" cx="${l[0].toFixed(1)}" cy="${l[1].toFixed(1)}" r="2.6"/><circle class="pg" cx="${l[0].toFixed(1)}" cy="${l[1].toFixed(1)}" r="2.6"/></svg>`;
+}
+function _vfPips(on, n) {
+  let s = ''; for (let i = 0; i < n; i++) s += `<i${i < on ? ' class="on"' : ''} style="--i:${i}"></i>`;
+  return `<span class="vf-dia" aria-hidden="true">${s}</span>`;
+}
+const _VF_FLAME = k => `<svg viewBox="0 0 14 16" aria-hidden="true"><defs><linearGradient id="vfg${k}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#FF3D2E"/><stop offset=".55" stop-color="#FF9A2E"/><stop offset="1" stop-color="#FFE08A"/></linearGradient></defs><path d="M7 1c.5 3 4 4.6 4 8.6A4 4 0 013 9.6C3 7.4 4.6 6.6 5 5c1 1.2 1.2 2.4 1 3.4C7.6 7 7.6 4 7 1z" fill="url(#vfg${k})"/></svg>`;
+
+// El número cuenta desde el último valor mostrado (desde 0 la primera vez) cuando entra a la vista; termina siempre en el texto exacto.
+const _vfSeen = {};
+function _vfCount(root) {
+  root.querySelectorAll('[data-vf-n]').forEach(el => {
+    const key = el.dataset.vfKey, n = +el.dataset.vfN;
+    const go = () => { const from = _vfSeen[key] === undefined ? 0 : _vfSeen[key]; _vfSeen[key] = n; if (from !== n && window.CMMotion && CMMotion.countUp) CMMotion.countUp(el, { from }); };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); go(); } });
+      io.observe(el);
+    } else go();
+  });
+}
+
+function _vfEmptyHTML() {
+  return `<div class="vf-sub">Se llenan solos cuando cumplís tus hábitos</div>
+    <div class="vf-vacio"><svg class="vf-vacio-ei" viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="22"/><circle class="rr" cx="32" cy="32" r="28"/><path class="pl" d="M32 22v20M26 28c0-3 3-4 6-4s6 1.5 6 4c0 6-12 3-12 9 0 2.5 3 4 6 4s6-1.5 6-4"/></svg>
+      <div><b>Todavía no tenés fondos</b><p>Un fondo junta plata para algo que querés comprar y se llena cuando cumplís un hábito: elegí cuánto suma cada día, un tope por mes y premios por racha.</p>
+      <button type="button" class="vf-vacio-btn" onclick="openFundModal()">+ Primer fondo</button></div></div>`;
+}
+
+function _vfRowHTML(f, k, curMK, tot) {
+  const acc = pfAccumulated(f.id), c = f.condition, mk = curMK;
+  const isDaily = !!(c && c.type === 'diario'), broken = pfConditionBroken(f), applies = _pfAppliesToMonth(f, mk);
+  const tag = _pfTagInfo(f);
+  const nm = escHtml(f.name), emo = escHtml(f.emoji || '🪙');
+  const monthName = CAL_MONTHS[+mk.split('-')[1] - 1].toLowerCase();
+  let p = 0, ctr = '', meta = '', strip = '', fst = '';
+  if (broken || !applies) {
+    ctr = `<span>—<small>${broken ? 'sin evaluar' : 'no aplica'}</small></span>`;
+  }
+  if (isDaily) {
+    const cap = pfMonthlyCap(f, mk), perDay = +c.perDay || 0, _hb = _pfFindHabit(c);
+    meta = `<b>${fmtMoney(perDay, 'ARS')}</b> por día · tope <b>${fmtMoney(cap, 'ARS')}</b> al mes · hábito <b>${_hb ? escHtml((_hb.emoji || '📅') + ' ' + _hb.name) : 'eliminado'}</b> + rachas`;
+    if (!broken) {
+      const d = pfDailyEarned(f, mk, true), habit = _pfFindHabit(c), total = _pfDaysInMonth(mk), today = getActiveDate();
+      const tDay = today.slice(0, 7) === mk ? +today.slice(8, 10) : (today < mk ? 0 : total + 1);
+      p = cap > 0 ? Math.min(1, d.earned / cap) : 0;
+      ctr = `<span>${Math.round(p * 100)}<small>% del tope</small></span>`;
+      let cells = '', hechos = 0;
+      for (let day = 1; day <= total; day++) {
+        const st = habit && habit.days ? habit.days[`${mk}-${String(day).padStart(2, '0')}`] : null;
+        const done = st === 'done' || st === 'studied', part = st === 'partial';
+        if (day <= tDay && (done || part)) hechos++;
+        const cls = day > tDay ? 'f' : done ? 'd' : part ? 'p' : st === 'rest' ? 'r' : day === tDay ? 'h' : 'x';
+        cells += `<i class="${cls}" style="--i:${day - 1}" title="${day} de ${monthName}"></i>`;
+      }
+      strip = `<div class="vf-strip"><div class="vf-days" role="img" aria-label="Días de ${monthName} con el hábito cumplido: ${hechos} de ${Math.min(tDay, total)}">${cells}</div><div class="vf-dlg"><span>1 ${monthName.slice(0, 3)}</span><span>hoy</span><span>${total} ${monthName.slice(0, 3)}</span></div></div>`;
+      const nx = d.nextMilestone, pn = nx ? Math.min(nx.days, 10) : 0;
+      const hito = nx
+        ? `<span class="vf-hito">${_vfPips(Math.round(((nx.days - nx.remaining) / nx.days) * pn), pn)}Faltan ${nx.remaining} día${nx.remaining === 1 ? '' : 's'} para +${fmtMoney(nx.bonus, 'ARS')}</span>`
+        : `<span class="vf-hito">${d.hasMilestones ? 'Todos los hitos del mes cobrados' : 'Sin hitos configurados'}</span>`;
+      fst = `<span><b>${fmtMoney(d.earned, 'ARS')}</b> de ${fmtMoney(cap, 'ARS')}</span><span class="vf-flame${d.streak ? '' : ' cold'}">${_VF_FLAME(k)}${d.streak} día${d.streak === 1 ? '' : 's'} de racha</span>${hito}`;
+    }
+  } else {
+    const amt = fmtMoney(+f.monthlyAmount || 0, 'ARS');
+    meta = `<b>${amt}</b> ${_pfIsQuarterly(f) ? 'por mes · ×3 al cierre del trimestre' : (c ? 'por mes si se cumple' : 'por mes')} · ${escHtml(pfConditionLabel(f))}`;
+    if (!broken && applies) {
+      const r = pfEvalMonth(f, mk, true), pct = r.pct === null || r.pct === undefined ? (r.met ? 100 : 0) : Math.max(0, Math.min(100, r.pct));
+      p = pct / 100;
+      ctr = `<span>${Math.round(pct)}<small>% cumplido</small></span>`;
+    }
+    const acre = !applies ? tag.txt.toLowerCase() : `acredita el ${_pfDaysInMonth(mk)} de ${monthName}`;
+    strip = `<div class="vf-strip">${_varaLed(p, 30, '#FFC46B', 'thin vt-track')}<div class="vf-dlg"><span>${escHtml(acre)}</span>${c && c.type === 'habito' ? `<span>meta ${Math.round(+c.threshold || 0)} %</span>` : '<span></span>'}</div></div>`;
+    // meses cerrados: un rombo por mes que aplicaba (desde que existe el fondo), encendido si se acreditó
+    const log = _pfLog(f.id), [y, m] = mk.split('-').map(Number), meses = [];
+    for (let i = 6; i >= 1; i--) {
+      const key = _pfMonthKey(new Date(y, m - 1 - i, 1));
+      if (f.createdMonth && key < f.createdMonth) continue;
+      if (!_pfAppliesToMonth(f, key)) continue;
+      meses.push(log[key] && +log[key].credited > 0);
+    }
+    const ok = meses.filter(Boolean).length;
+    fst = meses.length
+      ? `<span class="vf-hito">${_vfPips(ok, meses.length)}${meses.length === 1 ? `${ok} de 1 mes cerrado acreditado` : `${ok} de los últimos ${meses.length} meses acreditados`}</span>`
+      : '<span class="vf-hito">Todavía sin meses cerrados</span>';
+  }
+  tot.acc += acc;
+  return `<div class="vf-row" style="--k:${k}" data-fund-id="${escHtml(f.id)}">
+    <span class="vf-ring">${_vfRing(p)}<span class="vf-ctr">${ctr}</span><span class="vf-emo" aria-hidden="true">${emo}</span></span>
+    <div class="vf-mid">
+      <div class="vf-nm"><b>${nm}</b><span class="vf-tag${tag.cls ? ' ' + tag.cls : ''}">${escHtml(tag.txt)}</span></div>
+      <div class="vf-meta">${meta}</div>
+      ${strip}
+      <div class="vf-fst">${fst}</div>
+    </div>
+    <div class="vf-rt">
+      <span class="vf-k">Acumulado</span>
+      <span class="vf-acc" data-vf-n="${Math.round(acc)}" data-vf-key="${escHtml(f.id)}">${fmtMoney(acc, 'ARS')}</span>
+      ${_vfSpark(_pfHist(f, curMK))}
+      <span class="vf-acts">
+        <button class="btn btn-ghost btn-sm vf-det" onclick="openFundDetail('${f.id}')">Detalle</button>
+        <button class="icon-btn" onclick="openFundModal('${f.id}')" aria-label="Editar ${nm}">${_EDIT_SVG}</button>
+        <button class="icon-btn" onclick="deleteFund('${f.id}')" aria-label="Eliminar ${nm}">${_DEL_SVG}</button>
+      </span>
+    </div>
+  </div>`;
 }
 
 function renderPurchaseFunds() {
@@ -3697,38 +3826,24 @@ function renderPurchaseFunds() {
   const totalEl = document.getElementById('fundsTotal');
   if (!S.purchaseFunds.length) {
     list.innerHTML = '';
-    if (empty) empty.classList.remove('hidden');
+    if (empty) { empty.innerHTML = _vfEmptyHTML(); empty.classList.remove('hidden'); }
     if (totalEl) totalEl.textContent = '$0';
     return;
   }
-  if (empty) empty.classList.add('hidden');
-  let total = 0;
-  const curMK = _pfMonthKey(new Date());
-  list.innerHTML = S.purchaseFunds.map(f => {
-    const acc = pfAccumulated(f.id);
-    total += acc;
-    const isDaily = f.condition && f.condition.type === 'diario';
-    const per = isDaily
-      ? `${fmtMoney(+f.condition.perDay || 0, 'ARS')}/día · tope ${fmtMoney(pfMonthlyCap(f, curMK), 'ARS')}/mes`
-      : (_pfIsQuarterly(f) ? `${fmtMoney(+f.monthlyAmount || 0, 'ARS')}/mes · ×3 al cierre del trimestre` : `${fmtMoney(+f.monthlyAmount || 0, 'ARS')}/mes`);
-    return `<div class="fund-row">
-      <span class="fund-tile" aria-hidden="true">${escHtml(f.emoji || '🪙')}</span>
-      <div class="fund-main">
-        <div class="fund-name">${escHtml(f.name)} ${_pfStatusPill(f)}</div>
-        <div class="fund-meta">${per} · ${escHtml(pfConditionLabel(f))}</div>
-        ${_pfDailyWidgetHTML(f, curMK)}
-      </div>
-      <div class="fund-right">
-        <span class="fund-acc">${fmtMoney(acc, 'ARS')}</span>
-        <div class="fund-actions">
-          <button class="btn btn-ghost btn-sm fund-detail-btn" onclick="openFundDetail('${f.id}')">Detalle</button>
-          <button class="icon-btn" onclick="openFundModal('${f.id}')" aria-label="Editar ${escHtml(f.name)}">${_EDIT_SVG}</button>
-          <button class="icon-btn" onclick="deleteFund('${f.id}')" aria-label="Eliminar ${escHtml(f.name)}">${_DEL_SVG}</button>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
-  if (totalEl) totalEl.textContent = fmtMoney(total, 'ARS');
+  if (empty) { empty.classList.add('hidden'); empty.innerHTML = ''; }
+  const curMK = _pfMonthKey(new Date()), tot = { acc: 0 };
+  const rows = S.purchaseFunds.map((f, k) => _vfRowHTML(f, k, curMK, tot)).join('');
+  // «Este mes»: lo ganado contra lo máximo posible de los fondos diarios con hábito vivo
+  let gan = 0, cap = 0;
+  S.purchaseFunds.forEach(f => { if (f.condition && f.condition.type === 'diario' && !pfConditionBroken(f)) { gan += pfDailyEarned(f, curMK, true).earned; cap += pfMonthlyCap(f, curMK); } });
+  const n = S.purchaseFunds.length;
+  const resumen = cap > 0
+    ? `${_varaLed(gan / cap, 40, '#FFC46B', 'tint')}<span class="vf-s">Este mes ganaste <b>${fmtMoney(gan, 'ARS')}</b> de <b>${fmtMoney(cap, 'ARS')}</b> posibles con tus hábitos.</span>`
+    : `<span class="vf-s">Suma lo acreditado y lo ganado de tus ${n === 1 ? 'fondo' : n + ' fondos'}, menos lo que ya gastaste.</span>`;
+  list.innerHTML = `<div class="vf-sub">Se llenan solos cuando cumplís tus hábitos</div>
+    <div class="vf-tot"><span class="vf-k">Acumulado en ${n} ${n === 1 ? 'fondo' : 'fondos'}</span><span class="vf-v" data-vf-n="${Math.round(tot.acc)}" data-vf-key="__total">${fmtMoney(tot.acc, 'ARS')}</span>${resumen}</div>${rows}`;
+  if (totalEl) totalEl.textContent = fmtMoney(tot.acc, 'ARS');
+  _vfCount(list);
 }
 
 // Widget del "estímulo inmediato" del modo diario: barra ganado/tope, racha, próximo hito.

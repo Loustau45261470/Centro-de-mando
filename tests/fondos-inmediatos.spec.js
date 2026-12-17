@@ -126,8 +126,10 @@ test('5) fondos por % del mes siguen acreditando al cierre, pero también tienen
 test('6) la tarjeta del fondo muestra el disponible con lo ganado hoy', async ({ cmPage, consoleErrors }) => {
   const { today } = await cargarFondoDiario(cmPage);
   await marcar(cmPage, today, 'done');
-  const txt = await cmPage.evaluate(() => { renderPurchaseFunds(); return { acc: document.querySelector('#fundsList .fund-acc').textContent, esperado: fmtMoney(1000, 'ARS') }; });
-  expect(txt.acc).toBe(txt.esperado);
+  await cmPage.evaluate(() => renderPurchaseFunds());
+  // el número cuenta hasta su valor (≤ 400 ms): se espera al final, nunca se mide a mitad de camino
+  const esperado = await cmPage.evaluate(() => fmtMoney(1000, 'ARS'));
+  await expect(cmPage.locator('#fundsList .vf-acc')).toHaveText(esperado);
   expect(consoleErrors).toEqual([]);
 });
 
