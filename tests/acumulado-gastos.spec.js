@@ -17,16 +17,14 @@ test('acumulado de gastos: períodos, categorías, donut y barras', async ({ cmP
   ]);
   await page.evaluate(() => openBudgetOverlay('historial'));
   await expect(page.locator('#gacc-card')).toBeVisible();
-  const tabla = () => page.evaluate(() => [...document.querySelectorAll('#gaccTable tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s/g, ' ').trim())));
-  const num = (s) => +s.replace(/[^\d]/g, '');
-  const total = (await tabla()).at(-1).slice(1).map(num);
+  const total = await page.evaluate(() => [...document.querySelectorAll('#gaccTable .va-r.tt .cv')].map((c) => +c.dataset.v));
   const esperado = [3000, 7000, 15000, 31000];   // 3M, 6M, 9M, 12M (YTD depende de la fecha de hoy)
   expect(total.slice(0, 4)).toEqual(esperado);
   await page.click('.gacc-chip:has-text("12M")');
   await expect(page.locator('#gaccTotal')).toContainText('31.000');
-  expect(await page.evaluate(() => [Chart.getChart('gaccDonut').data.datasets[0].data, Chart.getChart('gaccBars').data.labels.length])).toEqual([[27000, 4000], 12]);
+  expect(await page.evaluate(() => [document.getElementById('gaccDonut').dataset.valores, document.getElementById('gaccBars').dataset.valores.split(',').length])).toEqual(['27000,4000', 12]);
   await page.click('.gacc-chip:has-text("3M")');
-  expect(await page.evaluate(() => Chart.getChart('gaccBars').data.labels.length)).toBe(3);
+  expect(await page.evaluate(() => document.getElementById('gaccBars').dataset.valores.split(',').length)).toBe(3);
   await page.screenshot({ path: test.info().outputPath('acumulado.png') });
 });
 
@@ -38,7 +36,7 @@ test('sin categoría se agrupa y se lista; el selector Mes/Año solo ofrece mese
     { ...tx('vieja', 0, 50, CA), date: '2024-05-10' },
   ]);
   await page.evaluate(() => openBudgetOverlay('historial'));
-  const filas = await page.evaluate(() => [...document.querySelectorAll('#gaccTable tbody tr td:first-child')].map((c) => c.textContent.trim()));
+  const filas = await page.evaluate(() => [...document.querySelectorAll('#gaccTable .va-r:not(.hd) .cn')].map((c) => c.textContent.trim()));
   expect(filas.filter((f) => f.includes('Sin categoría')).length).toBe(1);
   await expect(page.locator('#gaccSinCat summary')).toContainText('Sin categoría');
   // Selector: años = con registro (2024) + actual + hasta +12 meses; meses del año elegido solo si hay registro / ventana

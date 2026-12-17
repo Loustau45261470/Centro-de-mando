@@ -5775,7 +5775,6 @@ function renderTxnChart(transactions) {
 // Ventanas: últimos N meses calendario contando el mes en curso, y YTD (enero → mes en curso).
 // Solo gastos en ARS y sin los programados pendientes (aún no ocurrieron), igual que el resto del historial.
 let gaccPeriod = 6;   // 3 | 6 | 9 | 12 | 'ytd'
-let _gaccDonut = null, _gaccBars = null;
 const GACC_PERIODS = [[3, '3M'], [6, '6M'], [9, '9M'], [12, '12M'], ['ytd', 'YTD']];
 function setGaccPeriod(p) { gaccPeriod = p === 'ytd' ? 'ytd' : +p; renderGastoAcumulado(); }
 function _gaccKeys(p) {
@@ -5785,10 +5784,136 @@ function _gaccKeys(p) {
   for (let i = n - 1; i >= 0; i--) { const d = new Date(y, m - i, 1); keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
   return keys;
 }
-function _gaccShort(v) { return v >= 1e6 ? fmtNum(v / 1e6, 1).replace(',0', '') + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)); }
+// ── Acumulado de gastos (maqueta aprobada T3, pieza 5): anillo LED holográfico + barras LED con trazo de luz + tabla con LED. Solo presentación: lee lo que ya suma renderGastoAcumulado. ──
+// Motor de dibujo propio (un solo rAF a ~30 fps; quieto con prefers-reduced-motion, pestaña oculta o fuera de pantalla). Estilos: finanzas-vara.css, prefijo va-.
+let _vaCv = [], _vaRaf = 0, _vaLast = 0, _vaObs = [];
+const _vaRM = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const _vaEase = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+const _vaFlick = (u, i) => { if (u <= 0) return 0; if (u >= .7) return 1; const h = Math.sin(u * 90 + i * 12.9898) * 43758.5453; return (h - Math.floor(h)) > .5 ? 1 : .18; };
+const _vaA = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+function _vaRgb(s) {
+  s = String(s || ''); let m = /^#([0-9a-f]{6})$/i.exec(s);
+  if (m) { const n = parseInt(m[1], 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+  m = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(s); return m ? [+m[1], +m[2], +m[3]] : [139, 165, 192];
+}
+const _vaMoneda = v => _varaShort(v).replace('ARS ', '$');
+const _vaTop = v => v > 0 ? _varaShort(v).replace('ARS ', '') : '—';   // etiqueta sobre cada barra: «1,3 M», «711 k»; sin gasto, «—» (en el lienzo no se dibuja)
+function _vaLimpiar() { cancelAnimationFrame(_vaRaf); _vaRaf = 0; _vaObs.forEach(o => o.disconnect()); _vaObs = []; _vaCv = []; }
+function _vaSize(o) {
+  const w = o.cv.clientWidth; if (w < 20) return false; const h = o.h(w), d = Math.min(2, window.devicePixelRatio || 1);
+  o.W = w; o.H = h; o.cv.style.height = h + 'px'; o.cv.width = Math.round(w * d); o.cv.height = Math.round(h * d); o.x = o.cv.getContext('2d'); o.x.setTransform(d, 0, 0, d, 0, 0); return true;
+}
+function _vaFrame(now) {
+  _vaRaf = 0; const run = _vaCv.filter(o => o.vis && o.cv.isConnected);
+  if (_vaRM() || document.hidden || !run.length) return;
+  const dt = (now - _vaLast) / 1000; if (dt < .03) { _vaRaf = requestAnimationFrame(_vaFrame); return; }
+  _vaLast = now; run.forEach(o => { if (o.x) { o.t += Math.min(.05, dt); o.draw(o.t); } }); _vaRaf = requestAnimationFrame(_vaFrame);
+}
+function _vaKick() { if (!_vaRaf && !_vaRM() && _vaCv.length) { _vaLast = performance.now(); _vaRaf = requestAnimationFrame(_vaFrame); } }
+document.addEventListener('visibilitychange', _vaKick);
+function _vaReg(o) {
+  o.t = _vaRM() ? 99 : 0; o.vis = true; _vaCv.push(o); if (_vaSize(o)) o.draw(o.t);
+  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { o.vis = es[es.length - 1].isIntersecting; _vaKick(); }); io.observe(o.cv); _vaObs.push(io); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (o.cv.clientWidth !== o.W && _vaSize(o)) o.draw(o.t); }); ro.observe(o.cv); _vaObs.push(ro); }
+}
+// Anillo LED: bloques por categoría, anillos que giran, encendido con parpadeo y aberración de color. cats = [{ n, c:[r,g,b], real }]
+function _vaAnillo(cv, cats, tipF) {
+  const wrap = cv.parentElement, tip = wrap.querySelector('.va-tip');
+  const TOT = cats.reduce((s, c) => s + c.real, 0) || 1, NC = 60, TAU = Math.PI * 2, S0 = -Math.PI / 2, lit = NC, owner = []; let acc = 0, k = 0; const ends = cats.map(c => (acc += c.real) / TOT);
+  for (let i = 0; i < lit; i++) { const f = (i + .5) / lit; while (k < cats.length - 1 && ends[k] < f) k++; owner[i] = k; }
+  const o = { cv, h: w => w, hv: -1 };
+  o.draw = t => {
+    const c = o.x, W = o.W, cx = W / 2, cy = W / 2, RO = W * .44, rm = _vaRM(); c.clearRect(0, 0, W, W);
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, RO * 1.25); g.addColorStop(0, 'rgba(0,158,106,.16)'); g.addColorStop(1, 'rgba(0,158,106,0)'); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, RO * 1.25, 0, TAU); c.fill();
+    const ra = rm ? 1 : _vaFlick(t - .15, 3);
+    c.save(); c.translate(cx, cy); c.globalAlpha = ra; c.lineWidth = 1.4;
+    c.rotate(t * .4); c.setLineDash([RO * .2, RO * .065]); c.strokeStyle = 'rgba(61,232,255,.65)'; c.beginPath(); c.arc(0, 0, RO * 1.07, 0, TAU); c.stroke();
+    c.rotate(-t * .95); c.lineWidth = 1; c.setLineDash([RO * .73, RO * .25, RO * .08, RO * .25]); c.strokeStyle = 'rgba(43,214,154,.6)'; c.beginPath(); c.arc(0, 0, RO * 1.12, 0, TAU); c.stroke();
+    c.rotate(t * .25); c.setLineDash([3, 6]); c.strokeStyle = 'rgba(124,255,178,.45)'; c.beginPath(); c.arc(0, 0, RO * .6, 0, TAU); c.stroke();
+    c.restore(); c.setLineDash([]);
+    c.save(); c.globalAlpha = ra * .5; c.strokeStyle = 'rgba(139,165,192,.8)'; c.lineWidth = 1;
+    for (let i = 0; i < 40; i++) { const a = S0 + i / 40 * TAU, r1 = RO * .66, r0 = r1 - (i % 10 === 0 ? 6 : i % 5 === 0 ? 4 : 2); c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); c.stroke(); }
+    c.restore();
+    const step = TAU / NC, gap = .012, rI = RO * .72, rO = RO, th = rO - rI;
+    const cells = (dx, mode) => { for (let i = 0; i < NC; i++) {
+      const ci = owner[i], col = cats[ci].c, f = rm ? 1 : _vaFlick(t - .35 - i * (1.3 / NC), i); if (f <= 0) continue;
+      const a0 = S0 + i * step + gap, a1 = S0 + (i + 1) * step - gap, chase = rm ? 1 : .78 + .22 * Math.sin(t * 3 - i * .6);
+      const hl = o.hv < 0 ? 1 : ci === o.hv ? 1.15 : .35;
+      for (let row = 0; row < 2; row++) { const ro = row ? rO - th * .63 : rO, ri = row ? rI : rO - th * .57;
+        c.beginPath(); c.arc(cx + dx, cy, ro, a0, a1); c.arc(cx + dx, cy, ri, a1, a0, true); c.closePath();
+        const al = f * chase * hl * (row ? .55 : 1);
+        c.fillStyle = mode === 0 ? _vaA(col, al) : mode === 1 ? `rgba(255,40,90,${al * .35})` : `rgba(40,90,255,${al * .35})`; c.fill(); } } };
+    const ab = rm ? 0 : 1.2 + 1.2 * Math.pow(Math.sin(t * 1.3), 2) + (t < 1.8 ? 5 * (1.8 - t) / 1.8 : 0);
+    c.globalCompositeOperation = 'lighter';
+    cats.forEach((ct, ci) => { const idx = owner.map((v, i) => v === ci ? i : -1).filter(i => i >= 0); if (!idx.length) return; const a0 = S0 + idx[0] * step, a1 = S0 + (idx[idx.length - 1] + 1) * step;
+      c.save(); c.strokeStyle = _vaA(ct.c, 1); c.beginPath(); c.arc(cx, cy, (rI + rO) / 2, a0 + .02, a1 - .02); [[1.5, .045], [1.1, .065], [.7, .09]].forEach(([w, a]) => { c.globalAlpha = a * (rm ? 1 : _vaFlick(t - .9, ci)); c.lineWidth = th * w; c.stroke(); }); c.restore(); });
+    if (ab) { cells(-ab, 1); cells(ab, 2); }
+    c.globalCompositeOperation = 'source-over'; cells(0, 0);
+  };
+  cv.addEventListener('pointermove', e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left - o.W / 2, y = e.clientY - b.top - o.W / 2, d = Math.hypot(x, y) / (o.W * .44);
+    let a = Math.atan2(y, x) + Math.PI / 2; a = (a + TAU) % TAU; const i = Math.floor(a / TAU * NC);
+    o.hv = d > .66 && d < 1.12 && i < lit ? owner[i] : -1;
+    if (o.hv >= 0) { tip.innerHTML = tipF(cats[o.hv], TOT); tip.style.display = 'block'; tip.style.left = (e.clientX - b.left) + 'px'; tip.style.top = (e.clientY - b.top - 10) + 'px'; } else tip.style.display = 'none';
+    if (_vaRM()) o.draw(o.t); });
+  cv.addEventListener('pointerleave', () => { o.hv = -1; tip.style.display = 'none'; if (_vaRM()) o.draw(o.t); });
+  return o;
+}
+// Barras LED por mes + trazo de luz por las puntas (lenguaje de patrimonio-trazo.js). El último (mes en curso) va en cian. q = { vals, prom, h(w), lbl(i), tip(i) }
+function _vaBarras(cv, q) {
+  const wrap = cv.parentElement, tip = wrap.querySelector('.va-tip'), D = q.vals.map(v => Math.max(0, v)), N = D.length, mx = (Math.max(...D) * 1.25) || 1, cur = N - 1;
+  const o = { cv, h: q.h, sel: -1 };
+  const geo = () => { const L = 4, T = 22, B = 16, w = o.W - 8, h = o.H - T - B, bw = w / N; return { L, T, w, h, bw, X: i => L + bw * (i + .5), Y: v => T + h - v / mx * h }; };
+  o.draw = t => {
+    const c = o.x, g = geo(), rm = _vaRM(), F = 'Geist, system-ui, sans-serif'; c.clearRect(0, 0, o.W, o.H);
+    const BW = Math.min(g.bw - 2, 40);
+    for (let i = 0; i < N; i++) { const w = Math.max(2, BW), x = g.X(i) - w / 2;
+      const f = rm ? 1 : _vaFlick(t - .2 - i * .04, i), hgt = (g.T + g.h - g.Y(D[i])) * (rm ? 1 : _vaEase((t - .2 - i * .04) / .6)), cells = Math.floor(hgt / 4), isCur = i === cur;
+      for (let k = 0; k < cells; k++) { const a = (.22 + .55 * (k / Math.max(1, cells))) * f; c.fillStyle = i === o.sel ? 'rgba(255,255,255,.9)' : isCur ? `rgba(61,232,255,${a + .1})` : `rgba(43,214,154,${a})`; c.fillRect(x, g.T + g.h - (k + 1) * 4 + 1, w, 3); }
+      if (D[i] > 0 && (g.bw >= 22 || isCur) && (rm || t > 1.2)) { c.font = `600 9.5px ${F}`; c.textAlign = 'center'; c.textBaseline = 'bottom'; c.fillStyle = isCur ? '#7EF0FF' : '#8BA5C0'; c.fillText(_vaTop(D[i]), g.X(i), 13); } }
+    if (q.prom) { const yp = g.Y(q.prom); c.strokeStyle = 'rgba(245,166,35,.6)'; c.setLineDash([4, 4]); c.lineWidth = 1; c.beginPath(); c.moveTo(g.L, yp); c.lineTo(g.L + g.w, yp); c.stroke(); c.setLineDash([]);
+      c.font = `600 9px ${F}`; c.fillStyle = '#FFC46B'; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('promedio', g.L + 2, yp - 2); }
+    const R = D.map((v, i) => [g.X(i), g.Y(v)]); if (R.length > 1) {
+      const x0 = R[0][0], x1 = R[R.length - 1][0], pr = rm ? 1 : _vaEase((t - .3) / 2), xd = x0 + (x1 - x0) * pr;
+      const cx = rm ? x1 : pr < 1 ? xd : x0 + (x1 - x0) * (.5 + .5 * Math.sin(t * .6 - 1.3));
+      const path = () => { c.beginPath(); R.forEach((p, i) => { if (!i) c.moveTo(p[0], p[1]); else { const qq = R[i - 1], m = (qq[0] + p[0]) / 2; c.bezierCurveTo(m, qq[1], m, p[1], p[0], p[1]); } }); };
+      const grad = c.createLinearGradient(x0, 0, x1, 0); grad.addColorStop(0, '#8C7BFF'); grad.addColorStop(.5, '#3DE8FF'); grad.addColorStop(1, '#10E07C');
+      c.save(); c.beginPath(); c.rect(0, 0, xd + 1, o.H); c.clip(); c.lineJoin = c.lineCap = 'round';
+      c.save(); c.beginPath(); c.rect(cx, 0, o.W, o.H); c.clip(); path(); c.strokeStyle = grad; c.globalAlpha = .35; c.lineWidth = 1.6; c.stroke(); c.restore();
+      c.save(); c.beginPath(); c.rect(0, 0, cx, o.H); c.clip(); path(); c.shadowColor = '#3DE8FF'; c.shadowBlur = 12; c.strokeStyle = grad; c.lineWidth = 2.2; c.stroke(); c.restore();
+      c.restore();
+      if (!rm) { c.save(); c.globalCompositeOperation = 'lighter'; const sg = c.createLinearGradient(cx - g.w * .08, 0, cx, 0); sg.addColorStop(0, 'rgba(61,232,255,0)'); sg.addColorStop(1, 'rgba(61,232,255,.2)'); c.fillStyle = sg; c.fillRect(cx - g.w * .08, g.T, g.w * .08, g.h); c.restore(); }
+      const tp = R[R.length - 1], pul = rm ? .5 : .5 + .5 * Math.sin(t * 4);
+      if (pr >= 1) { c.fillStyle = '#10E07C'; c.shadowColor = '#10E07C'; c.shadowBlur = 16; c.beginPath(); c.arc(tp[0], tp[1], 3 + 1.4 * pul, 0, 7); c.fill(); c.shadowBlur = 0;
+        if (!rm) { const f = (t * .8) % 1; c.strokeStyle = `rgba(16,224,124,${(1 - f) * .7})`; c.lineWidth = 1.4; c.beginPath(); c.arc(tp[0], tp[1], 4 + 12 * f, 0, 7); c.stroke(); } } }
+    c.font = `600 9.5px ${F}`; c.textAlign = 'center'; c.textBaseline = 'top';
+    for (let i = 0; i < N; i++) { if (N > 8 && g.bw < 26 && i !== cur && i % 2) continue; c.fillStyle = i === cur ? '#EDF4FF' : '#5D7088'; c.fillText(q.lbl(i), g.X(i), g.T + g.h + 4); }
+  };
+  cv.addEventListener('pointermove', e => { const b = cv.getBoundingClientRect(), g = geo(), i = Math.floor((e.clientX - b.left - g.L) / g.bw);
+    o.sel = i >= 0 && i < N ? i : -1;
+    if (o.sel >= 0) { tip.innerHTML = q.tip(i); tip.style.display = 'block'; tip.style.left = Math.min(Math.max(g.X(i), 70), o.W - 70) + 'px'; tip.style.top = (g.Y(D[i]) - 6) + 'px'; } else tip.style.display = 'none';
+    if (_vaRM()) o.draw(o.t); });
+  cv.addEventListener('pointerleave', () => { o.sel = -1; tip.style.display = 'none'; if (_vaRM()) o.draw(o.t); });
+  return o;
+}
+// La estructura de la tarjeta (en secciones-fab.js) se reordena una sola vez: esquinas HUD, barrido, encabezado con ícono y fila «períodos + total».
+function _vaPrepara(host) {
+  if (host.dataset.va) return; host.dataset.va = '1'; host.classList.add('va');
+  host.insertAdjacentHTML('afterbegin', '<i class="va-hc tl" aria-hidden="true"></i><i class="va-hc tr" aria-hidden="true"></i><i class="va-hc bl" aria-hidden="true"></i><i class="va-hc br" aria-hidden="true"></i><i class="va-scan" aria-hidden="true"></i>');
+  const head = host.querySelector('.gacc-head'), tot = host.querySelector('#gaccTotal'), chips = host.querySelector('#gaccChips');
+  head.innerHTML = '<span class="va-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div class="va-ttl"><span class="gacc-title">Acumulado de gastos</span><small>Cuánto gastaste y en qué, por período</small></div>';
+  const acx = document.createElement('div'); acx.className = 'va-acx'; head.after(acx); acx.append(chips, tot);
+}
+function _vaContar(el, n) {
+  const fin = fmtMoney(n, 'ARS'); el.textContent = fin;
+  if (_vaRM() || document.hidden || !n) return;
+  const t0 = performance.now(), dur = 1100;
+  const paso = ts => { if (!el.isConnected) return; const p = _vaEase((ts - t0) / dur); el.textContent = p >= 1 ? fin : fmtMoney(Math.round(n * p), 'ARS'); if (p < 1) requestAnimationFrame(paso); };
+  el.textContent = fmtMoney(0, 'ARS'); requestAnimationFrame(paso);
+}
 function renderGastoAcumulado() {
   const host = document.getElementById('gacc-card');
-  if (!host || host.offsetParent === null || typeof Chart === 'undefined' || !Array.isArray(S.transactions)) return;
+  if (!host || host.offsetParent === null || !Array.isArray(S.transactions)) return;
+  _vaPrepara(host);
   const byMonthCat = {};   // 'YYYY-MM' → { cat: monto }
   const sinCat = [];       // gastos cuya categoría no existe (borrada o vacía): se agrupan en "Sin categoría"
   S.transactions.forEach(t => {
@@ -5808,60 +5933,59 @@ function renderGastoAcumulado() {
   }
   const sumCats = keys => { const o = {}; keys.forEach(mk => Object.entries(byMonthCat[mk] || {}).forEach(([k, v]) => { o[k] = (o[k] || 0) + v; })); return o; };
   const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
-  const keys = _gaccKeys(gaccPeriod);
+  const keys = _gaccKeys(gaccPeriod), n = keys.length;
   const cur = sumCats(keys), total = sum(cur);
+  const porMes = keys.map(mk => sum(byMonthCat[mk] || {}));
+  const comp = porMes.slice(0, -1), prom = comp.length ? comp.reduce((a, b) => a + b, 0) / comp.length : porMes[porMes.length - 1];
 
+  _vaLimpiar();
   document.getElementById('gaccChips').innerHTML = GACC_PERIODS.map(([p, l]) =>
     `<button type="button" class="gacc-chip${p === gaccPeriod ? ' on' : ''}" aria-pressed="${p === gaccPeriod}" onclick="setGaccPeriod('${p}')">${l}</button>`).join('');
-  document.getElementById('gaccTotal').textContent = fmtMoney(total, 'ARS');
+  const totEl = document.getElementById('gaccTotal');
+  totEl.innerHTML = `<b></b><small>${gaccPeriod === 'ytd' ? 'en lo que va del año' : 'en ' + gaccPeriod + ' meses'}${total ? ' · promedio ' + escHtml(_vaMoneda(prom)) + ' por mes' : ''}</small>`;
+  _vaContar(totEl.firstChild, total);
   const body = document.getElementById('gaccBody'), empty = document.getElementById('gaccEmpty');
   body.hidden = !total; empty.hidden = !!total;
-  if (_gaccDonut) { _gaccDonut.destroy(); _gaccDonut = null; }
-  if (_gaccBars) { _gaccBars.destroy(); _gaccBars = null; }
-  if (!total) return;
+  if (!total) {
+    empty.innerHTML = `<svg class="va-ei" viewBox="0 0 64 64" aria-hidden="true"><circle class="rg" cx="32" cy="32" r="22"/><circle class="rr" cx="32" cy="32" r="28"/><path class="pl" d="M20 44V32M28 44V24M36 44V30M44 44V20"/></svg>
+      <div><b>Sin gastos en este período</b><p>Cuando cargues movimientos, acá ves el total, en qué categorías se fue y cómo vino cada mes, con la tabla para comparar 3, 6, 9 y 12 meses.</p></div>`;
+    return;
+  }
 
   const catInfo = k => TXN_CATEGORIES[k] || null;
   const catLabel = k => { const c = catInfo(k); return c ? c.icon + ' ' + c.label : 'Sin categoría'; };
-  const catColor = k => catInfo(k)?.chartColor || 'rgba(255,255,255,.4)';
-  const tick = 'rgba(255,255,255,.65)', fs = typeof _cfs === 'function' ? _cfs(12) : 12;
+  const catColor = k => catInfo(k)?.chartColor || 'rgba(139,165,192,.85)';
 
-  // Donut: acumulado del período por categoría
+  // Anillo: acumulado del período por categoría (las 5 que más pesan + «Otras»)
   const sorted = Object.entries(cur).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  _gaccDonut = new Chart(document.getElementById('gaccDonut').getContext('2d'), {
-    type: 'doughnut',
-    data: { labels: sorted.map(([k]) => catLabel(k)), datasets: [{ data: sorted.map(([, v]) => v), backgroundColor: sorted.map(([k]) => catColor(k)), borderWidth: 0, hoverOffset: 6 }] },
-    options: {
-      responsive: true, maintainAspectRatio: false, cutout: '62%', _noCrosshair: true, animation: { duration: 500 },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.label}: ${fmtMoney(c.raw, 'ARS')} (${(c.raw / total * 100).toFixed(1)}%)` } } },
-    },
-  });
+  const top = sorted.slice(0, 5).map(([k, v]) => ({ n: catLabel(k), c: _vaRgb(catColor(k)), real: v })), resto = sorted.slice(5);
+  const ring = resto.length ? [...top, { n: 'Otras', c: [139, 165, 192], real: resto.reduce((a, [, v]) => a + v, 0) }] : top;
+  const pc = v => Math.round(v / total * 100);
+  const hoy = new Date(), mesCur = CAL_MONTHS[hoy.getMonth()].toLowerCase();
+  const charts = host.querySelector('.gacc-charts');
+  charts.innerHTML = `<div class="va-rg"><div class="va-ring"><canvas id="gaccDonut" role="img" aria-label="Gasto acumulado por categoría" data-valores="${ring.map(r => Math.round(r.real * 100) / 100).join(',')}"></canvas><div class="va-ctr"><b>${escHtml(_vaMoneda(total))}</b><span>${n} ${n === 1 ? 'mes' : 'meses'}</span></div><div class="va-tip"></div></div>
+      <div class="va-leg">${ring.map(r => `<span style="--lc:rgb(${r.c.join(',')})"><i></i>${escHtml(r.n)} ${pc(r.real)} %</span>`).join('')}</div></div>
+    <div class="va-bw"><div class="va-bh"><b>Gasto de cada mes</b><span>${mesCur} va por el día ${hoy.getDate()}</span></div><div class="va-cvw"><canvas id="gaccBars" role="img" aria-label="Gasto acumulado por mes" data-valores="${porMes.map(v => Math.round(v * 100) / 100).join(',')}" data-etiquetas="${escHtml(porMes.map(v => _vaTop(Math.max(0, v))).join('|'))}"></canvas><div class="va-tip"></div></div></div>`;
+  _vaReg(_vaAnillo(document.getElementById('gaccDonut'), ring, (ct, T) => `<b>${escHtml(ct.n)}</b><br>${escHtml(fmtMoney(ct.real, 'ARS'))} · ${Math.round(ct.real / T * 100)} %`));
+  _vaReg(_vaBarras(document.getElementById('gaccBars'), { vals: porMes, prom, h: w => w < 360 ? 180 : 220,
+    lbl: i => CAL_MONTHS[+keys[i].slice(5) - 1].slice(0, 3).toLowerCase(),
+    tip: i => `<b>${CAL_MONTHS[+keys[i].slice(5) - 1]} ${keys[i].slice(0, 4)}</b><br>Gastaste ${escHtml(fmtMoney(porMes[i], 'ARS'))}${i === n - 1 ? '<br>en curso: día ' + hoy.getDate() : ''}` }));
+  _vaKick();
 
-  // Barras: gasto por mes dentro del período
-  _gaccBars = new Chart(document.getElementById('gaccBars').getContext('2d'), {
-    type: 'bar',
-    data: {
-      labels: keys.map(mk => CAL_MONTHS[+mk.slice(5) - 1].slice(0, 3) + ' ' + mk.slice(2, 4)),
-      datasets: [{ data: keys.map(mk => sum(byMonthCat[mk] || {})), backgroundColor: 'rgba(255,107,107,.85)', borderRadius: 4, maxBarThickness: 34 }],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false, _noCrosshair: true, animation: { duration: 500 },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + fmtMoney(c.raw, 'ARS') } } },
-      scales: {
-        x: { ticks: { color: tick, font: { size: fs }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { color: tick, font: { size: fs }, callback: v => _gaccShort(v) }, grid: { color: 'rgba(255,255,255,.08)' } },
-      },
-    },
-  });
-
-  // Tabla categoría × período (3/6/9/12/YTD); la columna del período elegido va resaltada
+  // Tabla categoría × período (3/6/9/12/YTD); la columna del período elegido va resaltada y con su LED. En celular solo esa columna + una fila con las demás.
   const per = GACC_PERIODS.map(([p]) => [p, sumCats(_gaccKeys(p))]);
   const catKeys = [...new Set(per.flatMap(([, o]) => Object.keys(o).filter(k => o[k] > 0)))]
     .sort((a, b) => (cur[b] || 0) - (cur[a] || 0) || (per[4][1][b] || 0) - (per[4][1][a] || 0));
-  const sel = p => p === gaccPeriod ? ' class="sel"' : '';
+  const mxSel = Math.max(1, ...catKeys.map(k => cur[k] || 0));
+  const sel = p => p === gaccPeriod ? ' sel' : '';
+  const pv = f => `<span class="va-pv" aria-hidden="true">${per.map(([p], i) => `<span class="${p === gaccPeriod ? 'on' : ''}">${GACC_PERIODS[i][1]}<b>${escHtml(f(p, per[i][1]))}</b></span>`).join('')}</span>`;
+  document.getElementById('gaccTable').outerHTML = '<div class="va-tb" id="gaccTable" role="table" aria-label="Gasto por categoría y período"></div>';
   document.getElementById('gaccTable').innerHTML =
-    `<thead><tr><th>Categoría</th>${GACC_PERIODS.map(([p, l]) => `<th${sel(p)}>${l}</th>`).join('')}</tr></thead><tbody>` +
-    catKeys.map(k => `<tr><td><span class="gacc-dot" style="background:${catColor(k)}"></span>${escHtml(catLabel(k))}</td>${per.map(([p, o]) => `<td${sel(p)}>${o[k] ? fmtMoney(o[k], 'ARS') : '—'}</td>`).join('')}</tr>`).join('') +
-    `<tr class="gacc-sum"><td>Total</td>${per.map(([p, o]) => `<td${sel(p)}>${fmtMoney(sum(o), 'ARS')}</td>`).join('')}</tr></tbody>`;
+    `<div class="va-r hd" role="row"><span class="cn" role="columnheader">Categoría</span>${GACC_PERIODS.map(([p, l]) => `<span class="cv${sel(p)}" role="columnheader">${l}</span>`).join('')}</div>` +
+    catKeys.map((k, ri) => `<div class="va-r" role="row" style="--k:${ri}"><span class="cn" role="cell" style="--lc:${catColor(k)}"><i></i>${escHtml(catLabel(k))}</span>${per.map(([p, o]) => {
+      const v = o[k] > 0 ? o[k] : 0, s = p === gaccPeriod;
+      return `<span class="cv${sel(p)}" role="cell" data-v="${Math.round(v * 100) / 100}">${v ? (s ? fmtMoney(v, 'ARS') : escHtml(_vaMoneda(v))) : '—'}${s && v ? _varaLed(v / mxSel, 12, catColor(k), 'thin tint') : ''}</span>`; }).join('')}${pv((p, o) => o[k] > 0 ? _vaMoneda(o[k]) : '—')}</div>`).join('') +
+    `<div class="va-r tt" role="row"><span class="cn" role="cell">Total</span>${per.map(([p, o]) => `<span class="cv${sel(p)}" role="cell" data-v="${Math.round(sum(o) * 100) / 100}">${p === gaccPeriod ? fmtMoney(sum(o), 'ARS') : escHtml(_vaMoneda(sum(o)))}</span>`).join('')}${pv((p, o) => _vaMoneda(sum(o)))}</div>`;
 
   // Para categorizarlos: lista de los movimientos sin categoría (tocás uno y se abre su edición)
   const sc = document.getElementById('gaccSinCat');
