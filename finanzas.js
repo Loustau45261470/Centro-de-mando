@@ -5671,16 +5671,16 @@ function renderActivity() {
 
   // Summary
   let totalInc = 0, totalExp = 0;
-  // Un reintegro nunca es ingreso: el gasto de su compra suma neto (reintegros.js). El movimiento sigue en la lista (es plata que entró a la cuenta).
-  filtered.forEach(t => { if (t.refundOf) return; if (t.type==='income') totalInc+=t.amount; else totalExp+=t.amount; });
+  // Solo pesos: un movimiento en dólares no se suma a los pesos (se ve en la lista con su moneda). Un reintegro nunca es ingreso: el gasto de su compra suma neto (reintegros.js). El movimiento sigue en la lista (es plata que entró a la cuenta).
+  filtered.forEach(t => { if (t.refundOf || (t.currency || 'ARS') !== 'ARS') return; if (t.type==='income') totalInc+=t.amount; else totalExp+=t.amount; });
   totalExp = Math.round((totalExp - _reintMes(txnActiveMonth).total) * 100) / 100;
   const bal = totalInc - totalExp;
   const sumRow = document.getElementById('txnSummaryRow');
   sumRow.style.display = filtered.length ? '' : 'none';
-  cmDescifrar(document.getElementById('txnSumIncome'), '+'+fmtMoney(totalInc, filtered[0]?.currency||'ARS'));
-  cmDescifrar(document.getElementById('txnSumExpense'), '-'+fmtMoney(totalExp, filtered[0]?.currency||'ARS'));
+  cmDescifrar(document.getElementById('txnSumIncome'), '+'+fmtMoney(totalInc, 'ARS'));
+  cmDescifrar(document.getElementById('txnSumExpense'), '-'+fmtMoney(totalExp, 'ARS'));
   const balEl = document.getElementById('txnSumBalance');
-  cmDescifrar(balEl, (bal>=0?'+':'')+fmtMoney(Math.abs(bal), filtered[0]?.currency||'ARS'), { valor: bal });   // el texto negativo va sin '-': la dirección del destello sale de bal
+  cmDescifrar(balEl, (bal>=0?'+':'')+fmtMoney(Math.abs(bal), 'ARS'), { valor: bal });   // el texto negativo va sin '-': la dirección del destello sale de bal
   balEl.className = 'fin-summary-num '+(bal>=0?'text-ok':'text-danger');
   _varaActividad(filtered, totalInc, totalExp, bal);   // vara T2: gasto de cada día, LED y nota (presentación)
 
@@ -5901,7 +5901,7 @@ function renderTxnChart(transactions) {
   const abierto = !!wrap.querySelector('details.vy-o[open]');   // «Otras N categorías» desplegado: sobrevive al repintado
 
   const byCat = {};
-  transactions.filter(t => t.type === 'expense').forEach(t => { const k = t.category || 'other'; byCat[k] = (byCat[k] || 0) + t.amount; });
+  transactions.filter(t => t.type === 'expense' && (t.currency || 'ARS') === 'ARS').forEach(t => { const k = t.category || 'other'; byCat[k] = (byCat[k] || 0) + t.amount; });
   _reintRestar(byCat, txnActiveMonth);   // el reintegro resta del gasto de su categoría (reintegros.js)
   const sorted = Object.entries(byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const total = sorted.reduce((a, [, v]) => a + v, 0);

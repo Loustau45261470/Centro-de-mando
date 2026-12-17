@@ -1191,6 +1191,13 @@
       "desc": "Mínimo fijo del presupuesto: el nombre del ítem fijo se imprimía sin escapar (XSS); ahora pasa por escHtml",
       "file": "finanzas.js",
       "marker": "nm = escHtml(it.name)"
+    },
+    {
+      "id": "actividad-solo-pesos",
+      "fecha": "2026-12-17",
+      "desc": "Card Actividad: los movimientos en dólares se sumaban crudos a los pesos y la etiqueta tomaba la moneda del primer movimiento; ahora solo ARS",
+      "file": "finanzas.js",
+      "marker": "(t.currency || 'ARS') !== 'ARS') return; if (t.type==='income')"
     }
   ]
 }

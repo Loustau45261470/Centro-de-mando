@@ -12,11 +12,11 @@ const sinScrollH = (page) => page.evaluate(() => document.documentElement.scroll
 const XSS = '<img src=x onerror="window.__xss=1">Curso';
 const XSS_ICO = '<b onmouseover="window.__xss=2">i</b>';
 
-// Gasto por categoría de HEAD (títulos de la barra apilada de antes: nombre + monto exacto, neto de reintegros). El dólar (20) se suma tal cual, como siempre.
-const HEAD_FILAS = ['🏋️ Deporte / Gym: ARS 240.000', '🥩 Alimentación Sana: ARS 150.000', '💧 Hidratación Limpia: ARS 96.000', '🍟 Comida Chatarra: ARS 62.020', '⚕️ Salud: ARS 41.000'];
+// Gasto por categoría de HEAD (títulos de la barra apilada de antes: nombre + monto exacto, neto de reintegros). Solo pesos: el gasto en dólares (20) no se suma (antes se sumaba crudo a los pesos).
+const HEAD_FILAS = ['🏋️ Deporte / Gym: ARS 240.000', '🥩 Alimentación Sana: ARS 150.000', '💧 Hidratación Limpia: ARS 96.000', '🍟 Comida Chatarra: ARS 62.000', '⚕️ Salud: ARS 41.000'];
 const HEAD_OTRAS = ['💑 Novia: ARS 28.000', '🐱 Mascota: ARS 12.900', '👩 Mamá: ARS 5.200'];
-const HEAD_PCT = ['38 %', '24 %', '15 %', '10 %', '6 %', '7 %'];   // sobre 635.120; «Otras 3» = 46.100
-const HEAD_CIFRAS = { ing: '+ARS 1.650.000', gas: '-ARS 635.120', bal: '+ARS 1.014.880' };
+const HEAD_PCT = ['38 %', '24 %', '15 %', '10 %', '6 %', '7 %'];   // sobre 635.100; «Otras 3» = 46.100
+const HEAD_CIFRAS = { ing: '+ARS 1.650.000', gas: '-ARS 635.100', bal: '+ARS 1.014.900' };
 
 const gasto = (id, dia, amount, category, extra = {}) => ({ id, date: `2026-12-${dia}`, name: id, type: 'expense', amount, currency: 'ARS', category, ...extra });
 const SEMILLA = (cs) => [
@@ -88,7 +88,7 @@ test.describe('Actividad (maqueta T6, A + lista de B)', () => {
     await expect(card.locator('details.vy-o > summary')).toHaveAttribute('title', 'Otras 3 categorías: ARS 46.100');
     expect(await titulos(page, '.vy-ol > div')).toEqual(HEAD_OTRAS);
     expect(await card.locator('.vy-v small').allInnerTexts()).toEqual(HEAD_PCT);
-    expect(await card.locator('[data-ci]').evaluateAll((e) => e.map((x) => +x.dataset.monto))).toEqual([240000, 150000, 96000, 62020, 41000, 46100]);
+    expect(await card.locator('[data-ci]').evaluateAll((e) => e.map((x) => +x.dataset.monto))).toEqual([240000, 150000, 96000, 62000, 41000, 46100]);
     await expect(card.locator('.vy-eq > .vy-r.top')).toHaveCount(1);
     await expect(card.locator('.vy-r .vt-led')).toHaveCount(6);
     await expect(card.locator('.vy-eq > .vy-r').first().locator('.vy-i')).toHaveText('🏋️');
@@ -176,6 +176,23 @@ test.describe('Actividad (maqueta T6, A + lista de B)', () => {
     await expect(card.locator('.vy-eqt')).toHaveCount(0);
     await expect(card.locator('#vyCv')).toBeVisible();
     await foto(page, 'app-solo-ingresos');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('solo pesos: un movimiento en dólares no entra en las cifras ni en la dona, aunque sea el primero del mes', async ({ cmPage: page, consoleErrors }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await sembrar(page, (cs) => [
+      { id: 'u1', date: '2026-12-01', name: 'Cobro en dólares', type: 'income', amount: 500, currency: 'USD', category: 'salary' },
+      { id: 'u2', date: '2026-12-02', name: 'Gasto en dólares', type: 'expense', amount: 90, currency: 'USD', category: cs[1] },
+      { id: 'a1', date: '2026-12-03', name: 'Sueldo', type: 'income', amount: 100000, currency: 'ARS', category: 'salary' },
+      gasto('a2', '04', 30000, cs[0]),
+    ]);
+    const card = page.locator('#activity-card');
+    await expect(card.locator('#txnSumIncome')).toHaveText('+ARS 100.000');
+    await expect(card.locator('#txnSumExpense')).toHaveText('-ARS 30.000');
+    await expect(card.locator('#txnSumBalance')).toHaveText('+ARS 70.000');
+    await expect(card.locator('.vy-eq > .vy-r')).toHaveCount(1);
+    await expect(card.locator('.vy-eq > .vy-r .vy-v small')).toHaveText('100 %');
     expect(consoleErrors).toEqual([]);
   });
 
