@@ -778,7 +778,9 @@ async function _comprimirEstado(raw) {
 // _estadoZ(raw): el stateZ a escribir, o null si NO se puede (sin CompressionStream, o la compresión falló → se escribe `state` en texto como antes).
 // PAUSADO (2026-12-14): una pestaña con versión vieja escribía `state` sin borrar el stateZ → los demás leían el stateZ viejo y
 // se borraba lo cargado. Hasta tener un corte de versión que frene a los clientes viejos, se escribe texto (y se borra stateZ).
-let _ESCRITURA_Z_PAUSADA = true;   // let: los tests del formato comprimido lo reactivan
+// REACTIVADO (2026-12-17): el corte de versión (_cv >= 291 en firestore.rules, desde 15/12) ya no deja escribir a esas pestañas viejas,
+// y toda versión >= 291 lee stateZ (_docStateRaw). Motivo: el documento crudo llegó al 75 % del tope de 1 MiB; comprimido ocupa ~15 %.
+let _ESCRITURA_Z_PAUSADA = false;   // let: un test puede pausarlo para probar el camino en texto
 async function _estadoZ(raw) {
   if (_ESCRITURA_Z_PAUSADA || typeof CompressionStream !== 'function') return null;
   try { return await _comprimirEstado(raw); }
