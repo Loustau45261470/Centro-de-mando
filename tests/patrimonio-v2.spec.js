@@ -25,6 +25,10 @@ const CUENTAS = [
 ];
 const HOY = '2026-11-23';
 
+// La dona solo anima mientras está a la vista (IntersectionObserver, dona-holograma.js:253): con el layout actual de Finanzas queda bajo el pliegue
+// de 1000 px de alto (≈1520 px desde arriba), así que los tests que miden el rAF la traen a pantalla primero.
+const verDona = async (page) => { await page.evaluate(() => document.querySelector('.nw-dona').scrollIntoView({ block: 'center' })); };
+
 async function preparar(page, { ancho = 1280 } = {}) {
   await page.setViewportSize({ width: ancho, height: 1000 });
   await page.click('.nav-btn[data-tab="finanzas"]');
@@ -227,6 +231,7 @@ test.describe('Patrimonio v2', () => {
 
   test('dona con aspecto holograma: bloques LED con la paleta de las categorías, escaneo y anillos; con movimiento reducido queda quieta', async ({ cmPage: page, consoleErrors }) => {
     await preparar(page);
+    await verDona(page);
     // 72 bloques de colores sobre el aro (con el color de neón de cada categoría): hay píxeles pintados y del tono de cada categoría
     await page.evaluate(() => { nwPieInst.estado.t = 9.3; nwPieInst.draw(); });
     const px = await page.evaluate(() => {
@@ -255,6 +260,7 @@ test.describe('Patrimonio v2', () => {
 
   test('un solo requestAnimationFrame: se pausa con la página oculta y con otra pestaña, y retoma al volver', async ({ cmPage: page, consoleErrors }) => {
     await preparar(page);
+    await verDona(page);
     await expect.poll(() => page.evaluate(() => nwPieInst.corriendo)).toBe(true);
     await expect.poll(() => frames(page), { timeout: 15000 }).toBeGreaterThan(1);
     // página oculta (visibilitychange)

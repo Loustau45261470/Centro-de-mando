@@ -234,9 +234,12 @@ test('8) no queda rastro de «cumplido», racha ni reglas de dieta: ni en la pan
   // el cruce de Foco ya no habla de comida sana
   const cruces = await cmPage.evaluate(() => foArmarCruces({ dias: {} }, { sleepLog: {}, workoutLog: {} }).map((c) => c.clave));
   expect(cruces).toEqual(['sueno', 'entreno']);
-  // y las relaciones no ofrecen la serie de dieta
-  const src = await cmPage.evaluate(() => fetch('/correlaciones.js').then((r) => r.text()));
-  expect(src).not.toContain('diet_pct');
+  // y las relaciones no ofrecen la serie de dieta: correlaciones.js se borró entero (bf973e2, «se quita Relaciones de todo el Centro»);
+  // se comprueba que ningún script de la app (ni el archivo viejo) la nombre
+  expect((await cmPage.request.get('/correlaciones.js')).status()).toBe(404);
+  const fuentes = await cmPage.evaluate(() => Promise.all([...document.scripts].filter((s) => s.src).map((s) => fetch(s.src).then((r) => r.text()))));
+  expect(fuentes.length).toBeGreaterThan(5);
+  expect(fuentes.filter((t) => t.includes('diet_pct')).length).toBe(0);
   expect(consoleErrors).toEqual([]);
 });
 

@@ -239,6 +239,9 @@ for (const ancho of [1280, 390]) {
         expect(await pendDe(page, '2026-12-10')).toBe(p0 + dif);
         expect(await gastoMes(page, '2026-09')).toBe(monto);   // el balance de la compra, como si hubiera costado el monto correcto
         expect(await page.evaluate(() => S.cardCharges.find((c) => c.ajuste))).toMatchObject({ ajuste: 'compra', ref: 'r1', amount: dif, mode: 'now1' });
+        // El aviso «Ajuste de …» dura 7 s (TOAST_MIN_MS) y a 390 px tapa la pestaña Compras del overlay: se lo cierra con su propio botón de cierre antes de seguir.
+        await page.evaluate(() => document.querySelectorAll('#toast .ts').forEach((t) => t.click()));
+        await expect(page.locator('#toast .ts')).toHaveCount(0);
         await abrirTarjetas(page, 'compras');
         await expect(page.locator('#cardChargeList .cc-ajuste')).toContainText(`Corrige el monto de «Regalo» (de $90.000 a $${monto.toLocaleString('es-AR')})`);
         await expect(page.locator('.cc-chg[data-charge-id="r1"]')).toContainText(`Monto corregido a $${monto.toLocaleString('es-AR')}`);

@@ -67,18 +67,19 @@ test.describe('Análisis · marco y cabecera', () => {
     await expect(clk.locator('.mled i')).toHaveCount(30);
   });
 
-  test('re-renderizar no duplica reloj ni borde; Finanzas conserva su panel sobrio (sin módulo M0x, verde de la sección)', async ({ cmPage: page }) => {
+  test('re-renderizar no duplica reloj ni borde; Finanzas conserva su panel sobrio (verde de la sección) y ninguna tarjeta lleva el módulo M0x', async ({ cmPage: page }) => {
     await sembrar(page);
     await page.evaluate(() => { for (let i = 0; i < 3; i++) JARVIS_INTEL.renderCard(); });
     await irA(page, 'finanzas');
     const c = card(page, 'finanzas');
     await expect(c.locator('.ic-clock')).toHaveCount(1);
     await expect(c.locator('.ic-edge')).toHaveCount(1);
-    const f = await c.evaluate(el => ({ mod: getComputedStyle(el, '::before').display, ac: getComputedStyle(el).getPropertyValue('--card-accent').trim().toLowerCase(), r: getComputedStyle(el).borderTopLeftRadius }));
+    // El índice «M0x» del pie de las tarjetas se quitó de todo el Centro (e49992b): ya no hay contenido en ::before, ni en Finanzas ni en las demás.
+    const f = await c.evaluate(el => ({ mod: getComputedStyle(el, '::before').content, ac: getComputedStyle(el).getPropertyValue('--card-accent').trim().toLowerCase(), r: getComputedStyle(el).borderTopLeftRadius }));
     expect(f).toEqual({ mod: 'none', ac: '#009e6a', r: '4px' });
     await irA(page, 'salud');
     const s = await card(page, 'salud').evaluate(el => ({ mod: getComputedStyle(el, '::before').content, r: getComputedStyle(el).borderTopLeftRadius }));
-    expect(s.mod).toMatch(/^"M"/);   // módulo M0x (contador CSS)
+    expect(s.mod).toBe('none');
     expect(s.r).toBe('6px');
   });
 

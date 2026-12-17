@@ -137,6 +137,9 @@ test.describe('descifrado fiel a la maqueta', () => {
       S.transactions = [{ id: 'i1', date: hoy, name: 'Ingreso de ejemplo', type: 'income', amount: 300000, currency: 'ARS', accountId: 'uala', category: 'salary' }];
     });
     await cmPage.click('.nav-btn[data-tab="finanzas"]');
+    // Con un movimiento sembrado el layout de Finanzas (columnas a la par, 4ba0a1e y piezas de la vara) deja el total de Patrimonio bajo el pliegue de 1400 px:
+    // el descifrado de entrada espera a asomar (fuera de pantalla escribe el valor directo). Se lo trae a pantalla para que la entrada corra y termine.
+    await cmPage.evaluate(() => document.getElementById('nwTotal').scrollIntoView({ block: 'center' }));
     await entradaTerminada(cmPage);
     await cmPage.evaluate(() => renderActivity());
     await cmPage.waitForFunction(() => !document.getElementById('txnSumBalance')._dx, null, { timeout: 15000 });

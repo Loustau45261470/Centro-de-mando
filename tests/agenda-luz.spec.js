@@ -37,6 +37,8 @@ const estilo = (loc, prop, pseudo) => loc.evaluate((e, [p, ps]) => getComputedSt
 test.describe('Agenda con luz', () => {
   test.beforeEach(async ({ cmPage: page }, testInfo) => {
     await page.setViewportSize(testInfo.project.name === 'chromium-mobile' ? { width: 390, height: 844 } : { width: 1280, height: 900 });
+    // Estos tests prueban la luz y el marcado de las filas, no la alineación con Hábitos (4ba0a1e), que en escritorio oculta las filas lejos de la hora actual (.alin-oculta).
+    await page.addStyleTag({ content: '#dayPlannerList .alin-oculta { display: flex !important; }' });
   });
 
   test('estados por hora: pasado apagado, en curso con brillo y llenado, futuros quietos; nada se marca solo', async ({ cmPage: page, consoleErrors }) => {
@@ -64,7 +66,10 @@ test.describe('Agenda con luz', () => {
     expect(await estilo(filas.nth(2), 'boxShadow')).toBe('none');
     expect(await estilo(filas.nth(0).locator('.pcal-text'), 'opacity')).toBe('0.45');
     expect(await estilo(filas.nth(2).locator('.pcal-text'), 'opacity')).toBe('1');
-    expect(parseFloat(await estilo(filas.nth(0), 'opacity'))).toBe(1);   // la fila no se atenúa: el eje encendido sigue brillando
+    // La fila pasada sin marcar queda a 0,7 en la card Planificación (vida-plan-habitos.css, aa43137: «pasado apagado» de la maqueta T1) y la futura a 1.
+    // Las filas entran con una animación escalonada (vph-rise, hasta ~0,9 s): se espera el valor final, no un instante.
+    await expect.poll(async () => parseFloat(await estilo(filas.nth(0), 'opacity'))).toBe(0.7);
+    await expect.poll(async () => parseFloat(await estilo(filas.nth(2), 'opacity'))).toBe(1);
     for (const i of [0, 1, 2, 3]) { expect(await estilo(filas.nth(i), 'borderTopWidth')).toBe('1px'); }
     expect(await estilo(filas.nth(2), 'borderTopColor')).not.toBe(await estilo(filas.nth(1), 'borderTopColor'));
 

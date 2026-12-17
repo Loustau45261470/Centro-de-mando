@@ -128,7 +128,7 @@ test.describe('metas del año con varias mediciones: cálculo', () => {
       for (let i = 10; i < 14; i++) days[new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10)] = 'rest';   // 4 descansos: no cuentan
       S.habitTrackers.salud[1].days = days;
     } });
-    expect(await tasa(cmPage, link)).toEqual({ c: 10, h: 177 });   // 181 días pasados − 4 descansos; hoy sin registro no cuenta
+    expect(await tasa(cmPage, link)).toEqual({ c: 10, h: 26 });   // el hábito cuenta desde su primer registro (1/6; dab77f3, ALTA-1): 30 días de junio − 4 descansos; lo anterior es descanso virtual y hoy sin registro no cuenta
     // gym viejo (plan/sesiones): ya no se calcula, dice qué hacer y nunca cuenta como cumplido
     const v = await cmPage.evaluate(() => ['dias', 'semana'].map((metric) => { const m = _annMedicion('2026', { id: 'z', type: 'gym', metric, target: 60 }, 'x'); return [m.sinDatos, m.ok, m.linea]; }));
     expect(v).toEqual([[true, false, 'Elegí el hábito: editá la meta'], [true, false, 'Elegí el hábito: editá la meta']]);

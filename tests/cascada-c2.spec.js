@@ -58,12 +58,16 @@ test.describe('cascada C2', () => {
   test('4 cambios rápidos (80 ms): al final las .card de la sección activa tienen opacity 1 y sin transform; sin fantasma', async ({ cmPage: page, consoleErrors }) => {
     for (const tab of ['finanzas', 'salud', 'conocimiento', 'vida']) { await irA(page, tab); await page.waitForTimeout(80); }
     await page.waitForTimeout(1900);
-    const r = await page.evaluate(() => {
+    const estado = () => page.evaluate(() => {
       const cards = [...document.querySelectorAll('.tab-panel.active .card')];
       return { n: cards.length, bad: cards.filter((c) => { const s = getComputedStyle(c); return !c.classList.contains('sr-armed') && (s.opacity !== '1' || s.transform !== 'none'); }).length,
         ghosts: document.querySelectorAll('body > .tab-panel').length,
         anims: document.getAnimations().filter((a) => a.playState === 'running' && a.constructor.name !== 'CSSTransition' && a.effect.getTiming().iterations !== Infinity && a.effect.target && a.effect.target.closest && a.effect.target.closest('.tab-panel.active .card')).length };
     });
+    // Las barras y rótulos del gráfico de la card de Planificación/Hábitos de Vida (vida-plan-habitos.css, aa43137) entran con retardos de hasta ~2,6 s:
+    // se espera a que terminen todas las animaciones finitas (que ninguna quede colgada) en vez de medir a un instante fijo.
+    await expect.poll(async () => (await estado()).anims, { timeout: 6000 }).toBe(0);
+    const r = await estado();
     expect(r.n).toBeGreaterThan(0);
     expect(r.bad).toBe(0); expect(r.ghosts).toBe(0); expect(r.anims).toBe(0);
     expect(consoleErrors).toEqual([]);

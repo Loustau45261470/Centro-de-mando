@@ -24,14 +24,23 @@ test('(c) al cambiar de sección el fondo interpola y termina en el color de la 
   await irA(cmPage, 'vida');
   await expect.poll(() => a1(cmPage), { timeout: 3000 }).toBe(await rgbDe(cmPage, '--c-vida'));
   const vida = await rgbDe(cmPage, '--c-vida'), fin = await rgbDe(cmPage, '--c-finanzas');
-  const medio = await cmPage.evaluate(async (vida) => {
+  // El cambio de sección renderiza en una tarea larga y los cuadros se atrasan: muestrear con un reloj de pared a veces cae después de los 0,9 s de la
+  // transición (arranque en frío: el color ya salta al final). Se toma la transición en curso (CSSTransition de --a1-c sobre body::before) y se la
+  // pausa a la mitad de su duración: el valor intermedio es el de la interpolación, sin depender de cuándo se pintan los cuadros.
+  const r = await cmPage.evaluate((vida) => {
     document.querySelector('.nav-btn[data-tab="finanzas"]').click();
     getComputedStyle(document.body, '::before').getPropertyValue('--a1-c');   // fuerza el recálculo: la transición arranca acá, no tras el script de switchTab
-    // El cambio de sección renderiza en una tarea larga y los cuadros se atrasan: se toma el primer valor ya en movimiento (no uno fijo a 350 ms).
-    const t0 = performance.now(); let v;
-    do { await new Promise((r) => setTimeout(r, 30)); v = getComputedStyle(document.body, '::before').getPropertyValue('--a1-c').trim(); } while (v === vida && performance.now() - t0 < 1500);
-    return v;
+    const tr = document.getAnimations().find((a) => a.transitionProperty === '--a1-c' && a.effect && a.effect.pseudoElement === '::before');
+    if (!tr) return { sinTransicion: true, v: getComputedStyle(document.body, '::before').getPropertyValue('--a1-c').trim() };
+    const dur = tr.effect.getTiming().duration;
+    tr.pause(); tr.currentTime = dur / 2;
+    const v = getComputedStyle(document.body, '::before').getPropertyValue('--a1-c').trim();
+    tr.play();   // la deja correr hasta el final
+    return { dur, v };
   }, vida);
+  expect(r.sinTransicion, 'el cambio de sección arranca una transición de --a1-c').toBeFalsy();
+  expect(r.dur, 'dura casi un segundo (styles.css:134, .9s)').toBeGreaterThan(500);
+  const medio = r.v;
   expect(medio).not.toBe(vida);
   expect(medio).not.toBe(fin);
   await expect.poll(() => a1(cmPage), { timeout: 3000 }).toBe(fin);
