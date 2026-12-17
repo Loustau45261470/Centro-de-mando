@@ -4275,6 +4275,7 @@ function _nextYear(year) {
 
 function _emptyBudget() { return { fixed: [], reserved: [] }; }
 
+const _vxN = v => (+v || 0).toLocaleString('es-AR');   // fórmula del mínimo fijo con separador de miles
 function _budgetItemTotal(it) { return (+it.v1 || 0) * (+it.v2 || 0) * (+it.v3 || 0); }
 
 // ── Armado mensual del presupuesto ──
@@ -4501,6 +4502,173 @@ let budgetCatFilter = '';    // '' = todas
 function setBudgetSort(v) { budgetSort = v; renderBudget(); }
 function setBudgetCatFilter(v) { budgetCatFilter = v; renderBudget(); }
 
+// ── Mínimo fijo (maqueta aprobada T4, variante A «anillo + lista») ──
+// Anillo LED holográfico con lo que el fijo se lleva del presupuesto + lista en dos grupos (gastos fijos / fondos) con riel de luz.
+// Solo presentación: los números salen de _budgetItemTotal / _pfBudgetTotal / pfDailyEarned (sin cálculo nuevo). Estilos: finanzas-vara.css, prefijo vx-.
+// Motor de dibujo propio (independiente del de Acumulado, que se limpia solo cuando se pinta el Historial): un rAF a ~30 fps, quieto con prefers-reduced-motion, pestaña oculta o fuera de pantalla.
+let _vxCv = [], _vxRaf = 0, _vxLast = 0, _vxObs = [], _vxSig = '';
+const _VX_AMB = '#F5A623';
+const _vxPct = (a, b) => b > 0 ? Math.round(a / b * 100) : 0;
+// El color de una categoría va a un atributo style: solo pasan los formatos de color conocidos.
+function _vxCol(c) { c = String(c || ''); return /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:\s*[,/]\s*[\d.%]+)?\s*\))$/i.test(c) ? c : 'rgba(139,165,192,.85)'; }
+function _vxLimpiar() { cancelAnimationFrame(_vxRaf); _vxRaf = 0; _vxObs.forEach(o => o.disconnect()); _vxObs = []; _vxCv = []; }
+function _vxFrame(now) {
+  _vxRaf = 0; const run = _vxCv.filter(o => o.vis && o.cv.isConnected);
+  if (_vaRM() || document.hidden || !run.length) return;
+  const dt = (now - _vxLast) / 1000; if (dt < .03) { _vxRaf = requestAnimationFrame(_vxFrame); return; }
+  _vxLast = now; run.forEach(o => { if (o.x) { o.t += Math.min(.05, dt); o.draw(o.t); } }); _vxRaf = requestAnimationFrame(_vxFrame);
+}
+function _vxKick() { if (!_vxRaf && !_vaRM() && _vxCv.length) { _vxLast = performance.now(); _vxRaf = requestAnimationFrame(_vxFrame); } }
+document.addEventListener('visibilitychange', _vxKick);
+function _vxReg(o, quieto) {
+  o.t = _vaRM() ? 99 : quieto ? 4 : 0; o.vis = true; _vxCv.push(o); if (_vaSize(o)) o.draw(o.t);
+  if (window.IntersectionObserver) { const io = new IntersectionObserver(es => { o.vis = es[es.length - 1].isIntersecting; _vxKick(); }); io.observe(o.cv); _vxObs.push(io); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (o.cv.clientWidth !== o.W && _vaSize(o)) o.draw(o.t); }); ro.observe(o.cv); _vxObs.push(ro); }
+}
+// Anillo LED: un bloque de celdas por ítem (cada uno su color), lo que no se lleva el fijo queda en contorno, anillos que giran, encendido con parpadeo y aberración de color.
+// cats = [{ n, c:[r,g,b], real }] de mayor a menor; ratio = mínimo fijo / presupuesto total.
+function _vxAnillo(cv, cats, ratio, tipF) {
+  const wrap = cv.parentElement, tip = wrap.querySelector('.vx-tip');
+  const TOT = cats.reduce((s, c) => s + c.real, 0) || 1, NC = 60, TAU = Math.PI * 2, S0 = -Math.PI / 2;
+  const lit = cats.length && ratio > 0 ? Math.max(1, Math.round(Math.min(1, ratio) * NC)) : 0, owner = []; let acc = 0, k = 0; const ends = cats.map(c => (acc += c.real) / TOT);
+  for (let i = 0; i < lit; i++) { const f = (i + .5) / lit; while (k < cats.length - 1 && ends[k] < f) k++; owner[i] = k; }
+  const o = { cv, h: w => w, hv: -1 };
+  o.draw = t => {
+    const c = o.x, W = o.W, cx = W / 2, cy = W / 2, RO = W * .44, rm = _vaRM(); c.clearRect(0, 0, W, W);
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, RO * 1.25); g.addColorStop(0, 'rgba(0,158,106,.16)'); g.addColorStop(1, 'rgba(0,158,106,0)'); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, RO * 1.25, 0, TAU); c.fill();
+    const ra = rm ? 1 : _vaFlick(t - .15, 3);
+    c.save(); c.translate(cx, cy); c.globalAlpha = ra; c.lineWidth = 1.4;
+    c.rotate(t * .4); c.setLineDash([RO * .2, RO * .065]); c.strokeStyle = 'rgba(61,232,255,.65)'; c.beginPath(); c.arc(0, 0, RO * 1.07, 0, TAU); c.stroke();
+    c.rotate(-t * .95); c.lineWidth = 1; c.setLineDash([RO * .73, RO * .25, RO * .08, RO * .25]); c.strokeStyle = 'rgba(43,214,154,.6)'; c.beginPath(); c.arc(0, 0, RO * 1.12, 0, TAU); c.stroke();
+    c.rotate(t * .25); c.setLineDash([3, 6]); c.strokeStyle = 'rgba(124,255,178,.45)'; c.beginPath(); c.arc(0, 0, RO * .6, 0, TAU); c.stroke();
+    c.restore(); c.setLineDash([]);
+    c.save(); c.globalAlpha = ra * .5; c.strokeStyle = 'rgba(139,165,192,.8)'; c.lineWidth = 1;
+    for (let i = 0; i < 40; i++) { const a = S0 + i / 40 * TAU, r1 = RO * .66, r0 = r1 - (i % 10 === 0 ? 6 : i % 5 === 0 ? 4 : 2); c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); c.stroke(); }
+    c.restore();
+    const step = TAU / NC, gap = .012, rI = RO * .72, rO = RO, th = rO - rI;
+    const cells = (dx, mode) => { for (let i = 0; i < NC; i++) {
+      const on = i < lit, ci = owner[i], col = on ? cats[ci].c : null, f = rm ? 1 : _vaFlick(t - .35 - i * (1.3 / NC), i); if (f <= 0) continue;
+      const a0 = S0 + i * step + gap, a1 = S0 + (i + 1) * step - gap, chase = rm ? 1 : .78 + .22 * Math.sin(t * 3 - i * .6);
+      const hl = o.hv < 0 ? 1 : on && ci === o.hv ? 1.15 : .35;
+      for (let row = 0; row < 2; row++) { const ro = row ? rO - th * .63 : rO, ri = row ? rI : rO - th * .57;
+        c.beginPath(); c.arc(cx + dx, cy, ro, a0, a1); c.arc(cx + dx, cy, ri, a1, a0, true); c.closePath();
+        if (!on) { if (mode === 0) { c.fillStyle = `rgba(43,214,154,${row ? .05 : .08})`; c.fill(); c.strokeStyle = `rgba(43,214,154,${row ? .2 : .32})`; c.lineWidth = .8; c.stroke(); } continue; }
+        const al = f * chase * hl * (row ? .55 : 1);
+        c.fillStyle = mode === 0 ? _vaA(col, al) : mode === 1 ? `rgba(255,40,90,${al * .35})` : `rgba(40,90,255,${al * .35})`; c.fill(); } } };
+    const ab = rm ? 0 : 1.2 + 1.2 * Math.pow(Math.sin(t * 1.3), 2) + (t < 1.8 ? 5 * (1.8 - t) / 1.8 : 0);
+    c.globalCompositeOperation = 'lighter';
+    cats.forEach((ct, ci) => { const idx = owner.map((v, i) => v === ci ? i : -1).filter(i => i >= 0); if (!idx.length) return; const a0 = S0 + idx[0] * step, a1 = S0 + (idx[idx.length - 1] + 1) * step;
+      c.save(); c.strokeStyle = _vaA(ct.c, 1); c.beginPath(); c.arc(cx, cy, (rI + rO) / 2, a0 + .02, a1 - .02); [[1.5, .045], [1.1, .065], [.7, .09]].forEach(([w, a]) => { c.globalAlpha = a * (rm ? 1 : _vaFlick(t - .9, ci)); c.lineWidth = th * w; c.stroke(); }); c.restore(); });
+    if (ab) { cells(-ab, 1); cells(ab, 2); }
+    c.globalCompositeOperation = 'source-over'; cells(0, 0);
+  };
+  cv.addEventListener('pointermove', e => { const b = cv.getBoundingClientRect(), x = e.clientX - b.left - o.W / 2, y = e.clientY - b.top - o.W / 2, d = Math.hypot(x, y) / (o.W * .44);
+    let a = Math.atan2(y, x) + Math.PI / 2; a = (a + TAU) % TAU; const i = Math.floor(a / TAU * NC);
+    o.hv = d > .66 && d < 1.12 && i < lit ? owner[i] : -1;
+    if (o.hv >= 0) { tip.innerHTML = tipF(cats[o.hv], TOT); tip.style.display = 'block'; tip.style.left = (e.clientX - b.left) + 'px'; tip.style.top = (e.clientY - b.top - 10) + 'px'; } else tip.style.display = 'none';
+    if (_vaRM()) o.draw(o.t); });
+  cv.addEventListener('pointerleave', () => { o.hv = -1; tip.style.display = 'none'; if (_vaRM()) o.draw(o.t); });
+  return o;
+}
+// Un fondo del mes como fila del mínimo fijo: monto del presupuesto (el mismo de siempre), lo ganado y su línea de condición.
+function _vxFondo(f, mk) {
+  const v = _pfFundBudgetAmount(f, mk), c = f.condition, hoyMk = getActiveDate().slice(0, 7), fut = mk > hoyMk;
+  let g = 0, p = 0, ln = '', gan = '';
+  const rotulo = txt => `<span class="vx-gan"><span>${txt}</span></span>`;
+  if (c && c.type === 'diario') {
+    const hb = _pfFindHabit(c);
+    if (!hb) { ln = '<span>hábito eliminado</span>'; gan = rotulo('sin el hábito el fondo no suma'); }
+    else {
+      g = fut ? 0 : pfDailyEarned(f, mk, true).earned; p = v > 0 ? Math.min(1, g / v) : 0;
+      ln = `<span>hábito <b>${escHtml((hb.emoji || '📅') + ' ' + hb.name)}</b></span><i class="vx-sep"></i><span>${escHtml(fmtMoney(+c.perDay || 0, 'ARS'))} por día + rachas</span>`;
+      gan = `<span class="vx-gan">${_varaLed(p, 12, '#FFC46B', 'thin tint')}<span><b>${escHtml(fmtMoney(g, 'ARS'))}</b> ganados de ${escHtml(fmtMoney(v, 'ARS'))}</span></span>`;
+    }
+  } else {
+    ln = `<span>${escHtml(pfConditionLabel(f))}</span><i class="vx-sep"></i><span>por mes</span>`;
+    if (c && !pfConditionBroken(f)) {
+      if (!_pfAppliesToMonth(f, mk)) gan = rotulo('no aplica este mes');
+      else {
+        const r = pfEvalMonth(f, mk, true);
+        if (c.type === 'habito') { p = r.pct == null ? 0 : Math.max(0, Math.min(1, r.pct / 100)); gan = `<span class="vx-gan">${_varaLed(p, 12, '#FFC46B', 'thin tint')}<span>${r.pct == null ? 'todavía sin días para evaluar' : `<b>${Math.round(r.pct)} %</b> cumplido · meta ${Math.round(+c.threshold || 0)} %`}</span></span>`; }
+        else { p = r.met ? 1 : 0; gan = `<span class="vx-gan">${_varaLed(p, 12, '#FFC46B', 'thin tint')}<span>${r.met ? 'objetivo cumplido' : 'objetivo pendiente'}</span></span>`; }
+      }
+    }
+  }
+  return { f, v, g, p, ln, gan, emo: escHtml(f.emoji || '🪙'), nm: escHtml(f.name) };
+}
+function _vxFila(x, k, T) {
+  const share = T > 0 ? x.v / T : 0, w = (share * 100).toFixed(1), pc = x.v > 0 ? _vxPct(x.v, T) + ' % del total' : '—';
+  const mv = `<div class="vx-mv"><b>${escHtml(fmtMoney(x.v, 'ARS'))}</b><small>${pc}</small></div>`;
+  if (x.f) {
+    return `<div class="vx-r fon${x.v ? '' : ' zero'}" style="--ac:${_VX_AMB};--k:${k};--w:${w}%" data-fund-id="${escHtml(x.f.id)}">
+      <span class="vx-fr" aria-hidden="true">${_vfRing(x.p)}<span class="vx-fc">${x.emo}</span></span>
+      <div class="vx-mn"><div class="vx-nm">${x.nm}</div><div class="vx-ln">${x.ln}</div>${x.gan ? `<div class="vx-l3">${x.gan}</div>` : ''}</div>
+      ${mv}
+      <span class="vx-acts"><button type="button" class="btn btn-ghost btn-sm" onclick="openFundDetail('${escHtml(x.f.id)}')">Detalle</button></span>
+      <span class="vx-rail" aria-hidden="true"><i></i></span></div>`;
+  }
+  const it = x.it, id = escHtml(it.id), nm = escHtml(it.name);
+  const formula = x.v === 0 && !(+it.v1 || +it.v2 || +it.v3) ? '<span>sin monto este mes</span>'
+    : `<span class="vx-fml">${_vxN(it.v1)}<em>×</em>${_vxN(it.v2)}<em>×</em>${_vxN(it.v3)}${it.unit ? ' ' + escHtml(it.unit) : ''}</span>`;
+  return `<div class="vx-r${x.v ? '' : ' zero'}" style="--ac:${escHtml(x.col)};--k:${k};--w:${w}%" data-fixed-id="${id}">
+    <span class="vx-gl" aria-hidden="true">${escHtml(x.ci.icon)}</span>
+    <div class="vx-mn"><div class="vx-nm">${nm}</div><div class="vx-ln"><span class="vx-cd"><i></i>${escHtml(x.ci.label) || '—'}</span><i class="vx-sep"></i>${formula}</div></div>
+    ${mv}
+    <span class="vx-acts"><button type="button" class="icon-btn" aria-label="Editar ${nm}" onclick="openBudgetFixed('${id}')">${_EDIT_SVG}</button><button type="button" class="icon-btn" aria-label="Borrar ${nm}" onclick="deleteBudgetFixed('${id}')">${_DEL_SVG}</button></span>
+    <span class="vx-rail" aria-hidden="true"><i></i></span></div>`;
+}
+// Devuelve { html, ring }. Los totales y el anillo son los del mes completo; el filtro y el orden solo cambian qué filas se listan.
+function _vxFijo(mk, b, fixedView, totalFijo, otros) {
+  const funds = _pfFundsOfMonth(mk).map(f => _vxFondo(f, mk)), items = b.fixed.map(it => ({ it, v: _budgetItemTotal(it), ci: getCatInfo(it.category, 'expense'), col: _vxCol(_varaCatColor(it.category)) }));
+  const Tf = _pfBudgetTotal(mk), Tc = totalFijo - Tf, budget = totalFijo + otros, n = items.length + funds.length;
+  const pctB = _vxPct(totalFijo, budget), E = n === 0;
+  const cats = items.concat(funds).filter(x => x.v > 0).sort((a, c) => c.v - a.v).map(x => x.f ? { n: x.f.name, c: _vaRgb(_VX_AMB), real: x.v } : { n: x.it.name, c: _vaRgb(x.col), real: x.v });
+  const ring = { cats, ratio: budget > 0 ? totalFijo / budget : 0 };
+  const hc = '<i class="vx-hc tl" aria-hidden="true"></i><i class="vx-hc tr" aria-hidden="true"></i><i class="vx-hc bl" aria-hidden="true"></i><i class="vx-hc br" aria-hidden="true"></i>';
+  const cnt = (key, val) => `data-vf-n="${Math.round(val)}" data-vf-key="${key}"`;
+  const cv = `<div class="vx-ring"><canvas id="vxCv" role="img" aria-label="${E ? 'Mínimo fijo vacío' : `El mínimo fijo es el ${pctB} % del presupuesto`}"></canvas>
+    <div class="vx-ctr"><b>${E ? '0' : `<span ${cnt('vx-pct', pctB)}>${pctB}</span>`}<small>%</small></b><span>del presupuesto</span></div><div class="vx-tip"></div></div>`;
+  const btn = `<button type="button" class="vx-btn" onclick="openBudgetFixed()">+ Ítem fijo</button>`;
+  if (E) {
+    return { ring, html: `<section class="vx vx-vacio" id="vxFijo" aria-label="Mínimo fijo"><div class="vx-h">${hc}<i class="vx-scan" aria-hidden="true"></i>${cv}
+      <div class="vx-s"><div class="vx-hd"><h4>Mínimo fijo</h4>${btn}</div><div class="vx-big">$0</div>
+      <div class="vx-lbl">Lo que pagás sí o sí cada mes. Todavía no cargaste ninguno.</div>
+      <div class="vx-ej"><span class="vx-cd" style="--ac:#8C7BFF"><i></i>Alquiler <span class="vx-fml">1<em>×</em>$ por mes</span></span><span class="vx-cd" style="--ac:#3DE8FF"><i></i>Súper <span class="vx-fml">4 semanas<em>×</em>$ por semana</span></span><span class="vx-cd" style="--ac:${_VX_AMB}"><i></i>Fondo <span class="vx-fml">se llena con un hábito</span></span></div>
+      <button type="button" class="vx-btn vx-btn-p" onclick="openBudgetFixed()">+ Primer ítem fijo</button></div></div></section>` };
+  }
+  const plural = (k, a, c) => `${k} ${k === 1 ? a : c}`;
+  const hero = `<div class="vx-h">${hc}<i class="vx-scan" aria-hidden="true"></i>${cv}
+    <div class="vx-s"><div class="vx-hd"><h4>Mínimo fijo</h4>${btn}</div>
+      <div class="vx-big" ${cnt('vx-big', totalFijo)}>${escHtml(fmtMoney(totalFijo, 'ARS'))}</div>
+      <div class="vx-lbl">${plural(n, 'ítem', 'ítems')} · quedan <b>${escHtml(fmtMoney(otros, 'ARS'))}</b> del presupuesto para el resto del mes</div>
+      <div class="vx-kv">
+        <div style="--ac:#2BD69A;--k:0"><span>Gastos fijos · ${items.length}</span><b ${cnt('vx-tc', Tc)}>${escHtml(fmtMoney(Tc, 'ARS'))}</b>${_varaLed(totalFijo > 0 ? Tc / totalFijo : 0, 18, '#2BD69A', 'thin')}<small>${_vxPct(Tc, totalFijo)} % del mínimo fijo</small></div>
+        <div style="--ac:${_VX_AMB};--k:1"><span>Fondos · ${funds.length}</span><b class="wr" ${cnt('vx-tf', Tf)}>${escHtml(fmtMoney(Tf, 'ARS'))}</b>${_varaLed(totalFijo > 0 ? Tf / totalFijo : 0, 18, _VX_AMB, 'thin')}<small>se llenan con hábitos</small></div>
+      </div></div></div>`;
+  const grp = (t, s, tot, ac) => `<div class="vx-g" style="--ac:${ac}"><i class="vx-dot"></i>${t}<small>${s}</small><span class="vx-gln"></span><b>${escHtml(fmtMoney(tot, 'ARS'))}</b></div>`;
+  let k = 0, listado = '';
+  if (items.length) {
+    const vista = fixedView.map(it => items.find(x => x.it === it)).filter(Boolean);
+    listado += grp('Gastos fijos', budgetCatFilter ? `${vista.length} de ${items.length} ítems` : plural(items.length, 'ítem', 'ítems'), Tc, '#2BD69A')
+      + (vista.length ? vista.map(x => _vxFila(x, k++, totalFijo)).join('') : '<p class="empty-state">Sin ítems fijos en esta categoría</p>');
+  }
+  if (funds.length && !budgetCatFilter) {   // los fondos no tienen categoría: se ocultan si hay un filtro de categoría activo
+    const fv = budgetSort === 'amount' ? [...funds].sort((a, c) => c.v - a.v) : funds;
+    listado += grp('Fondos', 'se llenan cuando cumplís el hábito', Tf, _VX_AMB) + fv.map(x => _vxFila(x, k++, totalFijo)).join('');
+  } else if (!items.length && budgetCatFilter) listado += '<p class="empty-state">Sin ítems fijos en esta categoría</p>';
+  return { ring, html: `<section class="vx" id="vxFijo" aria-label="Mínimo fijo">${hero}${listado}</section>` };
+}
+function _vxMontar(host, ring) {
+  _vxLimpiar();
+  const root = host.querySelector('#vxFijo'), cv = root && root.querySelector('#vxCv'); if (!cv) return;
+  // Repintado sin cambios (filtro, orden): el anillo no vuelve a encenderse desde cero. Solo cuenta si ya estaba a la vista.
+  const sig = JSON.stringify([ring.cats.map(c => [c.n, c.c, Math.round(c.real * 100)]), Math.round(ring.ratio * 1000)]), visible = cv.clientWidth >= 20, quieto = visible && sig === _vxSig;
+  if (visible) _vxSig = sig;
+  root.classList.toggle('vx-still', quieto);
+  _vxReg(_vxAnillo(cv, ring.cats.map(c => ({ ...c })), ring.ratio, (ct, T) => `<b>${escHtml(ct.n)}</b><br>${escHtml(fmtMoney(ct.real, 'ARS'))} · ${_vxPct(ct.real, T)} % del mínimo fijo`), quieto);
+  _vfCount(root);
+}
+
 function renderBudget() {
   const body = document.getElementById('budgetBody');
   if (!body) return;
@@ -4551,24 +4719,7 @@ function renderBudget() {
   // Ítems fijos (incluye los fondos de compra: su monto mensual es gasto fijo del presupuesto)
   let totalFijo = _pfBudgetTotal(budgetActiveMonth);
   b.fixed.forEach(it => { totalFijo += _budgetItemTotal(it); });
-  // Los fondos no tienen categoría: se ocultan si hay un filtro de categoría activo.
-  const fundRows = budgetCatFilter ? '' : _pfBudgetRows(budgetActiveMonth);
   const fixedView = _viewRows(b.fixed, _budgetItemTotal);
-  const fixedRows = fundRows + (fixedView.length ? fixedView.map(it => {
-    const ci = getCatInfo(it.category, 'expense');
-    const tot = _budgetItemTotal(it);
-    return `<div class="sub-row">
-      <div class="sub-info">
-        <div class="sub-name">${it.name}</div>
-        <div class="sub-detail">${escHtml(ci.icon)} ${escHtml(ci.label) || '—'} · ${(+it.v1||0)} × ${(+it.v2||0)} × ${(+it.v3||0)} ${it.unit || ''}</div>
-      </div>
-      <div class="flex gap-8 items-center">
-        <span class="mono bold">${fmtMoney(tot, 'ARS')}</span>
-        <button class="icon-btn" onclick="openBudgetFixed('${it.id}')">${_EDIT_SVG}</button>
-        <button class="icon-btn" onclick="deleteBudgetFixed('${it.id}')">${_DEL_SVG}</button>
-      </div>
-    </div>`;
-  }).join('') : (fundRows ? '' : `<p class="empty-state">${budgetCatFilter ? 'Sin ítems fijos en esta categoría' : 'Sin ítems fijos'}</p>`));
 
   // Gastos reservados
   let totalRes = 0;
@@ -4724,6 +4875,7 @@ function renderBudget() {
     </select>
   </div>`;
 
+  const fijo = _vxFijo(budgetActiveMonth, b, fixedView, totalFijo, totalRes + totalSeas);
   body.innerHTML = `
     ${noticeBox}
     <div class="budget-totals">
@@ -4739,11 +4891,7 @@ function renderBudget() {
     </div>
     ${provNote}
     ${controls}
-    <div class="budget-block-hdr">
-      <span>Mínimo fijo</span>
-      <button class="btn btn-ghost btn-sm" onclick="openBudgetFixed()">+ Ítem fijo</button>
-    </div>
-    ${fixedRows}
+    ${fijo.html}
     <div class="budget-block-hdr">
       <span>Gastos reservados</span>
       <button class="btn btn-ghost btn-sm" onclick="openBudgetReserved()">+ Reservado</button>
@@ -4757,6 +4905,7 @@ function renderBudget() {
     ${seasBaseRows}
     <div class="budget-block-hdr"><span>Plan vs. real · ${monthLabel}</span></div>
     ${comparison}`;
+  _vxMontar(body, fijo.ring);
   if (typeof renderBudgetSummary === 'function') renderBudgetSummary();
 }
 

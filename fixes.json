@@ -1184,6 +1184,13 @@
       "desc": "Gráfico del año de hábitos: el mes en curso cuenta solo los días habilitados que ya pasaron (antes los futuros contaban como incumplidos)",
       "file": "habitos.js",
       "marker": "días que ya pasaron"
+    },
+    {
+      "id": "minimo-fijo-nombre-escapado",
+      "fecha": "2026-12-17",
+      "desc": "Mínimo fijo del presupuesto: el nombre del ítem fijo se imprimía sin escapar (XSS); ahora pasa por escHtml",
+      "file": "finanzas.js",
+      "marker": "nm = escHtml(it.name)"
     }
   ]
 }
