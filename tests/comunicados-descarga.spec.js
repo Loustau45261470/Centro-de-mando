@@ -57,6 +57,46 @@ test('siguienteTrimestre: Q4 salta al Q1 del año siguiente; fin de mes sigue en
   expect(D.siguienteTrimestre({ trimestre: 'x', fecha_fin: '2026-07-26' })).toBeNull();
 });
 
+// ── Empresa nueva sin nada conocido: su cola se siembra sola ────────────────
+test('trimestreFiscal: etiqueta "<año fiscal>-Q<n>" desde el cierre y el fin de año fiscal de la SEC (el año se nombra por el que termina)', () => {
+  const q = (f, fye) => D.trimestreFiscal(f, fye);
+  expect(q('2026-09-30', '1231')).toBe('2026-Q3');           // Vistra: calendario
+  expect(q('2025-12-31', '1231')).toBe('2025-Q4');
+  expect(q('2026-09-03', '0902')).toBe('2026-Q4');           // Micron: cierra el jueves más cercano al 31/8 (52/53 semanas)
+  expect(q('2025-11-27', '0902')).toBe('2026-Q1');
+  expect(q('2025-08-28', '0902')).toBe('2025-Q4');
+  expect(q('2023-06-01', '0902')).toBe('2023-Q3');
+  expect(q('2025-12-31', '0930')).toBe('2026-Q1');           // Visa: termina el 30/9
+  expect(q('2026-09-30', '0930')).toBe('2026-Q4');
+  expect(q('2026-07-26', '0125')).toBe('2027-Q2');           // Nvidia: termina el último domingo de enero
+  expect(q('2026-01-25', '0125')).toBe('2026-Q4');
+  expect(q('2024-01-28', '0125')).toBe('2024-Q4');
+  expect(q('x', '1231')).toBeNull();
+});
+
+test.describe('trimestresDeSubmissions / sembrarCola', () => {
+  const bloque = (filas) => ({ form: filas.map(f => f[0]), reportDate: filas.map(f => f[1]), filingDate: filas.map(f => f[2] || '2026-01-01'), items: filas.map(() => '') });
+  test('arma los trimestres con los 10-Q/10-K (sin duplicar, del más nuevo al más viejo, hasta el máximo); otras formas no cuentan', () => {
+    const b = bloque([['4', ''], ['10-Q', '2026-05-31'], ['8-K', '2026-06-25'], ['10-Q', '2026-02-28'], ['10-Q', '2026-02-28'], ['10-Q', '2025-11-30'], ['10-K', '2025-08-31'], ['10-Q', '2025-05-31']]);
+    expect(D.trimestresDeSubmissions({ fiscalYearEnd: '0831', bloques: [b] }, { max: 4 })).toEqual([
+      { trimestre: '2026-Q3', fecha_fin: '2026-05-31' }, { trimestre: '2026-Q2', fecha_fin: '2026-02-28' },
+      { trimestre: '2026-Q1', fecha_fin: '2025-11-30' }, { trimestre: '2025-Q4', fecha_fin: '2025-08-31' }]);
+  });
+  test('sin 10-Q ni 10-K (emisor que presenta 20-F/6-K): calendario según el fin de año fiscal, solo trimestres ya cerrados hace más de 14 días', () => {
+    const r = D.trimestresDeSubmissions({ fiscalYearEnd: '1231', bloques: [bloque([['20-F', '2025-12-31'], ['6-K', '']])] }, { max: 3, hoy: '2026-11-12' });
+    expect(r).toEqual([{ trimestre: '2026-Q3', fecha_fin: '2026-09-30' }, { trimestre: '2026-Q2', fecha_fin: '2026-06-30' }, { trimestre: '2026-Q1', fecha_fin: '2026-03-31' }]);
+    expect(D.trimestresDeSubmissions({ fiscalYearEnd: '1231', bloques: [] }, { max: 1, hoy: '2026-10-10' })[0]).toEqual({ trimestre: '2026-Q2', fecha_fin: '2026-06-30' });
+  });
+  test('sembrarCola: los 4 más recientes al frente de la cola (primero se ven los números nuevos), el resto al final; no repite ni pisa lo que ya había', () => {
+    const tri = ['2026-Q3|2026-09-30', '2026-Q2|2026-06-30', '2026-Q1|2026-03-31', '2025-Q4|2025-12-31', '2025-Q3|2025-09-30', '2025-Q2|2025-06-30'].map(s => { const [trimestre, fecha_fin] = s.split('|'); return { trimestre, fecha_fin }; });
+    const estado = { v: 1, procesados: {}, cola_backfill: [par('NU', '2025-Q1', '2025-03-31')] };
+    const r = D.sembrarCola(estado, 'VST', tri);
+    expect(r.cola_backfill.map(p => p.ticker + ':' + p.trimestre)).toEqual(['VST:2026-Q3', 'VST:2026-Q2', 'VST:2026-Q1', 'VST:2025-Q4', 'NU:2025-Q1', 'VST:2025-Q3', 'VST:2025-Q2']);
+    expect(estado.cola_backfill).toHaveLength(1); // no muta el original
+    expect(D.sembrarCola(r, 'VST', tri).cola_backfill).toHaveLength(7);
+  });
+});
+
 // ── Selección de pares ──────────────────────────────────────────────────────
 test.describe('seleccionarPares', () => {
   const sinMeta = () => null;
@@ -126,7 +166,7 @@ function crearSecFalsa() {
     paginas[`${base}${Number(cik)}/${sin}/${acc}-index.htm`] = html(indice(filas));
     for (const [nombre, contenido] of Object.entries(docs)) paginas[`${base}${Number(cik)}/${sin}/${nombre}`] = html(contenido);
   };
-  paginas['https://www.sec.gov/files/company_tickers.json'] = json({ 0: { cik_str: 123, ticker: 'ACME' }, 1: { cik_str: 456, ticker: 'BETA' } });
+  paginas['https://www.sec.gov/files/company_tickers.json'] = json({ 0: { cik_str: 123, ticker: 'ACME' }, 1: { cik_str: 456, ticker: 'BETA' }, 2: { cik_str: 789, ticker: 'DELT' } });
   // ACME: 8-K. Un 2.02 viejo que no es el comunicado del trimestre, uno 7.01 que no cuenta y el bueno con presentación (EX-99.2)
   paginas['https://data.sec.gov/submissions/CIK0000000123.json'] = json({ filings: { recent: {
     form: ['8-K', '8-K', '8-K'], items: ['2.02,9.01', '7.01', '2.02,9.01'], filingDate: ['2026-10-10', '2026-10-15', '2026-10-28'],
@@ -140,14 +180,26 @@ function crearSecFalsa() {
     accessionNumber: ['0000000456-26-000010', '0000000456-26-000011'], primaryDocument: ['fs.htm', 'pr.htm'] } } });
   filing('456', '0000000456-26-000011', [['6-K', 'beta-pr.htm', 40000]], { 'beta-pr.htm': comunicado().replace('Acme Corp.', 'Beta Holdings Ltd.') });
   filing('456', '0000000456-26-000010', [['6-K', 'beta-fs.htm', 40000]], { 'beta-fs.htm': '<p>Unaudited interim condensed consolidated financial statements</p>' + `<p>${relleno} September 30, 2026 three months quarter</p>` });
+  // DELT: año fiscal que cierra el 31/8 (como Micron). Sus 10-Q/10-K dicen el cierre de cada trimestre; el 8-K 2.02 del Q3 fiscal (cierre 31/5/2026) trae el comunicado.
+  paginas['https://data.sec.gov/submissions/CIK0000000789.json'] = json({ fiscalYearEnd: '0831', filings: { recent: {
+    form: ['4', '8-K', '10-Q', '10-Q', '10-Q', '10-K', '10-Q'], items: ['', '2.02,9.01', '', '', '', '', ''],
+    filingDate: ['2026-06-30', '2026-06-25', '2026-07-02', '2026-04-01', '2026-01-05', '2025-10-10', '2025-07-01'],
+    reportDate: ['', '2026-06-25', '2026-05-31', '2026-02-28', '2025-11-30', '2025-08-31', '2025-05-31'],
+    accessionNumber: ['0000000789-26-000009', '0000000789-26-000008', '0000000789-26-000007', '0000000789-26-000006', '0000000789-26-000005', '0000000789-25-000004', '0000000789-25-000003'],
+    primaryDocument: ['x.htm', 'a.htm', 'b.htm', 'c.htm', 'd.htm', 'e.htm', 'f.htm'] } } });
+  filing('789', '0000000789-26-000008', [['8-K', 'delt-8k.htm', 3000], ['EX-99.1', 'delt-ex991.htm', 9000]],
+    { 'delt-ex991.htm': comunicado().replace(/September 30, 2026/g, 'May 31, 2026').replace('Acme Corp.', 'Delta Inc.') });
   const fetchFn = async url => { llamadas.push(url); if (!(url in paginas)) return { ok: false, status: 404 }; return paginas[url]; };
   return { fetchFn, llamadas, paginas };
 }
 
-function carpetaDatos({ cola, extra = {} }) {
+function carpetaDatos({ cola, extra = {}, empresas }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comunicados-'));
   const w = (n, o) => { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), JSON.stringify(o)); };
-  w('radar-config.json', { v: 1, empresas: [{ ticker: 'ACME', kpis_especificos: [] }, { ticker: 'BETA', kpis_especificos: [] }, { ticker: 'GAMA', kpis_especificos: [] }], kpis_generales: [] });
+  // La config lista solo las empresas que cada caso usa (las de la cola, las de un kpis-X.json o las pedidas en `empresas`): una empresa
+  // de la config sin nada conocido dispara la siembra de su cola (prueba propia más abajo).
+  const usadas = new Set([...cola.map(p => p.ticker), ...Object.keys(extra).map(k => (/^kpis-(\w+)\.json$/.exec(k) || [])[1]).filter(Boolean), ...(empresas || [])]);
+  w('radar-config.json', { v: 1, empresas: ['ACME', 'BETA', 'GAMA', 'DELT'].filter(t => usadas.has(t)).map(t => ({ ticker: t, kpis_especificos: [] })), kpis_generales: [] });
   w('comunicados/estado.json', { v: 1, ultima_corrida: null, procesados: {}, cola_backfill: cola, errores: [] });
   for (const [n, o] of Object.entries(extra)) w(n, o);
   return dir;
@@ -222,6 +274,44 @@ test.describe('correr (SEC falsa)', () => {
     expect(r.ok).toEqual([]); expect(r.error).toEqual([]);
     expect(lineas.join('\n')).toMatch(/ESPERA ACME 2026-Q4/);
     expect(fs.existsSync(path.join(dir, 'comunicados', 'fuentes'))).toBe(false);
+  });
+
+  test('empresa agregada sola, sin nada procesado ni en la cola ni descargado: se siembra su cola con sus trimestres recientes y se baja; la siguiente corrida no la vuelve a sembrar', async () => {
+    const f = crearSecFalsa(), dir = carpetaDatos({ cola: [par('ACME')], empresas: ['DELT'] });
+    const lineas = [], arg = { dir, log: l => lineas.push(l), hoy: '2026-11-12', ahora: 'x', argv: [] };
+    const r = await D.correr({ ...arg, sec: crearCliente(f) });
+    const estado = leerJson(dir, 'comunicados', 'estado.json');
+    const delt = estado.cola_backfill.filter(p => p.ticker === 'DELT').map(p => `${p.trimestre}|${p.fecha_fin}`);
+    expect(delt).toEqual(['2026-Q3|2026-05-31', '2026-Q2|2026-02-28', '2026-Q1|2025-11-30', '2025-Q4|2025-08-31', '2025-Q3|2025-05-31']);
+    expect(estado.cola_backfill.filter(p => p.ticker === 'ACME')).toHaveLength(1); // lo que ya había sigue ahí
+    expect(lineas.join('\n')).toMatch(/Cola sembrada: DELT \(5 trimestres\)/);
+    // su kpis-DELT.json nace vacío pero válido (validar.js lo exige para toda empresa de la config); uno que ya existe no se toca
+    expect(leerJson(dir, 'kpis-DELT.json')).toEqual({ v: 1, ticker: 'DELT', actualizado: null, trimestres: {} });
+    // y de la cola sembrada baja lo que la SEC tiene (el Q3 fiscal); lo demás queda con error anotado, como cualquier par de la cola
+    expect(r.ok).toContain('DELT 2026-Q3');
+    expect(leerJson(dir, 'comunicados', 'fuentes', 'DELT', '2026-Q3', 'meta.json')).toMatchObject({ estado: 'ok', forma: '8-K', fecha: '2026-06-25' });
+    lineas.length = 0;
+    await D.correr({ ...arg, sec: crearCliente(f) });
+    expect(leerJson(dir, 'comunicados', 'estado.json').cola_backfill.filter(p => p.ticker === 'DELT')).toHaveLength(5);
+    expect(lineas.join('\n')).not.toMatch(/Cola sembrada/);
+  });
+
+  test('una empresa con trimestres ya procesados (o con fuentes) NO se siembra: sigue el circuito normal', async () => {
+    const f = crearSecFalsa();
+    const dir = carpetaDatos({ cola: [], empresas: ['DELT'], extra: { 'kpis-DELT.json': { v: 1, ticker: 'DELT', trimestres: { '2026-Q1': { fecha_fin: '2025-11-30', kpis: {} } } } } });
+    const est = leerJson(dir, 'comunicados', 'estado.json'); est.procesados = { DELT: ['2026-Q1'] };
+    fs.writeFileSync(path.join(dir, 'comunicados', 'estado.json'), JSON.stringify(est));
+    await D.correr({ dir, sec: crearCliente(f), log: () => {}, hoy: '2026-11-12', ahora: 'x', argv: [] });
+    expect(leerJson(dir, 'comunicados', 'estado.json').cola_backfill).toEqual([]);
+  });
+
+  test('si la SEC no la conoce, no rompe: lo anota en el log y no escribe nada (se reintenta mañana)', async () => {
+    const f = crearSecFalsa(), dir = carpetaDatos({ cola: [], empresas: ['GAMA'] });
+    const lineas = [];
+    const r = await D.correr({ dir, sec: crearCliente(f), log: l => lineas.push(l), hoy: '2026-11-12', ahora: 'x', argv: [] });
+    expect(r.ok).toEqual([]);
+    expect(lineas.join('\n')).toMatch(/Siembra GAMA: .*no conoce el ticker GAMA/);
+    expect(leerJson(dir, 'comunicados', 'estado.json').cola_backfill).toEqual([]);
   });
 
   test('sin SEC_USER_AGENT con contacto no arranca', () => {

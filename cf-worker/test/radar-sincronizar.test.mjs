@@ -75,6 +75,14 @@ return { worker: __worker, CarteraGate };`;
   return { sync, gh, iol, config, almacen };
 }
 
+test('alta: el nombre sale limpio de la descripción de IOL (sin «Cedear» ni la forma societaria)', async () => {
+  const d = (simbolo, descripcion) => ({ ...posicion(simbolo), titulo: { simbolo, descripcion, tipo: 'CEDEARS' } });
+  const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), d('VSTX', 'Cedear Vistra Corporation'), d('MUX', 'Cedear Micron Technology Inc'), d('ZED', 'Cedear Zeta Holdings Ltd.'), d('CORP', 'Cedear Corp')] });
+  assert.equal((await w.sync({})).status, 200);
+  const nombre = (t) => w.config().empresas.find((e) => e.ticker === t).nombre;
+  assert.deepEqual(['VSTX', 'MUX', 'ZED', 'CORP'].map(nombre), ['Vistra', 'Micron Technology', 'Zeta Holdings', 'Corp']);
+});
+
 test('alta: una compra nueva (CEDEAR) entra al config con los campos mínimos y se pide su dato', async () => {
   const w = armar({ empresas: [emp('KAEL')], activos: [posicion('KAEL'), posicion('NOVA')] });
   const res = await w.sync({});

@@ -733,6 +733,13 @@ export class CarteraGate {
 
 // ── Utilidades de /radar ──
 const RADAR_TICKER_RE = /^[A-Z][A-Z0-9-]{0,9}$/;
+// Nombre legible desde la descripción de IOL: «Cedear Vistra Corporation» → «Vistra»; «Cedear Micron Technology Inc» → «Micron Technology».
+// Saca el prefijo «Cedear» y la forma societaria final (Corp./Inc./Ltd./plc…). Si no queda nada, la descripción original.
+function radarNombreLimpio(descripcion, ticker) {
+  const d = String(descripcion || '').trim();
+  const n = d.replace(/^cedears?\s+/i, '').replace(/(?:[\s,]+(?:corporation|corp|incorporated|inc|company|co|limited|ltd|plc))+\.?$/i, '').trim();
+  return n || d || ticker;
+}
 const RADAR_MAX_PRECIOS = 30;  // un subrequest por ticker (el plan gratuito deja 50 por pedido)
 const RADAR_MAX_PEDIR = 25;
 const RADAR_PX_TTL_MS = 60 * 1000;
@@ -769,7 +776,7 @@ function planificarSincronizacionRadar(cfg, tenencias, siguiendo, hoy) {
     if (tipoDe(t) !== 'CEDEARS') { if (!out.accionesSinAlta.includes(ticker)) out.accionesSinAlta.push(ticker); continue; }
     if (RADAR_ETF_RE.test(String(t.descripcion || ''))) { if (!out.etfSinAlta.includes(ticker)) out.etfSinAlta.push(ticker); continue; }
     if (!RADAR_TICKER_RE.test(ticker) || out.agregadas.length >= RADAR_MAX_PEDIR) continue;
-    const e = { ticker, nombre: String(t.descripcion || '').trim() || ticker, kpis_especificos: [], financiera: false, agregada_auto: hoy };
+    const e = { ticker, nombre: radarNombreLimpio(t.descripcion, ticker), kpis_especificos: [], financiera: false, agregada_auto: hoy };
     lista.push(e); enConfig.set(k, e); out.agregadas.push(ticker);
   }
 
