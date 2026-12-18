@@ -377,6 +377,27 @@ async function _corteBuscarVersion(yaRecargo) {
     _swRecargar();
   }, 1500);
 }
+// ── Librería de Firestore trabada ────────────────────────────────────────────
+// 18/12/2026: tras horas con la PC suspendida, la librería quedó en un error interno permanente («INTERNAL ASSERTION FAILED:
+// Unexpected state»): toda lectura fallaba al instante y nada se guardaba en la nube hasta recargar. No se recupera sola;
+// recargar sí (lo pendiente queda en localStorage y loadState lo combina). Recarga una vez, cuando nadie está escribiendo.
+let _sdkTrabado = false;
+function _vigiaSdk(e, donde) {
+  if (_sdkTrabado || !/INTERNAL ASSERTION FAILED/i.test(String((e && e.message) || e || ''))) return;
+  _sdkTrabado = true;
+  try { localStorage.setItem('_pendingCloudSave', '1'); } catch (x) {}
+  let yaRecargo = false;
+  try { yaRecargo = Date.now() - Number(sessionStorage.getItem('cm_sdk_rec') || 0) < 600000; } catch (x) {}
+  _syncEv('sdk-trabado', { donde, yaRecargo });
+  if (yaRecargo) { showToast('⚠️ La conexión con la nube se volvió a trabar. Cerrá el Centro y abrilo de nuevo; tus cambios siguen guardados en este dispositivo.', 20000); return; }
+  showToast('Se trabó la conexión con la nube: recargo el Centro para destrabarla. No se pierde nada.', 8000);
+  const tid = setInterval(() => {
+    if (_swOcupado()) return;
+    clearInterval(tid);
+    try { sessionStorage.setItem('cm_sdk_rec', String(Date.now())); } catch (x) {}
+    _swRecargar();
+  }, 1500);
+}
 // La nube trae un _cv mayor que el de esta versión: hay una versión nueva en uso → esta deja de escribir.
 function _vigiaCorte(d) {
   if (d && typeof d._cv === 'number' && d._cv > CM_CORTE) _corteDeVersion('cv-mayor', { nube: d._cv });
@@ -1201,7 +1222,7 @@ const _fbDoSave = async (opts = {}) => {
         if (snap.exists) _vigiaCorte(snap.data());
         if (_corteVersion) return;   // la nube ya trae una versión más nueva: no se escribe
         if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data()); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
-      } catch (e) { cloudReadFailed = true; }
+      } catch (e) { cloudReadFailed = true; _vigiaSdk(e, 'guardar'); }
       // Versión de la nube sobre la que se calcula este guardado. La escritura (transacción) solo procede si el
       // servidor sigue en esta versión: el iPhone llegó a leer como "del servidor" copias de su caché de días atrás.
       const _baseSavedAt = cloudData ? (cloudData._savedAt ?? null) : null;
@@ -1831,6 +1852,7 @@ function _startFirestoreSync() {
     // unauthenticated…) cierra el listener para siempre: se registra y se avisa. No se re-suscribe.
     const code = (err && err.code) || 'desconocido';
     _syncEv('snapshot-error', { code });
+    _vigiaSdk(err, 'snapshot');
     if (code !== 'unavailable' && code !== 'deadline-exceeded') {
       _listenerVivo = false;
       showToast('⚠️ Se cortó la conexión en vivo con la nube (' + code + '). Reconecto sola cuando vuelvas a la app; si no, recargá.', 15000);
@@ -1868,7 +1890,7 @@ async function _syncOnFocus() {
     _applyRemoteState(_rawFoco, snap.data()._savedAt);
     _marcarWid(snap.data()._wid);
     _syncEv('sync-fin', Object.assign({ res: 'aplicado' }, _dgInfo));
-  } catch(e) { _syncEv('sync-fin', { res: 'error', msg: String((e && (e.code || e.message)) || e).slice(0, 120), ms: Date.now() - _dgT0 }); }
+  } catch(e) { _syncEv('sync-fin', { res: 'error', msg: String((e && (e.code || e.message)) || e).slice(0, 120), ms: Date.now() - _dgT0 }); _vigiaSdk(e, 'sync'); }
 }
 // ─────────────────────────────────────────────────────────────────────────
 

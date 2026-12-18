@@ -1212,6 +1212,13 @@
       "desc": "Vida › agenda: el destello al terminar la actividad en curso (pcalFin) no se veía en la card de Vida porque la animación de entrada vph-rise le ganaba en especificidad",
       "file": "vida-plan-habitos.css",
       "marker": ".vph-card .pcal-list .pcal-row.pcal-fin { animation: pcalFin"
+    },
+    {
+      "id": "sync-sdk-trabado-recarga",
+      "fecha": "2026-12-18",
+      "desc": "Sync: la librería de Firestore quedó con un error interno permanente (INTERNAL ASSERTION FAILED: Unexpected state) tras horas con la PC suspendida y no guardaba nada en la nube hasta recargar; ahora lo detecta, deja lo pendiente marcado y recarga sola una vez cuando nadie está escribiendo",
+      "file": "app.js",
+      "marker": "/INTERNAL ASSERTION FAILED/i.test("
     }
   ]
 }

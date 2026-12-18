@@ -70,7 +70,7 @@ function buildInitScript(fixtureObj) {
           return Promise.resolve();
         },
         delete: function () { STORE.delete(path); return Promise.resolve(); },
-        onSnapshot: function (cb) { (window.__cmSnapCbs = window.__cmSnapCbs || []).push({ path: path, cb: cb }); return function () {}; },
+        onSnapshot: function (cb, err) { (window.__cmSnapCbs = window.__cmSnapCbs || []).push({ path: path, cb: cb, err: err }); return function () {}; },
       };
     }
 
