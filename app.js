@@ -710,9 +710,26 @@ function _lsGuardar(clave, str) {
     return false;
   }
 }
+// Paso 3a (19/12/2026): la base del merge 3 vías se guarda COMPRIMIDA ('z1:' + base64 de gzip): eran dos copias crudas del estado
+// (~850 KB cada una) en localStorage. Si este mismo texto ya se comprimió (lo escrito o leído de la nube) se reusa ese stateZ; si no,
+// se comprime sin streams con comprobación. Sin fflate, o si falla, va en texto como antes. Toda lectura pasa por _lsLeerBase().
+const _LS_Z = 'z1:';
 function _lsBase(str) {
   if (window._lsEstadoFallo) { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} return false; }
-  return _lsGuardar('_lastSyncedStateStr', str);
+  let v = str;
+  if (typeof str === 'string' && window.fflate) {
+    let z = (_zMemo && _zMemo.raw === str) ? _zMemo.z : (_zLeido && _zLeido.raw === str) ? _zLeido.z : null;
+    if (!z) { try { z = _gzipVerificado(str); } catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.message) || 'Error').slice(0, 60), base: true }); } }
+    if (z) v = _LS_Z + z;
+  }
+  return _lsGuardar('_lastSyncedStateStr', v);
+}
+// La base en texto (JSON), venga comprimida o no; ilegible → null (sin base el arranque usa el rescate, que solo suma).
+function _lsLeerBase() {
+  let v = null; try { v = localStorage.getItem('_lastSyncedStateStr'); } catch (e) {}
+  if (v == null || !v.startsWith(_LS_Z)) return v;
+  try { return new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(v.slice(_LS_Z.length)))); }
+  catch (e) { _syncEv('base-ilegible', { msg: String((e && e.name) || 'Error') }); return null; }
 }
 // Una versión propia 'nueva' que trae la nube = la confirmación que no llegó: pasa a ser el ancestro (sin tocar S, que ya la contiene).
 function _adoptarPropia(d, raw) {
@@ -820,13 +837,16 @@ async function _estadoZ(raw) {
 // de streams ahí no llega a emitir el write. En texto el estado ya roza el tope (~790 KB y crece ~250 KB/mes). Lo comprimido se
 // descomprime y compara antes de usarlo (fflate no verifica el CRC al leer: un gzip dañado pisaría nube y snaps). Exige
 // DecompressionStream: el dispositivo que escribe stateZ tiene que poder releerlo. null = texto como antes.
+function _gzipVerificado(raw) {   // base64 de gzip, comprimido sin streams y comprobado (ida y vuelta idéntica); lanza si no
+  const gz = fflate.gzipSync(new TextEncoder().encode(raw), { level: 6 });
+  if (new TextDecoder().decode(fflate.gunzipSync(gz)) !== raw) throw new Error('ida-y-vuelta');
+  return _bytesAB64(gz);
+}
 function _estadoZSync(raw) {
   if (_ESCRITURA_Z_PAUSADA || typeof DecompressionStream !== 'function' || !window.fflate) return null;
   try {
     const t0 = Date.now();
-    const gz = fflate.gzipSync(new TextEncoder().encode(raw), { level: 6 });
-    if (new TextDecoder().decode(fflate.gunzipSync(gz)) !== raw) throw new Error('ida-y-vuelta');
-    const z = _bytesAB64(gz);
+    const z = _gzipVerificado(raw);
     _syncEv('flush-z', { ms: Date.now() - t0, kb: Math.round(z.length / 1024) });
     return z;
   } catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.message) || 'Error').slice(0, 60), sinStreams: true }); return null; }
@@ -1357,7 +1377,7 @@ const _fbDoSave = async (opts = {}) => {
           // Ancestro de este dispositivo (último estado sincronizado). Lo local mucho más chico que el ancestro = todavía no
           // cargó (guardado temprano al arrancar con S vacío), no "borró todo": no se toman bajas, solo se rescata lo que tenga
           // (verificación ciega 22/11: borraba la nube).
-          let base = null; try { base = JSON.parse(localStorage.getItem('_lastSyncedStateStr') || 'null'); } catch (e) {}
+          let base = null; try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
           const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
           if (cloudM > localM + 3) {
             // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
@@ -1801,7 +1821,7 @@ function _diferirRedibujo() {
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   // Restaurar = aplicar con _forceSaveOnce puesto: foto de antes, por si el guardado forzado no se puede escribir (_deshacerForzado).
-  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(S), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: localStorage.getItem('_lastSyncedStateStr'), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
+  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(S), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
@@ -1975,7 +1995,7 @@ async function loadState() {
       const localObj = JSON.parse(localStorage.getItem('lifedash_v2') || 'null');
       if (localObj && JSON.stringify(localObj) !== JSON.stringify(S)) {
         let base = null;
-        try { base = JSON.parse(localStorage.getItem('_lastSyncedStateStr') || 'null'); } catch (e) {}
+        try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
         // La versión de la nube la escribió este equipo (su confirmación no llegó antes de cerrar/recargar): lo local la
         // contiene y es más nuevo → ese es el ancestro. Con el ancestro viejo, el merge deshacía lo hecho después.
         if (_cargaPropia) base = JSON.parse(JSON.stringify(S));

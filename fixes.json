@@ -1233,6 +1233,13 @@
       "desc": "Sync: el guardado del cierre (pagehide/segundo plano) escribía el estado en texto (~790 KB, a semanas del tope de 900 KB); ahora va comprimido sin streams (fflate) con comprobación de ida y vuelta, y lee la nube sin streams",
       "file": "app.js",
       "marker": "const _z = _isFlush ? _estadoZSync(_stateStr) : await _estadoZ(_stateStr);"
+    },
+    {
+      "id": "base-merge-comprimida-local",
+      "fecha": "2026-12-19",
+      "desc": "Sync: la base del merge 3 vías (_lastSyncedStateStr) se guardaba cruda en localStorage (~850 KB, segunda copia completa del estado); ahora va comprimida (z1: + base64 gzip) y toda lectura pasa por _lsLeerBase()",
+      "file": "app.js",
+      "marker": "const _LS_Z = 'z1:';"
     }
   ]
 }
