@@ -78,7 +78,7 @@ test('sin CompressionStream: escribe state como siempre y borra stateZ/fmt', asy
   expect(consoleErrors).toEqual([]);
 });
 
-test('flush (cierre / segundo plano): escribe state en texto sin esperar la compresión; el guardado normal siguiente vuelve a stateZ', async ({ cmPage, consoleErrors }) => {
+test('flush (cierre / segundo plano): escribe stateZ comprimido sin streams (fflate) y sin esperar la compresión async; el guardado normal siguiente sigue en stateZ', async ({ cmPage, consoleErrors }) => {
   const r = await cmPage.evaluate(async () => {
     S.notas = [{ id: 'n-flush', categoria: 'aprendizaje', titulo: 'cierre', texto: 'x', fecha: '2026-12-01' }];
     await _fbDoSave();                                    // normal: stateZ
@@ -90,7 +90,7 @@ test('flush (cierre / segundo plano): escribe state en texto sin esperar la comp
     const r1 = await Promise.race([_fbDoSave({ flush: true }).then(() => 'fin'), new Promise(r => setTimeout(() => r('colgado'), 3000))]);
     const d = (await _DOC().get()).data();
     const flushKeys = Object.keys(d);
-    const notasFlush = d.state ? JSON.parse(d.state).notas.map(n => n.id) : null;
+    const notasFlush = d.stateZ ? JSON.parse(new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(d.stateZ)))).notas.map(n => n.id) : null;
     _estadoZ = cs0; window.DecompressionStream = dec0;
     S.notas = [...S.notas, { id: 'n-flush-3', categoria: 'aprendizaje', titulo: 'cierre 3', texto: 'z', fecha: '2026-12-01' }];
     await _fbDoSave();
@@ -99,9 +99,9 @@ test('flush (cierre / segundo plano): escribe state en texto sin esperar la comp
   });
   expect(r.normal).toContain('stateZ');
   expect(r.r1, 'el flush no espera la compresión').toBe('fin');
-  expect(r.flushKeys).toContain('state');
-  expect(r.flushKeys).not.toContain('stateZ');
-  expect(r.flushKeys).not.toContain('fmt');
+  expect(r.flushKeys).toContain('stateZ');
+  expect(r.flushKeys).toContain('fmt');
+  expect(r.flushKeys).not.toContain('state');
   expect(r.notasFlush).toEqual(['n-flush', 'n-flush-2']);
   expect(r.vuelta).toContain('stateZ');
   expect(r.vuelta).not.toContain('state');

@@ -1226,6 +1226,13 @@
       "desc": "Finanzas › compra con tarjeta: en el alta, «Para cuántos meses rinde» y «Desde qué mes cuenta el gasto» solo aparecían con «uso diferido», arriba y fuera de la vista y con 3 meses por defecto; una compra de diciembre a consumir en enero quedaba como gasto de diciembre. Ahora se ven en toda compra que es gasto y arrancan en 1 mes",
       "file": "finanzas.js",
       "marker": "const on = card && mode !== 'advance' && !_coverOn();"
+    },
+    {
+      "id": "flush-cierre-comprimido",
+      "fecha": "2026-12-19",
+      "desc": "Sync: el guardado del cierre (pagehide/segundo plano) escribía el estado en texto (~790 KB, a semanas del tope de 900 KB); ahora va comprimido sin streams (fflate) con comprobación de ida y vuelta, y lee la nube sin streams",
+      "file": "app.js",
+      "marker": "const _z = _isFlush ? _estadoZSync(_stateStr) : await _estadoZ(_stateStr);"
     }
   ]
 }
