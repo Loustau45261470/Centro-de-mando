@@ -16,6 +16,7 @@ const SHELL = [
   BASE + 'libros.css',
   BASE + 'radar.css',
   BASE + 'radar-a.css',
+  BASE + 'fflate.min.js',
   BASE + 'app.js',
   BASE + 'datos-privados.js',
   BASE + 'caja-negra.js',

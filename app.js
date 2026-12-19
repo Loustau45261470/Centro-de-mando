@@ -764,7 +764,7 @@ function _docTieneEstado(d) { return !!(d && (d.stateZ || d.state)); }   // "la 
 // no termina antes de que la página muera (verificado), y con el memo todo se resuelve en microtareas. _zMemo = lo último que ESCRIBIÓ
 // _fbDoSave (no lo pisa ninguna lectura: el historial lee snaps/backups viejos y dejaba el flush sin memo); _zLeido = lo último descomprimido.
 let _zMemo = null, _zLeido = null;
-async function _docStateRaw(d) {
+async function _docStateRaw(d, sinStreams) {   // sinStreams (flush del cierre): descomprime con fflate, sin await de streams
   if (!d) return null;
   if (!d.stateZ) return d.state || null;
   // state Y stateZ a la vez = escribió una versión vieja (texto sin borrar stateZ) DESPUÉS del último guardado comprimido
@@ -772,14 +772,24 @@ async function _docStateRaw(d) {
   if (d.state) { _syncEv('doble-formato-usa-texto', {}); return d.state; }
   if (_zMemo && _zMemo.z === d.stateZ) return _zMemo.raw;
   if (_zLeido && _zLeido.z === d.stateZ) return _zLeido.raw;
+  if (sinStreams && window.fflate) {
+    try {
+      const raw = new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(d.stateZ)));
+      JSON.parse(raw);   // fflate no verifica el CRC: un gzip dañado tiene que fallar acá, no colarse como estado
+      _zLeido = { z: d.stateZ, raw };
+      return raw;
+    } catch (err) {
+      _syncEv('stateZ-ilegible', { msg: String((err && err.name) || 'Error'), sinStreams: true });
+      const e = new Error('stateZ-ilegible'); e.code = 'stateZ-ilegible'; throw e;
+    }
+  }
   if (typeof DecompressionStream !== 'function') {
     _syncEv('stateZ-sin-soporte', {});
     showToast('⚠️ Este navegador no puede leer el guardado nuevo: actualizá el sistema', 15000);
     const e = new Error('stateZ-sin-soporte'); e.code = 'stateZ-sin-soporte'; throw e;
   }
   try {
-    const bin = atob(d.stateZ), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bytes = _b64ABytes(d.stateZ);
     const raw = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
     _zLeido = { z: d.stateZ, raw };
     return raw;
@@ -788,12 +798,11 @@ async function _docStateRaw(d) {
     const e = new Error('stateZ-ilegible'); e.code = 'stateZ-ilegible'; throw e;
   }
 }
+function _b64ABytes(b64) { const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; }
+function _bytesAB64(bytes) { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // Inversa: JSON en texto → base64 de gzip.
 async function _comprimirEstado(raw) {
-  const bytes = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
+  return _bytesAB64(new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()));
 }
 // ── Paso B: la ESCRITURA va comprimida ───────────────────────────────────────────────────────────────────
 // _estadoZ(raw): el stateZ a escribir, o null si NO se puede (sin CompressionStream, o la compresión falló → se escribe `state` en texto como antes).
@@ -806,6 +815,21 @@ async function _estadoZ(raw) {
   if (_ESCRITURA_Z_PAUSADA || typeof CompressionStream !== 'function') return null;
   try { return await _comprimirEstado(raw); }
   catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.name) || 'Error') }); return null; }
+}
+// Paso 2 (19/12/2026): el flush del cierre (pagehide / app a segundo plano) también va comprimido, SIN streams (fflate, síncrono): un await
+// de streams ahí no llega a emitir el write. En texto el estado ya roza el tope (~790 KB y crece ~250 KB/mes). Lo comprimido se
+// descomprime y compara antes de usarlo (fflate no verifica el CRC al leer: un gzip dañado pisaría nube y snaps). Exige
+// DecompressionStream: el dispositivo que escribe stateZ tiene que poder releerlo. null = texto como antes.
+function _estadoZSync(raw) {
+  if (_ESCRITURA_Z_PAUSADA || typeof DecompressionStream !== 'function' || !window.fflate) return null;
+  try {
+    const t0 = Date.now();
+    const gz = fflate.gzipSync(new TextEncoder().encode(raw), { level: 6 });
+    if (new TextDecoder().decode(fflate.gunzipSync(gz)) !== raw) throw new Error('ida-y-vuelta');
+    const z = _bytesAB64(gz);
+    _syncEv('flush-z', { ms: Date.now() - t0, kb: Math.round(z.length / 1024) });
+    return z;
+  } catch (e) { _syncEv('comprimir-fallo', { msg: String((e && e.message) || 'Error').slice(0, 60), sinStreams: true }); return null; }
 }
 // Campos de estado de un doc. `conBorrados` = el doc se escribe con merge:true y hay que borrar el formato que NO se usa:
 // con stateZ se borra `state` (un cliente viejo leería un `state` desactualizado); con `state` se borran `stateZ`/`fmt`
@@ -1221,7 +1245,7 @@ const _fbDoSave = async (opts = {}) => {
         cloudFromCache = !!(snap.metadata && snap.metadata.fromCache);
         if (snap.exists) _vigiaCorte(snap.data());
         if (_corteVersion) return;   // la nube ya trae una versión más nueva: no se escribe
-        if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data()); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
+        if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data(), _isFlush); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
       } catch (e) { cloudReadFailed = true; _vigiaSdk(e, 'guardar'); }
       // Versión de la nube sobre la que se calcula este guardado. La escritura (transacción) solo procede si el
       // servidor sigue en esta versión: el iPhone llegó a leer como "del servidor" copias de su caché de días atrás.
@@ -1414,10 +1438,10 @@ const _fbDoSave = async (opts = {}) => {
       const _stateStr = JSON.stringify(toSave);
       // Paso B: lo que se escribe es el stateZ (gzip+base64); null = se escribe `state` en texto (sin CompressionStream).
       // Todo lo de abajo (merge, comparaciones, _lastSyncedState, red de achique) sigue trabajando con el JSON en memoria.
-      // En flush (pagehide / app que pasa a segundo plano) NO se comprime: la compresión es asíncrona y la página puede congelarse o
-      // morir antes de que salga el write (verificado: con el await, el flush del cierre dejaba de completarse). Ahí se escribe `state`
-      // en texto como siempre (y se borra stateZ/fmt); el próximo guardado normal vuelve a stateZ.
-      const _z = _isFlush ? null : await _estadoZ(_stateStr);
+      // En flush (pagehide / app que pasa a segundo plano) NO se comprime con streams: la página puede congelarse o morir antes de que
+      // salga el write (verificado: con el await, el flush del cierre dejaba de completarse). Ahí se comprime sin streams (_estadoZSync);
+      // si no se puede, `state` en texto como antes (y se borra stateZ/fmt) y el próximo guardado normal vuelve a stateZ.
+      const _z = _isFlush ? _estadoZSync(_stateStr) : await _estadoZ(_stateStr);
       if (_z) _zMemo = { z: _z, raw: _stateStr };   // lo que vamos a escribir: el flush del cierre lo lee de acá sin streams (NO lo setean el backup ni los snaps: pisarían este par con uno viejo)
 
       // ── Guard de tamaño ──────────────────────────────────────────────
@@ -1430,6 +1454,14 @@ const _fbDoSave = async (opts = {}) => {
       // Se mide lo que REALMENTE se escribe: el largo del stateZ si va comprimido, los bytes UTF-8 del texto si no.
       const _TECHO = (window.CMArchivo && window.CMArchivo.BLOQUEO) || 900000;
       const _stateBytes = _z ? _z.length : new TextEncoder().encode(_stateStr).length;   // stateZ es base64 (1 byte por carácter); en texto, bytes UTF-8 (tildes 2, emojis 4)
+      if (_stateBytes > _TECHO && !_forzado && _isFlush && !_z) {
+        // El cierre no pudo comprimir (sin fflate/DecompressionStream o falló): no es «espacio lleno». Queda pendiente, sin alarma;
+        // el próximo guardado normal (comprimido) lo sube.
+        localStorage.setItem('_pendingCloudSave', '1');
+        _dgRes = 'pendiente-flush-sin-comprimir';
+        _syncEv('flush-z-sin-lib', { kb: Math.round(_stateBytes / 1024), lib: !!window.fflate });
+        return;
+      }
       if (_stateBytes > _TECHO && !_forzado) {
         localStorage.setItem('_pendingCloudSave', '1');
         _dgRes = 'bloqueado-tamano';
@@ -1492,7 +1524,7 @@ const _fbDoSave = async (opts = {}) => {
         const _setP = _db.runTransaction(async tx => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
-          const srvRaw = d.exists ? await _docStateRaw(d.data()) : null;
+          const srvRaw = d.exists ? await _docStateRaw(d.data(), _isFlush) : null;
           if (srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
