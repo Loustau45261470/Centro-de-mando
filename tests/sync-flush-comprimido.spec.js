@@ -50,16 +50,20 @@ test('si la ida y vuelta no da idéntico: no usa lo comprimido y el flush escrib
     const g0 = fflate.gunzipSync; fflate.gunzipSync = (b) => new TextEncoder().encode('{"roto":true}');
     S.notas = [...S.notas, { ...a, id: 'n-txt' }];
     await _fbDoSave({ flush: true });
+    const base = localStorage.getItem('_lastSyncedStateStr');
     fflate.gunzipSync = g0;
     const d = (await _DOC().get()).data();
-    return { keys: Object.keys(d), notas: d.state ? JSON.parse(d.state).notas.map(n => n.id) : null };
+    return { keys: Object.keys(d), notas: d.state ? JSON.parse(d.state).notas.map(n => n.id) : null, baseZ: base.startsWith('z1:') };
   }, nota('n-1'));
   expect(r.keys).toContain('state');
   expect(r.keys).not.toContain('stateZ');
   expect(r.notas).toEqual(['n-1', 'n-txt']);
   const ev = (await eventos(cmPage)).filter(e => e.tipo === 'comprimir-fallo');
-  expect(ev.length).toBe(1);
-  expect(ev[0].msg).toBe('ida-y-vuelta');
+  // uno del flush y uno de la base local (que tampoco usa lo comprimido y queda en texto)
+  expect(ev.filter(e => !e.base).length).toBe(1);
+  expect(ev.filter(e => e.base).length).toBe(1);
+  expect(ev.every(e => e.msg === 'ida-y-vuelta')).toBe(true);
+  expect(r.baseZ).toBe(false);
 });
 
 test('sin fflate y el texto pasa el tope: el flush queda pendiente, SIN alarma de espacio lleno; el guardado normal lo sube', async ({ cmPage }) => {
