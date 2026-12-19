@@ -588,9 +588,9 @@ const _CC_MODES = {
   advance: 'Plata de un tercero con mi tarjeta',
 };
 const _CC_MODE_HINTS = {
-  now1: 'El gasto cuenta en el mes de la compra y la plata sale cuando vence el resumen.',
-  deferred: 'Lo pagás en cuotas, pero el gasto se reparte parejo en los meses en que lo vas a usar.',
-  nowInst: 'Lo pagás en cuotas, pero el gasto completo cuenta en el mes de la compra.',
+  now1: 'El gasto cuenta en el mes de la compra (o en el que elijas arriba, en Balance) y la plata sale cuando vence el resumen.',
+  deferred: 'Lo pagás en cuotas, pero el gasto se reparte parejo en los meses que elijas arriba, en Balance.',
+  nowInst: 'Lo pagás en cuotas, pero el gasto completo cuenta en el mes de la compra (o en el que elijas arriba, en Balance).',
   advance: 'Alguien te da plata a cambio de usar tu tarjeta. Entra a una cuenta; no es ingreso ni gasto.',
 };
 const _CC_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -1647,7 +1647,7 @@ function initTxnForm() {
   g('ccChDate').value = getActiveDate();
   g('ccChMode').value = 'now1';
   g('ccChInst').value = '3';
-  g('ccChMonths').value = '3';
+  g('ccChMonths').value = '1';
   g('ccChFrom').value = 'cur'; g('ccChFromMes').value = ''; onCcFromChange(true);
   g('ccChZ').checked = false;
   g('ccChToAcc').innerHTML = _ccAccountOptions('', '— Elegí una cuenta —');
@@ -1755,7 +1755,7 @@ function k1Apply(g) {
   const el = (id) => document.getElementById(id);
   el('txnCurrency').value = 'ARS';
   el('ccChDate').value = getActiveDate();
-  el('ccChMode').value = 'now1'; el('ccChInst').value = '3'; el('ccChMonths').value = '3';
+  el('ccChMode').value = 'now1'; el('ccChInst').value = '3'; el('ccChMonths').value = '1';
   el('ccChFrom').value = 'cur'; el('ccChFromMes').value = ''; onCcFromChange(true);
   el('ccChZ').checked = false;
   _coverReset();
@@ -2226,9 +2226,9 @@ function _ccReadCharge() {
     installments: mode === 'now1' ? 1 : Number(v('ccChInst')),
     category: mode === 'advance' ? '' : v('txnCategory'), name: v('txnName').trim(),
   };
-  // Al editar, el bloque Balance vale para toda compra que es gasto: si el gasto no cuenta entero en el mes de la compra, la
+  // El bloque Balance vale para toda compra que es gasto (alta y edición): si el gasto no cuenta entero en el mes de la compra, la
   // compra se guarda como "uso diferido" con las mismas cuotas (de 1 pago, 1 cuota), así la tarjeta queda exactamente igual.
-  const editBal = !!_txnEditChargeId && mode !== 'advance' && !_coverOn();
+  const editBal = mode !== 'advance' && !_coverOn();
   if (mode === 'deferred' || editBal) {
     const months = Number(v('ccChMonths'));
     // Mes en que arranca el gasto (opcional): sin él cuenta desde el mes de la compra, como siempre.
@@ -2268,13 +2268,13 @@ function _ccChargeError(ch) {
 }
 
 // Bloques del formulario con una tarjeta como medio de pago: «Balance» (descripción, categoría y cuándo cuenta el gasto) y
-// «Tarjeta» (monto, tarjeta, fecha, cuotas, descuento o reintegro, cubierta). En el alta, en cuántos meses y desde cuándo cuenta
-// el gasto aparecen solo con "uso diferido", como siempre. Al editar aparecen en toda compra que es gasto (no en la de un tercero
-// ni en la que cubre otra persona): así se cambia cuándo entra en el balance sin tocar nada de la tarjeta.
+// «Tarjeta» (monto, tarjeta, fecha, cuotas, descuento o reintegro, cubierta). En cuántos meses y desde cuándo cuenta el gasto aparecen
+// en toda compra que es gasto (no en la de un tercero ni en la que cubre otra persona), en el alta y al editar: así se elige cuándo
+// entra en el balance sin tocar nada de la tarjeta (19/12/2026: antes, en el alta, solo con "uso diferido" y fuera de la vista).
 function _ccBalanceRowsSync() {
   const g = (id) => document.getElementById(id);
   const card = !!_txnPayCardId(), mode = g('ccChMode').value;
-  const on = card && (_txnEditChargeId ? mode !== 'advance' && !_coverOn() : mode === 'deferred');
+  const on = card && mode !== 'advance' && !_coverOn();
   g('ccChMonthsRow').style.display = on ? '' : 'none';
   g('ccChFromRow').style.display = on ? '' : 'none';
   g('txnBlkBal').style.display = card ? '' : 'none';

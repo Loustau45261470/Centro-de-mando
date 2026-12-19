@@ -101,7 +101,7 @@ test('2) elegir tarjeta muestra las 4 modalidades con sus campos y la vista prev
     categoria: await cmPage.locator('#txnCategoryRow').isVisible(),
   });
   await cmPage.selectOption('#ccChMode', 'now1');
-  expect(await visibles()).toEqual({ cuotas: false, meses: false, cuenta: false, categoria: true });
+  expect(await visibles()).toEqual({ cuotas: false, meses: true, cuenta: false, categoria: true });
   await expect(cmPage.locator('#ccChModeHint')).toContainText('El gasto cuenta en el mes de la compra');
   await expect(cmPage.locator('#ccChPreview')).toContainText('Cae en el resumen que cierra el 27/10/2026 y vence el 10/11/2026');
   await expect(cmPage.locator('#ccChPreview')).toContainText('Pago único · vence el 10/11/2026 · $90.000');
@@ -111,7 +111,7 @@ test('2) elegir tarjeta muestra las 4 modalidades con sus campos y la vista prev
   await expect(cmPage.locator('#ccChPreview')).toContainText('Cuota 2 de 3 · vence el 10/12/2026 · $30.000');
   await expect(cmPage.locator('#ccChPreview')).toContainText('febrero 2027 · $18.000');
   await cmPage.selectOption('#ccChMode', 'nowInst');
-  expect(await visibles()).toEqual({ cuotas: true, meses: false, cuenta: false, categoria: true });
+  expect(await visibles()).toEqual({ cuotas: true, meses: true, cuenta: false, categoria: true });
   await cmPage.selectOption('#ccChMode', 'advance');
   expect(await visibles()).toEqual({ cuotas: true, meses: false, cuenta: true, categoria: false });
   await cmPage.selectOption('#ccChToAcc', 'efe');
@@ -272,7 +272,8 @@ test('4) validaciones: mensaje en pantalla y no se guarda nada', async ({ cmPage
     await cmPage.fill('#txnAmount', c.monto);
     await cmPage.fill('#txnName', c.nombre || '');
     if (c.cuotas !== undefined) await cmPage.fill('#ccChInst', c.cuotas);
-    if (c.meses !== undefined) await cmPage.fill('#ccChMonths', c.meses);
+    // «Para cuántos meses rinde» se ve en toda compra que es gasto: cada caso arranca con su valor por defecto (1), sin arrastrar el anterior
+    await cmPage.evaluate((m) => { document.getElementById('ccChMonths').value = m; }, c.meses !== undefined ? c.meses : '1');
     if (c.modo === 'advance') await cmPage.selectOption('#ccChToAcc', c.cuenta);
     await cmPage.click('#modal-add-txn .btn-primary');
     await expect(cmPage.locator('#modal-add-txn')).toHaveClass(/open/);

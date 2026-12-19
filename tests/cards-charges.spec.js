@@ -390,7 +390,8 @@ test('validaciones de la compra: mensaje en pantalla y no se guarda nada', async
     await cmPage.fill('#ccChDate', c.fecha === undefined ? '2026-10-15' : c.fecha);
     await cmPage.fill('#txnAmount', c.monto);
     if (c.cuotas !== undefined) await cmPage.fill('#ccChInst', c.cuotas);
-    if (c.meses !== undefined) await cmPage.fill('#ccChMonths', c.meses);
+    // «Para cuántos meses rinde» se ve en toda compra que es gasto: cada caso arranca con su valor por defecto (1), sin arrastrar el anterior
+    await cmPage.evaluate((m) => { document.getElementById('ccChMonths').value = m; }, c.meses !== undefined ? c.meses : '1');
     if (c.modo === 'advance') await cmPage.selectOption('#ccChToAcc', c.cuenta);
     await guardar();
     await expect(cmPage.locator('#modal-add-txn')).toHaveClass(/open/);
