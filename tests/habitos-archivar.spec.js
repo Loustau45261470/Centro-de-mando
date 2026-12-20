@@ -328,6 +328,23 @@ test.describe('Archivar hábitos', () => {
     expect(r.c2).toMatchObject({ type: 'diario', section: 'vida', habitId: 'ha', perDay: 50 });
   });
 
+  test('Actividad del planner vinculada a un hábito archivado: editar y guardar no pierde el vínculo (vuelve al desarchivar)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    const r = await page.evaluate(({ hoy }) => {
+      const dp = getDayPlan(hoy);
+      dp.tasks.push({ id: 'pa1', text: 'Meditar 10 min', area: 'vida', priority: 2, time: '08:00', duration: 30, habit: { section: 'vida', id: 'hb' } });
+      const i = S.habitTrackers.vida.findIndex((h) => h.id === 'hb');
+      S.habitosArchivados.vida.push({ ...S.habitTrackers.vida.splice(i, 1)[0], archivadoEl: hoy, orden: i });
+      openPlanModal(hoy, 'pa1');
+      const visible = [...document.querySelectorAll('#planHabit option')].filter((o) => !o.hidden).map((o) => o.value);
+      savePlanActivity();
+      const t = getDayPlan(hoy).tasks.find((x) => x.text === 'Meditar 10 min');
+      return { habit: t && t.habit, ofrece: visible.includes('vida:hb') };
+    }, { hoy: HOY });
+    expect(r.ofrece).toBe(false);
+    expect(r.habit).toEqual({ section: 'vida', id: 'hb' });
+  });
+
   test.describe('390', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('390 (toque): «Archivar» y «Desarchivar» a un toque, sin desbordar el ancho', async ({ cmPage: page }) => {

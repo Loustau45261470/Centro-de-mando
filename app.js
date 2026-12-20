@@ -4075,6 +4075,8 @@ function _planHabitOptions(sel) {
       hs.map(h => `<option value="${escHtml(sec + ':' + h.id)}">${escHtml((h.emoji || '📌') + ' ' + h.name)}</option>`).join('') +
       '</optgroup>';
   });
+  // Vinculada a un hábito archivado: opción oculta para no perder el vínculo al guardar (vuelve al desarchivar).
+  if (sel && typeof habitArchivado === 'function') { const [s, id] = sel.split(':'); const ha = habitArchivado(id, s); if (ha) html += `<option value="${escHtml(sel)}" hidden>${escHtml((ha.emoji || '📌') + ' ' + ha.name)} (archivado)</option>`; }
   const el = _pel('planHabit'); if (!el) return;
   el.innerHTML = html;
   el.value = sel || '';
