@@ -326,7 +326,7 @@ test('12) un cuadro donde nadie movió nada queda como siempre: sin ord, con «S
 });
 
 // ── En el celular: toque real (CDP), mantener apretada la fila y moverla ──
-async function arrastrarConDedo(page, filaO, filaD) {
+async function arrastrarConDedo(page, filaO, filaD, modo = 'antes') {
   await filaO.scrollIntoViewIfNeeded();
   const a = await filaO.boundingBox();
   const cdp = await page.context().newCDPSession(page);
@@ -334,13 +334,13 @@ async function arrastrarConDedo(page, filaO, filaD) {
   const x = tx.x + Math.min(tx.width / 2, 40), y0 = a.y + a.height / 2;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
   await expect.poll(() => page.evaluate(() => !!document.querySelector('.sortable-chosen'))).toBe(true);   // se mantuvo apretada lo suficiente
-  const b = await filaD.boundingBox(), y1 = b.y + b.height * 0.3;
+  const b = await filaD.boundingBox(), y1 = b.y + b.height * (modo === 'antes' ? 0.3 : 0.7);
   for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (y1 - y0) * i / 12 }] });
   const eo = await page.evaluateHandle(() => document.querySelector('.sortable-ghost')), ed = await filaD.elementHandle();
   let n = 0;
   await expect.poll(async () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (n++ % 2), y: y1 }] });
-    return page.evaluate(([o, d]) => !!o && !!(d.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_PRECEDING), [eo, ed]);
+    return page.evaluate(([o, d, m]) => !!o && !!(d.compareDocumentPosition(o) & (m === 'antes' ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING)), [eo, ed, modo]);
   }).toBe(true);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
@@ -379,5 +379,79 @@ test('15) dos equipos ordenaron a la vez y quedaron lugares repetidos: los dos m
     return [ids(a), ids(a.slice().reverse())];
   });
   expect(r).toEqual(['bcda', 'bcda']);
+  expect(consoleErrors).toEqual([]);
+});
+
+const LISTAS_CELU = {
+  'Planificación': { fila: '#goalList .tl-q[data-q="ui"] .tl-q-list .mrd-item', texto: '.mrd-text', check: '.mrd-check', dia: 'getActiveDate' },
+  'Plan Mañana': { fila: '#tomorrowList .goal-item', texto: '.goal-text-el', check: '.check-box', dia: 'getTomorrow' },
+};
+for (const [nombre, L] of Object.entries(LISTAS_CELU)) {
+  const abrir = async (page) => {
+    const T = [{ text: 'Uno' }, { text: 'Dos' }, { text: 'Tres' }];
+    await armar(page, 11, 10, T, { manana: T });
+    await page.evaluate(() => plannerOverlayOpen());
+    await abrirCuadro(page, 'ui');
+    return page.locator(L.fila);
+  };
+  const dia = (page) => page.evaluate((d) => (S.goals[window[d]()] || []).map((g) => ({ ...g })), L.dia);
+
+  test(`16) celular, ${nombre}: bajar con el dedo queda fijo y sigue tras recargar`, async ({ cmPage, consoleErrors }) => {
+    test.skip(!esMovil(cmPage), 'toque: solo celular');
+    test.setTimeout(60000);
+    const rows = await abrir(cmPage);
+    await arrastrarConDedo(cmPage, rows.filter({ hasText: 'Uno' }), rows.filter({ hasText: 'Tres' }), 'despues');
+    await expect(rows.locator(L.texto)).toHaveText(['Dos', 'Tres', 'Uno']);
+    await recargarYEntrar(cmPage, 24, 11, 10);
+    await cmPage.evaluate(() => { renderGoals(); plannerOverlayOpen(); });
+    await abrirCuadro(cmPage, 'ui');
+    await expect(cmPage.locator(L.fila).locator(L.texto)).toHaveText(['Dos', 'Tres', 'Uno']);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test(`17) celular, ${nombre}: deslizar no reordena y los toques cortos siguen andando`, async ({ cmPage, consoleErrors }) => {
+    test.skip(!esMovil(cmPage), 'toque: solo celular');
+    const rows = await abrir(cmPage);
+    // deslizar rápido: hace scroll, no mueve la tarea
+    const uno = rows.filter({ hasText: 'Uno' });
+    await uno.scrollIntoViewIfNeeded();
+    const b = await uno.locator(L.texto).boundingBox(), x = b.x + 10, y = b.y + b.height / 2;
+    const cdp = await cmPage.context().newCDPSession(cmPage);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 18 * i }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cmPage.waitForTimeout(400);   // más que la espera del arrastre (250 ms): si fuera a empezar, ya habría empezado
+    expect((await dia(cmPage)).some((g) => 'ord' in g)).toBe(false);
+    await expect(rows.locator(L.texto)).toHaveText(['Uno', 'Dos', 'Tres']);
+    // toque corto en el texto: se edita
+    await uno.locator(L.texto).tap();
+    await expect(rows.locator(L.texto).first()).toHaveAttribute('contenteditable', 'true');
+    await cmPage.keyboard.type(' bis'); await cmPage.keyboard.press('Enter');
+    await expect.poll(async () => (await dia(cmPage))[0].text).toBe('Uno bis');
+    // cambiar de categoría, tildar
+    await rows.filter({ hasText: 'Dos' }).locator('.goal-q-sel').selectOption('ni');
+    await expect.poll(async () => (await dia(cmPage)).find((g) => g.text === 'Dos').q).toBe('ni');
+    await cmPage.evaluate(() => { _tl.cell = 'ui'; renderGoals(); });
+    await rows.filter({ hasText: 'Uno bis' }).locator(L.check).tap();
+    await expect.poll(async () => (await dia(cmPage)).find((g) => g.text === 'Uno bis').done).toBe(true);
+    expect(consoleErrors).toEqual([]);
+  });
+}
+
+test('18) escritorio: arrastrar desde el texto no mueve; soltar lejos no pierde la tarea ni le cambia la categoría', async ({ cmPage, consoleErrors }) => {
+  test.skip(esMovil(cmPage), 'manija y mouse: solo escritorio');
+  await armar(cmPage, 11, 10, [{ text: 'Uno' }, { text: 'Dos' }, { text: 'Tres' }]);
+  const ir = async (loc, x, y) => { const b = await loc.boundingBox(); await cmPage.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await cmPage.mouse.down(); await cmPage.mouse.move(x, y, { steps: 15 }); await cmPage.mouse.up(); };
+  const b1 = await fila(cmPage, 'Uno').boundingBox();
+  await ir(fila(cmPage, 'Tres').locator('.mrd-text'), b1.x + 60, b1.y + 4);
+  expect((await ords(cmPage)).every(([, o]) => o === null)).toBe(true);
+  await expect(textos(cmPage)).toHaveText(['Uno', 'Dos', 'Tres']);
+  await ir(asa(cmPage, 'Tres'), 5, 5);   // fuera de toda lista
+  await cmPage.waitForTimeout(300);
+  const st = await cmPage.evaluate(() => S.goals[getActiveDate()].map((g) => [g.text, g.q, g.ord]));
+  console.log('SOLTAR FUERA', JSON.stringify(st));
+  expect(st.map((x) => x[0]).sort()).toEqual(['Dos', 'Tres', 'Uno']);
+  expect(st.every((x) => x[1] === 'ui')).toBe(true);
+  await expect(principal(cmPage)).toHaveCount(3);
   expect(consoleErrors).toEqual([]);
 });
