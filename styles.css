@@ -9749,9 +9749,31 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .pcal-row.proceso .pcal-row-tag { color: var(--ep); }
 .goal-item.proceso { box-shadow: inset 2px 0 0 var(--ep), 0 0 16px -8px var(--ep); }
 /* botón «⋯» de la fila (a la derecha, antes de la casilla) y su menú (comparte .hdm-* con el menú de hábitos) */
-.goal-more { appearance: none; flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--tt); opacity: .75; cursor: pointer; transition: color .15s, background .15s, opacity .15s; }
-.goal-more:hover, .goal-more:focus-visible { color: var(--tp); background: rgba(255,255,255,.07); opacity: 1; outline: none; }
+.goal-more, .goal-more-cel { appearance: none; flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--tt); opacity: .75; cursor: pointer; transition: color .15s, background .15s, opacity .15s; }
+.goal-more:hover, .goal-more:focus-visible, .goal-more-cel:hover, .goal-more-cel:focus-visible { color: var(--tp); background: rgba(255,255,255,.07); opacity: 1; outline: none; }
 .hdm-sw-ep { border-color: color-mix(in srgb, var(--ep) 70%, transparent); background: linear-gradient(90deg, var(--ep) 50%, rgba(10,16,30,.6) 50%); box-shadow: 0 0 10px -2px var(--ep); }
 @media (prefers-reduced-motion: reduce) {
   .ep-tag::before, .tl-leds i.ep, #goalsBar > div.ep, .mrd-item.proceso .mrd-check, .mrd-item.proceso .mrd-check::before, .tl-host .tl-q .mrd-item.proceso { animation: none; }
 }
+
+/* T2-fix 1: Planificación (#goalList) a ≤600 px — el reloj vacío, repetir y borrar salen del renglón y viven en el menú «⋯» (Horario…, Repetir…, Eliminar),
+   para que el texto tenga el ancho de la fila. --cel:1 le avisa a _tlMenuAbrir que debe ofrecerlos. En las hechas el «⋯» (.goal-more-cel) solo existe en este caso. Escritorio y tarjeta de Vida: sin cambios. */
+.goal-more-cel { display: none; }
+@container (max-width: 600px) {
+  #goalList .goal-hora-vacio, #goalList .goal-rep, #goalList .goal-del, #goalList .tl-hr-fr + .goal-oblig { display: none; }
+  #goalList .goal-more, #goalList .goal-more-cel { --cel: 1; }
+  #goalList .goal-more-cel { display: grid; }
+  /* con chip de hora: categoría + chip en una línea y el texto debajo, a todo el ancho (la columna del texto ya no se parte de a 2-3 letras); ⋯ y casilla quedan a la derecha */
+  #goalList .tl-q .mrd-item:has(> .mrd-time) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
+  #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-q-wrap { grid-column: 1; grid-row: 1; }
+  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
+  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-text, #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+  #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more, #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more-cel { grid-column: 3; grid-row: 1 / span 2; }
+  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-check { grid-column: 4; grid-row: 1 / span 2; }
+}
+.hdm-sw-ic { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); color: var(--ts); }
+.hdm-item-del, .hdm-item-del .hdm-sw-ic { color: var(--danger); }
+.hdm-item-del .hdm-sw-ic { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+/* T2-fix 2: «Hoy DEBO» — la que está en proceso se ve como tal (ni hecha ni pendiente) */
+.dh-ep { display: block; margin-top: 2px; font: 600 var(--fs-12) var(--sans); letter-spacing: 0; color: var(--ep); text-shadow: 0 0 10px color-mix(in srgb, var(--ep) 55%, transparent); }
+.dh-row.ep .dh-ck { border-color: var(--ep); box-shadow: 0 0 8px -2px var(--ep); }

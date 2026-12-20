@@ -1,6 +1,7 @@
 // Meta del día: crear una, completarla y borrarla — verificando S.goals en cada paso.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { esMovil } = require('./support/matriz');
 
 test('crear, completar y borrar una meta de hoy', async ({ cmPage }) => {
   await cmPage.click('.nav-btn[data-tab="vida"]');
@@ -52,8 +53,13 @@ test('crear, completar y borrar una meta de hoy', async ({ cmPage }) => {
     )
     .toBe(true);
 
-  // Borrar
-  await goalItem.locator('.goal-del').click();
+  // Borrar (a ≤600 px el × de la fila vive en el menú ⋯ de la tarea: Eliminar; en una hecha el ⋯ es .goal-more-cel)
+  if (esMovil(cmPage)) {
+    await goalItem.locator('.goal-more-cel').click();
+    await cmPage.locator('.tl-menu').getByRole('menuitem', { name: 'Eliminar' }).click();
+  } else {
+    await goalItem.locator('.goal-del').click();
+  }
 
   await expect
     .poll(async () =>

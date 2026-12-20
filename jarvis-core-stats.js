@@ -30,10 +30,10 @@
         + (c.edad ? '<small>' + c.edad + (c.edad === 1 ? ' año' : ' años') + '</small>' : '') + (c.gusto ? '<span>' + (/^le gusta/i.test(c.gusto) ? '' : 'Le gusta: ') + _esc(c.gusto) + '</span>' : '') + '</div>').join('') + '</section>';
     }
     if (debo.length){
-      const n = debo.filter(g => g.done).length;
-      h += '<section class="dh-card l" aria-label="Hoy DEBO"><div class="dh-ch"><span>Hoy DEBO</span><small>' + n + ' de ' + debo.length + '</small></div>'
+      const cuentan = debo.filter(g => window.CMDeadlines.tareaCuenta(g)), n = cuentan.filter(g => g.done).length, ep = debo.length - cuentan.length;   // en proceso: fuera del «N de M» (ni hecha ni no hecha)
+      h += '<section class="dh-card l" aria-label="Hoy DEBO"><div class="dh-ch"><span>Hoy DEBO</span><small>' + (cuentan.length ? n + ' de ' + cuentan.length : ep + ' en proceso') + '</small></div>'
         + '<div class="dh-leds" aria-hidden="true">' + [0, 1, 2].map(i => '<i' + (i < n ? ' class="on"' : '') + '></i>').join('') + '</div>'
-        + debo.map(g => '<label class="dh-row' + (g.done ? ' ok' : '') + '"><span class="dh-t">' + _esc(g.text) + '</span>'
+        + debo.map(g => '<label class="dh-row' + (g.done ? ' ok' : '') + (window.CMDeadlines.tareaEnProceso(g) ? ' ep' : '') + '"><span class="dh-t">' + _esc(g.text) + (window.CMDeadlines.tareaEnProceso(g) ? '<small class="dh-ep">en proceso</small>' : '') + '</span>'
           + '<span class="dh-h">' + (/^\d{2}:\d{2}/.test(g.time || '') ? _esc(g.time.slice(0, 5)) : '') + '</span>'
           + '<input type="checkbox" class="dh-ck" data-id="' + _esc(g.id) + '"' + (g.done ? ' checked' : '') + ' aria-label="Hecho: ' + _esc(g.text) + '"></label>').join('')
         + '</section>';

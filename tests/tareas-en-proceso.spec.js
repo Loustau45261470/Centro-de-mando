@@ -305,3 +305,152 @@ test('12) revisión semanal (Node): metas de la semana, DEBO y arrastradas ignor
   const igual = c.rsMetas({ [dia]: [{ text: 'a', done: true }, { text: 'b', done: false }] }, rango);
   expect([igual.hechas, igual.total]).toEqual([1, 2]);
 });
+
+// ── T2-fix (hallazgos del verificador, 20/12) ────────────────────────────────────────────────────────────────
+// Planificación (#goalList) a ≤600 px: reloj vacío, repetir y borrar viven DENTRO del menú «⋯» (Horario…, Repetir…, Eliminar) y se esconden de la fila,
+// para que el texto tenga el ancho de la fila. En escritorio y en la tarjeta de Vida nada cambia.
+async function armarPlanif(page, ancho, goals, hh = 11, mm = 10) {
+  await page.setViewportSize({ width: ancho, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('.nav-btn[data-tab="vida"]');
+  await expect(page.locator('#tab-vida')).toHaveClass(/active/);
+  await hora(page, 24, hh, mm);
+  await page.evaluate((gs) => {
+    S.goals[getActiveDate()] = gs.map((g, i) => ({ id: 'pl' + i, done: false, q: 'ui', priority: 'high', ...g }));
+    saveState(); renderGoals(); plannerOverlayOpen();
+  }, goals);
+  await expect(page.locator('#ov-planner')).toHaveClass(/show/);
+  await expect(page.locator('#metas-hoy-card')).toBeVisible();
+  await abrirCuadro(page, 'ui');
+}
+const planif = (page) => page.locator('#goalList');
+const filaP = (page, t) => planif(page).locator('.tl-q[data-q="ui"] .tl-q-list .mrd-item').filter({ hasText: t });
+const LARGO = 'Preparar el informe trimestral para el contador con todos los comprobantes del mes y la revision final'.slice(0, 100);
+
+test('13) T2-fix 1: Planificación a 390 px — con hora y 100 caracteres el texto mide ≥180 px y se lee en renglones normales', async ({ cmPage, consoleErrors }) => {
+  expect(LARGO.length).toBe(100);
+  await armarPlanif(cmPage, 390, [{ text: LARGO, time: '10:30', enProceso: true }, { text: 'Corta', enProceso: true }, { text: 'Otra' }]);
+  const f = filaP(cmPage, 'Preparar');
+  const t = await f.locator('.mrd-text').boundingBox();
+  expect(t.width).toBeGreaterThanOrEqual(180);
+  // renglones normales: ningún renglón de 2-3 letras (alto total ≤ 6 renglones de ~16 px para 100 caracteres)
+  const lh = await f.locator('.mrd-text').evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3);
+  expect(t.height / lh).toBeLessThanOrEqual(6);
+  // en la fila quedan: categoría, chip de hora, texto, ⋯ y la casilla a la derecha; lo demás se esconde
+  await expect(f.locator('.goal-q-wrap')).toBeVisible();
+  await expect(f.locator('button.goal-hora.mrd-time')).toBeVisible();
+  await expect(f.locator('.goal-more')).toBeVisible();
+  await expect(f.locator('.goal-rep')).toBeHidden();
+  await expect(f.locator('.goal-del')).toBeHidden();
+  await expect(filaP(cmPage, 'Otra').locator('.goal-hora-vacio')).toBeHidden();
+  const cajas = await f.evaluate((row) => { const r = (s) => row.querySelector(s).getBoundingClientRect(); return { mas: r('.goal-more').right, chk: r('.mrd-check').left, fila: row.getBoundingClientRect().right, chkR: r('.mrd-check').right }; });
+  expect(cajas.chk).toBeGreaterThanOrEqual(cajas.mas);   // casilla a la derecha, después del ⋯
+  expect(cajas.chkR).toBeLessThanOrEqual(cajas.fila + 0.5);
+  expect(await cmPage.evaluate(() => document.getElementById('goalList').scrollWidth - document.getElementById('goalList').clientWidth)).toBeLessThanOrEqual(0);
+  await shot(cmPage, 'planif-largo');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('14) T2-fix 1: a 390 px el ⋯ de Planificación lleva Horario…, Repetir… y Eliminar (las mismas funciones de siempre); una hecha también', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(60000);
+  await armarPlanif(cmPage, 390, [{ text: 'Con hora', time: '10:30' }, { text: 'Sin hora' }, { text: 'Ya hecha', done: true }, { text: 'Para borrar' }]);
+  const abrir = async (t) => { await filaP(cmPage, t).locator('.goal-more').click(); await expect(menu(cmPage)).toHaveCount(1); };
+  // el menú completo de una tarea por hacer
+  await abrir('Con hora');
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso', 'Horario…', 'Repetir…', 'Eliminar']);
+  await menu(cmPage).getByRole('menuitem', { name: 'Horario…' }).click();
+  await expect(cmPage.locator('#modal-goal-hora')).toHaveClass(/open/);
+  await expect(cmPage.locator('#ghText')).toHaveText('Con hora');
+  await cmPage.click('#modal-goal-hora button:has-text("Cancelar")');
+  await expect(cmPage.locator('#modal-goal-hora')).not.toHaveClass(/open/);
+  // la tarea sin horario también llega al editor (antes: el reloj vacío)
+  await abrir('Sin hora');
+  await menu(cmPage).getByRole('menuitem', { name: 'Horario…' }).click();
+  await expect(cmPage.locator('#ghText')).toHaveText('Sin hora');
+  await cmPage.locator('#ghMode button[data-v="hora"]').click();
+  await cmPage.fill('#ghTime', '08:30');
+  await cmPage.click('#modal-goal-hora button:has-text("Guardar")');
+  await expect(filaP(cmPage, 'Sin hora').locator('button.goal-hora.mrd-time')).toHaveText('8:30 AM');
+  // repetir
+  await abrir('Sin hora');
+  await menu(cmPage).getByRole('menuitem', { name: 'Repetir…' }).click();
+  await expect(cmPage.locator('#modal-goal-repeat')).toHaveClass(/open/);
+  await expect(cmPage.locator('#goalRepText')).toHaveText('Sin hora');
+  await cmPage.click('#modal-goal-repeat button:has-text("Cancelar")');
+  await expect(cmPage.locator('#modal-goal-repeat')).not.toHaveClass(/open/);
+  // eliminar
+  await abrir('Para borrar');
+  await menu(cmPage).getByRole('menuitem', { name: 'Eliminar' }).click();
+  await expect(menu(cmPage)).toHaveCount(0);
+  await expect(filaP(cmPage, 'Para borrar')).toHaveCount(0);
+  expect(await cmPage.evaluate((d) => S.goals[d].map((g) => g.text), HOY)).toEqual(['Con hora', 'Sin hora', 'Ya hecha']);
+  // una hecha no se marca en proceso, pero conserva horario / repetir / eliminar desde el ⋯
+  await planif(cmPage).locator('.tl-sel button[data-f="m"]').click();
+  await planif(cmPage).locator('.tl-q[data-q="ui"] .tl-dfold').click();
+  const hecha = planif(cmPage).locator('.tl-q[data-q="ui"] .tl-done-rows .mrd-item').filter({ hasText: 'Ya hecha' });
+  await expect(hecha.locator('.goal-rep')).toBeHidden();
+  await hecha.locator('.goal-more-cel').click();
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['Horario…', 'Repetir…', 'Eliminar']);
+  await menu(cmPage).getByRole('menuitem', { name: 'Eliminar' }).click();
+  expect(await cmPage.evaluate((d) => S.goals[d].map((g) => g.text), HOY)).toEqual(['Con hora', 'Sin hora']);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('15) T2-fix 1: en escritorio (Planificación) y en la tarjeta de Vida a 390 px nada cambia: botones en la fila y el menú solo trae «En proceso»', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(60000);
+  const dos = [{ text: 'Con hora', time: '10:30' }, { text: 'Sin hora' }];
+  await armarPlanif(cmPage, 1280, dos);
+  const f = filaP(cmPage, 'Sin hora');
+  await expect(f.locator('.goal-hora-vacio')).toBeVisible();
+  await expect(f.locator('.goal-rep')).toBeVisible();
+  await expect(f.locator('.goal-del')).toBeVisible();
+  await f.locator('.goal-more').click();
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso']);
+  await cmPage.keyboard.press('Escape');
+  // tarjeta de la sección Vida a 390: sigue con reloj y repetir en la fila (no hay borrar ahí) y el menú no cambia
+  await cmPage.setViewportSize({ width: 390, height: 844 });
+  await cmPage.evaluate(() => CMOverlay.close('ov-planner'));
+  await expect(cmPage.locator('#ov-planner')).not.toHaveClass(/show/);
+  await armar(cmPage, dos);
+  const c = fila(cmPage, 'Sin hora');
+  await expect(c.locator('.goal-hora-vacio')).toBeVisible();
+  await expect(c.locator('.goal-rep')).toBeVisible();
+  await c.locator('.goal-more').click();
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso']);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('16) T2-fix 2: «Hoy DEBO» no cuenta las en proceso («1 de 2», no «1 de 3») y la muestra como en proceso', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, [{ text: 'D hecha', done: true, debo: true }, { text: 'D proceso', enProceso: true, debo: true }, { text: 'D pendiente', debo: true }]);
+  const r = await cmPage.evaluate(() => {
+    renderDeboHoy();
+    const sec = document.querySelector('#debo-hoy section[aria-label="Hoy DEBO"]');
+    const fila = (t) => Array.from(sec.querySelectorAll('.dh-row')).find((x) => x.querySelector('.dh-t').textContent.indexOf(t) === 0);
+    return { cab: sec.querySelector('.dh-ch small').textContent, leds: sec.querySelectorAll('.dh-leds i.on').length, ep: fila('D proceso').classList.contains('ep'), tag: (fila('D proceso').querySelector('.dh-ep') || {}).textContent, otras: sec.querySelectorAll('.dh-row .dh-ep').length };
+  });
+  expect(r.cab).toBe('1 de 2'); expect(r.leds).toBe(1); expect(r.ep).toBe(true); expect(r.tag).toBe('en proceso'); expect(r.otras).toBe(1);
+  // solo en proceso: no dice «0 de 0»
+  const s = await cmPage.evaluate((d) => { S.goals[d] = [{ id: 'x1', text: 'Sola', debo: true, enProceso: true, done: false, q: 'ui', priority: 'high' }]; renderDeboHoy(); return document.querySelector('#debo-hoy section[aria-label="Hoy DEBO"] .dh-ch small').textContent; }, HOY);
+  expect(s).toBe('1 en proceso');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('17) T2-fix 3: JARVIS «cerrar el día» distingue las pendientes de las en proceso (se mueven todas las no hechas)', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, [{ text: 'K hecha', done: true }, { text: 'K pendiente' }, { text: 'K proceso', enProceso: true }]);
+  const a = await cmPage.evaluate(() => JARVIS_BRAIN.execute('close_day', {}));
+  expect(a.confirm_required).toBe(true);
+  expect(a.msg).toContain('Goals today: 1/2 done');
+  expect(a.msg).toContain('move the 1 pending goals to tomorrow (and 1 in progress)');
+  // solo en proceso: ni «0/0 … move the 1 pending»; pregunta por las que están en proceso
+  await cmPage.evaluate((d) => { S.goals[d] = [{ id: 'k1', text: 'Solo proceso', enProceso: true, done: false, q: 'ui', priority: 'high' }]; saveState(); }, HOY);
+  const b = await cmPage.evaluate(() => JARVIS_BRAIN.execute('close_day', {}));
+  expect(b.confirm_required).toBe(true);
+  expect(b.msg).not.toContain('pending goals');
+  expect(b.msg).toContain('move the 1 goals in progress to tomorrow');
+  // confirmando se mueven todas las no hechas, conservando «en proceso»
+  const c = await cmPage.evaluate(() => JARVIS_BRAIN.execute('close_day', { confirm: true }));
+  expect(c.ok).toBe(true);
+  expect(c.msg).toContain('Moved the 1 goals in progress');
+  expect(await cmPage.evaluate(() => S.goals[getTomorrow()].map((g) => [g.text, !!g.enProceso]))).toEqual([['Solo proceso', true]]);
+  expect(consoleErrors).toEqual([]);
+});

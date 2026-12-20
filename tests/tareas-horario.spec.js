@@ -123,7 +123,11 @@ test('7) también se edita desde la lista completa de Planificación', async ({ 
   await armar(cmPage, [{ text: 'Desde el overlay' }]);
   await cmPage.evaluate(() => { plannerOverlayOpen(); _tl.sel = 'all'; _tl.auto = _tlFranjaMin(_tlAhoraMin()); renderGoals(); });   // «Todo el día»: la fila no depende de la hora real
   await expect(cmPage.locator('#metas-hoy-card')).toBeVisible();
-  await cmPage.locator('#goalList .mrd-item', { hasText: 'Desde el overlay' }).locator('button.goal-hora').first().click();
+  const filaOv = cmPage.locator('#goalList .mrd-item', { hasText: 'Desde el overlay' });
+  if (esMovil(cmPage)) {   // a ≤600 px el reloj vacío de Planificación vive en el menú ⋯ de la tarea: Horario…
+    await filaOv.locator('.goal-more').click();
+    await cmPage.locator('.tl-menu').getByRole('menuitem', { name: 'Horario…' }).click();
+  } else await filaOv.locator('button.goal-hora').first().click();
   await cmPage.click('#ghMode button[data-v="franja"]');
   await cmPage.click('#ghFranjaSeg button[data-v="n"]');
   await cmPage.check('#ghOblig');

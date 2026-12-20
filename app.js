@@ -2891,7 +2891,7 @@ function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
     + (soloReloj ? `<button class="goal-hora goal-hora-vacio tl-hr-fr" type="button" onclick="openGoalHora('${escHtml(gd)}',${idx})" title="${goalHoraTxt(g)} · cambiar horario" aria-label="Editar horario: ${goalHoraTxt(g)}${g.oblig ? ', obligatoria' : ''}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}` : _goalHoraBtn(g, gd, idx, 'mrd-time', false))
     + `${_goalRepBtn(g, gd, idx)}`
     + (full ? `<button class="goal-del" type="button" data-idx="${idx}" data-date="${escHtml(gd)}" title="Eliminar" aria-label="Eliminar tarea">×</button>` : '')
-    + (g.done ? '' : `<button class="goal-more" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>`)
+    + (g.done ? (full ? `<button class="goal-more-cel" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>` : '') : `<button class="goal-more" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>`)
     + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="${ep ? 'Marcar tarea (en proceso)' : 'Marcar tarea'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
 }
 function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full, manual) {
@@ -2974,12 +2974,12 @@ function _tlRender(body, full) {
     row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
     const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => deleteGoal(rd, idx));
-    const mas = row.querySelector('.goal-more'); if (mas) mas.addEventListener('click', () => _tlMenuAbrir(mas, rd, idx));
+    const mas = row.querySelector('.goal-more, .goal-more-cel'); if (mas) mas.addEventListener('click', () => _tlMenuAbrir(mas, rd, idx));
   });
   if (typeof Sortable !== 'undefined') {
     body.querySelectorAll('.tl-q-list, .tl-antes-rows').forEach(sec => Sortable.create(sec, {
       group: full ? 'goalsToday' : 'goalsCard', animation: 150, draggable: '.mrd-item',
-      filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora, .goal-del, .goal-more', preventOnFilter: false,
+      filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora, .goal-del, .goal-more, .goal-more-cel', preventOnFilter: false,
       ...(full && !movil ? { handle: '.goal-drag' } : { delay: 250, delayOnTouchOnly: true }),   // Planificación en escritorio: manija; tarjeta y celular: la fila (con el dedo, mantener apretado para no chocar con el scroll)
       onMove: ev => { body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over')); const c = ev.to.closest('.tl-q'); if (c) c.classList.add('over'); },
       onEnd: ev => {
@@ -3020,14 +3020,19 @@ function _tlMenuAbrir(anchor, date, idx) {
   if (_tlm && _tlm.key === key) { _tlMenuCerrar(); return; }   // volver a tocar el botón cierra
   _tlMenuCerrar();
   const g = (S.goals[date] || [])[idx];
-  if (!g || g.done) return;
+  const cel = getComputedStyle(anchor).getPropertyValue('--cel').trim() === '1';   // Planificación a ≤600 px: reloj, repetir y borrar pasan del renglón a este menú (styles.css)
+  if (!g || (g.done && !cel)) return;
   const ep = CMDeadlines.tareaEnProceso(g), sheet = window.matchMedia('(max-width: 480px)').matches;
   const el = document.createElement('div');
   el.className = 'hdm-menu tl-menu' + (sheet ? ' hdm-sheet' : '');
   el.setAttribute('role', 'menu');
   el.setAttribute('aria-label', 'Opciones de la tarea: ' + g.text);
+  const ic = (d) => `<span class="hdm-sw hdm-sw-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`;
   el.innerHTML = `<div class="hdm-title">${escHtml(g.text)}</div>`
-    + `<button type="button" role="menuitem" class="hdm-item${ep ? ' is-current' : ''}" data-a="proceso"><span class="hdm-sw hdm-sw-ep" aria-hidden="true"></span><span class="hdm-label">${ep ? 'Quitar en proceso' : 'En proceso'}</span></button>`;
+    + (g.done ? '' : `<button type="button" role="menuitem" class="hdm-item${ep ? ' is-current' : ''}" data-a="proceso"><span class="hdm-sw hdm-sw-ep" aria-hidden="true"></span><span class="hdm-label">${ep ? 'Quitar en proceso' : 'En proceso'}</span></button>`)
+    + (cel ? `<button type="button" role="menuitem" class="hdm-item" data-a="hora">${ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')}<span class="hdm-label">Horario…</span></button>`
+      + (_esPasada(date) ? '' : `<button type="button" role="menuitem" class="hdm-item${_goalIsRep(g) ? ' is-current' : ''}" data-a="repetir">${ic('<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>')}<span class="hdm-label">Repetir…</span></button>`)
+      + `<button type="button" role="menuitem" class="hdm-item hdm-item-del" data-a="eliminar">${ic('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>')}<span class="hdm-label">Eliminar</span></button>` : '');
   let back = null;
   if (sheet) { back = document.createElement('div'); back.className = 'hdm-back'; document.body.appendChild(back); }
   document.body.appendChild(el);
@@ -3035,6 +3040,9 @@ function _tlMenuAbrir(anchor, date, idx) {
     const b = e.target.closest('.hdm-item'); if (!b) return;
     _tlMenuCerrar();
     if (b.dataset.a === 'proceso') setGoalEnProceso(date, idx, !ep);
+    else if (b.dataset.a === 'hora') openGoalHora(date, idx);
+    else if (b.dataset.a === 'repetir') openGoalRepeat(date, idx);
+    else if (b.dataset.a === 'eliminar') deleteGoal(date, idx);
   });
   const onOutside = e => { if (el.contains(e.target) || (anchor.contains && anchor.contains(e.target))) return; _tlMenuCerrar(); };
   const onKey = e => {

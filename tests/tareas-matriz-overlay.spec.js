@@ -90,7 +90,11 @@ test('3) borrar una tarea desde la matriz la saca de S.goals y no toca las demá
   await armar(cmPage, 11, 10, BASE);
   await abrirCuadro(cmPage, 'un');
   const n = await cuantas(cmPage);
-  await lista(cmPage).locator('.mrd-item', { hasText: 'Lavar auto' }).locator('.goal-del').click();
+  const lavar = lista(cmPage).locator('.mrd-item', { hasText: 'Lavar auto' });
+  if (esMovil(cmPage)) {   // a ≤600 px el × de la fila vive en el menú ⋯ de la tarea: Eliminar
+    await lavar.locator('.goal-more').click();
+    await cmPage.locator('.tl-menu').getByRole('menuitem', { name: 'Eliminar' }).click();
+  } else await lavar.locator('.goal-del').click();
   await expect(lista(cmPage).locator('.mrd-item', { hasText: 'Lavar auto' })).toHaveCount(0);
   expect(await cuantas(cmPage)).toBe(n - 1);
   expect(await estado(cmPage, 'Lavar auto')).toBeUndefined();
@@ -131,7 +135,9 @@ test('5) a 390 px son 4 botones con el número, la lista del elegido y el borrar
   await lista(cmPage).locator('.tl-tile[data-q="un"]').click();
   await expect(lista(cmPage).locator('.tl-q')).toHaveCount(1);
   await expect(lista(cmPage).locator('.tl-q[data-q="un"] .mrd-text')).toHaveText(['Lavar auto']);
-  const del = lista(cmPage).locator('.tl-q[data-q="un"] .goal-del');
+  // el borrar a mano ya no está en el renglón a 390 px: vive en el ⋯ de la tarea (menú «Eliminar»), con el mismo blanco de toque
+  await expect(lista(cmPage).locator('.tl-q[data-q="un"] .goal-del')).toBeHidden();
+  const del = lista(cmPage).locator('.tl-q[data-q="un"] .goal-more');
   await expect(del).toBeVisible();
   const caja = await del.boundingBox();
   expect(caja.width).toBeGreaterThanOrEqual(24);
@@ -139,6 +145,7 @@ test('5) a 390 px son 4 botones con el número, la lista del elegido y el borrar
   expect(desborde.p).toBeLessThanOrEqual(0);
   expect(desborde.l).toBeLessThanOrEqual(0);
   await del.click();
+  await cmPage.locator('.tl-menu').getByRole('menuitem', { name: 'Eliminar' }).click();
   await expect(lista(cmPage).locator('.mrd-item', { hasText: 'Lavar auto' })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });
