@@ -77,17 +77,22 @@ test.describe('metas anuales', () => {
     await expect(bloques.nth(1).locator('.ma-bar > u')).toHaveAttribute('style', /width:\s*13%/);
   });
 
-  test('tope de 5 metas por año: el botón se deshabilita con aviso', async ({ cmPage }) => {
+  test('sin máximo de metas por año: con 5 ya cargadas se pueden seguir agregando (hasta 7 por el modal), sin aviso de tope', async ({ cmPage }) => {
     const cinco = ['vida', 'finanzas', 'salud', 'ia', 'conocimiento'].map((a, i) => meta('t' + i, 'Meta ' + i, a));
     await sembrar(cmPage, { metas: cinco });
-    const add = wrap(cmPage).locator('.ma-add');
-    await expect(add).toBeDisabled();
-    await expect(wrap(cmPage).locator('.ma-tope')).toContainText('máximo');
-    await cmPage.evaluate(() => openAddAnnualGoal('conocimiento'));
-    await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
-    // con 4 sí se puede
-    await cmPage.evaluate(() => { S.annualGoals['2026'].pop(); renderQuarterlyObjectives(); });
     await expect(wrap(cmPage).locator('.ma-add')).toBeEnabled();
+    await expect(wrap(cmPage).locator('.ma-tope')).toHaveCount(0);
+    for (const n of [6, 7]) {
+      await cmPage.click('#qobj-wrap-conocimiento .ma-add');
+      await expect(cmPage.locator('#modal-annual-goal')).toHaveClass(/open/);
+      await cmPage.fill('#agoal-text', 'Meta extra ' + n);
+      await cmPage.click('#modal-annual-goal .btn-primary');
+      await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
+      expect(await cmPage.evaluate(() => S.annualGoals['2026'].length)).toBe(n);
+    }
+    await expect(wrap(cmPage).locator('.ma-add')).toBeEnabled();
+    await expect(wrap(cmPage).locator('.ma-tope')).toHaveCount(0);
+    await expect(wrap(cmPage).locator('.ma-annual .ma-mtt b', { hasText: 'Meta extra 7' })).toBeVisible();
   });
 
   test('Año muestra solo la meta; Trim muestra los trimestrales sin chip «↑ meta»', async ({ cmPage }) => {

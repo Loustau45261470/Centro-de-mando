@@ -281,28 +281,25 @@ test.describe('cierre del año por sección', () => {
     await expect(confirmar(cmPage, 'conocimiento')).toHaveText('Confirmar 2 metas');
   });
 
-  test('tope de 5 por año ENTRE TODAS las secciones: con metas ya creadas en otras se pasa → aviso con el motivo, botón apagado y rombos de las otras; sacando alguna se puede confirmar', async ({ cmPage }) => {
+  test('sin tope de metas por año: con 4 ya creadas en otras secciones entran todas las sugerencias (se pasa de 5), sin aviso de máximo y con contador «N metas»', async ({ cmPage }) => {
     const ya = ['a', 'b', 'c', 'd'].map((x, i) => meta('y' + x, 'Ya cargada ' + x, ['finanzas', 'salud', 'vida', 'finanzas'][i]));
     await sembrar(cmPage, { y1: ya, tab: 'conocimiento' });
     await paso(cmPage, 'conocimiento', 3);
     const btn = confirmar(cmPage, 'conocimiento');
-    // el borrador arranca respetando el cupo (5 − 4 = 1): entra la primera sugerencia y la otra queda sin tildar
-    await expect(btn).toHaveText('Confirmar 1 meta'); await expect(btn).toBeEnabled();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-sug input:checked')).toHaveCount(1);
+    // el borrador arranca con las dos sugerencias tildadas: 4 + 2 = 6 metas
+    await expect(btn).toHaveText('Confirmar 2 metas'); await expect(btn).toBeEnabled();
+    await expect(card(cmPage, 'conocimiento').locator('.cax-sug input:checked')).toHaveCount(2);
     await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-slot.cax-otro')).toHaveCount(4);
-    await card(cmPage, 'conocimiento').locator('.cax-sug').nth(1).locator('input').check();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-aviso')).toHaveText('Son 2 y el máximo es 5 por año (ya tenés 4 en 2027). Sacá 1.');
-    await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-slot.cax-over')).toHaveCount(1);
-    await expect(btn).toBeDisabled();
-    await card(cmPage, 'conocimiento').locator('.cax-sug').nth(0).locator('input').uncheck();
-    await expect(card(cmPage, 'conocimiento').locator('.cax-aviso')).toHaveCount(0);
-    await expect(btn).toBeEnabled();
+    await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-slot.cax-sel')).toHaveCount(2);
+    await expect(card(cmPage, 'conocimiento').locator('.cax-foot .cax-ck')).toHaveText('2027 · 6 metas');
+    await expect(card(cmPage, 'conocimiento').locator('.cax-aviso, .cax-slot.cax-over')).toHaveCount(0);
+    await expect(card(cmPage, 'conocimiento')).not.toContainText('máximo');
     await btn.click();
-    expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(5);
-    // con las 5 ocupadas, en otra sección ya no entra nada
+    expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(6);
+    // con 6 cargadas, otra sección sigue pudiendo confirmar
     await abrir(cmPage, 'vida'); await paso(cmPage, 'vida', 3);
-    await expect(card(cmPage, 'vida').locator('.cax-aviso')).toHaveText('Son 1 y el máximo es 5 por año (ya tenés 5 en 2027). Sacá 1.');
-    await expect(confirmar(cmPage, 'vida')).toBeDisabled();
+    await expect(card(cmPage, 'vida').locator('.cax-aviso')).toHaveCount(0);
+    await expect(card(cmPage, 'vida')).not.toContainText('máximo');
   });
 
   test('descartar (✕) saca solo la card de esa sección y no vuelve en ese ciclo, tampoco tras recargar', async ({ cmPage }) => {

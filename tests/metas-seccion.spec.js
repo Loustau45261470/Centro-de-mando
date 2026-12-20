@@ -101,7 +101,7 @@ test.describe('metas del año por sección', () => {
     expect(small[1]).toBe('General');
   });
 
-  test('el alta ofrece «General (todas las secciones)»; la meta guardada queda general, se ve en las demás y cuenta para el tope de 5', async ({ cmPage }) => {
+  test('el alta ofrece «General (todas las secciones)»; la meta guardada queda general, se ve en las demás y no hay tope de cantidad', async ({ cmPage }) => {
     await sembrar(cmPage, { metas: [meta('f1', 'Patrimonio de 10 M', 'finanzas')], tab: 'conocimiento' });
     await cmPage.click('#qobj-wrap-conocimiento .ma-add');
     await expect(cmPage.locator('#modal-annual-goal')).toHaveClass(/open/);
@@ -125,12 +125,12 @@ test.describe('metas del año por sección', () => {
     await cmPage.evaluate(() => openEditAnnualGoal(S.annualGoals['2026'][1].id));
     await expect(cmPage.locator('#agoal-area')).toHaveValue('general');
     await cmPage.evaluate(() => closeModal('modal-annual-goal'));
-    // tope: 5 entre todas las áreas (las generales cuentan)
+    // sin tope: con 5 o más metas del año el alta sigue abierta
     await cmPage.evaluate(() => { S.annualGoals['2026'].push(meta5('x1'), meta5('x2'), meta5('x3')); function meta5(id) { return { id, text: id, area: 'salud', why: '', link: null, done: false, milestones: [] }; } renderQuarterlyObjectives(); });
     await anio(cmPage, 'vida');
-    await expect(cmPage.locator('#qobj-wrap-vida .ma-add')).toBeDisabled();
+    await expect(cmPage.locator('#qobj-wrap-vida .ma-add')).toBeEnabled();
     await cmPage.evaluate(() => openAddAnnualGoal('general'));
-    await expect(cmPage.locator('#modal-annual-goal')).not.toHaveClass(/open/);
+    await expect(cmPage.locator('#modal-annual-goal')).toHaveClass(/open/);
   });
 
   test('capturas: Brújula de Vida y card de Finanzas con la etiqueta General', async ({ cmPage }) => {

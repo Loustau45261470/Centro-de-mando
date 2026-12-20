@@ -818,9 +818,8 @@ function renderQObjForTab(tabName) {
   let contentHTML;
   if (activeView === 'anio') {
     const year = _annYearOfPeriod(period.id);
-    const todas = getAnnualGoals(year), metas = todas.filter(g => _annDeSeccion(g, tabName));
-    const lleno = todas.length >= QANN_MAX;
-    const add = `<div class="ma-add-row"><button class="btn btn-ghost btn-sm ma-add" ${lleno ? 'disabled' : ''} onclick="openAddAnnualGoal('${tabName}')">＋ Meta del año</button>${lleno ? `<span class="ma-tope">Ya tenés ${QANN_MAX} metas para ${year}: es el máximo.</span>` : ''}</div>`;
+    const metas = getAnnualGoals(year).filter(g => _annDeSeccion(g, tabName));
+    const add = `<div class="ma-add-row"><button class="btn btn-ghost btn-sm ma-add" onclick="openAddAnnualGoal('${tabName}')">＋ Meta del año</button></div>`;
     const bloques = metas.length
       ? metas.map(g => `<div class="ma-grupo">${_annBlockHTML(year, g)}</div>`).join('')
       : `<div class="empty-state ma-vacio">Sin metas del año para ${year} en esta sección</div>`;
@@ -1092,11 +1091,10 @@ function borrarPeriodo(id) {
 // S.annualGoals = { 'YYYY': [ { id, text, area, why, link, links?, done, milestones:[{id, text, date:'YYYY-MM-DD', done}] } ] }
 //   · links = varias mediciones (cada una con id y su mínimo); link = links[0] sin id (compatibilidad). Ver «METAS ANUALES CON VARIAS MEDICIONES» más abajo.
 //   · area = sección de QOBJ_TAB_CATS (vida/finanzas/conocimiento/salud/ia). link = mismo esquema que o.link de los trimestrales (o null = a mano).
-//   · Cada año queda en su clave: al cerrar el año no se borra nada (historial). Máximo QANN_MAX metas por año, entre todas las áreas.
+//   · Cada año queda en su clave: al cerrar el año no se borra nada (historial). Sin máximo de metas por año (se quitó el tope de 5 el 2026-12-20).
 //   · Un trimestral aporta a una meta con o.annualId = id de la meta (se elige de una lista, nunca texto libre).
 //   · La medición reutiliza qobjLinkProgress sobre el período anual 'y-YYYY' (12 meses). Lectura para otras secciones:
 //     getAnnualGoals(year) y annualGoalProgress(year, goal).
-const QANN_MAX = 5;
 const QANN_AREA = { vida: 'Vida', finanzas: 'Economía', conocimiento: 'Conocimiento', salud: 'Salud', ia: 'IA', general: 'General (todas las secciones)' };
 //   · area 'general' = meta sin sección: se ve en la card de Objetivos de TODAS las secciones, en la Brújula de Vida y en los «¿Aporta a?». Una meta de otra área se ve solo en la suya.
 //     Los resúmenes del año (Consejero, Mapa, Cierre) siguen mostrando todas. Para medirla se usan los hábitos de Vida (_agoalPickArea).
@@ -1569,7 +1567,7 @@ function annualMapData(year) {
 // Estado: S.annualClosings = { 'YYYY': { secciones: { [sec]: { paso, descartado, confirmadoAt, creadas, fase } } } } (clave de primer nivel: sincroniza por el camino
 // genérico, igual que annualGoals). Compatibilidad: un estado VIEJO a nivel año ({ paso, descartado, confirmadoAt, creadas, fase } sin «secciones») vale para TODAS las
 // secciones que todavía no tienen estado propio; al tocar una sección se le copia como punto de partida. Confirmar/descartar en una sección no afecta a las otras.
-// Tope: QANN_MAX metas por año ENTRE TODAS las secciones (los lugares que ya ocupan las metas del año nuevo se ven como rombos de otro color).
+// Sin tope de cantidad: los rombos del pie muestran las metas que ya tiene el año nuevo (color de su sección) y las que se van a crear.
 // FASES (la fecha sale SIEMPRE de getActiveDate): 'dic' = 15/12–31/12 del año que se cierra: el año NO terminó, lo que no llegó es «En curso · NN%» (con lo que falta)
 // y el paso 2 no propone arrastrar nada (queda bloqueado hasta el 1/1); 'ene' = 1/1–15/1: balance final («No conseguida») + arrastre. En el estado se guarda en qué fase
 // se confirmó/descartó (fase:'dic'|'ene'): un confirmar/descartar de diciembre NO cierra la card de enero (vuelve UNA vez con el balance final y el arrastre); uno de
@@ -1742,8 +1740,7 @@ function _cieTextoNuevo(text, viejo, nuevo) {
   return String(text).replace(re, (m, pre) => pre + _annNum(nuevo));
 }
 
-function _cieCap(y1) { return Math.max(0, QANN_MAX - getAnnualGoals(y1).length); }
-// Arma (o completa) el borrador de la sección y devuelve { y1, fase, bal, drags, sugs, cap, ya, n, step }.
+// Arma (o completa) el borrador de la sección y devuelve { y1, fase, bal, drags, sugs, ya, n, step }.
 function _cieModelo(year, sec) {
   const y1 = String(+year + 1), bal = _cieBalance(year, sec), dr = _cieBorrador(year, sec), drags = [];
   const fase = _cieFase(year), noOk = bal.filter(r => !r.ok);
@@ -1755,10 +1752,10 @@ function _cieModelo(year, sec) {
   });
   const excl = new Set(noOk.map(r => _cieKey(r.g.link)).filter(Boolean));
   getAnnualGoals(y1).forEach(g => { if (g && (g.sugKey || g.link)) excl.add(g.sugKey || _cieKey(g.link)); });
-  const sugs = _cieSugerencias(year, excl, sec), cap = _cieCap(y1), ya = getAnnualGoals(y1).length;
-  if (!dr.init) { let libre = cap - drags.filter(x => x.d.on).length; sugs.forEach(s => { dr.sug[s.key] = libre > 0; if (libre > 0) libre--; }); dr.init = true; if (!bal.length) dr.step = 3; }
+  const sugs = _cieSugerencias(year, excl, sec), ya = getAnnualGoals(y1).length;
+  if (!dr.init) { sugs.forEach(s => { dr.sug[s.key] = true; }); dr.init = true; if (!bal.length) dr.step = 3; }
   sugs.forEach(s => { s.on = !!dr.sug[s.key]; });
-  return { y1, fase, bal, drags, sugs, cap, ya, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length, step: dr.step };
+  return { y1, fase, bal, drags, sugs, ya, n: drags.filter(x => x.d.on).length + sugs.filter(s => s.on).length, step: dr.step };
 }
 
 // ── piezas visuales (maqueta) ──
@@ -1783,11 +1780,12 @@ function _caxLeds(p, n, cls, marca) {
   let s = ''; for (let i = 0; i < n; i++) s += `<i class="${(i + .5) / n <= p ? 'on' : ''}" style="--i:${i}"></i>`;
   return `<div class="ledrow ${cls || ''}">${s}${marca != null ? `<span class="yr" style="left:${(marca * 100).toFixed(1)}%"></span>` : ''}</div>`;
 }
-function _caxLugares(M) {   // rombos: los que ya ocupan las metas del año nuevo (color de su sección), los que elegís y los que sobran
-  const ex = getAnnualGoals(M.y1).filter(g => g && g.text).slice(0, QANN_MAX), libres = Math.max(0, QANN_MAX - ex.length);
-  let h = ex.map(g => `<span class="slot otro" style="--oc:${CIE_HEX[_cieSecDe(g)]}" title="${escHtml('Meta ' + M.y1 + ': ' + g.text)}"></span>`).join('');
-  for (let i = 0; i < libres; i++) h += `<span class="slot${i < M.n ? ' sel' : ''}" style="animation-delay:${i * 90 + 300}ms"></span>`;
-  for (let i = libres; i < M.n; i++) h += '<span class="slot over"></span>';
+function _caxLugares(M, max) {   // rombos: uno por cada meta que ya tiene el año nuevo (color de su sección) y uno por cada una que elegís; sin máximo de metas (solo se acota lo dibujado: «+N»)
+  const ex = getAnnualGoals(M.y1).filter(g => g && g.text), total = ex.length + M.n, lim = max || 20;
+  const verSel = total <= lim ? M.n : Math.min(M.n, lim - 1), verEx = total <= lim ? ex.length : lim - 1 - verSel;
+  let h = ex.slice(0, verEx).map(g => `<span class="slot otro" style="--oc:${CIE_HEX[_cieSecDe(g)]}" title="${escHtml('Meta ' + M.y1 + ': ' + g.text)}"></span>`).join('');
+  for (let i = 0; i < verSel; i++) h += `<span class="slot sel" style="animation-delay:${i * 90 + 300}ms"></span>`;
+  if (total > verEx + verSel) h += `<span class="mas">+${total - verEx - verSel}</span>`;
   return `<span class="slots" aria-hidden="true">${h}</span>`;
 }
 const _caxFecha = () => { const h = getActiveDate(); return `${+h.slice(8, 10)}/${+h.slice(5, 7)}`; };
@@ -1871,7 +1869,7 @@ function _caxCandado(dias) {
 // ── cabecera «Reactor» ──
 function _caxHero(M, year, sec) {
   const ene = M.fase === 'ene', bal = M.bal, nOk = bal.filter(r => r.ok).length, total = bal.length, cal = _caxCalendario(year);
-  const avg = total ? bal.reduce((s, r) => s + _caxProg(r), 0) / total : 0, libres = Math.max(0, M.cap - M.n);
+  const avg = total ? bal.reduce((s, r) => s + _caxProg(r), 0) / total : 0, nMetas = M.ya + M.n;
   const ctr = ene
     ? (total ? `<b><span class="cu" data-to="${nOk}" data-u="raw">${nOk}</span><small>/${total}</small></b><span>logradas</span><em>hasta el 15/1</em>` : `<b>0</b><span>metas ${year}</span><em>nada que cerrar</em>`)
     : `<b class="cu" data-to="${cal.alFin}" data-u="raw">${cal.alFin}</b><span>${cal.alFin === 1 ? 'día' : 'días'} al 1/1</span><em>año al ${Math.round(cal.frac * 100)} %</em>`;
@@ -1882,7 +1880,7 @@ function _caxHero(M, year, sec) {
     ? `<div class="tile" style="--k:1"><div class="tl-k">${total ? 'Para arrastrar' : 'Sugerencias'}</div><div class="tl-v">${total ? `${total - nOk} <small>no logradas</small>` : `${M.sugs.length} <small>con tus datos</small>`}</div>${chevs}</div>`
     : total ? `<div class="tile" style="--k:1"><div class="tl-k">Avance medio</div><div class="tl-v"><span class="cu" data-to="${Math.round(avg * 100)}" data-u="raw">${Math.round(avg * 100)}</span> %<small>el año va al ${Math.round(cal.frac * 100)} %</small></div><div class="tl-m">${_caxLeds(avg, 20, '', cal.frac)}</div></div>`
       : `<div class="tile" style="--k:1"><div class="tl-k">Sugerencias</div><div class="tl-v">${M.sugs.length} <small>con tus datos</small></div>${chevs}</div>`;
-  const t3 = `<div class="tile" style="--k:2"><div class="tl-k">Lugares ${M.y1}</div><div class="tl-v">${libres} <small>libre${libres === 1 ? '' : 's'} de ${QANN_MAX}</small></div><div class="tl-m" style="align-items:center">${_caxLugares(M)}</div></div>`;
+  const t3 = `<div class="tile" style="--k:2"><div class="tl-k">Metas ${M.y1}</div><div class="tl-v">${nMetas} <small>${nMetas === 1 ? 'meta' : 'metas'}</small></div><div class="tl-m" style="align-items:center;height:auto;min-height:22px">${_caxLugares(M, 10)}</div></div>`;
   const aria = ene ? `${nOk} de ${total} metas logradas` : `Faltan ${cal.alFin} días para el 1 de enero`;
   return `<div class="hero rx"><div class="rxw"><canvas id="cax-rx-${sec}" role="img" aria-label="${aria}"></canvas><div class="rxc">${ctr}</div></div><div class="tiles">${t1}${t2}${t3}</div></div>`;
 }
@@ -1910,12 +1908,11 @@ function _caxPaneles(M, year, sec) {
   return `<div class="pans one">${p1}${p2}${p3}</div>`;
 }
 function _caxPie(M, sec) {
-  const n = M.n, cap = M.cap, pasado = n > cap, step = M.step;
-  const aviso = pasado ? `<p class="aviso" role="alert">Son ${n} y el máximo es ${QANN_MAX} por año${M.ya ? ` (ya tenés ${M.ya} en ${M.y1})` : ''}. Sacá ${n - cap}.</p>` : '';
+  const n = M.n, step = M.step, total = M.ya + n;
   const nav = `<button type="button" class="btn gh" data-fk="nav:ant" ${step === 1 ? 'disabled' : ''} onclick="cierreAnualPaso('${sec}',${step - 1})">‹ Anterior</button>`
     + (step < 3 ? `<button type="button" class="btn" data-fk="nav:sig" onclick="cierreAnualPaso('${sec}',${step + 1})">Siguiente ›</button>`
-      : `<button type="button" class="btn" ${n === 0 || pasado ? 'disabled' : ''} onclick="cierreAnualConfirmar('${sec}')">Confirmar ${n} ${n === 1 ? 'meta' : 'metas'}</button>`);
-  return `<div class="foot"><div class="cap">${_caxLugares(M)}<span class="ck">${M.y1} · <b>${Math.min(n, cap) + M.ya} de ${QANN_MAX}</b> lugares</span></div>${aviso}<div class="go">${nav}</div></div>`;
+      : `<button type="button" class="btn" ${n === 0 ? 'disabled' : ''} onclick="cierreAnualConfirmar('${sec}')">Confirmar ${n} ${n === 1 ? 'meta' : 'metas'}</button>`);
+  return `<div class="foot"><div class="cap">${_caxLugares(M)}<span class="ck">${M.y1} · <b>${total} ${total === 1 ? 'meta' : 'metas'}</b></span></div><div class="go">${nav}</div></div>`;
 }
 function _caxCabecera(year, sec, chip) {
   const y1 = String(+year + 1), f = chip === 'dic' ? '<span class="cie-fase"><i></i>Diciembre · el año sigue</span>' : chip === 'ene' ? '<span class="cie-fase ene"><i></i>Enero · balance final</span>' : '<span class="cie-fase lis"><i></i>Listo</span>';
@@ -1935,7 +1932,7 @@ function _caxListoHTML(year, sec, est) {
   }).join('');
   const ya = getAnnualGoals(y1).filter(g => g && g.text).length, dic = _cieFase(year) === 'dic';
   return `${_caxCabecera(year, sec, 'lis')}<div class="done"><div class="dring">${ring}</div><div class="dtx2"><h3>Cierre ${year} → ${y1} listo</h3><p>Listo: creaste ${n} ${n === 1 ? 'meta' : 'metas'} para ${y1} en ${esc(QANN_AREA[sec] || sec)}. Arrancan el 1/1 desde cero.${dic ? ' El 1/1 vuelve el paso de arrastrar lo que no logres.' : ''}</p>${items}
-    <div class="foot" style="border-top:0;margin-top:6px;padding-top:4px"><div class="cap">${_caxLugares({ y1, n: 0 })}<span class="ck">${y1} · <b>${ya} de ${QANN_MAX}</b> lugares</span></div><div class="go"><button type="button" class="btn" onclick="cierreAnualDescartar('${sec}')">Listo</button></div></div></div></div>`;
+    <div class="foot" style="border-top:0;margin-top:6px;padding-top:4px"><div class="cap">${_caxLugares({ y1, n: 0 })}<span class="ck">${y1} · <b>${ya} ${ya === 1 ? 'meta' : 'metas'}</b></span></div><div class="go"><button type="button" class="btn" onclick="cierreAnualDescartar('${sec}')">Listo</button></div></div></div></div>`;
 }
 
 // ── movimiento: el reactor (canvas) y lo que se anima al entrar ──
@@ -2116,7 +2113,6 @@ function cierreAnualConfirmar(sec) {
   M.sugs.forEach(s => { if (s.on) nuevas.push({ id: _annNewId('a'), text: s.title, area: s.area, why: '', link: s.link ? { ...s.link } : null, done: false, milestones: [], sugKey: s.key }); });
   if (!nuevas.length) return;
   const lista = _annList(y1);
-  if (lista.length + nuevas.length > QANN_MAX) { showToast(`Son ${lista.length + nuevas.length} y el máximo es ${QANN_MAX} por año.`, 3500); return; }
   nuevas.forEach(g => lista.push(g));
   const fase = _cieFase(year), y = _cieEstado(year, true), previo = y.secciones && y.secciones[sec] ? _cieCopia(y.secciones[sec]) : null;
   const e = _cieSecEst(year, sec, true);
@@ -2155,7 +2151,6 @@ const _agoalPickArea = () => _agoalArea === 'general' ? 'vida' : _agoalArea;   /
 
 function openAddAnnualGoal(tabName, yearArg) {
   const year = yearArg || _annActiveYear();
-  if (getAnnualGoals(year).length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${year}: es el máximo.`, 3500); return; }
   _openAnnualGoalModal(year, tabName, null);
 }
 function openEditAnnualGoal(id) { const f = _annFind(id); if (f) _openAnnualGoalModal(f.year, f.goal.area, f.goal); }
@@ -2242,7 +2237,6 @@ function saveAnnualGoal() {
     Object.assign(f.goal, { text, area, why, link, links, milestones });
   } else {
     const list = _annList(_agoalYear);
-    if (list.length >= QANN_MAX) { showToast(`Ya tenés ${QANN_MAX} metas para ${_agoalYear}: es el máximo.`, 3500); return; }
     list.push({ id: _annNewId('a'), text, area, why, link, links, done: false, milestones, creado: getActiveDate() });   // creado: desde ahí cuenta (ALTA-1)
   }
   saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives(); _annRefrescarAvisos();
