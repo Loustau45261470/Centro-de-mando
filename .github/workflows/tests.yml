@@ -7,11 +7,25 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+
+# Un push nuevo reemplaza a la corrida anterior de la misma rama.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # Son ~6.500 pruebas: en una sola máquina tardan casi 5 h y el tope de 60 min las cortaba siempre. Van repartidas en partes.
   playwright:
+    name: parte ${{ matrix.parte }} de 12
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      TZ: America/Argentina/Buenos_Aires
 
     steps:
       - uses: actions/checkout@v4
@@ -28,12 +42,12 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright tests
-        run: npm test
+        run: npm test -- --shard=${{ matrix.parte }}/12
 
       - name: Subir reporte de Playwright
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.parte }}
           path: playwright-report/
           retention-days: 14
