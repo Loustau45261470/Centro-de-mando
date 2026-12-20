@@ -66,7 +66,7 @@
     if (!St) St = {};
     const d = _date();
     const g = (St.goals && St.goals[d]) || [];
-    const md = g.filter(x => x.done).length, mt = g.length;
+    const cn = CMDeadlines.tareasConteo(g), md = cn.hechas, mt = cn.total;   // en proceso: ni hecha ni no hecha
     const streak = (St.streak && St.streak.count) || 0;
     let nw = 0; try { nw = calcNetWorth(); } catch(e){}
     let sleep = St.sleepLog && St.sleepLog[d] && St.sleepLog[d].hours;

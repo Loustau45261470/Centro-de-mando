@@ -258,6 +258,7 @@ test('10) consumidores del Centro: JARVIS, Modo juego, cierre del día y revisi�
     o.query = JARVIS_BRAIN.query({ area: 'goals', from: hoy, to: hoy }).days[0];
     o.intel = JARVIS_INTEL.insights('vida').map((x) => x.html).filter((h) => /Metas de hoy/.test(h)).join('|');
     if (!GM) GM = gmDefault(); gmBuildDailyMissions(hoy); o.gm = GM.misiones_generales.filter((x) => x.esGoal).map((x) => [x.texto, x.completada]);
+    renderJarvisCore(); o.core = document.querySelector('#tab-jarvis .jstat[data-k="metas"] [data-v]').textContent;   // tarjeta de JARVIS
     o.foco = _foNumeros(hoy).metas;
     o.paso3 = _foPaso3({ ds: hoy, debo: [], flash: -1 });
     o.rsPend = CMRevisionSemanal.metasPendientes().map((x) => x.text);
@@ -269,6 +270,7 @@ test('10) consumidores del Centro: JARVIS, Modo juego, cierre del día y revisi�
   expect(r.query.total).toBe(2); expect(r.query.done).toBe(1);
   expect(r.intel).toContain('<b>1/2</b>');
   expect(r.gm).toEqual([['C hecha', true], ['C pendiente', false]]);   // la en proceso no es una misión pendiente
+  expect(r.core).toBe('1/2');
   expect(r.foco).toEqual({ n: 1, t: 2 });
   expect(r.paso3).toContain('C pendiente'); expect(r.paso3).not.toContain('C proceso');   // «Quedó sin hacer hoy»
   expect(r.rsPend).not.toContain('C proceso');
