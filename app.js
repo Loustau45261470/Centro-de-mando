@@ -2628,6 +2628,7 @@ function setGoalQuad(date, idx, q) {
   const g = (S.goals[m.date] || [])[m.idx];
   if (!g) return;
   g.q = q; g.priority = GOAL_QUAD_PRIO[q];
+  if (m.date === getActiveDate()) _tlAlFinal(g, q);   // con el selector ⇅ va al final del cuadro nuevo (si ese cuadro tiene orden a mano)
   _tl.cell = q;   // en el celu la matriz muestra un solo cuadro: seguir a la tarea al cuadro nuevo
   saveState(); renderGoals();
 }
@@ -2791,11 +2792,82 @@ function _tlAhoraMin() { const d = new Date(); return d.getHours() * 60 + d.getM
 function _tlFranjaDe(g) { return g.time ? _tlFranjaMin(_tlMinDe(g.time)) : (GOAL_FRANJAS[g.franja] ? g.franja : null); }
 function _tlVista(ahora) { return (_tl.sel && _tl.auto === ahora) ? _tl.sel : ahora; }
 // «Quedó de antes»: pendiente arrastrada de otro día, o de una franja de hoy anterior a la actual (solo mirando la franja vigente).
-function _tlEsAntes(x, hoy, ahora, vista) {
+function _tlAntesBase(x, hoy, ahora, vista) {
   if (x.g.done || vista === 'all') return false;
   if (x.date !== hoy) return true;
   const f = _tlFranjaDe(x.g);
   return vista === ahora && !!f && TL_FR.indexOf(f) < TL_FR.indexOf(ahora);
+}
+// Una tarea con lugar fijo (ord) no se pliega en «quedaron de antes»: se queda en su lugar (con su marca de vencida).
+function _tlEsAntes(x, hoy, ahora, vista) { return !_tlOrd(x.g) && _tlAntesBase(x, hoy, ahora, vista); }
+
+// ── Orden a mano ──
+// g.ord (número, campo por tarea: el merge entre equipos combina campo por campo y el orden del arreglo no viaja seguro) lo escribe el arrastre:
+// al soltar se numera TODO el cuadro (también lo que no se ve) en el orden que quedó. Un cuadro con alguna tarea con ord se ordena por ord
+// (las que no tienen, o sea las nuevas, van al final en el orden automático) y muestra una sola lista; sin ningún ord, queda como siempre.
+function _tlOrd(g) { return !!g && typeof g.ord === 'number' && isFinite(g.ord); }
+function _tlOrdenManual(items) {   // items ya en orden automático
+  if (!items.some(x => _tlOrd(x.g))) return items;
+  return items.filter(x => _tlOrd(x.g)).sort((a, b) => a.g.ord - b.g.ord).concat(items.filter(x => !_tlOrd(x.g)));
+}
+function _tlProg(arr) {   // orden automático de «todo el día»: por franja, con hora antes que sin hora, por hora
+  const prog = x => { const f = _tlFranjaDe(x.g); return f ? TL_FR.indexOf(f) : 3; };
+  return arr.slice().sort((a, b) => prog(a) - prog(b) || (b.g.time ? 1 : 0) - (a.g.time ? 1 : 0) || (a.g.time && b.g.time ? _tlMinDe(a.g.time) - _tlMinDe(b.g.time) : 0));
+}
+// El cuadro completo (lo visible y lo oculto por franja, tope, plegados) en el orden vigente.
+function _tlListaCuadro(q, hoy) {
+  const ahora = _tlFranjaMin(_tlAhoraMin()), vista = _tlVista(ahora);
+  const todos = _goalsHoyVista(hoy).filter(x => cuadranteDe(x.g) === q);
+  const pend = todos.filter(x => !x.g.done), antes = pend.filter(x => _tlEsAntes(x, hoy, ahora, vista));
+  return _tlOrdenManual(antes.concat(_tlProg(pend.filter(x => !antes.includes(x)))).concat(todos.filter(x => x.g.done)));
+}
+// Nueva lista completa (de tareas) con g puesta donde quedó en pantalla. L = lista completa vigente (items {g}); V = lo que muestra el DOM,
+// en el orden en que quedó (tareas, incluida g). Lo visible toma los lugares que ocupa en L en el orden del DOM; lo oculto no se mueve.
+function _tlOrdenNueva(L, V, g) {
+  const res = L.map(x => x.g).filter(x => x !== g);
+  const vis = V.filter(x => x !== g && res.includes(x));
+  const lugares = []; res.forEach((x, k) => { if (vis.includes(x)) lugares.push(k); });
+  lugares.forEach((k, j) => { res[k] = vis[j]; });
+  const p = V.indexOf(g);
+  const prev = V.slice(0, p).reverse().find(x => res.includes(x)), next = V.slice(p + 1).find(x => res.includes(x));
+  res.splice(prev ? res.indexOf(prev) + 1 : next ? res.indexOf(next) : res.length, 0, g);
+  return res;
+}
+// Escribe ord (1..n) solo donde cambia. Una instancia de repetición lo guarda también en su regla.
+function _tlNumerar(lista) {
+  lista.forEach((g, k) => { if (g.ord !== k + 1) { g.ord = k + 1; _tlOrdRegla(g, k + 1); } });
+}
+function _tlOrdRegla(g, ord) {
+  const r = g.repId ? _grFind(g.repId) : null; if (!r) return;
+  const prev = r.ord;
+  if (ord == null) delete r.ord; else r.ord = ord;
+  const m = /(\d{4}-\d\d-\d\d)$/.exec(String(g.id || '')); if (!m) return;
+  Object.keys(S.goals).filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && d > m[1]).forEach(d => (S.goals[d] || []).forEach(h => {   // las instancias ya creadas para días siguientes
+    if (h !== g && h.repId === r.id && !h.done && (!_tlOrd(h) || h.ord === prev)) { if (ord == null) delete h.ord; else h.ord = ord; }
+  }));
+}
+// Cambió de cuadro por el selector ⇅: al final del cuadro nuevo si ya tiene orden a mano; si no, sigue el orden automático.
+function _tlAlFinal(g, q) {
+  const resto = _tlListaCuadro(q, getActiveDate()).filter(x => x.g !== g);
+  if (resto.some(x => _tlOrd(x.g))) _tlNumerar(resto.map(x => x.g).concat(g));
+  else if (_tlOrd(g)) { delete g.ord; _tlOrdRegla(g, null); }
+}
+// Soltar una tarea (Sortable onEnd): queda donde se soltó. En otro cuadro además cambia la categoría (q y prioridad, como siempre).
+// Devuelve true si cambió algo (quien llama guarda y vuelve a pintar).
+function _tlSoltar(ev, date) {
+  const el = ev.item, host = ev.to && ev.to.closest('.tl-q'), q2 = host && host.dataset.q;
+  const obtener = e => (S.goals[e.dataset.from || date] || [])[+e.dataset.idx];
+  let g = obtener(el);
+  if (!q2 || !g) return false;
+  const vis = Array.from(host.querySelectorAll('.tl-antes-rows .mrd-item, .tl-q-list .mrd-item')).map(obtener).filter(Boolean);   // antes de tocar nada: mover una arrastrada a hoy corre los índices
+  if (cuadranteDe(g) !== q2) {
+    const m = _aHoySiPasada(el.dataset.from || date, +el.dataset.idx); if (!m) return false;
+    g = S.goals[m.date][m.idx];
+    g.q = q2; g.priority = GOAL_QUAD_PRIO[q2];
+    _tl.cell = q2;
+  }
+  _tlNumerar(_tlOrdenNueva(_tlListaCuadro(q2, date), vis, g));
+  return true;
 }
 function _tlLed(arr) {
   let prev = null;
@@ -2818,18 +2890,18 @@ function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
     + (full ? `<button class="goal-del" type="button" data-idx="${idx}" data-date="${escHtml(gd)}" title="Eliminar" aria-label="Eliminar tarea">×</button>` : '')
     + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="Marcar tarea"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
 }
-function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full) {
-  const pend = items.filter(x => !x.g.done), dn = items.filter(x => x.g.done && !_tl.recien.has(x.g));
+function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full, manual) {
+  const pend = items.filter(x => !x.g.done), dn0 = items.filter(x => x.g.done && !_tl.recien.has(x.g)), dn = manual ? _tlOrdenManual(dn0) : dn0;
   const pendVis = items.filter(x => !x.g.done || _tl.recien.has(x.g));   // + las recién tildadas, que se quedan donde estaban
   const antes = pend.filter(x => _tlEsAntes(x, hoy, ahora, vista));
   const resto = pendVis.filter(x => !antes.includes(x));
-  const prog = x => { const f = _tlFranjaDe(x.g); return f ? TL_FR.indexOf(f) : 3; };
-  const prog2 = vista === 'all' ? resto.slice().sort((a, b) => prog(a) - prog(b) || (b.g.time ? 1 : 0) - (a.g.time ? 1 : 0) || (a.g.time && b.g.time ? _tlMinDe(a.g.time) - _tlMinDe(b.g.time) : 0)) : resto;
-  const sched = vista === 'all' ? prog2 : prog2.filter(x => _tlFranjaDe(x.g)), suelta = vista === 'all' ? [] : prog2.filter(x => !_tlFranjaDe(x.g));
+  const prog2 = vista === 'all' ? _tlProg(resto) : resto;
+  let sched = vista === 'all' ? prog2 : prog2.filter(x => _tlFranjaDe(x.g)), suelta = vista === 'all' ? [] : prog2.filter(x => !_tlFranjaDe(x.g));
+  if (manual) { sched = _tlOrdenManual(sched.concat(suelta)); suelta = []; }   // cuadro con orden a mano: una sola lista, por ord
   const ab = _tl.abierto, mas = !!ab[q + ':mas'], tot = sched.length + suelta.length;
   let vis = mas ? tot : Math.min(TL_TOPE, tot);
   const s1 = sched.slice(0, vis); vis -= s1.length; const s2 = suelta.slice(0, Math.max(0, vis));
-  const fila = x => _tlFila(x, hoy, ahora, ahoraMin, vista === 'all' || antes.includes(x), full);
+  const fila = x => _tlFila(x, hoy, ahora, ahoraMin, vista === 'all' || antes.includes(x) || (_tlOrd(x.g) && !!_tlFranjaDe(x.g) && _tlFranjaDe(x.g) !== vista), full);   // con lugar fijo y de otra franja que la vista (vencida): se muestra su franja
   let h = `<section class="tl-q" data-q="${q}" style="--qc:${TL_QS[q].c}"><header class="tl-q-head"><div><b class="tl-q-name">${TL_QS[q].n}</b><small>${TL_QS[q].s}</small></div>`
     + `<span class="tl-cnt"><b>${pend.length}</b><small>por hacer</small></span>${full ? `<button class="tl-q-add" type="button" onclick="openAddGoalToday('${q}')" title="Agregar tarea en ${TL_QS[q].n}" aria-label="Agregar tarea en ${TL_QS[q].n}">+</button>` : ''}</header>`;
   if (antes.length) {
@@ -2877,18 +2949,19 @@ function _tlRender(body, full) {
     + opts.map(([v, l]) => `<button type="button" data-tl="franja" data-f="${v}" data-f-on="${v === vista ? 1 : 0}" class="${v === vista ? 'on' : ''}" aria-pressed="${v === vista}">${l}${v === ahora ? '<small>ahora</small>' : ''}</button>`).join('') + '</div>'
     + (_tl.sel && _tl.auto === ahora ? '<button type="button" class="tl-volver" data-tl="volver">Volver a ahora</button>' : '<span class="tl-auto">Cambia sola con la hora</span>')
     + `<span class="tl-nowp">Ahora ${hh} · ${GOAL_FRANJAS[ahora]}</span></div>`;
-  const enVista = x => vista === 'all' || !_tlFranjaDe(x.g) || _tlFranjaDe(x.g) === vista || _tlEsAntes(x, date, ahora, vista);
+  const enVista = x => vista === 'all' || !_tlFranjaDe(x.g) || _tlFranjaDe(x.g) === vista || _tlAntesBase(x, date, ahora, vista);
   const deQ = q => view.filter(x => cuadranteDe(x.g) === q && enVista(x));
+  const manualQ = q => view.some(x => cuadranteDe(x.g) === q && _tlOrd(x.g));   // alguna tarea del cuadro (visible o no) con lugar fijo
   if (!movil) {
     h += '<div class="tl-mx"><div class="tl-axt"><span>Urgente</span><span>No urgente</span></div><div class="tl-axl"><span>Importante</span><span>No importante</span></div>'
-      + `<div class="tl-mxc">${TL_ORDEN.map(q => _tlCelda(q, deQ(q), vista, ahora, date, ahoraMin, full)).join('')}<span class="tl-mxn" aria-hidden="true"></span></div></div>`;
+      + `<div class="tl-mxc">${TL_ORDEN.map(q => _tlCelda(q, deQ(q), vista, ahora, date, ahoraMin, full, manualQ(q))).join('')}<span class="tl-mxn" aria-hidden="true"></span></div></div>`;
   } else {
     if (!TL_QS[_tl.cell]) _tl.cell = TL_ORDEN.find(q => deQ(q).some(x => !x.g.done));   // el cuadro que se abre solo: el primero con algo por hacer (hasta que se elige uno)
     const cell = TL_QS[_tl.cell] ? _tl.cell : 'ui';
     h += '<div class="tl-tiles">' + TL_ORDEN.map(q => {
       const v = deQ(q);
       return `<button type="button" class="tl-tile${cell === q ? ' on' : ''}" data-tl="celda" data-q="${q}" style="--qc:${TL_QS[q].c}" aria-pressed="${cell === q}" aria-label="${TL_QS[q].n}: ${v.filter(x => !x.g.done).length} por hacer"><span>${TL_QS[q].sh[0]}<br>${TL_QS[q].sh[1]}</span><b>${v.filter(x => !x.g.done).length}</b><span class="tl-leds" aria-hidden="true">${_tlLed(v)}</span></button>`;
-    }).join('') + '</div>' + _tlCelda(cell, deQ(cell), vista, ahora, date, ahoraMin, full);
+    }).join('') + '</div>' + _tlCelda(cell, deQ(cell), vista, ahora, date, ahoraMin, full, manualQ(cell));
   }
   body.innerHTML = h;
   body.querySelectorAll('.mrd-item').forEach(row => {
@@ -2905,10 +2978,9 @@ function _tlRender(body, full) {
       onMove: ev => { body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over')); const c = ev.to.closest('.tl-q'); if (c) c.classList.add('over'); },
       onEnd: ev => {
         body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over'));
-        // Soltar en otro cuadro cambia la categoría (q y su prioridad); soltar en el mismo no cambia nada (la vista se ordena sola).
-        const q2 = ev.to && ev.to.dataset.q, el = ev.item;
-        if (q2 && ev.to !== ev.from && q2 !== (ev.from.dataset.q)) setTimeout(() => setGoalQuad(el.dataset.from || date, +el.dataset.idx, q2), 0);
-        else setTimeout(() => _tlRender(body, full), 0);
+        // La tarea queda donde se soltó (g.ord); en otro cuadro además cambia la categoría. Se pinta aparte (destroy() de Sortable re-entra en onEnd).
+        const hecho = _tlSoltar(ev, date);
+        setTimeout(() => { if (hecho) { saveState(); renderGoals(); } else _tlRender(body, full); }, 0);
       }
     }));
   }
@@ -3037,7 +3109,9 @@ function _sortVista(items) {
   });
 }
 function sortGoalsView(goals) {
-  return _sortVista((goals || []).map((g, i) => ({ g, i })));
+  const auto = _sortVista((goals || []).map((g, i) => ({ g, i })));
+  if (!auto.some(x => _tlOrd(x.g))) return auto;   // con orden a mano (Plan Mañana): por ord; las hechas siguen al final
+  return _tlOrdenManual(auto.filter(x => !x.g.done)).concat(_tlOrdenManual(auto.filter(x => x.g.done)));
 }
 // Lista de hoy: sus tareas + las arrastradas (pendientes de días anteriores). Cada ítem lleva su fecha real: i es el índice en S.goals[date].
 function _goalsHoyVista(hoy) {
@@ -3097,6 +3171,9 @@ function renderGoalList(date, listId, emptyId, readOnly) {
         const cur = S.goals[date] || [];
         const li = evt.item;
         const g = cur[+li.dataset.idx];
+        // Orden a mano: antes de tocar la prioridad se guarda cómo se veía la lista (L) y cómo quedó en pantalla (V).
+        const L = sortGoalsView(cur), V = Array.from(list.querySelectorAll('.goal-item')).map(el => cur[+el.dataset.idx]).filter(Boolean);
+        if (g) _tlNumerar(_tlOrdenNueva(L, V, g));
         if (g && !g.done) {
           // Dragging changes priority: adopt the nearest pending neighbor's priority (up, then down).
           let neighbor = li.previousElementSibling;
@@ -3432,7 +3509,7 @@ function ensureGoalRepeats() {
       if (!_grOccursOn(r, date)) return;
       if (!S.goals[date]) S.goals[date] = [];
       if (S.goals[date].some(g => g.repId === r.id)) return;
-      S.goals[date].push({ id: `rep:${r.id}:${date}`, repId: r.id, text: r.text, done: false, priority: r.priority, q: r.q, time: r.time || null, ...(r.franja ? { franja: r.franja } : {}), ...(r.oblig ? { oblig: true } : {}) });
+      S.goals[date].push({ id: `rep:${r.id}:${date}`, repId: r.id, text: r.text, done: false, priority: r.priority, q: r.q, time: r.time || null, ...(r.franja ? { franja: r.franja } : {}), ...(r.oblig ? { oblig: true } : {}), ...(_tlOrd(r) ? { ord: r.ord } : {}) });
       changed = true;
     });
   });
