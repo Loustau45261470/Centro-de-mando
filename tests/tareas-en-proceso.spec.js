@@ -462,11 +462,11 @@ test('17) T2-fix 3: JARVIS «cerrar el día» distingue las pendientes de las en
   const b = await cmPage.evaluate(() => JARVIS_BRAIN.execute('close_day', {}));
   expect(b.confirm_required).toBe(true);
   expect(b.msg).not.toContain('pending goals');
-  expect(b.msg).toContain('move the 1 goals in progress to tomorrow');
+  expect(b.msg).toContain('move the 1 goal in progress to tomorrow');
   // confirmando se mueven todas las no hechas, conservando «en proceso»
   const c = await cmPage.evaluate(() => JARVIS_BRAIN.execute('close_day', { confirm: true }));
   expect(c.ok).toBe(true);
-  expect(c.msg).toContain('Moved the 1 goals in progress');
+  expect(c.msg).toContain('Moved the 1 goal in progress');
   expect(await cmPage.evaluate(() => S.goals[getTomorrow()].map((g) => [g.text, !!g.enProceso]))).toEqual([['Solo proceso', true]]);
   expect(consoleErrors).toEqual([]);
 });

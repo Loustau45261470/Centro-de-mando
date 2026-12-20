@@ -995,14 +995,14 @@
           const summaryMsg = bits.join(' ');
           const N = pending.length, M = pending.filter(g => !CMDeadlines.tareaCuenta(g)).length, nC = N - M, enProc = M ? ` (and ${M} in progress)` : '';   // se mueven todas las no hechas; el texto separa las que cuentan de las en proceso
           if (N > 0) {
-            if (!a.confirm) return { ok: false, confirm_required: true, summary: 'move ' + N + ' goals', msg: `${summaryMsg} ${nC ? `Shall I move the ${nC} pending goals to tomorrow${enProc}, sir?` : `Shall I move the ${M} goals in progress to tomorrow, sir?`}` };
+            if (!a.confirm) return { ok: false, confirm_required: true, summary: 'move ' + N + ' goals', msg: `${summaryMsg} ${nC ? `Shall I move the ${nC} pending goals to tomorrow${enProc}, sir?` : `Shall I move the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow, sir?`}` };
             if (!S.goals[tomorrow]) S.goals[tomorrow] = [];
             const movedIds = [];
             pending.forEach(g => { S.goals[tomorrow].push(g); movedIds.push(g.id); });
             S.goals[today] = dg.filter(g => g.done);
             saveState(); if (typeof renderGoals === 'function') renderGoals();
             _logAudit(a, action, `Cierre del día: movió ${N} metas a mañana`, { type: 'move_goals_back', fromDate: today, toDate: tomorrow, ids: movedIds });
-            return { ok: true, msg: `${summaryMsg} ${nC ? `Moved ${nC} goals to tomorrow${enProc}.` : `Moved the ${M} goals in progress to tomorrow.`} Good night, sir.` };
+            return { ok: true, msg: `${summaryMsg} ${nC ? `Moved ${nC} goals to tomorrow${enProc}.` : `Moved the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow.`} Good night, sir.` };
           }
           return { ok: true, msg: `${summaryMsg} Nothing pending. Good night, sir.` };
         }
