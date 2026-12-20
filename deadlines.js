@@ -659,6 +659,18 @@ const CMDeadlines = (() => {
     return out;
   }
 
+  // ── «En proceso» ──────────────────────────────────────────────────────
+  // Tarea del día (S.goals[fecha][i]) con g.enProceso = true y sin hacer: no es hecha ni no hecha. Hecha SIEMPRE gana (si done es true, enProceso se ignora).
+  // Fuente ÚNICA de la regla: todo cálculo que cuente tareas hechas / no hechas del día pasa por tareaCuenta (navegador: CMDeadlines.*, Node: require('./deadlines.js')).
+  const tareaEnProceso = g => !!g && !!g.enProceso && !g.done;
+  const tareaCuenta = g => !!g && !tareaEnProceso(g);
+  // { total, hechas, pend, enProceso } de una lista de tareas: total/hechas/pend solo con las que cuentan.
+  function tareasConteo(lista) {
+    const o = { total: 0, hechas: 0, pend: 0, enProceso: 0 };
+    (lista || []).forEach(g => { if (!g) return; if (tareaEnProceso(g)) { o.enProceso++; return; } o.total++; if (g.done) o.hechas++; else o.pend++; });
+    return o;
+  }
+
   // Migración de claves: para cada aviso ya vencido (at <= now) cuya clave vieja (sin fecha) figura como avisada, la clave
   // nueva (con fecha) también. Si el aviso todavía no llegó (at > now) la fecha se corrió a futuro tras avisar: no se
   // hereda, así vuelve a avisar. Devuelve las claves nuevas a conservar.
@@ -672,7 +684,7 @@ const CMDeadlines = (() => {
     return out;
   }
 
-  return { collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
+  return { tareaEnProceso, tareaCuenta, tareasConteo, collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
 })();
 
 if (typeof window !== 'undefined') window.CMDeadlines = CMDeadlines;

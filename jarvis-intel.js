@@ -375,7 +375,8 @@
     const out = [], today = _today();
     _monthObjInsight(sec, out);
     if (sec === 'vida') {
-      try { const g=(S.goals&&S.goals[today])||[]; if (g.length){ const d=g.filter(x=>x.done).length; out.push({lvl:d===g.length?'ok':'info', ic:'▮', html:`Metas de hoy: <b>${d}/${g.length}</b> completadas.`}); } } catch(e) {}
+      try { const g=((S.goals&&S.goals[today])||[]).filter(CMDeadlines.tareaCuenta); if (g.length){   // en proceso: ni hecha ni no hecha
+        const d=g.filter(x=>x.done).length; out.push({lvl:d===g.length?'ok':'info', ic:'▮', html:`Metas de hoy: <b>${d}/${g.length}</b> completadas.`}); } } catch(e) {}
       const st = (S.streak && S.streak.count) || 0;
       if (st > 0) out.push({lvl: st>=7?'ok':'info', ic:'🔥', html:`Racha de <b>${st}</b> día${st!==1?'s':''} cumpliendo metas.`});
     } else if (sec === 'finanzas') {
@@ -592,7 +593,7 @@
   const _plural = (n, uno, varios) => n === 1 ? uno : varios;
   const _num = (txt, to, fmt, post) => ({ txt, to, fmt: fmt || 'int', post: post || '' });   // número principal; `to` = valor al que cuenta la animación
   const HAB_IC = { vida:'🌱', finanzas:'📒', salud:'❤️', conocimiento:'📚', ia:'🤖' };
-  const _diaCumplido = ds => { const g = S.goals && S.goals[ds]; return Array.isArray(g) && g.length > 0 && g.every(x => x && x.done); };
+  const _diaCumplido = ds => { const g = S.goals && S.goals[ds], c = Array.isArray(g) ? g.filter(CMDeadlines.tareaCuenta) : []; return c.length > 0 && c.every(x => x && x.done); };   // en proceso: fuera (un día solo con en proceso no cumple)
 
   // Objetivos del mes: ritmo contra el avance del mes (el mismo % que el reloj de la cabecera)
   function _tObj(sec){
@@ -621,7 +622,7 @@
     return `<svg viewBox="0 0 44 44" aria-hidden="true"><circle class="sp" cx="22" cy="22" r="21"/><circle class="bk" cx="22" cy="22" r="${r}"/>${f ? `<circle class="fg" cx="22" cy="22" r="${r}" transform="rotate(-90 22 22)" style="--len:${L.toFixed(1)}" stroke-dasharray="${(f * L).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg>`;
   }
   function _tMetas(){
-    const g = S.goals && S.goals[_today()]; if (!Array.isArray(g) || !g.length) return null;
+    const g0 = S.goals && S.goals[_today()], g = Array.isArray(g0) ? g0.filter(CMDeadlines.tareaCuenta) : []; if (!g.length) return null;   // en proceso: fuera
     const d = g.filter(x => x && x.done).length, q = g.length - d;
     return { k:'metas', ic:'▮', lbl:'Metas de hoy', main:_num(String(d), d), unit:`/${g.length} hechas`, vis:`<div class="mring">${_anillo(d / g.length)}<span class="k-prev">${Math.round(d / g.length * 100)}% del día</span></div>`, sub: q ? `${_plural(q, 'Queda', 'Quedan')} <b>${q}</b> para hoy` : 'Todas hechas' };
   }
@@ -788,7 +789,7 @@
   function _pendingGoalsLine() {
     try {
       const g = (S.goals && S.goals[_today()]) || [];
-      const pend = g.filter(x => !x.done).length;
+      const pend = g.filter(x => !x.done && CMDeadlines.tareaCuenta(x)).length;   // en proceso: no es una meta que falte
       if (!pend) return null;
       return pend === 1 ? { en: 'You still have 1 goal left for today.', es: 'Te queda 1 meta para hoy.' }
         : { en: `You still have ${pend} goals left for today.`, es: `Te quedan ${pend} metas para hoy.` };

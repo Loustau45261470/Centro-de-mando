@@ -2471,7 +2471,7 @@ function buildTickerAlerts() {
   const today = getActiveDate();
 
   // Pending goals
-  const todayGoals = S.goals[today] || [];
+  const todayGoals = (S.goals[today] || []).filter(CMDeadlines.tareaCuenta);   // «en proceso»: ni pendiente ni hecha
   const pending = todayGoals.filter(g => !g.done);
   if (pending.length > 0) alerts.push({ text: `${pending.length} tarea${pending.length>1?'s':''} pendiente${pending.length>1?'s':''} hoy`, cls: 'warn' });
   if (todayGoals.length > 0 && pending.length === 0) alerts.push({ text: '✓ ¡Todas las tareas completadas!', cls: 'ok' });
@@ -2710,7 +2710,7 @@ function syncDueProjectsToGoals() {
           changed = true;
         } else if (n.done && !existing.done) {
           // Solo empuja completada tarea→meta; no desmarca una meta que el usuario ya tildó a mano.
-          existing.done = true; changed = true;
+          existing.done = true; delete existing.enProceso; changed = true;
         }
       }
       if (n.children) walk(n.children);
@@ -2871,24 +2871,28 @@ function _tlSoltar(ev, date) {
 }
 function _tlLed(arr) {
   let prev = null;
-  return arr.slice().sort((a, b) => TL_ORDEN.indexOf(cuadranteDe(a.g)) - TL_ORDEN.indexOf(cuadranteDe(b.g)) || (b.g.done ? 1 : 0) - (a.g.done ? 1 : 0))
-    .map(x => { const q = cuadranteDe(x.g), h = `<i class="${x.g.done ? 'on' : ''}${prev && prev !== q ? ' g' : ''}" style="--qc:${TL_QS[q].c}"></i>`; prev = q; return h; }).join('');
+  const rk = g => g.done ? 0 : CMDeadlines.tareaEnProceso(g) ? 1 : 2;   // hechas, en proceso (tramo propio), por hacer
+  return arr.slice().sort((a, b) => TL_ORDEN.indexOf(cuadranteDe(a.g)) - TL_ORDEN.indexOf(cuadranteDe(b.g)) || rk(a.g) - rk(b.g))
+    .map(x => { const q = cuadranteDe(x.g), h = `<i class="${x.g.done ? 'on' : CMDeadlines.tareaEnProceso(x.g) ? 'ep' : ''}${prev && prev !== q ? ' g' : ''}" style="--qc:${TL_QS[q].c}"></i>`; prev = q; return h; }).join('');
 }
 function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
   const { g, i: idx, date: gd } = x, q = cuadranteDe(g);
   const f = _tlFranjaDe(g);
   const soloReloj = !g.time && !!f && !mostrarFr;   // franja sin hora exacta: en una vista de una sola franja basta el reloj (la franja ya es la de la vista)
+  const ep = CMDeadlines.tareaEnProceso(g);   // «en proceso»: anillo a medias + texto; no cambia de lugar
+  const txt = `<span class="mrd-text" title="Tocá para editar">${escHtml(g.text)}</span>`;
   const vencida = !g.done && (gd !== hoy || (g.time ? _tlMinDe(g.time) < ahoraMin : !!f && TL_FR.indexOf(f) < TL_FR.indexOf(ahora)));
-  return `<div class="mrd-item${g.done ? ' done' : ''}${gd !== hoy ? ' mrd-arrastrada' : ''}" style="--qc:${TL_QS[q].c}" data-idx="${idx}"${gd !== hoy ? ` data-from="${escHtml(gd)}"` : ''}>`
+  return `<div class="mrd-item${g.done ? ' done' : ''}${ep ? ' proceso' : ''}${gd !== hoy ? ' mrd-arrastrada' : ''}" style="--qc:${TL_QS[q].c}" data-idx="${idx}"${gd !== hoy ? ` data-from="${escHtml(gd)}"` : ''}>`
     + (full ? `<span class="goal-drag" title="Arrastrar" aria-label="Arrastrar para cambiar de categoría">⋮⋮</span>` : '')
     + `<span class="mrd-prio"></span>`
     + `<span class="goal-q-wrap tl-qg q-${q}" title="${TL_QS[q].n} · tocá para cambiar"><i></i><i></i><i></i><i></i><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(q)}</select></span>`
     + (soloReloj ? `<span class="tl-hr-sp"></span>` : _goalHoraBtn(g, gd, idx, 'mrd-time' + (vencida ? ' late' : ''), true))
-    + `<span class="mrd-text" title="Tocá para editar">${escHtml(g.text)}</span>`
+    + (ep ? `<span class="mrd-tx">${txt}<small class="ep-tag">en proceso</small></span>` : txt)
     + (soloReloj ? `<button class="goal-hora goal-hora-vacio tl-hr-fr" type="button" onclick="openGoalHora('${escHtml(gd)}',${idx})" title="${goalHoraTxt(g)} · cambiar horario" aria-label="Editar horario: ${goalHoraTxt(g)}${g.oblig ? ', obligatoria' : ''}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}` : _goalHoraBtn(g, gd, idx, 'mrd-time', false))
     + `${_goalRepBtn(g, gd, idx)}`
     + (full ? `<button class="goal-del" type="button" data-idx="${idx}" data-date="${escHtml(gd)}" title="Eliminar" aria-label="Eliminar tarea">×</button>` : '')
-    + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="Marcar tarea"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
+    + (g.done ? '' : `<button class="goal-more" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>`)
+    + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="${ep ? 'Marcar tarea (en proceso)' : 'Marcar tarea'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
 }
 function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full, manual) {
   const pend = items.filter(x => !x.g.done), dn0 = items.filter(x => x.g.done && !_tl.recien.has(x.g)), dn = manual ? _tlOrdenManual(dn0) : dn0;
@@ -2903,7 +2907,7 @@ function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full, manual) {
   const s1 = sched.slice(0, vis); vis -= s1.length; const s2 = suelta.slice(0, Math.max(0, vis));
   const fila = x => _tlFila(x, hoy, ahora, ahoraMin, vista === 'all' || antes.includes(x) || (_tlOrd(x.g) && !!_tlFranjaDe(x.g) && _tlFranjaDe(x.g) !== vista), full);   // con lugar fijo y de otra franja que la vista (vencida): se muestra su franja
   let h = `<section class="tl-q" data-q="${q}" style="--qc:${TL_QS[q].c}"><header class="tl-q-head"><div><b class="tl-q-name">${TL_QS[q].n}</b><small>${TL_QS[q].s}</small></div>`
-    + `<span class="tl-cnt"><b>${pend.length}</b><small>por hacer</small></span>${full ? `<button class="tl-q-add" type="button" onclick="openAddGoalToday('${q}')" title="Agregar tarea en ${TL_QS[q].n}" aria-label="Agregar tarea en ${TL_QS[q].n}">+</button>` : ''}</header>`;
+    + `<span class="tl-cnt"><b>${pend.filter(x => CMDeadlines.tareaCuenta(x.g)).length}</b><small>por hacer</small></span>${full ? `<button class="tl-q-add" type="button" onclick="openAddGoalToday('${q}')" title="Agregar tarea en ${TL_QS[q].n}" aria-label="Agregar tarea en ${TL_QS[q].n}">+</button>` : ''}</header>`;
   if (antes.length) {
     const op = !!ab[q + ':antes'];
     h += `<button type="button" class="tl-antes" data-tl="antes" data-q="${q}" aria-expanded="${op}">${antes.length === 1 ? '1 quedó de antes' : antes.length + ' quedaron de antes'} <span aria-hidden="true">${op ? '▾' : '▸'}</span></button>`;
@@ -2929,6 +2933,7 @@ function renderMetasReadonly() {
 }
 function _tlRender(body, full) {
   body._tlFull = full;
+  _tlMenuCerrar();   // un repintado deja sin ancla al menú «⋯» abierto
   _tlInit(body);
   const date = getActiveDate();
   const goals = S.goals[date] || [];
@@ -2940,10 +2945,10 @@ function _tlRender(body, full) {
   const ahora = _tlFranjaMin(_tlAhoraMin()), ahoraMin = _tlAhoraMin(), vista = _tlVista(ahora);
   _tl.ahora = ahora;
   const movil = body._tlMovil = _tlMovil(body);
-  const done = goals.filter(g => g.done).length;
+  const cn = CMDeadlines.tareasConteo(goals), done = cn.hechas;   // «en proceso»: fuera del numerador y del denominador
   const opts = [['m', 'Mañana'], ['t', 'Tarde'], ['n', 'Noche'], ['all', 'Todo el día']], xi = opts.findIndex(o => o[0] === vista);
   const hh = String(Math.floor(ahoraMin / 60)).padStart(2, '0') + ':' + String(ahoraMin % 60).padStart(2, '0');
-  let h = full ? '' : `<div class="tl-prog"><div class="mrd-prog"><span class="mrd-prog-num">${done}</span><span class="mrd-prog-sep">/</span><span class="mrd-prog-tot">${goals.length}</span><span class="mrd-prog-lbl">completadas</span></div>`
+  let h = full ? '' : `<div class="tl-prog"><div class="mrd-prog"><span class="mrd-prog-num">${done}</span><span class="mrd-prog-sep">/</span><span class="mrd-prog-tot">${cn.total}</span><span class="mrd-prog-lbl">completadas</span>${cn.enProceso ? `<span class="mrd-prog-ep">· ${cn.enProceso} en proceso</span>` : ''}</div>`
     + `<div class="tl-leds" aria-hidden="true">${_tlLed(view.filter(x => x.date === date))}</div></div>`;
   h += `<div class="tl-bar"><div class="tl-sel" style="--n:4;--x:${xi}" role="group" aria-label="Qué franja ver"><i></i>`
     + opts.map(([v, l]) => `<button type="button" data-tl="franja" data-f="${v}" data-f-on="${v === vista ? 1 : 0}" class="${v === vista ? 'on' : ''}" aria-pressed="${v === vista}">${l}${v === ahora ? '<small>ahora</small>' : ''}</button>`).join('') + '</div>'
@@ -2960,7 +2965,7 @@ function _tlRender(body, full) {
     const cell = TL_QS[_tl.cell] ? _tl.cell : 'ui';
     h += '<div class="tl-tiles">' + TL_ORDEN.map(q => {
       const v = deQ(q);
-      return `<button type="button" class="tl-tile${cell === q ? ' on' : ''}" data-tl="celda" data-q="${q}" style="--qc:${TL_QS[q].c}" aria-pressed="${cell === q}" aria-label="${TL_QS[q].n}: ${v.filter(x => !x.g.done).length} por hacer"><span>${TL_QS[q].sh[0]}<br>${TL_QS[q].sh[1]}</span><b>${v.filter(x => !x.g.done).length}</b><span class="tl-leds" aria-hidden="true">${_tlLed(v)}</span></button>`;
+      return `<button type="button" class="tl-tile${cell === q ? ' on' : ''}" data-tl="celda" data-q="${q}" style="--qc:${TL_QS[q].c}" aria-pressed="${cell === q}" aria-label="${TL_QS[q].n}: ${v.filter(x => !x.g.done && CMDeadlines.tareaCuenta(x.g)).length} por hacer"><span>${TL_QS[q].sh[0]}<br>${TL_QS[q].sh[1]}</span><b>${v.filter(x => !x.g.done && CMDeadlines.tareaCuenta(x.g)).length}</b><span class="tl-leds" aria-hidden="true">${_tlLed(v)}</span></button>`;
     }).join('') + '</div>' + _tlCelda(cell, deQ(cell), vista, ahora, date, ahoraMin, full, manualQ(cell));
   }
   body.innerHTML = h;
@@ -2969,11 +2974,12 @@ function _tlRender(body, full) {
     row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
     const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => deleteGoal(rd, idx));
+    const mas = row.querySelector('.goal-more'); if (mas) mas.addEventListener('click', () => _tlMenuAbrir(mas, rd, idx));
   });
   if (typeof Sortable !== 'undefined') {
     body.querySelectorAll('.tl-q-list, .tl-antes-rows').forEach(sec => Sortable.create(sec, {
       group: full ? 'goalsToday' : 'goalsCard', animation: 150, draggable: '.mrd-item',
-      filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora, .goal-del', preventOnFilter: false,
+      filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora, .goal-del, .goal-more', preventOnFilter: false,
       ...(full && !movil ? { handle: '.goal-drag' } : { delay: 250, delayOnTouchOnly: true }),   // Planificación en escritorio: manija; tarjeta y celular: la fila (con el dedo, mantener apretado para no chocar con el scroll)
       onMove: ev => { body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over')); const c = ev.to.closest('.tl-q'); if (c) c.classList.add('over'); },
       onEnd: ev => {
@@ -2984,6 +2990,80 @@ function _tlRender(body, full) {
       }
     }));
   }
+}
+
+// ── «En proceso» y menú «⋯» de la fila ──
+// g.enProceso = true (campo opcional por tarea, sin migración): ni hecha ni no hecha. Hecha siempre gana (marcarla lo borra). No toca la posición ni el ord.
+// La regla de cálculo vive en CMDeadlines.tareaCuenta / tareaEnProceso (deadlines.js), compartida por todos los consumidores.
+function setGoalEnProceso(date, idx, on) {
+  const m = _aHoySiPasada(date, idx);   // una arrastrada primero pasa a hoy (como editarla)
+  if (!m) return;
+  const g = (S.goals[m.date] || [])[m.idx];
+  if (!g || g.done) return;
+  if (on) g.enProceso = true; else delete g.enProceso;
+  saveState(); renderGoals();
+}
+// Menú de la fila (mismo patrón que el menú de días de hábitos): popover anclado al botón; hoja inferior en pantallas angostas. Un solo menú a la vez.
+let _tlm = null;   // { el, back, key, onOutside, onKey, onClose }
+function _tlMenuCerrar() {
+  if (!_tlm) return;
+  document.removeEventListener('pointerdown', _tlm.onOutside, true);
+  document.removeEventListener('keydown', _tlm.onKey, true);
+  window.removeEventListener('resize', _tlm.onClose);
+  window.removeEventListener('scroll', _tlm.onClose, true);
+  _tlm.el.remove();
+  if (_tlm.back) _tlm.back.remove();
+  _tlm = null;
+}
+function _tlMenuAbrir(anchor, date, idx) {
+  const key = date + '|' + idx;
+  if (_tlm && _tlm.key === key) { _tlMenuCerrar(); return; }   // volver a tocar el botón cierra
+  _tlMenuCerrar();
+  const g = (S.goals[date] || [])[idx];
+  if (!g || g.done) return;
+  const ep = CMDeadlines.tareaEnProceso(g), sheet = window.matchMedia('(max-width: 480px)').matches;
+  const el = document.createElement('div');
+  el.className = 'hdm-menu tl-menu' + (sheet ? ' hdm-sheet' : '');
+  el.setAttribute('role', 'menu');
+  el.setAttribute('aria-label', 'Opciones de la tarea: ' + g.text);
+  el.innerHTML = `<div class="hdm-title">${escHtml(g.text)}</div>`
+    + `<button type="button" role="menuitem" class="hdm-item${ep ? ' is-current' : ''}" data-a="proceso"><span class="hdm-sw hdm-sw-ep" aria-hidden="true"></span><span class="hdm-label">${ep ? 'Quitar en proceso' : 'En proceso'}</span></button>`;
+  let back = null;
+  if (sheet) { back = document.createElement('div'); back.className = 'hdm-back'; document.body.appendChild(back); }
+  document.body.appendChild(el);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('.hdm-item'); if (!b) return;
+    _tlMenuCerrar();
+    if (b.dataset.a === 'proceso') setGoalEnProceso(date, idx, !ep);
+  });
+  const onOutside = e => { if (el.contains(e.target) || (anchor.contains && anchor.contains(e.target))) return; _tlMenuCerrar(); };
+  const onKey = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); const a = anchor; _tlMenuCerrar(); if (a && a.isConnected) a.focus({ preventScroll: true }); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...el.querySelectorAll('.hdm-item')], i = items.indexOf(document.activeElement);
+    items[e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length].focus();
+  };
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), m = 8, w = el.offsetWidth, h = el.offsetHeight;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    let top = r.bottom + 6;
+    if (top + h > vh - m) top = r.top - h - 6;
+    el.style.left = Math.max(m, Math.min(r.right - w, vw - w - m)) + 'px';
+    el.style.top = Math.max(m, Math.min(top, vh - h - m)) + 'px';
+  };
+  const onClose = e => {
+    if (e && e.target && e.target !== window && e.target !== document && el.contains(e.target)) return;
+    if (!anchor.isConnected) { _tlMenuCerrar(); return; }
+    const r = anchor.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) { _tlMenuCerrar(); return; }
+    place();
+  };
+  _tlm = { el, back, key, onOutside, onKey, onClose };
+  document.addEventListener('pointerdown', onOutside, true);
+  document.addEventListener('keydown', onKey, true);
+  if (!sheet) { window.addEventListener('resize', onClose); window.addEventListener('scroll', onClose, true); place(); }
+  el.querySelector('.hdm-item').focus({ preventScroll: true });
 }
 
 // Cada 30 s: si cambió la franja se re-pinta todo; si no, solo avanza la hora de la píldora «Ahora» (antes quedaba trabada).
@@ -3123,14 +3203,15 @@ function _goalsHoyVista(hoy) {
 function buildGoalItem(g, idx, date, readOnly) {
   const li = document.createElement('div');
   const arrastrada = _esPasada(date);   // tarea de un día anterior mostrada en hoy: sin marca visible, solo clase/atributo internos
-  li.className = 'goal-item' + (g.done ? ' done-row' : '') + (arrastrada ? ' goal-arrastrada' : '');
+  const ep = CMDeadlines.tareaEnProceso(g);
+  li.className = 'goal-item' + (g.done ? ' done-row' : '') + (ep ? ' proceso' : '') + (arrastrada ? ' goal-arrastrada' : '');
   li.dataset.idx = idx;
   if (arrastrada) li.dataset.from = date;
   li.innerHTML = `
     <span class="goal-drag" title="Arrastrar">⋮⋮</span>
     <span class="goal-priority" style="background:${PRIORITY_COLOR[g.priority]||'#666'}"></span>
     ${_goalHoraBtn(g, date, idx, 'goal-time-badge', true)}
-    <span class="goal-text-el">${escHtml(g.text)}</span>
+    <span class="goal-text-el">${escHtml(g.text)}</span>${ep ? '<small class="ep-tag">en proceso</small>' : ''}
     ${_goalHoraBtn(g, date, idx, 'goal-time-badge', false)}${_goalRepBtn(g, date, idx)}
     <span class="goal-q-wrap" title="Cambiar de categoría"><span class="goal-q-ic" aria-hidden="true">⇅</span><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(cuadranteDe(g))}</select></span>
     <button class="goal-del" data-idx="${idx}" data-date="${date}" title="Eliminar">×</button>
@@ -3166,7 +3247,7 @@ function renderGoalList(date, listId, emptyId, readOnly) {
     if (existing) existing.destroy();
     Sortable.create(list, {
       ...(matchMedia('(hover: none)').matches   // pantalla táctil: la manija solo aparece con el mouse encima → mantener apretada la fila
-        ? { delay: 250, delayOnTouchOnly: true, filter: '.check-box, .goal-q-wrap, .goal-del, button', preventOnFilter: false } : { handle: '.goal-drag' }), animation: 150,
+        ? { delay: 250, delayOnTouchOnly: true, filter: '.check-box, .goal-q-wrap, .goal-del, .goal-more, button', preventOnFilter: false } : { handle: '.goal-drag' }), animation: 150,
       onEnd: (evt) => {
         // Uses live state (not the render-time closure) to avoid re-entrant renderGoals() corruption.
         const cur = S.goals[date] || [];
@@ -3200,15 +3281,14 @@ function renderGoalList(date, listId, emptyId, readOnly) {
 // Progreso del día (número, barra, "¡todo listo!"): solo cuenta S.goals[hoy]; las arrastradas se suman al confirmarlas o marcarlas hechas.
 function renderGoalsHeader(date) {
   const goals = S.goals[date] || [];
-  const done = goals.filter(g=>g.done).length;
-  const total = goals.length;
+  const cn = CMDeadlines.tareasConteo(goals), done = cn.hechas, total = cn.total, ep = cn.enProceso;   // «en proceso»: fuera del numerador y del denominador
   document.getElementById('goalsDoneNum').textContent = done;
   document.getElementById('goalsTotalNum').textContent = `/ ${total}`;
-  document.getElementById('goalsLabel').textContent = total===0?'sin tareas':done===total&&total>0?'¡todo listo!':'completadas';
+  document.getElementById('goalsLabel').textContent = (total===0?(ep?'':'sin tareas'):done===total?'¡todo listo!':'completadas') + (ep ? (total ? ' · ' : '') + ep + ' en proceso' : '');
 
   // Segmented bar
   const bar = document.getElementById('goalsBar');
-  bar.innerHTML = goals.map(g=>`<div style="flex:1;border-radius:99px;background:${g.done?'#6BE3A4':'rgba(255,255,255,.1)'}"></div>`).join('');
+  bar.innerHTML = goals.map(g=>{ const e = CMDeadlines.tareaEnProceso(g); return `<div${e?' class="ep"':''} style="flex:1;border-radius:99px;background:${g.done?'#6BE3A4':e?'var(--ep)':'rgba(255,255,255,.1)'}"></div>`; }).join('');
 
   // Push button
   const hasPending = goals.some(g=>!g.done);
@@ -3228,7 +3308,7 @@ function toggleGoal(date, idx) {
     date = m.date; idx = m.idx;
   }
   const g = S.goals[date][idx];
-  g.done = !g.done;
+  g.done = !g.done; delete g.enProceso;   // hecha le gana a «en proceso»; al desmarcarla vuelve a «no hecha»
   // Meta vinculada a una tarea de Proyectos: completarla también completa la tarea de origen.
   if (g.fromTask && g.done && window.Proyectos && typeof window.Proyectos.setDone === 'function') {
     try { window.Proyectos.setDone(g.fromTab, g.fromTask, true); } catch (e) {}
@@ -3243,8 +3323,9 @@ function toggleGoal(date, idx) {
       const r = box.getBoundingClientRect();
       showSparkle(r.left + r.width/2, r.top + r.height/2);
     }
-    const allDone = S.goals[date].every(g => g.done);
-    if (allDone && S.goals[date].length > 0) {
+    const cuentan = S.goals[date].filter(CMDeadlines.tareaCuenta);   // «en proceso»: no impide ni da el logro
+    const allDone = cuentan.every(g => g.done);
+    if (allDone && cuentan.length > 0) {
       setTimeout(showConfetti, 80);
       setTimeout(showMissionBanner, 180);
       showToast('🏆 ¡MISIÓN CUMPLIDA!', 4000);
@@ -3342,10 +3423,13 @@ function pushRemaining() {
   const today = getActiveDate(), tom = getTomorrow();
   const pending = _moverMetasPendientes(today, tom);
   saveState(); renderGoals();
-  if (pending.length > 0) {
+  const falladas = pending.filter(CMDeadlines.tareaCuenta).length;   // «en proceso» pasa a mañana conservándolo, pero no es una tarea sin cumplir
+  if (falladas > 0) {
     showFireEffect();
     showFailBanner();
-    showToast(`🔥 ${pending.length} tarea(s) sin cumplir`, 3500);
+    showToast(`🔥 ${falladas} tarea(s) sin cumplir`, 3500);
+  } else if (pending.length > 0) {
+    showToast(`${pending.length} en proceso pasaron a mañana`);
   } else {
     showToast('Sin pendientes que empujar');
   }
@@ -3448,7 +3532,7 @@ function _pendHtml(lista, conAcceso) {
     + lista.map(p => {
       const a = `'${escHtml(p.date)}','${escHtml(p.g.id || '')}'`;
       return `<div class="pend-item"><span class="mrd-prio" style="background:${PRIORITY_COLOR[p.g.priority] || '#666'}"></span>`
-        + `<span class="pend-text">${escHtml(p.g.text)}</span>`
+        + `<span class="pend-text">${escHtml(p.g.text)}</span>${CMDeadlines.tareaEnProceso(p.g) ? '<small class="ep-tag">en proceso</small>' : ''}`
         + `<span class="pend-acc"><button type="button" class="pend-btn pend-confirmar" onclick="pendConfirmar(${a})">Confirmar</button>`
         + `<button type="button" class="pend-btn pend-reprogramar" onclick="pendReprogramar(${a})">Reprogramar</button>`
         + `<button type="button" class="pend-btn pend-descartar" onclick="pendDescartar(${a})">Descartar</button></span></div>`;
@@ -3573,7 +3657,8 @@ function stopGoalRepeat() {
 function updateStreak() {
   const today = getActiveDate();
   const goals = S.goals[today] || [];
-  const allDone = goals.length > 0 && goals.every(g=>g.done);
+  const cuentan = goals.filter(CMDeadlines.tareaCuenta);   // «en proceso»: un día solo con tareas en proceso no suma ni corta la racha
+  const allDone = cuentan.length > 0 && cuentan.every(g=>g.done);
   if (allDone && S.streak.lastDate !== today) {
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
     const yStr = localStr(yesterday);
@@ -3718,7 +3803,7 @@ function plannerDayGoals(date) {
     .map(g => ({
       id: 'g:' + g.id, _goal: g.id,
       time: g.time, duration: 30, priority: GOAL_PRIO_LEVEL[g.priority] || 2,
-      area: null, text: g.text, done: !!g.done,
+      area: null, text: g.text, done: !!g.done, enProceso: CMDeadlines.tareaEnProceso(g),
     }));
 }
 // Finales con hora (Plan de materias) vistos como bloques del planner. Fuente única: CMDeadlines.finalesConHora (deadlines.js).
@@ -4205,12 +4290,12 @@ function plannerBlockHTML(date, t, hourPx, compact, lay) {
   const rid = escHtml(t.id);
   const range = `${t.time}–${_minToTimeDisp(endMin)}`;
   const colorVar = isFin || isCla ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar;
-  const label = isCla ? 'Cursada' : isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
+  const label = isCla ? 'Cursada' : isFin ? 'Final' : isGoal ? (t.enProceso ? 'En proceso' : 'Tarea') : areaCfg.label;
   // Vista previa minimalista: sólo título (hora/área/repetición/prioridad se ven al abrir la tarjeta).
   // El tooltip conserva el detalle para hover. El color del bloque ya comunica el área.
   const sel = !compact && _plSelOn(date, t);
   const corto = height < 58;   // no entra título + hora en dos renglones: van en uno
-  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${corto ? ' pcal-short' : ''}${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''} prio-${t.priority}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
+  return `<div class="pcal-block${compact ? ' pcal-compact' : ''}${corto ? ' pcal-short' : ''}${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''} prio-${t.priority}${t.done ? ' done' : ''}${t.enProceso ? ' proceso' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}"${isGoal ? '' : ` data-ini="${startMin}" data-fin="${endMin}"`}
     style="top:${top}px;height:${height}px;${pos}--area-c:var(${colorVar})"
     ${sel ? `onclick="plannerSelToggle('${rid}')"` : isCla ? `onclick="Cursada.open()"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${range} · ${label}${isFin || isCla ? '' : ' · ' + prioCfg.label}${t.habit ? ' · Hábito' : ''}">
     ${isGoal ? '' : '<i class="pcal-prog" aria-hidden="true"></i>'}
@@ -4233,7 +4318,8 @@ function _plnRingLED(frac, n) {
   return `<span class="vph-ring" aria-hidden="true"><svg viewBox="0 0 ${sz} ${sz}" width="${sz}" height="${sz}">${s}</svg></span>`;
 }
 function plannerDaybarHTML(date, anillo) {
-  const tasks = plannerDayAgenda(date).filter(t => !t._final && !t._clase);   // un final o una clase no son tareas para tachar: no suman al progreso
+  const agenda = plannerDayAgenda(date).filter(t => !t._final && !t._clase);   // un final o una clase no son tareas para tachar: no suman al progreso
+  const tasks = agenda.filter(t => !t.enProceso), nEp = agenda.length - tasks.length;   // «en proceso»: ni hecha ni pendiente
   const total = tasks.length;
   const done  = tasks.filter(t => t.done).length;
   const pct   = total ? Math.round(done / total * 100) : 0;
@@ -4242,7 +4328,7 @@ function plannerDaybarHTML(date, anillo) {
   return `<div class="planner-daybar">${anillo ? _plnRingLED(total ? done / total : 0, total ? total * 4 : 16) : ''}
     <div class="pdb-prog">
       <div class="pdb-track"><div class="pdb-fill" style="width:${pct}%"></div></div>
-      <span class="pdb-count">${done}/${total}</span>
+      <span class="pdb-count">${done}/${total}${nEp ? `<small class="ep-n"> · ${nEp} en proceso</small>` : ''}</span>
     </div>
     <div class="pdb-prios">
       <span class="pdb-pill prio-3">Alta ${pend(3)}${dots(3)}</span>
@@ -4348,7 +4434,7 @@ function plannerListRowHTML(date, t) {
   const range   = isGoal ? t.time : `${t.time}–${_minToTimeDisp(endMin)}`;
   const label   = isCla ? 'Cursada' : isFin ? 'Final' : isGoal ? 'Tarea' : areaCfg.label;
   const sel = _plSelOn(date, t);
-  return `<div class="pcal-row${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''}${t.done ? ' done' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}" data-ini="${_timeToMin(t.time)}"${isGoal ? '' : ` data-fin="${endMin}"`}
+  return `<div class="pcal-row${ro && !isCla ? ' pcal-goal' : ''}${isFin ? ' pcal-final' : ''}${isCla ? ' pcal-clase' : ''}${t.done ? ' done' : ''}${t.enProceso ? ' proceso' : ''}${sel && _plSel.has(t.id) ? ' plsel-on' : ''}" data-id="${rid}" data-ini="${_timeToMin(t.time)}"${isGoal ? '' : ` data-fin="${endMin}"`}
     style="--area-c:var(${isFin || isCla ? '--c-conocimiento' : isGoal ? '--hud' : areaCfg.cssVar})"
     ${sel ? `onclick="plannerSelToggle('${rid}')"` : isCla ? `onclick="Cursada.open()"` : isFin ? `onclick="Finales.open('plan')"` : isGoal ? '' : `onclick="openPlanModal('${escHtml(date)}','${rid}')"`} title="${escHtml(t.text)} · ${label}${isFin || isCla ? '' : ' · ' + prioCfg.label}">
     ${ro || sel ? '' : `<button class="pcal-del" onclick="event.stopPropagation();plannerDeleteTask('${escHtml(date)}','${rid}')" title="Eliminar" aria-label="Eliminar">✕</button>`}
@@ -4356,7 +4442,7 @@ function plannerListRowHTML(date, t) {
     <i class="pcal-eje" aria-hidden="true"></i>
     <span class="pcal-row-time">${isGoal ? t.time : `${t.time}<small><span class="pcal-dash">–</span>${_minToTimeDisp(endMin)}</small>`}</span>
     ${isCla ? _PCAL_LOCK : ''}<div class="pcal-text">${hIcon}${escHtml(t.text) || '<span class="pcal-empty">Sin título</span>'}</div>
-    ${isCla ? '<span class="pcal-row-tag">Cursada</span>' : isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? '<span class="pcal-row-tag">Tarea</span>' : ''}
+    ${isCla ? '<span class="pcal-row-tag">Cursada</span>' : isFin ? '<span class="pcal-row-tag">Final</span>' : isGoal ? `<span class="pcal-row-tag">${t.enProceso ? 'En proceso' : 'Tarea'}</span>` : ''}
     ${sel ? _plSelBoxHTML(t) : isFin || isCla ? '' : `<label class="pcal-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Marcar como hecha: ${escHtml(t.text)}"${t.done ? ' checked' : ''} onchange="plannerToggleTask('${escHtml(date)}','${rid}',event)"></label>`}
   </div>`;
 }

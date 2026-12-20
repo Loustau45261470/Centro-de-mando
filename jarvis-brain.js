@@ -167,8 +167,8 @@
     // Metas diarias completadas: últimos 7 días vs 7 anteriores
     try {
       let d1 = 0, t1 = 0, d2 = 0, t2 = 0;
-      for (let i = 0; i < 7; i++) { const g = (S.goals && S.goals[_addDays(today, -i)]) || []; t1 += g.length; d1 += g.filter(x => x.done).length; }
-      for (let i = 7; i < 14; i++) { const g = (S.goals && S.goals[_addDays(today, -i)]) || []; t2 += g.length; d2 += g.filter(x => x.done).length; }
+      for (let i = 0; i < 7; i++) { const g = ((S.goals && S.goals[_addDays(today, -i)]) || []).filter(CMDeadlines.tareaCuenta); t1 += g.length; d1 += g.filter(x => x.done).length; }   // en proceso: fuera
+      for (let i = 7; i < 14; i++) { const g = ((S.goals && S.goals[_addDays(today, -i)]) || []).filter(CMDeadlines.tareaCuenta); t2 += g.length; d2 += g.filter(x => x.done).length; }
       if (t1 || t2) {
         const rate = (d, t) => t ? (Math.round(d / t * 100) + '%') : 'n/d';
         T.push(`Metas diarias: ${rate(d1, t1)} últimos 7d (${d1}/${t1}) vs ${rate(d2, t2)} 7d previos (${d2}/${t2})`);
@@ -278,8 +278,8 @@
 
     // Metas de hoy
     const dg = (S.goals && S.goals[today]) || [];
-    L.push('\nMETAS DE HOY (' + dg.filter(g => g.done).length + '/' + dg.length + '):');
-    dg.forEach(g => L.push(`  [${g.done ? 'HECHO' : 'pendiente'}] ${g.text}`));
+    L.push('\nMETAS DE HOY (' + dg.filter(g => g.done).length + '/' + dg.filter(CMDeadlines.tareaCuenta).length + '):');   // en proceso: ni hecha ni no hecha
+    dg.forEach(g => L.push(`  [${g.done ? 'HECHO' : CMDeadlines.tareaEnProceso(g) ? 'en proceso' : 'pendiente'}] ${g.text}`));
 
     // Hábitos y su estado de hoy
     const habLines = [];
@@ -513,7 +513,7 @@
         }
         case 'toggle_back': {
           switch (inv.kind) {
-            case 'daily_goal': { const it = ((S.goals || {})[inv.date] || []).find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that goal anymore, sir." }; it.done = inv.prevValue; saveState(); if (typeof renderGoals === 'function') renderGoals(); return { ok: true, msg: `Reverted the goal '${it.text}', sir.` }; }
+            case 'daily_goal': { const it = ((S.goals || {})[inv.date] || []).find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that goal anymore, sir." }; it.done = inv.prevValue; if (inv.prevEnProceso && !it.done) it.enProceso = true; saveState(); if (typeof renderGoals === 'function') renderGoals(); return { ok: true, msg: `Reverted the goal '${it.text}', sir.` }; }
             case 'quarterly': { const p = (S.quarterlyObjectives && S.quarterlyObjectives.periods || []).find(x => x.id === inv.periodId); const it = p && p.objectives.find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that objective anymore, sir." }; it.done = inv.prevValue; if (inv.prevDoneAt) it.doneAt = inv.prevDoneAt; else delete it.doneAt; saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); return { ok: true, msg: `Reverted the quarterly objective '${it.text}', sir.` }; }
             case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); const it = ((m && m[inv.month]) || []).find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that monthly goal anymore, sir." }; it.done = inv.prevValue; saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); return { ok: true, msg: `Reverted the monthly goal '${it.text}', sir.` }; }
             case 'task': { if (!window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' }; const node = window.Proyectos.findById(inv.tab, inv.id); if (!node) return { ok: false, msg: "I couldn't find that task anymore, sir." }; node.done = inv.prevValue; window.Proyectos.save(inv.tab); return { ok: true, msg: `Reverted the task '${node.label}', sir.` }; }
@@ -607,8 +607,9 @@
           if (!f) { f = _find(S.goals[tm] || [], a.search, 'text'); if (f) date = tm; }
           if (!f) return { ok: false, msg: "I couldn't find that goal, sir." };
           if (!f.item.done) {
-            f.item.done = true; saveState(); if (typeof renderGoals === 'function') renderGoals();
-            _logAudit(a, action, `Completó meta diaria: ${f.item.text}`, { type: 'toggle_back', kind: 'daily_goal', date, id: f.item.id, prevValue: false });
+            const eraProceso = CMDeadlines.tareaEnProceso(f.item);
+            f.item.done = true; delete f.item.enProceso; saveState(); if (typeof renderGoals === 'function') renderGoals();   // hecha le gana a «en proceso»
+            _logAudit(a, action, `Completó meta diaria: ${f.item.text}`, { type: 'toggle_back', kind: 'daily_goal', date, id: f.item.id, prevValue: false, ...(eraProceso ? { prevEnProceso: true } : {}) });
           }
           return { ok: true };
         }
@@ -981,7 +982,7 @@
           const tomorrow = (typeof getTomorrow === 'function') ? getTomorrow() : _addDays(today, 1);
           const dg = (S.goals && S.goals[today]) || [];
           const doneCount = dg.filter(g => g.done).length;
-          const totalCount = dg.length;
+          const totalCount = dg.filter(CMDeadlines.tareaCuenta).length;   // en proceso: ni hecha ni no hecha (igual pasan a mañana, conservándolo)
           const pending = dg.filter(g => !g.done);
           const unmarkedHabits = [];
           TABS.forEach(sec => {
@@ -1023,7 +1024,7 @@
         }
         case 'report_goals_today': {
           const dg = (S.goals && S.goals[_today()]) || [];
-          const total = dg.length, done = dg.filter(g => g.done).length;
+          const total = dg.filter(CMDeadlines.tareaCuenta).length, done = dg.filter(g => g.done).length;   // en proceso: fuera
           const variants = [
             "You've completed {{done}} of {{total}} goals today, sir.",
             '{{done}} out of {{total}} tasks are done today, sir.',
@@ -1087,7 +1088,7 @@
           Object.keys(gobj).sort().forEach(date => {
             if (!_inRange(date)) return;
             const arr = gobj[date] || [];
-            days.push({ date, done: arr.filter(g => g.done).length, total: arr.length, items: arr.map(g => ({ text: g.text, done: !!g.done })) });
+            days.push({ date, done: arr.filter(g => g.done).length, total: arr.filter(CMDeadlines.tareaCuenta).length, items: arr.map(g => ({ text: g.text, done: !!g.done, ...(CMDeadlines.tareaEnProceso(g) ? { enProceso: true } : {}) })) });   // en proceso: fuera del total
           });
           return { days: days.slice(0, limit) };
         }

@@ -416,7 +416,8 @@ function _foNumeros(ds) {
     o.habitos = t ? { n, t } : null;
   } else o.habitos = null;
   const metas = Array.isArray(st.goals && st.goals[ds]) ? st.goals[ds] : [];
-  o.metas = metas.length ? { n: metas.filter(g => g && g.done).length, t: metas.length } : null;
+  const mc = metas.filter(g => g && CMDeadlines.tareaCuenta(g));   // en proceso: ni hecha ni no hecha
+  o.metas = mc.length ? { n: mc.filter(g => g.done).length, t: mc.length } : null;
   if (typeof _comPlatoDatos === 'function') { const c = _comPlatoDatos(ds), t = c.reduce((a, x) => a + x.t, 0); o.comida = t ? { n: c.reduce((a, x) => a + x.s, 0), t } : null; } else o.comida = null;
   const ses = (Array.isArray(st.pomodoroHistory) ? st.pomodoroHistory : []).filter(e => e && e.date === ds), pm = {};
   let min = 0; ses.forEach(e => { const m = +e.minutes || 0; min += m; if (e.materia) pm[e.materia] = (pm[e.materia] || 0) + m; });
@@ -582,7 +583,7 @@ function _foAgendaManana(ds) {
 }
 function _foPaso3(dr) {
   const ag = _foAgendaManana(dr.ds), usados = dr.debo.map(x => foNorm(x.texto));
-  const sin = (typeof S !== 'undefined' && Array.isArray(S.goals && S.goals[dr.ds]) ? S.goals[dr.ds] : []).filter(g => g && !g.done && String(g.text || '').trim()).slice(0, 8);
+  const sin = (typeof S !== 'undefined' && Array.isArray(S.goals && S.goals[dr.ds]) ? S.goals[dr.ds] : []).filter(g => g && !g.done && CMDeadlines.tareaCuenta(g) && String(g.text || '').trim()).slice(0, 8);
   const n = dr.debo.filter(x => x.texto.trim()).length;
   let h = '<div class="cd-card flat"><div class="cd-ch">Mañana ya tenés</div>'
     + (ag.length ? ag.map(a => '<div class="cd-ag"><b>' + _foEsc(a.h) + '</b><span>' + _foEsc(a.t) + '</span></div>').join('') : '<div class="cd-empty">No hay nada en tu agenda de mañana.</div>') + '</div>';

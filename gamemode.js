@@ -367,7 +367,7 @@ function gmBuildDailyMissions(today) {
   Object.values(S.habitTrackers || {}).forEach(arr => (arr || []).forEach(h => {
     if (!seen.has(h.id)) { seen.add(h.id); general.push({ texto: h.name, xp: 0, completada: gmHabitDone(h, today) }); }
   }));
-  ((S.goals && S.goals[today]) || []).forEach(g => general.push({ texto: g.text, xp: 0, completada: !!g.done, esGoal: true }));
+  ((S.goals && S.goals[today]) || []).filter(g => CMDeadlines.tareaCuenta(g)).forEach(g => general.push({ texto: g.text, xp: 0, completada: !!g.done, esGoal: true }));   // en proceso: ni hecha ni pendiente
   GM.misiones_generales = general;
 }
 // keywords de un skill (para juntar sus hábitos en las misiones)

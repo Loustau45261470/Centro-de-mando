@@ -221,7 +221,7 @@
   /* ── state snapshot ── */
   function _snapshot() {
     const today = (typeof getActiveDate === 'function') ? getActiveDate() : new Date().toISOString().slice(0,10);
-    const goals = (S.goals[today] || []).map(g => ({ id: g.id, text: g.text, done: g.done, priority: g.priority, q: (typeof cuadranteDe === 'function') ? cuadranteDe(g) : undefined }));
+    const goals = (S.goals[today] || []).map(g => ({ id: g.id, text: g.text, done: g.done, ...(CMDeadlines.tareaEnProceso(g) ? { enProceso: true } : {}), priority: g.priority, q: (typeof cuadranteDe === 'function') ? cuadranteDe(g) : undefined }));
     const TABS  = ['vida','finanzas','salud','conocimiento','ia'];
     const projects = {};
     TABS.forEach(tab => {
@@ -576,7 +576,7 @@
       const g = list.find(x => x.id === input.search || x.text.toLowerCase().includes(s));
       if (!g) return `No encontré ninguna meta que coincida con "${input.search}".`;
       if (g.done) return `"${g.text}" ya estaba completada.`;
-      g.done = true;
+      g.done = true; delete g.enProceso;   // hecha le gana a «en proceso»
       saveState();
       if (typeof renderGoals === 'function') renderGoals();
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'complete_goal', desc: `Completó meta: ${g.text}`, inverse: null });

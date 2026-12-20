@@ -111,7 +111,7 @@
     const out = [];
     _rsInfo.closeDates.forEach(date => {
       (S.goals[date] || []).forEach(g => {
-        if (g && !g.done && !g.archived) out.push({ date, id: g.id, text: g.text || '' });
+        if (g && !g.done && !g.archived && CMDeadlines.tareaCuenta(g)) out.push({ date, id: g.id, text: g.text || '' });   // en proceso: no es una meta incumplida
       });
     });
     return out;

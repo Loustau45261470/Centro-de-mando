@@ -16,6 +16,7 @@
   const isNode = typeof module !== 'undefined' && module.exports;
   const R = () => (isNode ? require('./reportes.js') : root.CMReportes);
   const SU = () => (isNode ? require('./sueno-stats.js') : root.CMSueno);
+  const DL = () => (isNode ? require('./deadlines.js') : root.CMDeadlines);   // «en proceso»: DL().tareaCuenta
 
   const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
   const r1 = n => Math.round(n * 10) / 10;
@@ -98,7 +99,7 @@
   function _metasDia(goals, fecha) {
     const o = { hechas: 0, total: 0, deboHechas: 0, deboTotal: 0 };
     ((goals || {})[fecha] || []).forEach(g => {
-      if (!g || g.archived) return;
+      if (!g || g.archived || !DL().tareaCuenta(g)) return;   // en proceso: ni hecha ni no hecha
       o.total++; if (g.done) o.hechas++;
       if (g.debo) { o.deboTotal++; if (g.done) o.deboHechas++; }
     });
@@ -294,7 +295,7 @@
   function rsDeboSemana(goals, rango) {
     const con = { hechas: 0, total: 0 }, sin = { hechas: 0, total: 0 }, fallidas = []; let h = 0, t = 0;
     _dias(rango).forEach(f => ((goals || {})[f] || []).forEach(g => {
-      if (!g || g.archived || !g.debo) return;
+      if (!g || g.archived || !g.debo || !DL().tareaCuenta(g)) return;
       t++; if (g.done) h++;
       const k = conHora(g) ? con : sin; k.total++; if (g.done) k.hechas++;
       if (!g.done) fallidas.push({ fecha: f, id: g.id, text: String(g.text || ''), time: g.time || null });
@@ -305,7 +306,7 @@
   function rsDesenlace(goals, fecha, texto, hoy) {
     const r = R(), k = norm(texto); let res = null;
     for (let d = r.repSumarDias(fecha, 1); d <= hoy; d = r.repSumarDias(d, 1)) {
-      const g = ((goals || {})[d] || []).find(x => x && !x.archived && norm(x.text) === k);
+      const g = ((goals || {})[d] || []).find(x => x && !x.archived && DL().tareaCuenta(x) && norm(x.text) === k);   // una en proceso no es ni hecha ni pendiente
       if (g) { if (g.done) return { estado: 'hecha', fecha: d }; res = { estado: 'pendiente', fecha: d }; }
     }
     return res;
@@ -314,7 +315,7 @@
   function rsArrastradas(goals, rango, minDias) {
     const por = {};
     _dias(rango).forEach(f => ((goals || {})[f] || []).forEach(g => {
-      if (!g || g.archived || g.done || g.repId || !String(g.text || '').trim()) return;
+      if (!g || g.archived || g.done || g.repId || !DL().tareaCuenta(g) || !String(g.text || '').trim()) return;
       const k = norm(g.text), e = (por[k] = por[k] || { texto: String(g.text).trim(), dias: [], ids: [], debo: false });
       if (!e.dias.includes(f)) e.dias.push(f); e.ids.push({ fecha: f, id: g.id }); if (g.debo) e.debo = true;
     }));

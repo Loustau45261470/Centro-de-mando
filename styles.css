@@ -9713,3 +9713,45 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 /* Regla 2b (decisión de Tobías 16/12): todos los botones del Centro con la letra seria — sin MAYÚSCULAS forzadas ni letter-spacing ancho.
    Va al final y con !important porque hay reglas por sección más específicas que los ponían en mayúsculas espaciadas. */
 :is(button, .btn, [role="tab"]), :is(button, .btn, [role="tab"]) * { text-transform: none !important; letter-spacing: .01em !important; }
+
+/* ── Tareas «en proceso» (violeta, propio): anillo a medias que gira despacio con luz, barrido suave en la fila, texto «en proceso»,
+   tramo propio en LED y barra, y botón «⋯» de la fila. Hecha siempre gana (la fila hecha no lleva .proceso). Sin movimiento con prefers-reduced-motion. ── */
+:root { --ep: #B58CFF; }
+@keyframes epGira { to { transform: rotate(360deg); } }
+@keyframes epLatido { 0%, 100% { box-shadow: 0 0 6px -2px var(--ep); } 50% { box-shadow: 0 0 14px 0 var(--ep); } }
+@keyframes epBarrido { from { background-position: -140% 0, 0 0, 0 0; } to { background-position: 240% 0, 0 0, 0 0; } }
+.ep-tag { display: inline-flex; align-items: center; gap: 5px; flex: none; font: 600 var(--fs-12) var(--sans); letter-spacing: 0; color: var(--ep); text-shadow: 0 0 10px color-mix(in srgb, var(--ep) 55%, transparent); }
+.ep-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ep); box-shadow: 0 0 8px var(--ep); animation: epLatido 2.6s ease-in-out infinite; }
+.mrd-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.tl-q .mrd-tx .mrd-text { flex: none; max-width: 100%; }
+.goal-item .ep-tag, .pend-item .ep-tag { margin: 0 6px; }
+.tl-host .tl-q .mrd-item.proceso {
+  border-color: color-mix(in srgb, var(--ep) 45%, transparent);
+  background: linear-gradient(100deg, transparent 38%, color-mix(in srgb, var(--ep) 20%, transparent) 50%, transparent 62%) -140% 0 / 55% 100% no-repeat,
+    linear-gradient(90deg, color-mix(in srgb, var(--ep) 13%, transparent), transparent 52%), rgba(9,16,27,.72);
+  box-shadow: 0 0 20px -9px var(--ep), inset 0 0 0 1px color-mix(in srgb, var(--ep) 10%, transparent);
+  animation: epBarrido 5.5s ease-in-out infinite;
+}
+.mrd-item.proceso .mrd-check {
+  border-radius: 50%; border-color: color-mix(in srgb, var(--ep) 60%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ep) 80%, transparent) 50%, rgba(10,16,30,.6) 50%);
+  animation: epLatido 2.6s ease-in-out infinite;
+}
+.mrd-item.proceso .mrd-check::before {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent;
+  border-top-color: var(--ep); border-right-color: var(--ep); filter: drop-shadow(0 0 3px var(--ep)); animation: epGira 2.8s linear infinite;
+}
+.mrd-prog-ep { margin-left: 6px; font: 600 var(--fs-12-5) var(--sans); color: var(--ep); text-shadow: 0 0 10px color-mix(in srgb, var(--ep) 55%, transparent); }
+.tl-leds i.ep { background: color-mix(in srgb, var(--ep) 55%, transparent); border-color: var(--ep); box-shadow: 0 0 8px color-mix(in srgb, var(--ep) 70%, transparent); animation: epLatido 2.6s ease-in-out infinite; }
+#goalsBar > div.ep { box-shadow: 0 0 8px color-mix(in srgb, var(--ep) 70%, transparent); animation: epLatido 2.6s ease-in-out infinite; }
+.pdb-count .ep-n { font: 600 var(--fs-12) var(--sans); letter-spacing: 0; color: var(--ep); }
+.pcal-block.proceso, .pcal-row.proceso { border-color: color-mix(in srgb, var(--ep) 55%, transparent); box-shadow: 0 0 14px -6px var(--ep); }
+.pcal-row.proceso .pcal-row-tag { color: var(--ep); }
+.goal-item.proceso { box-shadow: inset 2px 0 0 var(--ep), 0 0 16px -8px var(--ep); }
+/* botón «⋯» de la fila (a la derecha, antes de la casilla) y su menú (comparte .hdm-* con el menú de hábitos) */
+.goal-more { appearance: none; flex: none; display: grid; place-items: center; width: 28px; min-height: 32px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--tt); opacity: .75; cursor: pointer; transition: color .15s, background .15s, opacity .15s; }
+.goal-more:hover, .goal-more:focus-visible { color: var(--tp); background: rgba(255,255,255,.07); opacity: 1; outline: none; }
+.hdm-sw-ep { border-color: color-mix(in srgb, var(--ep) 70%, transparent); background: linear-gradient(90deg, var(--ep) 50%, rgba(10,16,30,.6) 50%); box-shadow: 0 0 10px -2px var(--ep); }
+@media (prefers-reduced-motion: reduce) {
+  .ep-tag::before, .tl-leds i.ep, #goalsBar > div.ep, .mrd-item.proceso .mrd-check, .mrd-item.proceso .mrd-check::before, .tl-host .tl-q .mrd-item.proceso { animation: none; }
+}
