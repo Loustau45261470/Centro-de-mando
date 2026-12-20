@@ -417,6 +417,22 @@ test('15) T2-fix 1: en escritorio (Planificación) y en la tarjeta de Vida a 390
   await expect(c.locator('.goal-rep')).toBeVisible();
   await c.locator('.goal-more').click();
   await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso']);
+  await cmPage.keyboard.press('Escape');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('15b) tarjeta de Vida a 390 px: con hora y 100 caracteres el texto va debajo del chip, a lo ancho (sin perder reloj ni repetir)', async ({ cmPage, consoleErrors }) => {
+  await cmPage.setViewportSize({ width: 390, height: 844 });
+  await armar(cmPage, [{ text: LARGO, time: '10:30', enProceso: true }, { text: 'Otra' }]);
+  const f = fila(cmPage, 'Preparar');
+  const t = await f.locator('.mrd-text').boundingBox();
+  expect(t.width).toBeGreaterThanOrEqual(170);
+  await expect(f.locator('.goal-rep')).toBeVisible();
+  await expect(f.locator('.goal-more')).toBeVisible();
+  const cajas = await f.evaluate((row) => { const r = (s) => row.querySelector(s).getBoundingClientRect(); return { mas: r('.goal-more').right, chk: r('.mrd-check').left, chkR: r('.mrd-check').right, fila: row.getBoundingClientRect().right }; });
+  expect(cajas.chk).toBeGreaterThanOrEqual(cajas.mas);
+  expect(cajas.chkR).toBeLessThanOrEqual(cajas.fila + 0.5);
+  await expect(fila(cmPage, 'Otra').locator('.goal-hora-vacio')).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
 

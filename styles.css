@@ -9770,6 +9770,12 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
   #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-text, #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
   #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more, #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more-cel { grid-column: 3; grid-row: 1 / span 2; }
   #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-check { grid-column: 4; grid-row: 1 / span 2; }
+  /* tarjeta de Vida: mismo armado (texto debajo del chip, a lo ancho); repetir, ⋯ y la casilla siguen en la fila, a la derecha */
+  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
+  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .goal-q-wrap { grid-column: 1; grid-row: 1; }
+  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
+  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-text, #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > :not(.goal-q-wrap, .mrd-time, .mrd-text, .mrd-tx, .mrd-prio, .goal-drag) { grid-row: 1 / span 2; }
 }
 .hdm-sw-ic { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); color: var(--ts); }
 .hdm-item-del, .hdm-item-del .hdm-sw-ic { color: var(--danger); }
