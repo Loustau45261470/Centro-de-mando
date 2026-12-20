@@ -324,3 +324,60 @@ test('12) un cuadro donde nadie movió nada queda como siempre: sin ord, con «S
   await expect(lista(cmPage).locator('.tl-q[data-q="ui"] .tl-antes')).toContainText('2 quedaron de antes');
   expect(consoleErrors).toEqual([]);
 });
+
+// ── En el celular: toque real (CDP), mantener apretada la fila y moverla ──
+async function arrastrarConDedo(page, filaO, filaD) {
+  await filaO.scrollIntoViewIfNeeded();
+  const a = await filaO.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const tx = await filaO.locator('.mrd-text, .goal-text-el').boundingBox();   // el dedo va sobre el texto: los botones de la fila (reloj, repetir) no arrastran
+  const x = tx.x + Math.min(tx.width / 2, 40), y0 = a.y + a.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('.sortable-chosen'))).toBe(true);   // se mantuvo apretada lo suficiente
+  const b = await filaD.boundingBox(), y1 = b.y + b.height * 0.3;
+  for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (y1 - y0) * i / 12 }] });
+  const eo = await page.evaluateHandle(() => document.querySelector('.sortable-ghost')), ed = await filaD.elementHandle();
+  let n = 0;
+  await expect.poll(async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (n++ % 2), y: y1 }] });
+    return page.evaluate(([o, d]) => !!o && !!(d.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_PRECEDING), [eo, ed]);
+  }).toBe(true);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test('13) celular, Planificación: mantener apretada una tarea y subirla con el dedo la deja fija', async ({ cmPage, consoleErrors }) => {
+  test.skip(!esMovil(cmPage), 'toque: solo celular');
+  await armar(cmPage, 11, 10, BASE);
+  await cmPage.evaluate(() => plannerOverlayOpen());
+  await expect(cmPage.locator('#metas-hoy-card')).toBeVisible();
+  await abrirCuadro(cmPage, 'ui');
+  const rows = cmPage.locator('#goalList .tl-q[data-q="ui"] .tl-q-list .mrd-item');
+  await arrastrarConDedo(cmPage, rows.filter({ hasText: 'Sin hora B' }), rows.filter({ hasText: 'Llamar al banco' }));
+  await expect(rows.locator('.mrd-text')).toHaveText(['Sin hora B', 'Llamar al banco', 'Imprimir boleta', 'Sin hora A']);
+  expect(await porOrd(cmPage)).toEqual(['Sin hora B', 'Llamar al banco', 'Imprimir boleta', 'Sin hora A']);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('14) celular, Plan Mañana: mantener apretada una tarea y subirla con el dedo la deja fija', async ({ cmPage, consoleErrors }) => {
+  test.skip(!esMovil(cmPage), 'toque: solo celular');
+  await armar(cmPage, 11, 10, BASE, { manana: [{ text: 'Con hora', time: '10:00' }, { text: 'Por la tarde', franja: 't' }, { text: 'Sin hora X' }] });
+  await cmPage.evaluate(() => plannerOverlayOpen());
+  const rows = cmPage.locator('#tomorrowList .goal-item');
+  await expect(rows.locator('.goal-text-el')).toHaveText(['Con hora', 'Por la tarde', 'Sin hora X']);
+  await arrastrarConDedo(cmPage, rows.filter({ hasText: 'Sin hora X' }), rows.filter({ hasText: 'Con hora' }));
+  await expect(rows.locator('.goal-text-el')).toHaveText(['Sin hora X', 'Con hora', 'Por la tarde']);
+  await cmPage.evaluate(() => renderGoals());
+  await expect(rows.locator('.goal-text-el')).toHaveText(['Sin hora X', 'Con hora', 'Por la tarde']);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('15) dos equipos ordenaron a la vez y quedaron lugares repetidos: los dos muestran el mismo orden', async ({ cmPage, consoleErrors }) => {
+  const r = await cmPage.evaluate(() => {
+    const t = (id, ord) => ({ g: { id, ord, text: id } });
+    const a = [t('a', 3), t('b', 1), t('c', 2), t('d', 2)];
+    const ids = (l) => _tlOrdenManual(l).map((x) => x.g.id).join('');
+    return [ids(a), ids(a.slice().reverse())];
+  });
+  expect(r).toEqual(['bcda', 'bcda']);
+  expect(consoleErrors).toEqual([]);
+});

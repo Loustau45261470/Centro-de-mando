@@ -1240,6 +1240,13 @@
       "desc": "Sync: la base del merge 3 vías (_lastSyncedStateStr) se guardaba cruda en localStorage (~850 KB, segunda copia completa del estado); ahora va comprimida (z1: + base64 gzip) y toda lectura pasa por _lsLeerBase()",
       "file": "app.js",
       "marker": "const _LS_Z = 'z1:';"
+    },
+    {
+      "id": "tareas-orden-a-mano-fijo",
+      "fecha": "2026-12-20",
+      "desc": "Tareas del día: arrastrar dentro de la misma categoría no guardaba la posición (la vista se reordenaba sola). Ahora al soltar se numera el cuadro en g.ord y la vista respeta ese orden; empate entre equipos por id",
+      "file": "app.js",
+      "marker": "function _tlOrdenNueva(L, V, g) {"
     }
   ]
 }

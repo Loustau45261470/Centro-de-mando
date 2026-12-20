@@ -823,7 +823,7 @@ button.goal-hora.tl-hr-fr { color: var(--mrd-accent); opacity: 1; }
 .tl-host .tl-q .mrd-item:hover .goal-drag { opacity: 1; }
 .tl-host .tl-q .goal-del { opacity: .55; flex: none; min-width: 28px; min-height: 32px; }
 .tl-host .tl-q .mrd-item:hover .goal-del { opacity: .85; }
-@container (max-width: 600px) { .tl-host .tl-q .goal-drag { display: none; } .tl-host .tl-q .mrd-item { gap: 6px; } }   /* celu: un cuadro por vez, no hay a dónde arrastrar; el lugar es para el texto */
+@container (max-width: 600px) { .tl-host .tl-q .goal-drag { display: none; } .tl-host .tl-q .mrd-item { gap: 6px; } }   /* celu: sin manija (se mantiene apretada la fila); el lugar es para el texto */
 .tl-host .tl-q .tl-q-add { align-self: flex-start; width: 28px; height: 28px; margin-left: 2px; }
 /* celular: 4 botones con el número y, abajo, la lista del elegido */
 .tl-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }

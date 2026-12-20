@@ -2808,7 +2808,7 @@ function _tlEsAntes(x, hoy, ahora, vista) { return !_tlOrd(x.g) && _tlAntesBase(
 function _tlOrd(g) { return !!g && typeof g.ord === 'number' && isFinite(g.ord); }
 function _tlOrdenManual(items) {   // items ya en orden automático
   if (!items.some(x => _tlOrd(x.g))) return items;
-  return items.filter(x => _tlOrd(x.g)).sort((a, b) => a.g.ord - b.g.ord).concat(items.filter(x => !_tlOrd(x.g)));
+  return items.filter(x => _tlOrd(x.g)).sort((a, b) => a.g.ord - b.g.ord || (String(a.g.id) < String(b.g.id) ? -1 : 1)).concat(items.filter(x => !_tlOrd(x.g)));   // empate (dos equipos ordenaron a la vez): por id, así los dos ven lo mismo
 }
 function _tlProg(arr) {   // orden automático de «todo el día»: por franja, con hora antes que sin hora, por hora
   const prog = x => { const f = _tlFranjaDe(x.g); return f ? TL_FR.indexOf(f) : 3; };
@@ -2974,7 +2974,7 @@ function _tlRender(body, full) {
     body.querySelectorAll('.tl-q-list, .tl-antes-rows').forEach(sec => Sortable.create(sec, {
       group: full ? 'goalsToday' : 'goalsCard', animation: 150, draggable: '.mrd-item',
       filter: '.mrd-check, .goal-q-wrap, .goal-rep, .goal-hora, .goal-del', preventOnFilter: false,
-      ...(full ? { handle: '.goal-drag' } : { delay: 250, delayOnTouchOnly: true }),   // tarjeta en el celu: mantener apretado (si no, choca con el scroll); Planificación: manija
+      ...(full && !movil ? { handle: '.goal-drag' } : { delay: 250, delayOnTouchOnly: true }),   // Planificación en escritorio: manija; tarjeta y celular: la fila (con el dedo, mantener apretado para no chocar con el scroll)
       onMove: ev => { body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over')); const c = ev.to.closest('.tl-q'); if (c) c.classList.add('over'); },
       onEnd: ev => {
         body.querySelectorAll('.tl-q.over').forEach(c => c.classList.remove('over'));
@@ -3165,7 +3165,8 @@ function renderGoalList(date, listId, emptyId, readOnly) {
     const existing = Sortable.get(list);
     if (existing) existing.destroy();
     Sortable.create(list, {
-      handle: '.goal-drag', animation: 150,
+      ...(matchMedia('(hover: none)').matches   // pantalla táctil: la manija solo aparece con el mouse encima → mantener apretada la fila
+        ? { delay: 250, delayOnTouchOnly: true, filter: '.check-box, .goal-q-wrap, .goal-del, button', preventOnFilter: false } : { handle: '.goal-drag' }), animation: 150,
       onEnd: (evt) => {
         // Uses live state (not the render-time closure) to avoid re-entrant renderGoals() corruption.
         const cur = S.goals[date] || [];
