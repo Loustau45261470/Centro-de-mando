@@ -69,7 +69,7 @@ test('1) desde ⋯ se marca y se quita «En proceso»; la fila lo muestra y no c
   await armar(cmPage, BASE);
   await expect(textos(cmPage)).toHaveText(['Llamar al banco', 'Imprimir boleta', 'Sin hora A', 'Sin hora B']);
   await fila(cmPage, 'Sin hora A').locator('.goal-more').click();
-  await expect(menu(cmPage).getByRole('menuitem')).toHaveText([/En proceso/]);   // sin Quitar mientras no esté en proceso
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText([/En proceso/, /Reprogramar/]);   // sin Quitar mientras no esté en proceso (+ Reprogramar…, T3)
   await expect(menu(cmPage).getByRole('menuitem', { name: 'Quitar en proceso' })).toHaveCount(0);
   await cmPage.keyboard.press('Escape');
   await expect(menu(cmPage)).toHaveCount(0);
@@ -84,7 +84,7 @@ test('1) desde ⋯ se marca y se quita «En proceso»; la fila lo muestra y no c
   expect(t.enProceso).toBe(true); expect(t.done).toBe(false); expect(t).not.toHaveProperty('ord');
   await shot(cmPage, 'proceso');
   await fila(cmPage, 'Sin hora A').locator('.goal-more').click();
-  await expect(menu(cmPage).getByRole('menuitem')).toHaveText([/Quitar en proceso/]);
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText([/Quitar en proceso/, /Reprogramar/]);
   await menu(cmPage).getByRole('menuitem', { name: 'Quitar en proceso' }).click();
   await expect(fila(cmPage, 'Sin hora A')).not.toHaveClass(/proceso/);
   await expect(fila(cmPage, 'Sin hora A').locator('.ep-tag')).toHaveCount(0);
@@ -357,7 +357,7 @@ test('14) T2-fix 1: a 390 px el ⋯ de Planificación lleva Horario…, Repetir�
   const abrir = async (t) => { await filaP(cmPage, t).locator('.goal-more').click(); await expect(menu(cmPage)).toHaveCount(1); };
   // el menú completo de una tarea por hacer
   await abrir('Con hora');
-  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso', 'Horario…', 'Repetir…', 'Eliminar']);
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso', 'Reprogramar…', 'Horario…', 'Repetir…', 'Eliminar']);
   await menu(cmPage).getByRole('menuitem', { name: 'Horario…' }).click();
   await expect(cmPage.locator('#modal-goal-hora')).toHaveClass(/open/);
   await expect(cmPage.locator('#ghText')).toHaveText('Con hora');
@@ -405,7 +405,7 @@ test('15) T2-fix 1: en escritorio (Planificación) y en la tarjeta de Vida a 390
   await expect(f.locator('.goal-rep')).toBeVisible();
   await expect(f.locator('.goal-del')).toBeVisible();
   await f.locator('.goal-more').click();
-  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso']);
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso', 'Reprogramar…']);
   await cmPage.keyboard.press('Escape');
   // tarjeta de la sección Vida a 390: sigue con reloj y repetir en la fila (no hay borrar ahí) y el menú no cambia
   await cmPage.setViewportSize({ width: 390, height: 844 });
@@ -416,7 +416,7 @@ test('15) T2-fix 1: en escritorio (Planificación) y en la tarjeta de Vida a 390
   await expect(c.locator('.goal-hora-vacio')).toBeVisible();
   await expect(c.locator('.goal-rep')).toBeVisible();
   await c.locator('.goal-more').click();
-  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso']);
+  await expect(menu(cmPage).getByRole('menuitem')).toHaveText(['En proceso', 'Reprogramar…']);
   await cmPage.keyboard.press('Escape');
   expect(consoleErrors).toEqual([]);
 });
