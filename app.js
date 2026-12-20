@@ -2735,6 +2735,7 @@ function renderGoals() {
   renderGoalsHeader(today);
   renderMetasReadonly();
   renderPendientes();
+  renderProgramadasAcceso();
   updateStreak();
   buildTickerAlerts();
   renderDayPlanner();
@@ -3030,6 +3031,7 @@ function _tlMenuAbrir(anchor, date, idx) {
   const ic = (d) => `<span class="hdm-sw hdm-sw-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`;
   el.innerHTML = `<div class="hdm-title">${escHtml(g.text)}</div>`
     + (g.done ? '' : `<button type="button" role="menuitem" class="hdm-item${ep ? ' is-current' : ''}" data-a="proceso"><span class="hdm-sw hdm-sw-ep" aria-hidden="true"></span><span class="hdm-label">${ep ? 'Quitar en proceso' : 'En proceso'}</span></button>`)
+    + (g.done ? '' : `<button type="button" role="menuitem" class="hdm-item" data-a="reprogramar">${ic('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/>')}<span class="hdm-label">Reprogramar…</span></button>`)
     + (cel ? `<button type="button" role="menuitem" class="hdm-item" data-a="hora">${ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')}<span class="hdm-label">Horario…</span></button>`
       + (_esPasada(date) ? '' : `<button type="button" role="menuitem" class="hdm-item${_goalIsRep(g) ? ' is-current' : ''}" data-a="repetir">${ic('<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>')}<span class="hdm-label">Repetir…</span></button>`)
       + `<button type="button" role="menuitem" class="hdm-item hdm-item-del" data-a="eliminar">${ic('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>')}<span class="hdm-label">Eliminar</span></button>` : '');
@@ -3040,6 +3042,7 @@ function _tlMenuAbrir(anchor, date, idx) {
     const b = e.target.closest('.hdm-item'); if (!b) return;
     _tlMenuCerrar();
     if (b.dataset.a === 'proceso') setGoalEnProceso(date, idx, !ep);
+    else if (b.dataset.a === 'reprogramar') { if (!g.id) g.id = uid(); pendReprogramar(date, g.id); }
     else if (b.dataset.a === 'hora') openGoalHora(date, idx);
     else if (b.dataset.a === 'repetir') openGoalRepeat(date, idx);
     else if (b.dataset.a === 'eliminar') deleteGoal(date, idx);
@@ -3506,14 +3509,18 @@ function pendConfirmarTodas() {
   showToast(n === 1 ? '1 tarea confirmada para hoy' : n + ' tareas confirmadas para hoy');
 }
 let _pendRepro = null;   // { date, id }
-function pendReprogramar(date, id) {
+function pendReprogramar(date, id, actual) {
   const g = (S.goals[date] || []).find(x => x && x.id === id); if (!g) { _pendNoEsta(); return; }
   _pendRepro = { date, id };
   document.getElementById('pendReproText').textContent = g.text;
+  const av = document.getElementById('pendReproAviso');   // lo que cambia además de la fecha
+  av.textContent = g.fromTask ? 'Viene de Proyectos: también se cambia su vencimiento allá.' : g.repId ? 'Se mueve solo esta vez: la repetición no cambia.' : '';
+  av.hidden = !av.textContent;
   const inp = document.getElementById('pendReproFecha');
-  inp.min = getTomorrow(); inp.value = getTomorrow();
+  inp.min = getTomorrow(); inp.value = actual && actual >= getTomorrow() ? actual : getTomorrow();
   openModal('modal-pend-repro');
 }
+function pendReproManana() { document.getElementById('pendReproFecha').value = getTomorrow(); pendReproGuardar(); }
 function pendReproGuardar() {
   if (!_pendRepro) return;
   const f = document.getElementById('pendReproFecha').value;
@@ -3521,9 +3528,7 @@ function pendReproGuardar() {
   const { date, id } = _pendRepro;
   _pendRepro = null;
   closeModal('modal-pend-repro');
-  if (!_pendMoverId(date, id, f)) { _pendNoEsta(); return; }
-  saveState(); renderGoals();
-  showToast('Tarea reprogramada');
+  if (!_tareaMoverUndo(date, id, f, false)) _pendNoEsta();
 }
 function pendDescartar(date, id) {
   const arr = S.goals[date] || [];
@@ -3532,6 +3537,151 @@ function pendDescartar(date, id) {
   arr.splice(idx, 1);
   saveState(); renderGoals();
   showToast('Tarea descartada');
+}
+// ── Reprogramar cualquier tarea y vista «Programadas» ──
+// Un solo camino para mover una tarea de día (menú «⋯», Pendientes y Programadas): conserva TODOS sus campos (enProceso incluido).
+// · común: se mueve con su mismo id (_pendMoverId, idempotente).
+// · instancia de repetición (repId): solo esa ocurrencia → _grSkip en el origen y una copia SIN repId y con id nuevo en el destino; la regla no cambia.
+// · viene de Proyectos (fromTask): además se cambia el vencimiento allá (fuente de verdad); syncDueProjectsToGoals no la vuelve a crear en el día de origen.
+// · ord (orden a mano): se descarta si el destino no tiene orden a mano en ese cuadro (para no colarse arriba) y va al final si lo tiene.
+function _tareaOrdDestino(g, fecha) {
+  if (!_tlOrd(g)) return;
+  const q = cuadranteDe(g), fijas = (S.goals[fecha] || []).filter(x => x !== g && cuadranteDe(x) === q && _tlOrd(x));
+  if (fijas.length) g.ord = Math.max(...fijas.map(x => x.ord)) + 1; else delete g.ord;
+}
+function _tareaMover(date, id, dest, hecha) {
+  const src = S.goals[date] || [], idx = src.findIndex(x => x && x.id === id);
+  if (idx < 0 || !dest) return null;
+  const g = src[idx], orig = JSON.parse(JSON.stringify(g)), u = { skip: null, tab: null, due: null, avances: null };
+  let m;
+  if (g.repId) {
+    const r = _grFind(g.repId);
+    if (r && !(r.skips || []).includes(date)) u.skip = { id: r.id, fecha: date };
+    _grSkip(g.repId, date);
+    src.splice(idx, 1);
+    m = { ...g, id: uid() }; delete m.repId;
+    if (!S.goals[dest]) S.goals[dest] = [];
+    S.goals[dest].push(m);
+  } else {
+    const r = _pendMoverId(date, id, dest);
+    if (!r) return null;
+    m = r.g;
+  }
+  _tareaOrdDestino(m, dest);
+  if (hecha) { m.done = true; delete m.enProceso; }
+  if (m.fromTask && window.Proyectos && typeof Proyectos.findById === 'function') {
+    Proyectos.get(m.fromTab);
+    const n = Proyectos.findById(m.fromTab, m.fromTask);
+    if (n) {
+      u.tab = m.fromTab; u.due = n.dueDate || ''; u.avances = Array.isArray(n.advances) ? n.advances.length : null;
+      n.dueDate = dest; Proyectos.save(m.fromTab);
+      if (hecha && !n.done && typeof Proyectos.setDone === 'function') { try { Proyectos.setDone(m.fromTab, m.fromTask, true); u.setDone = true; } catch (e) {} }
+    }
+  }
+  const destId = m.id;
+  return { deshacer() {
+    const arr = S.goals[dest] || [], k = arr.indexOf(m) >= 0 ? arr.indexOf(m) : arr.findIndex(x => x && x.id === destId);
+    if (k >= 0) arr.splice(k, 1);
+    const o = JSON.parse(JSON.stringify(orig)), s = S.goals[date] || (S.goals[date] = []), j = s.findIndex(x => x && x.id === o.id);
+    if (j >= 0) s[j] = o; else s.splice(Math.min(idx, s.length), 0, o);
+    const r = u.skip && _grFind(u.skip.id);
+    if (r) r.skips = (r.skips || []).filter(d => d !== u.skip.fecha);
+    if (u.tab && window.Proyectos) {
+      if (u.setDone) { try { Proyectos.setDone(u.tab, o.fromTask, false); } catch (e) {} }
+      const n = Proyectos.findById(u.tab, o.fromTask);
+      if (n) { n.dueDate = u.due; if (u.setDone && u.avances != null && Array.isArray(n.advances)) n.advances.length = u.avances; Proyectos.save(u.tab); }
+    }
+    renderGoals();
+  } };
+}
+// «Mañana», «viernes 27 nov» o «lunes 1 mar 2027» (con el año solo si no es el actual).
+function _progDiaTxt(f) {
+  if (f === getTomorrow()) return 'Mañana';
+  const d = new Date(f + 'T00:00:00');
+  const s = d.toLocaleDateString('es', { weekday: 'long' }) + ' ' + d.getDate() + ' ' + d.toLocaleDateString('es', { month: 'short' }).replace('.', '');
+  return d.getFullYear() === +getActiveDate().slice(0, 4) ? s : s + ' ' + d.getFullYear();
+}
+// Mueve y deja un Deshacer. hecha=true: pasa a hoy ya hecha (cuenta hoy). Devuelve false si la tarea ya no estaba.
+function _tareaMoverUndo(date, id, dest, hecha) {
+  const r = _tareaMover(date, id, dest, hecha); if (!r) return false;
+  saveState(); renderGoals();
+  const desc = hecha ? 'Tarea marcada como hecha hoy' : dest === getActiveDate() ? 'Tarea traída a hoy' : dest === getTomorrow() ? 'Tarea reprogramada para mañana' : 'Tarea reprogramada para el ' + _progDiaTxt(dest);
+  if (window.CMUndo) CMUndo.registrar({ descripcion: desc, deshacer: r.deshacer }); else showToast(desc);
+  return true;
+}
+// Programadas = las tareas no hechas de S.goals con fecha posterior a hoy (la misma fuente que Plan Mañana, sin límite de días).
+function _programadasCalc() {
+  const hoy = getActiveDate(), out = [];
+  Object.keys(S.goals || {}).filter(f => /^\d{4}-\d\d-\d\d$/.test(f) && f > hoy).sort().forEach(f => {
+    (S.goals[f] || []).forEach((g, idx) => { if (g && !g.done && !g.archived) out.push({ date: f, idx, g }); });
+  });
+  return out;
+}
+function renderProgramadasAcceso() {
+  const n = _programadasCalc().length;
+  document.querySelectorAll('.prog-acceso').forEach(b => {
+    const c = b.querySelector('.prog-n'); if (c) c.textContent = n;
+    b.classList.toggle('vacio', !n);
+    b.setAttribute('aria-label', 'Programadas: ' + (n === 1 ? '1 tarea' : n + ' tareas') + ' para más adelante');
+  });
+  const o = document.getElementById('ov-programadas'); if (o && o.classList.contains('show')) programadasRender();
+}
+const _PRG_SVG_FECHA = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+function _prgFilaHtml(p, f, i) {
+  const g = p.g, q = cuadranteDe(g), hr = goalHoraTxt(g), ep = CMDeadlines.tareaEnProceso(g);
+  return '<div class="mrd-item prg-fila' + (ep ? ' proceso' : '') + '" data-fecha="' + f + '" data-id="' + escHtml(g.id || '') + '" data-q="' + q + '" style="--qc:' + TL_QS[q].c + ';--i:' + i + '">'
+    + '<span class="prg-barra"></span>'
+    + '<span class="goal-q-wrap tl-qg q-' + q + '" title="' + TL_QS[q].n + ' · tocá para cambiar"><i></i><i></i><i></i><i></i><select class="goal-q-sel prg-q" aria-label="Categoría de la tarea">' + goalQuadOptions(q) + '</select></span>'
+    + (hr ? '<span class="prg-hora">' + escHtml(hr) + (g.oblig ? ' 🔒' : '') + '</span>' : '')
+    + '<span class="prg-tx"><span class="prg-text">' + escHtml(g.text) + '</span>' + (ep ? '<small class="ep-tag">en proceso</small>' : '') + '</span>'
+    + '<span class="prg-acc"><button type="button" class="prg-btn prg-hoy" title="Traer a hoy" aria-label="Traer a hoy">A hoy</button>'
+    + '<button type="button" class="prg-btn prg-fecha" title="Cambiar fecha" aria-label="Cambiar fecha">' + _PRG_SVG_FECHA + '</button></span>'
+    + '<button type="button" class="mrd-check prg-hecha" aria-label="Marcar como hecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>';
+}
+function programadasRender() {
+  const host = document.getElementById('prg-lista'), res = document.getElementById('prg-resumen'); if (!host || !res) return;
+  const lista = _programadasCalc(), tom = getTomorrow(), n = lista.length, ep = lista.filter(p => CMDeadlines.tareaEnProceso(p.g)).length;
+  const grupos = [];
+  lista.forEach(p => { let gr = grupos[grupos.length - 1]; if (!gr || gr.f !== p.date) grupos.push(gr = { f: p.date, items: [] }); gr.items.push(p); });
+  // micro-visual: la carga de los próximos 14 días (una barra por día)
+  const dias = [];
+  for (let i = 0; i < 14; i++) { const d = new Date(tom + 'T00:00:00'); d.setDate(d.getDate() + i); const f = localStr(d); dias.push({ f, n: lista.filter(p => p.date === f).length }); }
+  const max = Math.max(1, ...dias.map(x => x.n)), mas = lista.filter(p => p.date > dias[13].f).length;
+  res.innerHTML = '<div class="prg-num"><b data-n="' + n + '">' + n + '</b><span>' + (n === 1 ? 'tarea programada' : 'tareas programadas') + (ep ? ' <em class="prg-ep">· ' + ep + ' en proceso</em>' : '') + '</span></div>'
+    + '<div class="prg-pulso" aria-hidden="true">' + dias.map((x, i) => '<i class="' + (x.n ? 'on' : '') + '" style="--h:' + (x.n ? Math.round(24 + 76 * x.n / max) : 14) + '%;--i:' + i + '" title="' + _progDiaTxt(x.f) + ': ' + x.n + '"></i>').join('') + '</div>'
+    + '<div class="prg-pulso-l" aria-hidden="true"><span>mañana</span><span>' + (mas ? '+' + mas + ' más adelante' : 'próximos 14 días') + '</span></div>';
+  if (!n) { host.innerHTML = '<div class="prg-vacio"><b>Nada programado</b><span>Las tareas que mandes a otro día (desde el menú ⋯ de una tarea o desde Plan Mañana) aparecen acá, agrupadas por fecha.</span></div>'; return; }
+  const hoy = new Date(getActiveDate() + 'T00:00:00');
+  host.innerHTML = grupos.map(gr => {
+    const d = new Date(gr.f + 'T00:00:00'), en = Math.round((d - hoy) / 86400000);
+    return '<section class="prg-dia" data-fecha="' + gr.f + '"><header class="prg-dia-h"><b class="prg-dia-n">' + _progDiaTxt(gr.f) + '</b><small>' + (gr.f === tom ? _progDiaTxt(gr.f).replace('Mañana', '') + d.toLocaleDateString('es', { weekday: 'long' }) + ' ' + d.getDate() : 'en ' + en + ' días') + '</small><span class="prg-dia-c">' + gr.items.length + '</span></header>'
+      + gr.items.map((p, i) => _prgFilaHtml(p, gr.f, i)).join('') + '</section>';
+  }).join('');
+}
+function programadasAbrir() {
+  if (typeof CMOverlay === 'undefined') return;
+  const { overlay, body } = CMOverlay.build({ id: 'ov-programadas', accent: '#00D4FF' });
+  if (!overlay._prgBuilt) {
+    body.innerHTML = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Planificación</div><div class="cm-ov-title">Programadas</div></div><div class="prg-resumen" id="prg-resumen"></div><div id="prg-lista"></div>';
+    overlay._prgBuilt = true;
+    body.addEventListener('click', e => {
+      const b = e.target.closest('.prg-hecha, .prg-hoy, .prg-fecha'), row = b && b.closest('.prg-fila'); if (!row) return;
+      const f = row.dataset.fecha, id = row.dataset.id;
+      if (b.classList.contains('prg-fecha')) pendReprogramar(f, id, f);
+      else if (!_tareaMoverUndo(f, id, getActiveDate(), b.classList.contains('prg-hecha'))) { renderProgramadasAcceso(); showToast('Esa tarea ya no estaba programada — actualicé la lista'); }
+    });
+    body.addEventListener('change', e => {
+      const sel = e.target.closest('.prg-q'), row = sel && sel.closest('.prg-fila'); if (!row || !GOAL_QUAD_PRIO[sel.value]) return;
+      const g = (S.goals[row.dataset.fecha] || []).find(x => x && x.id === row.dataset.id); if (!g) return;
+      g.q = sel.value; g.priority = GOAL_QUAD_PRIO[sel.value];
+      _tareaOrdDestino(g, row.dataset.fecha);   // con orden a mano: al final del cuadro nuevo
+      saveState(); renderGoals();
+    });
+  }
+  programadasRender();
+  CMOverlay.open(overlay);
+  const l = document.getElementById('prg-lista'), r = document.getElementById('prg-resumen');   // la entrada escalonada corre solo al abrir, no en cada repintado
+  [l, r].forEach(el => { el.classList.add('prg-entra'); setTimeout(() => el.classList.remove('prg-entra'), 1200); });
 }
 function _pendHtml(lista, conAcceso) {
   return `<div class="pend-head"><span class="pend-tit">Pendientes</span><span class="gs-count">${lista.length}</span>`

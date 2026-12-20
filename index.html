@@ -305,6 +305,7 @@
         <span id="goalsLabel" class="text-xs text-ter" style="letter-spacing:.02em">sin tareas</span>
       </div>
       <div id="goalsBar" class="flex gap-8 mb-8" style="height:5px"></div>
+      <div class="prog-fila-acceso"><button type="button" class="prog-acceso vacio" id="progAccesoPlan" onclick="programadasAbrir()" aria-label="Programadas"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/></svg><span class="prog-t">Programadas</span><b class="prog-n">0</b><span class="prog-fl" aria-hidden="true">›</span></button></div>
       <div id="pendientesPlan" class="pend-block" hidden></div>
       <div id="goalList" class="tl-host"></div>
       <div id="goalsEmpty" class="empty-state">Agrega tu primera tarea del día</div>
@@ -335,6 +336,7 @@
         <div class="flex items-center gap-8">🎯 Lista de tareas del día</div>
         <div class="card-title-acc"><button class="btn btn-ghost btn-sm" onclick="openAddGoalToday()">+ Tarea</button></div>
       </div>
+      <div class="prog-fila-acceso"><button type="button" class="prog-acceso vacio" id="progAccesoVida" onclick="programadasAbrir()" aria-label="Programadas"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/></svg><span class="prog-t">Programadas</span><b class="prog-n">0</b><span class="prog-fl" aria-hidden="true">›</span></button></div>
       <div id="pendientesCard" class="pend-block" hidden></div>
       <div id="metasReadonlyBody" class="tl-host"></div>
     </div>
@@ -937,9 +939,11 @@
     <div class="field">
       <label id="pendReproText" style="color:var(--tp);font-weight:600"></label>
       <input type="date" id="pendReproFecha" aria-label="Fecha en la que aparece la tarea">
+      <div id="pendReproAviso" class="prog-aviso" hidden></div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modal-pend-repro')">Cancelar</button>
+      <button class="btn btn-ghost prog-manana" onclick="pendReproManana()">Mañana</button>
       <button class="btn btn-primary" onclick="pendReproGuardar()">Reprogramar</button>
     </div>
   </div>
