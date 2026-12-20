@@ -2396,8 +2396,8 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 .qobj-month-tab:hover { background:var(--card-h); color:var(--sec); }
 .qobj-month-tab.active { background:rgba(124,142,232,.12); border-color:var(--accent); color:var(--accent); }
 /* ── Metas anuales: cascada año → trimestre (objetivos.js). Medidas y colores de la maqueta .foreman/maqueta-metas-anuales.html #m2.
-      Los tamaños van en px como en la maqueta (no con los tokens --fs-*): es lo que se aprobó. Monoespaciada real, la misma de .dx-r. ── */
-:root { --ma-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace; }
+      Los tamaños van en px como en la maqueta (no con los tokens --fs-*): es lo que se aprobó. ── */
+:root { --ma-mono: var(--sans); }   /* regla 2b: una sola letra en toda la app, sin monoespaciada */
 .ma-grupo { --c2: var(--card-accent, var(--hud)); margin-bottom:14px; }
 .ma-annual { --a: var(--c2); border:1px solid color-mix(in srgb,var(--c2) 45%,transparent); border-radius:10px; padding:10px 11px; background:linear-gradient(180deg,color-mix(in srgb,var(--c2) 12%,transparent),transparent); }
 .ma-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -2426,7 +2426,6 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 .ma-sub { font:500 10.5px var(--ma-mono); letter-spacing: .02em; color:var(--ts); margin:12px 0 7px; }
 .ma-add-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0 2px; }
 .ma-add { color:var(--ts); font-family:var(--ma-mono); font-size:11px; }
-.ma-tope { font:500 11px var(--ma-mono); color:var(--warn); }
 .ma-chips { display:flex; gap:6px; flex-wrap:wrap; }
 .ma-chip { --a: var(--accent); font:inherit; color:var(--tp); text-align:left; cursor:pointer; min-width:0; max-width:100%; border:1px solid color-mix(in srgb,var(--a) 55%,transparent); border-radius:8px; padding:6px 9px; display:flex; flex-direction:column; gap:1px; background:color-mix(in srgb,var(--a) 7%,transparent); }
 .ma-chip b { font-weight:600; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
