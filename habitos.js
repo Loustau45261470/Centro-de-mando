@@ -303,6 +303,7 @@ function renderHabitsCard(section) {
   if (!cfg) return;
   const wrap = document.getElementById(cfg.wrap);
   if (!wrap) return;
+  habitConciliarArchivados();   // tras un merge entre equipos puede haber un id en los dos lados (ver habitConciliarArchivados)
   const habits = _getHabits(section);
 
   if (!_habitActiveId[section] || !habits.find(h => h.id === _habitActiveId[section]))
@@ -314,7 +315,9 @@ function renderHabitsCard(section) {
         <button class="btn btn-ghost btn-sm" onclick="openAddHabitFor('${section}')">+ Hábito</button>
       </div>
       <div class="empty-state" style="padding:24px 0">Agrega tu primer hábito para comenzar el seguimiento</div>
+      <div id="arch-${section}"></div>
     </div>`;
+    _habArchRender(section);
     return;
   }
 
@@ -343,7 +346,9 @@ function renderHabitsCard(section) {
     <div id="habit-chart-wrap-${section}" style="height:120px;margin:12px 0 4px;display:none">
       <canvas id="habit-chart-${section}"></canvas>
     </div>
+    <div id="arch-${section}"></div>
   </div>`;
+  _habArchRender(section);
 
   // Permite recorrer los tabs con la rueda del mouse en desktop (sin esto,
   // con muchos hábitos no se llega a los de la derecha porque la rueda
@@ -1087,6 +1092,7 @@ function openAddHabitFor(section) {
   document.getElementById('habitName').value    = '';
   document.getElementById('habitEmoji').value   = '';
   document.getElementById('habitDeleteBtn').style.display = 'none';
+  document.getElementById('habitArchiveBtn').style.display = 'none';
   _habitAutoCargar(null);
   _habitMomCargar(null);
   openModal('modal-habit');
@@ -1102,6 +1108,7 @@ function openEditHabitFor(section, id) {
   document.getElementById('habitName').value    = habit.name;
   document.getElementById('habitEmoji').value   = habit.emoji||'';
   document.getElementById('habitDeleteBtn').style.display = '';
+  document.getElementById('habitArchiveBtn').style.display = '';
   _habitAutoCargar(habit.auto);
   _habitMomCargar(habit);
   openModal('modal-habit');
@@ -1282,6 +1289,128 @@ function deleteHabit(id) {
     }
   });
 }
+
+// ════════════════════════════════════════════════════════
+// ARCHIVAR HÁBITOS (T4) — S.habitosArchivados = { seccion: [hábito completo + archivadoEl + orden] }
+// El hábito se MUEVE entero (con su `days`) fuera de S.habitTrackers[sec]: para el resto del Centro (reportes, conteos, rachas, logros,
+// planner, JARVIS…) es como si no existiera, sin tocar ninguno de esos consumidores. Solo se ve en la lista «Archivados» de su sección,
+// donde «Desarchivar» lo devuelve a su sección y posición con `days` intacto. Nunca se borra nada: las referencias por id (principios,
+// objetivos, actividades del planner, condiciones) quedan como están y vuelven a resolver al desarchivar.
+// ════════════════════════════════════════════════════════
+let _habArchAbierto = {};   // sección → lista desplegada
+
+// Lista de archivados de una sección. Sin `crear` no toca S (un estado viejo sin la clave sigue sin ella).
+function _habArchLista(sec, crear) {
+  let A = S.habitosArchivados;
+  if (!A || typeof A !== 'object' || Array.isArray(A)) { if (!crear) return []; A = S.habitosArchivados = {}; }
+  if (!Array.isArray(A[sec])) { if (!crear) return []; A[sec] = []; }
+  return A[sec];
+}
+
+function habitArchivar(section, id) {
+  const arr = S.habitTrackers && S.habitTrackers[section];
+  if (!Array.isArray(arr)) return false;
+  const idx = arr.findIndex(h => h && h.id === id);
+  if (idx < 0) return false;
+  const habit = arr.splice(idx, 1)[0];
+  habit.archivadoEl = getActiveDate();
+  habit.orden = idx;
+  _habArchLista(section, true).push(habit);
+  if (_habitActiveId[section] === id) _habitActiveId[section] = (arr[Math.min(idx, arr.length - 1)] || {}).id || null;
+  saveState(); renderHabitsCard(section);
+  if (typeof renderDayPlanner === 'function') renderDayPlanner();
+  const nombre = habit.name || 'Hábito';
+  if (window.CMUndo) CMUndo.registrar({ descripcion: 'Hábito «' + nombre + '» archivado', deshacer: () => habitDesarchivar(section, id, true) });
+  else showToast('Hábito «' + nombre + '» archivado', 4000);
+  return true;
+}
+
+function habitDesarchivar(section, id, sinAviso) {
+  const lista = _habArchLista(section);
+  const i = lista.findIndex(h => h && h.id === id);
+  if (i < 0) return false;
+  const h = lista.splice(i, 1)[0];
+  const orden = +h.orden || 0;
+  delete h.archivadoEl; delete h.orden;
+  if (!Array.isArray(S.habitTrackers[section])) S.habitTrackers[section] = [];
+  const arr = S.habitTrackers[section];
+  const ya = arr.find(x => x && x.id === id);
+  if (ya) ya.days = Object.assign({}, h.days, ya.days);   // ya estaba de vuelta (otro equipo): se unen los días, ninguno se pierde
+  else arr.splice(Math.min(Math.max(orden, 0), arr.length), 0, h);
+  _habitActiveId[section] = id;
+  const hab = ya || h;
+  if (hab.auto) { _habitSleepSyncAll(hab, 60); _habitComidasSyncAll(hab, 60); }   // se pone al día lo que pasó mientras estuvo archivado
+  saveState(); renderHabitsCard(section);
+  if (typeof renderDayPlanner === 'function') renderDayPlanner();
+  if (!sinAviso) showToast('Hábito «' + (hab.name || 'Hábito') + '» desarchivado', 3500);
+  return true;
+}
+
+// Archivado en un equipo + marcado en el otro antes de sincronizar: el merge por hábito (app.js) deja el mismo id en habitTrackers Y en
+// habitosArchivados. Acá se concilia (sin tocar el merge): gana archivado, se UNEN los `days` (si un día difiere, vale el del hábito vivo:
+// es el marcado más reciente) y el vivo se quita. Idempotente: sin id repetido no cambia ni guarda nada. Devuelve true si cambió algo.
+function habitConciliarArchivados() {
+  const A = S.habitosArchivados;
+  if (!A || typeof A !== 'object' || Array.isArray(A) || !S.habitTrackers || Array.isArray(S.habitTrackers)) return false;
+  let cambio = false;
+  Object.keys(A).forEach(sec => {
+    const lista = A[sec], vivos = S.habitTrackers[sec];
+    if (!Array.isArray(lista) || !lista.length || !Array.isArray(vivos) || !vivos.length) return;
+    lista.forEach(a => {
+      if (!a || a.id == null) return;
+      const i = vivos.findIndex(h => h && h.id === a.id);
+      if (i < 0) return;
+      a.days = Object.assign({}, a.days, vivos[i].days);
+      vivos.splice(i, 1);
+      cambio = true;
+    });
+  });
+  if (cambio) saveState();
+  return cambio;
+}
+
+function habitArchivarDesdeModal() {
+  const section = document.getElementById('habitSection').value;
+  const id = document.getElementById('habitId').value;
+  if (!id) return;
+  closeModal('modal-habit');
+  habitArchivar(section, id);
+}
+
+const _HAB_MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function _habArchFecha(ds) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ds || ''); return m ? (+m[3]) + ' ' + _HAB_MES[+m[2] - 1] + ' ' + m[1] : ''; }
+// 12 barras LED: días hechos por mes en el último año de registros del hábito (alto relativo al mejor mes).
+function _habArchLed(h) {
+  const porMes = {};
+  Object.keys(h.days || {}).forEach(ds => { const v = h.days[ds]; if (v === 'done' || v === 'studied') { const k = ds.slice(0, 7); porMes[k] = (porMes[k] || 0) + 1; } });
+  const fin = (h.archivadoEl || getActiveDate()).slice(0, 7).split('-').map(Number);
+  const ms = [];
+  for (let i = 11; i >= 0; i--) { const d = new Date(fin[0], fin[1] - 1 - i, 1); ms.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  const max = Math.max(1, ...ms.map(k => porMes[k] || 0));
+  return ms.map((k, i) => { const n = porMes[k] || 0; return `<i${n ? ' class="on"' : ''} style="--h:${Math.round(14 + 86 * n / max)}%;--i:${i}"></i>`; }).join('');
+}
+
+function _habArchRender(sec) {
+  const box = document.getElementById('arch-' + sec);
+  if (!box) return;
+  const lista = _habArchLista(sec);
+  if (!lista.length) { box.innerHTML = ''; box.className = ''; return; }
+  const abierto = !!_habArchAbierto[sec];
+  const esc = typeof escHtml === 'function' ? escHtml : (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  box.className = 'arch' + (abierto ? ' open' : '');
+  box.innerHTML = `<button type="button" class="arch-toggle" aria-expanded="${abierto}" onclick="habitArchToggle('${sec}')"><span class="arch-flecha" aria-hidden="true">›</span> Archivados <b class="arch-n">${lista.length}</b></button>`
+    + (abierto ? `<div class="arch-lista">` + lista.map((h, i) => {
+      const hechos = Object.values(h.days || {}).filter(v => v === 'done' || v === 'studied').length;
+      return `<div class="arch-fila" style="--i:${i}">
+        <span class="arch-em" aria-hidden="true">${esc(h.emoji || '📌')}</span>
+        <div class="arch-tx"><b>${esc(h.name)}</b><small>${h.archivadoEl ? 'archivado el ' + _habArchFecha(h.archivadoEl) + ' · ' : ''}${hechos} ${hechos === 1 ? 'día hecho' : 'días hechos'}</small></div>
+        <div class="arch-led" aria-hidden="true">${_habArchLed(h)}</div>
+        <button type="button" class="btn btn-ghost btn-sm arch-des" onclick="habitDesarchivar('${sec}','${String(h.id).replace(/'/g, "\\'")}')">Desarchivar</button>
+      </div>`;
+    }).join('') + `</div>` : '');
+}
+
+function habitArchToggle(sec) { _habArchAbierto[sec] = !_habArchAbierto[sec]; _habArchRender(sec); }
 
 function cycleHabitDay(calKey, ds, ev) {
   if (ds > getActiveDate() || !S[calKey]?.days) return;

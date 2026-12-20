@@ -9865,3 +9865,40 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 @media (prefers-reduced-motion: reduce) {
   .prog-n, .prg-resumen::after, #ov-programadas .prg-fila.proceso, .prg-entra, .prg-entra *, .prg-entra .prg-fila.proceso { animation: none !important; }
 }
+
+/* ═══ Hábitos archivados (T4): tira «Archivados» dentro de cada sección de hábitos ═══ */
+#habitArchiveBtn { min-height: 40px; }
+.arch { --arch: var(--accent, #38BDF8); margin-top: 12px; }
+.arch-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 10px; cursor: pointer; text-align: left; font: 600 var(--fs-13) var(--sans); color: var(--ts); background: color-mix(in srgb, var(--arch) 6%, transparent); border: 1px dashed color-mix(in srgb, var(--arch) 34%, transparent); transition: background .2s, border-color .2s, color .2s, box-shadow .2s; }
+.arch-toggle:hover, .arch-toggle:focus-visible { color: var(--tp); border-color: color-mix(in srgb, var(--arch) 70%, transparent); background: color-mix(in srgb, var(--arch) 12%, transparent); box-shadow: 0 0 14px -5px var(--arch); outline: none; }
+.arch-flecha { display: inline-block; font-size: 17px; line-height: 1; color: var(--arch); transition: transform .25s var(--ease-out-expo, ease); }
+.arch.open .arch-flecha { transform: rotate(90deg); }
+.arch-n { margin-left: auto; min-width: 24px; padding: 1px 8px; text-align: center; border-radius: 999px; font: 700 var(--fs-12-5) var(--sans); font-variant-numeric: tabular-nums; color: var(--tp); background: color-mix(in srgb, var(--arch) 22%, transparent); text-shadow: 0 0 10px var(--arch); box-shadow: 0 0 10px -3px var(--arch); }
+.arch-lista { position: relative; margin-top: 8px; padding: 8px 10px 4px; border-radius: 10px; overflow: hidden; background: radial-gradient(120% 90% at 0 0, color-mix(in srgb, var(--arch) 11%, transparent), transparent 62%), #08101B; border: 1px solid color-mix(in srgb, var(--arch) 32%, transparent); animation: archEntra .45s var(--ease-out-expo, ease) both; }
+.arch-lista::before { content: ''; position: absolute; inset: -1px; pointer-events: none; border-radius: 10px; filter: drop-shadow(0 0 3px var(--arch));
+  background-image: linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch)), linear-gradient(var(--arch), var(--arch));
+  background-repeat: no-repeat; background-size: 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px;
+  background-position: left top, left top, right top, right top, left bottom, left bottom, right bottom, right bottom; }
+.arch-lista::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 26%; pointer-events: none; background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--arch) 13%, transparent), transparent); animation: archBarrido 7s ease-in-out infinite; }
+.arch-fila { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; padding: 9px 2px; border-top: 1px solid color-mix(in srgb, var(--arch) 16%, transparent); animation: archEntra .5s var(--ease-out-expo, ease) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.arch-fila:first-child { border-top: 0; }
+.arch-em { display: grid; place-items: center; width: 36px; height: 36px; font-size: 19px; border-radius: 10px; background: color-mix(in srgb, var(--arch) 12%, transparent); border: 1px solid color-mix(in srgb, var(--arch) 36%, transparent); box-shadow: 0 0 12px -4px var(--arch); filter: saturate(.55); }
+.arch-tx { min-width: 0; }
+.arch-tx b { display: block; font-size: var(--fs-13); font-weight: 700; color: var(--tp); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-tx small { display: block; margin-top: 2px; font-size: var(--fs-12); color: var(--tt); font-variant-numeric: tabular-nums; }
+.arch-led { display: flex; align-items: flex-end; gap: 3px; width: 84px; height: 30px; }
+.arch-led i { flex: 1 1 0; min-width: 0; height: var(--h); border-radius: 2px; transform-origin: bottom; background: color-mix(in srgb, var(--arch) 14%, transparent); border: 1px solid color-mix(in srgb, var(--arch) 28%, transparent); animation: archCrece .6s var(--ease-out-expo, ease) both; animation-delay: calc(var(--i, 0) * 38ms); }
+.arch-led i.on { background: var(--arch); box-shadow: 0 0 8px var(--arch); }
+.arch-des { min-height: 40px; justify-self: end; white-space: nowrap; }
+@keyframes archEntra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes archCrece { from { transform: scaleY(.05); opacity: .2; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes archBarrido { from { transform: translateX(-120%); } to { transform: translateX(420%); } }
+@media (max-width: 600px) {
+  .arch-fila { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .arch-led { grid-column: 2; grid-row: 2; width: 100%; max-width: 160px; height: 22px; }
+  .arch-des { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arch-lista, .arch-lista::after, .arch-fila, .arch-led i { animation: none !important; }
+  .arch-flecha { transition: none; }
+}

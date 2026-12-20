@@ -2121,6 +2121,7 @@
     </div>
     <div class="modal-actions" style="flex-wrap:wrap;gap:8px">
       <button class="btn btn-danger btn-sm" id="habitDeleteBtn" onclick="deleteHabit(document.getElementById('habitId').value)" style="display:none">Eliminar</button>
+      <button class="btn btn-ghost btn-sm" id="habitArchiveBtn" onclick="habitArchivarDesdeModal()" style="display:none" title="Lo saca de todo el Centro; sus registros se guardan y vuelven si lo desarchivás">Archivar</button>
       <div style="flex:1;display:flex;gap:8px;justify-content:flex-end">
         <button class="btn btn-ghost" onclick="closeModal('modal-habit')">Cancelar</button>
         <button class="btn btn-primary" onclick="saveHabit()">Guardar</button>
