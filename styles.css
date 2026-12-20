@@ -9859,7 +9859,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
   #ov-programadas .prg-fila .prg-hecha { grid-column: 3; grid-row: 1 / span 2; }
   #ov-programadas .prg-fila:has(.prg-hora) .prg-hora { grid-column: 2; grid-row: 1; justify-self: start; }
   #ov-programadas .prg-fila:has(.prg-hora) .prg-tx { grid-column: 1 / span 2; grid-row: 2; }
-  #ov-programadas .prg-fila:has(.prg-hora) .prg-acc { grid-column: 1 / span 2; grid-row: 3; }
+  #ov-programadas .prg-fila:has(.prg-hora) .prg-acc { grid-column: 2; grid-row: 3; }
   #ov-programadas .prg-fila:has(.prg-hora) .prg-hecha { grid-row: 1 / span 3; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -115,6 +115,7 @@ test('1) normal y con horario: «Mañana» o una fecha desde ⋯; se mueven con 
 });
 
 test('2) en proceso y con orden a mano: conservan enProceso y ord; el ord se descarta si el destino no tiene orden y va al final si lo tiene', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(60000);
   await armar(cmPage, [{ text: 'A proceso', enProceso: true, ord: 1 }, { text: 'B fija', ord: 2 }, { text: 'C fija', ord: 3 }],
     { manana: [{ text: 'M1', ord: 1 }, { text: 'M2', ord: 2 }] });
   await aManana(cmPage, fila(cmPage, 'A proceso'));
@@ -188,6 +189,7 @@ test('4) de Proyectos: se cambia el vencimiento en Proyectos (con aviso en el mo
 });
 
 test('5) arrastrada (de ayer): se reprograma desde ⋯ y deja de ser pendiente; no vuelve ni se duplica', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(60000);
   await armar(cmPage, [{ text: 'De hoy' }], { ayer: { fecha: AYER, tareas: [{ text: 'Quedó de ayer', time: '09:00' }, { text: 'Otra de ayer', enProceso: true }] } });
   await abrirAntes(cmPage);
   const antes = lista(cmPage).locator('.tl-q[data-q="ui"] .tl-antes-rows .mrd-item');

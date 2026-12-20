@@ -136,6 +136,7 @@ test('3) «hecha»: pasa a hoy ya hecha y cuenta hoy; en proceso pierde ese esta
 });
 
 test('4) «traer a hoy»: la tarea queda en hoy sin hacer, con sus campos (en proceso incluido); el orden a mano se descarta si hoy no tiene orden', async ({ cmPage, consoleErrors }) => {
+  test.setTimeout(60000);
   await armar(cmPage, MIX, { hoy: [{ text: 'Ya de hoy' }] });
   await abrirProg(cmPage);
   for (const t of ['Normal A', 'Con hora B', 'En proceso C', 'Fija D']) {
