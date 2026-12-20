@@ -73,6 +73,28 @@ test.describe('avisos con la app abierta', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('8: el resumen no tapa una ventana abierta: se esconde y reaparece entero al cerrarla (compu y celular)', async ({ cmPage, consoleErrors }) => {
+    for (const ancho of [1280, 390]) {
+      await cmPage.setViewportSize({ width: ancho, height: 844 });
+      await preparar(cmPage);
+      await cmPage.evaluate(() => _avisoResumen([{ key: 'a', title: 't', body: 'b', item: { title: 'Chequeo XYZ', kindLabel: 'Chequeo', date: '2026-12-01', time: '15:00' } }]));
+      const av = cmPage.locator('#av-resumen');
+      await expect(av).toBeVisible();
+      await cmPage.evaluate(() => plannerOverlayOpen());
+      await expect(av).toBeHidden();
+      await cmPage.locator('#ov-planner .cm-ov-close').click({ timeout: 5000 });   // clic real: si el aviso la tapa, falla
+      await expect(cmPage.locator('#ov-planner')).not.toHaveClass(/show/);
+      await expect(av).toBeVisible();
+      await expect(av).toContainText('Chequeo XYZ');
+      await cmPage.evaluate(() => openModal('modal-add-goal'));
+      await expect(av).toBeHidden();
+      await cmPage.evaluate(() => closeModal('modal-add-goal'));
+      await expect(av).toBeVisible();
+      await cmPage.evaluate(() => _avisoCerrar('av-resumen'));
+    }
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('9: un aviso ya mostrado no vuelve tras recargar la página', async ({ cmPage, consoleErrors }) => {
     await preparar(cmPage);
     await ponerRec(cmPage, 'rec_av9', 'Aviso persistente', -1);

@@ -7454,6 +7454,8 @@ input:focus, select:focus, textarea:focus {
 #avisos-app{position:fixed;left:12px;right:12px;top:var(--av-top,calc(env(safe-area-inset-top,0px) + var(--ticker) + 8px));z-index:8785;max-width:440px;margin:0 auto;
   display:flex;flex-direction:column;gap:8px;pointer-events:none}
 body:has(#pushdead-banner) #avisos-app{top:max(var(--av-top,0px),calc(env(safe-area-inset-top,0px) + 74px))}
+/* Con una ventana abierta los avisos se esconden (tapaban su ✕ y sus botones) y reaparecen al cerrarla: no se pierde ninguno. */
+body:has(.cm-overlay.show, .modal-overlay.open) #avisos-app{display:none}
 .av-card{position:relative;pointer-events:auto;padding:11px 36px 11px 13px;border-radius:11px;line-height:1.4;
   background:linear-gradient(180deg,rgba(14,18,28,.97),rgba(8,10,16,.98));border:1px solid var(--border);
   box-shadow:0 10px 34px rgba(0,0,0,.5);font-size:var(--fs-13);color:var(--tp)}
