@@ -1307,6 +1307,16 @@ function _habArchLista(sec, crear) {
   return A[sec];
 }
 
+// Hábito archivado con ese id (en la sección `sec` si se da; si no, en cualquiera) o null. Lo usan los respaldos de los hábitos fijos
+// (calendarios heredados) y los selectores de vínculos para NO soltar una referencia a un hábito archivado.
+function habitArchivado(id, sec) {
+  const A = S.habitosArchivados;
+  if (!A || typeof A !== 'object' || Array.isArray(A) || id == null) return null;
+  const secs = sec ? [sec] : Object.keys(A);
+  for (const s of secs) { const h = (Array.isArray(A[s]) ? A[s] : []).find(x => x && x.id === id); if (h) return h; }
+  return null;
+}
+
 function habitArchivar(section, id) {
   const arr = S.habitTrackers && S.habitTrackers[section];
   if (!Array.isArray(arr)) return false;

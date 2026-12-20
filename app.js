@@ -5896,7 +5896,7 @@ function achGymMonthPct(y, m) {
   // Numerador   = días con 'done'.
   // Lee desde el hábito migrado; fallback al workoutCalendar original.
   const gymHabit = (S.habitTrackers?.salud || []).find(h => h.id === 'habit-entrenamientos');
-  const days = habitDiasEf(gymHabit?.days ? gymHabit : { days: S.workoutCalendar?.days || {} });   // lo anterior al primer registro cuenta como descanso (ALTA-1, habitos.js)
+  const days = habitDiasEf(gymHabit?.days ? gymHabit : { days: (!habitArchivado('habit-entrenamientos') && S.workoutCalendar?.days) || {} });   // lo anterior al primer registro cuenta como descanso (ALTA-1, habitos.js)
   const dim  = new Date(y, m+1, 0).getDate();
   let done = 0, total = 0;
   for (let d = 1; d <= dim; d++) {
@@ -5932,7 +5932,7 @@ function achStudyMonthPct(y, m) {
   // Numerador   = días con 'done' o 'studied' (solo pueden ser pasados/hoy).
   // Lee desde el hábito migrado; fallback al studyCalendar original.
   const studyHabit = (S.habitTrackers?.conocimiento || []).find(h => h.id === 'habit-estudio');
-  const days = studyHabit?.days || S.studyCalendar?.days || {};
+  const days = studyHabit?.days || (!habitArchivado('habit-estudio') && S.studyCalendar?.days) || {};
   const dim  = new Date(y, m+1, 0).getDate();
   let done = 0;
   for (let d = 1; d <= dim; d++) {
@@ -6007,7 +6007,7 @@ const ACHIEVEMENTS = [
     desc:'Marcar 30 veces el hábito "Registro financiero" en el calendario (acumula)',
     check() {
       const habit=(S.habitTrackers?.finanzas||[]).find(h=>h.id==='habit-registro-financiero');
-      const days=habit?.days||S.financeCalendar?.days||{};
+      const days=habit?.days||(!habitArchivado('habit-registro-financiero')&&S.financeCalendar?.days)||{};
       const m=Object.values(days).filter(v=>v==='done').length;
       return {metric:m, threshold:30};
     } },

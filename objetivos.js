@@ -359,6 +359,7 @@ function _qobjHabitSelectHTML(idPrefix, section, link) {
   return `<select class="inp" id="${idPrefix}-habit" data-section="${sec}" style="width:100%">
     <option value="">Elegí un hábito</option>
     ${habits.map(h => `<option value="${h.id}" ${h.id===curId?'selected':''}>${h.emoji||'📌'} ${escHtml(h.name)}</option>`).join('')}
+    ${(() => { const ar = curId && habitArchivado(curId, sec); return ar ? `<option value="${ar.id}" selected hidden>${ar.emoji||'📌'} ${escHtml(ar.name)} (archivado)</option>` : ''; })()}
   </select>
   ${idPrefix.indexOf('agoal') === 0 ? _agoalHabitMinHTML(idPrefix, link) : `<div class="qobj-link-row" style="margin-top:8px"><span>Meta</span><input class="inp" type="number" min="1" max="100" id="${idPrefix}-habit-target" placeholder="%" value="${(link && link.type === 'habit' && link.target) || ''}"><span>% de los días (opcional)</span></div>`}`;
 }

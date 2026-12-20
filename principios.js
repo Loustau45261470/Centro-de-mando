@@ -434,9 +434,12 @@ function _prSelect(id, opts, val, extra) {
   return '<select id="' + id + '" class="pr-in" ' + (extra || '') + '>' + opts.map(o => '<option value="' + _prEsc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + _prEsc(o[1]) + '</option>').join('') + '</select>';
 }
 function _prChecks(name, items, marcados) {   // casilla chica a la derecha (convención del Centro)
-  if (!items.length) return '<div class="pr-vacio">No hay nada para elegir todavía.</div>';
+  // Un hábito archivado no se ofrece, pero su vínculo ya marcado viaja en una casilla oculta: guardar no lo descarta y vuelve al desarchivar.
+  const ocultos = name !== 'hab' ? '' : marcados.filter(r => { const p = String(r).split('|'); return !!habitArchivado(p[1], p[0]); })
+    .map(r => '<input type="checkbox" data-pr="hab" value="' + _prEsc(r) + '" checked hidden style="display:none">').join('');
+  if (!items.length) return '<div class="pr-vacio">No hay nada para elegir todavía.</div>' + ocultos;
   return '<div class="pr-checks">' + items.map(it =>
-    '<label class="pr-chk"><span>' + _prEsc(it.label) + '</span><input type="checkbox" data-pr="' + name + '" value="' + _prEsc(it.id) + '"' + (marcados.includes(it.id) ? ' checked' : '') + '></label>').join('') + '</div>';
+    '<label class="pr-chk"><span>' + _prEsc(it.label) + '</span><input type="checkbox" data-pr="' + name + '" value="' + _prEsc(it.id) + '"' + (marcados.includes(it.id) ? ' checked' : '') + '></label>').join('') + ocultos + '</div>';
 }
 function _prCatNombre(id) { const c = _prData().categorias.find(x => x.id === id); return c ? c.nombre : 'Sin categoría'; }
 

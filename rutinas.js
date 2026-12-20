@@ -11,7 +11,7 @@ function renderSaludTab() {
 // ── Resumen de entrenamiento (sección) · el detalle completo vive en el overlay ──
 function _gymDays() {
   const h = (S.habitTrackers && S.habitTrackers.salud || []).find(x => x.id === 'habit-entrenamientos');
-  return (h && h.days) || (S.workoutCalendar && S.workoutCalendar.days) || {};
+  return (h && h.days) || (!habitArchivado('habit-entrenamientos') && S.workoutCalendar && S.workoutCalendar.days) || {};
 }
 let _entSumTick = null;
 function _entAbrir(tab) { _entTab = tab || 'plan'; if (_entTab === 'plan' && window.PlanUI) PlanUI.entrar(); if (window.openGymOverlay) openGymOverlay(); renderRutinas(); }

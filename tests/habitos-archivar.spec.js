@@ -257,6 +257,77 @@ test.describe('Archivar hábitos', () => {
     await expect(page.locator('#vida-habits-wrap .arch-fila').first()).toBeVisible();
   });
 
+  // ── Fix T4 (2): fijos con calendarios heredados y referencias al editar ──
+  test('fijo archivado con calendarios heredados poblados: no se ve por el respaldo (estudio, gimnasio, logros); desarchivar vuelve igual; los calendarios viejos no se tocan', async ({ cmPage: page }) => {
+    await sembrar(page);
+    const r = await page.evaluate(() => {
+      S.studyCalendar = { days: { '2026-12-17': 'done' } }; S.workoutCalendar = { days: { '2026-12-16': 'done', '2026-12-15': 'done' } }; S.financeCalendar = { days: { '2026-12-14': 'done' } };
+      S.habitTrackers.finanzas = [{ id: 'habit-registro-financiero', name: 'Registro financiero', emoji: '📒', days: { '2026-12-13': 'done', '2026-12-12': 'done' } }];
+      const calendarios = JSON.stringify([S.studyCalendar, S.workoutCalendar, S.financeCalendar]);
+      const foto = () => JSON.stringify({ estudio: _rvHabitosEstudio(), gym: _gymDays(), gymPct: achGymMonthPct(2026, 11), estPct: achStudyMonthPct(2026, 11), fin: ACHIEVEMENTS.find((a) => a.id === 'responsible').check().metric });
+      const antes = foto();
+      habitArchivar('conocimiento', 'habit-estudio'); habitArchivar('salud', 'habit-entrenamientos'); habitArchivar('finanzas', 'habit-registro-financiero');
+      const archivado = foto();
+      habitDesarchivar('conocimiento', 'habit-estudio', true); habitDesarchivar('salud', 'habit-entrenamientos', true); habitDesarchivar('finanzas', 'habit-registro-financiero', true);
+      return { antes, archivado, despues: foto(), calendariosIgual: calendarios === JSON.stringify([S.studyCalendar, S.workoutCalendar, S.financeCalendar]) };
+    });
+    expect(JSON.parse(r.archivado)).toEqual({ estudio: {}, gym: {}, gymPct: 0, estPct: 0, fin: 0 });
+    expect(JSON.parse(r.antes).estudio).toEqual({ '2026-12-18': 'done', '2026-12-19': 'done' });
+    expect(r.despues).toBe(r.antes);
+    expect(r.calendariosIgual).toBe(true);
+  });
+
+  test('guardar un principio con un hábito archivado NO descarta el vínculo (y vuelve al desarchivar)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await page.evaluate(() => {
+      prAbrir('principios');
+      _prData().principios.push({ id: 'pz1', tipo: 'principio', enunciado: 'Cuidar la calma', porque: '', seccion: 'Vida', haz: '', noHagas: '', fuente: '', habitosIds: ['vida|ha', 'vida|hc'] });
+      habitArchivar('vida', 'ha');
+      Principios.editarPrincipio('pz1');
+    });
+    await expect(page.locator('#principios-root input[data-pr="hab"]:checked')).toHaveCount(2);   // la casilla oculta viaja con el formulario
+    await expect(page.locator('#principios-root label.pr-chk', { hasText: 'Meditar' })).toHaveCount(0);   // y no se ofrece
+    await page.evaluate(() => Principios.guardarPrincipio());
+    const ids2 = await page.evaluate(() => _prData().principios.find((p) => p.id === 'pz1').habitosIds);
+    expect(ids2.sort()).toEqual(['vida|ha', 'vida|hc']);
+    await page.evaluate(() => habitDesarchivar('vida', 'ha', true));
+    expect(await page.evaluate(() => prHabitoExiste(S.habitTrackers, 'vida|ha'))).toBe(true);
+  });
+
+  test('editar una meta con un hábito archivado conserva el vínculo (selector sin ofrecerlo)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    const r = await page.evaluate(() => {
+      const link = { type: 'habit', section: 'vida', habitId: 'ha', target: 80 };
+      habitArchivar('vida', 'ha');
+      const c = document.createElement('div'); c.id = 'tmp-picker';
+      c.innerHTML = '<select id="mgoal-link-kind"><option value="habit" selected>h</option></select>' + _qobjHabitSelectHTML('mgoal-link', 'vida', link);
+      document.body.appendChild(c);
+      const sel = document.getElementById('mgoal-link-habit');
+      const visibles = [...sel.options].filter((o) => !o.hidden).map((o) => o.value);
+      return { leido: qobjReadLinkFromPicker('mgoal-link', 'vida'), visibles };
+    });
+    expect(r.leido.habitId).toBe('ha');
+    expect(r.leido.section).toBe('vida');
+    expect(r.visibles).not.toContain('ha');
+  });
+
+  test('guardar un fondo con condición de un hábito archivado NO la pierde (habito y diario)', async ({ cmPage: page }) => {
+    await sembrar(page);
+    await irA(page, 'finanzas');
+    const r = await page.evaluate(() => {
+      _pfEnsure();
+      S.purchaseFunds.push({ id: 'f1', name: 'Fondo A', emoji: '💰', monthlyAmount: 1000, accountId: '', createdMonth: '2026-12', condition: { type: 'habito', section: 'vida', habitId: 'ha', threshold: 75 } });
+      S.purchaseFunds.push({ id: 'f2', name: 'Fondo B', emoji: '💰', monthlyAmount: 0, accountId: '', createdMonth: '2026-12', condition: { type: 'diario', section: 'vida', habitId: 'ha', perDay: 50, milestones: [{ days: 7, bonus: 0 }, { days: 14, bonus: 0 }, { days: 30, bonus: 0 }] } });
+      habitArchivar('vida', 'ha');
+      openFundModal('f1'); document.getElementById('fundName').value = 'Fondo A2'; saveFund();
+      openFundModal('f2'); document.getElementById('fundName').value = 'Fondo B2'; saveFund();
+      return { c1: _pfFund('f1').condition, c2: _pfFund('f2').condition, n1: _pfFund('f1').name, n2: _pfFund('f2').name };
+    });
+    expect([r.n1, r.n2], 'el fondo se guardó (no quedó bloqueado por «Elegí un hábito»)').toEqual(['Fondo A2', 'Fondo B2']);
+    expect(r.c1).toEqual({ type: 'habito', section: 'vida', habitId: 'ha', threshold: 75 });
+    expect(r.c2).toMatchObject({ type: 'diario', section: 'vida', habitId: 'ha', perDay: 50 });
+  });
+
   test.describe('390', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('390 (toque): «Archivar» y «Desarchivar» a un toque, sin desbordar el ancho', async ({ cmPage: page }) => {

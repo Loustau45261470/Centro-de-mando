@@ -43,7 +43,7 @@ const _rvHoy = () => CMReportes.repFecha(new Date());
 // ── Datos: se arman desde S siguiendo el contrato documentado en reportes.js ──
 function _rvHabitosEstudio() {   // mismo criterio que app.js: el hábito migrado manda; studyCalendar es el respaldo
   const h = ((S.habitTrackers && S.habitTrackers.conocimiento) || []).find(x => x.id === 'habit-estudio');
-  return (h && h.days) || (S.studyCalendar && S.studyCalendar.days) || {};
+  return (h && h.days) || (!habitArchivado('habit-estudio') && S.studyCalendar && S.studyCalendar.days) || {};
 }
 function _rvDatos(rango, rangoAnt, hoy) {
   const meses = {};

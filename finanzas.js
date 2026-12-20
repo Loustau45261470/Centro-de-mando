@@ -3880,7 +3880,8 @@ function _pfFillHabitSel(sel, cond) {
     return `<optgroup label="${_PF_SEC_LBL[sec]}">` + arr.map(h =>
       `<option value="${sec}|${h.id}">${escHtml(h.emoji || '📅')} ${escHtml(h.name)}</option>`).join('') + '</optgroup>';
   }).join('');
-  el.innerHTML = opts || '<option value="">— Sin hábitos —</option>';
+  const ar = cond && (cond.type === 'habito' || cond.type === 'diario') && habitArchivado(cond.habitId, cond.section);   // archivado: no se ofrece, pero la condición no lo pierde
+  el.innerHTML = (opts + (ar ? `<option value="${cond.section}|${cond.habitId}" hidden>${escHtml(ar.emoji || '📅')} ${escHtml(ar.name)} (archivado)</option>` : '')) || '<option value="">— Sin hábitos —</option>';
   if (cond && (cond.type === 'habito' || cond.type === 'diario')) el.value = `${cond.section}|${cond.habitId}`;
 }
 function _pfFillObjSel(cond) {
