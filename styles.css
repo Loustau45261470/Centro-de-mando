@@ -334,7 +334,9 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
       background-image: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%), linear-gradient(transparent, transparent) !important;
       background-origin: border-box !important;
       background-clip: border-area, border-box !important;
-      animation: card-borde-giro 5s linear infinite;
+      /* 2 vueltas y queda quieto (21/12): girar sin fin repintaba la tarjeta entera en cada cuadro mientras el mouse descansaba encima
+         (Vida: ~200 → ~2.560 ms de trabajo por segundo). Al volver a entrar con el mouse, gira de nuevo. */
+      animation: card-borde-giro 5s linear 2;
     }
     /* las tarjetas de las secciones con grilla interna (ver «Textura tech») conservan su grilla debajo del aro */
     :is(#tab-vida, #tab-salud, #tab-conocimiento, #tab-ia) .card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {

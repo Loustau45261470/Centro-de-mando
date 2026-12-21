@@ -31,6 +31,8 @@ test('K13 · con hover gira el brillo en esa tarjeta y no en otra', async ({ cmP
   const ang = async () => a.evaluate(e => getComputedStyle(e).getPropertyValue('--card-ang'));
   const a0 = await ang();
   await expect.poll(ang).not.toBe(a0);                             // el ángulo avanza de verdad
+  // 2 vueltas y queda quieto: girar sin fin repintaba la tarjeta en cada cuadro mientras el mouse descansaba encima (lentitud 21/12)
+  expect(await a.evaluate(e => e.getAnimations().find(x => x.animationName === 'card-borde-giro').effect.getTiming().iterations)).toBe(2);
   expect(await a.evaluate(e => getComputedStyle(e).backgroundClip)).toContain('border-area');
   const despues = await a.evaluate(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
   expect(despues).toEqual(antes);                                  // no cambia el tamaño
