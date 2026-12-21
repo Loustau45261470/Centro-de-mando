@@ -307,7 +307,7 @@ test('Economía: resultado del mes por moneda, te deben / debés, cobrado y camb
 
   // Editar (gasto de 40000,50 a 50000) y borrar.
   await page.locator('#ng-movs .ng-mov', { hasText: 'Gasto uno' }).locator('[data-act="mov-editar"]').click();
-  await expect(page.locator('#ng-m-monto')).toHaveValue('40000.5');
+  await expect(page.locator('#ng-m-monto')).toHaveValue('40000,5');
   await page.fill('#ng-m-monto', '50000');
   await page.locator(`${NEG} [data-act="mov-guardar"]`).click();
   await expect(res).toContainText('+$75.000');

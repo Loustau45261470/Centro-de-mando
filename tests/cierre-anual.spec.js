@@ -432,7 +432,7 @@ test.describe('cierre del año por sección', () => {
     await siguiente(cmPage, 'finanzas');
     await expect(pan(cmPage, 'finanzas', 2).locator('.cax-drow input[type=checkbox]')).toHaveCount(1);
     await expect(pan(cmPage, 'finanzas', 2)).not.toContainText('Se habilita el 1/1');
-    await expect(pan(cmPage, 'finanzas', 2).locator('input[type=number]')).toHaveValue('5');   // lo hecho ($4,8 M) redondeado hacia arriba al próximo número limpio, sin pasar el objetivo
+    await expect(pan(cmPage, 'finanzas', 2).locator('input[data-monto]')).toHaveValue('5');   // lo hecho ($4,8 M) redondeado hacia arriba al próximo número limpio, sin pasar el objetivo
   });
 
   test('fase diciembre: «Confirmar N metas» crea solo las sugerencias tildadas (nada arrastrado); el cierre de esa sección queda marcado como de diciembre', async ({ cmPage }) => {
