@@ -102,7 +102,8 @@ test.describe('D1.1 guardado forzado siempre por la transacción', () => {
     expect(((await nubeEstado(cmPage)).st.notas || []).map(x => x.id)).not.toContain('n-restaurada');
   });
 
-  test('la poda de archivo.js usa el guardado normal (no fuerza) y la nube queda podada', async ({ cmPage, consoleErrors }) => {
+  // S4b: archivar (CMArchivo → CMAnual) nunca poda S; lo que deja afuera es el DIARIO que se escribe (lo idéntico en archive_2025).
+  test('archivar usa el guardado normal (no fuerza): S sigue con todo y la nube recibe el diario sin 2025', async ({ cmPage, consoleErrors }) => {
     await idle(cmPage);
     await cmPage.evaluate(() => {
       const tx = (id, date) => ({ id, date, name: 'mov ' + id, type: 'expense', amount: 5, currency: 'ARS', accountId: 'acc-main' });
@@ -110,16 +111,18 @@ test.describe('D1.1 guardado forzado siempre por la transacción', () => {
     });
     await sembrarNube(cmPage); await espiar(cmPage);
     const r = await cmPage.evaluate(async () => {
-      CMArchivo.habilitado = true;   // archivar está cerrado en la app hasta S4; la prueba ejercita la poda igual
+      CMAnual.equiposAlDia = () => true;   // el corte de versión todavía no llegó a 292: la prueba abre la compuerta
       const res = await CMArchivo.archivar(2025, { sinConfirmar: true });
-      return { ok: res && res.ok, forzado: _forceSaveOnce, enS: S.transactions.map(t => t.id) };
+      return { ok: res && res.ok, forzado: _forceSaveOnce, enS: S.transactions.map(t => t.id).sort() };
     });
     expect(r.ok).toBe(true);
-    expect(r.forzado, 'la poda no pide guardado forzado').toBe(false);
-    expect(r.enS).toEqual(['t-2026-a']);
+    expect(r.forzado, 'archivar no pide guardado forzado').toBe(false);
+    expect(r.enS, 'S en memoria no se poda').toEqual(['t-2025-a', 't-2025-b', 't-2026-a']);
     await cmPage.waitForFunction(() => !!_fbSaveTid || !_fbSaveInProgress, null, { timeout: 20000 });
     await cmPage.waitForTimeout(2600); await idle(cmPage);
-    expect((await nubeEstado(cmPage)).st.transactions.map(t => t.id), 'la nube quedó podada').toEqual(['t-2026-a']);
+    const n = (await nubeEstado(cmPage)).st;
+    expect(n.transactions.map(t => t.id), 'la nube lleva el diario (sin lo idéntico de 2025)').toEqual(['t-2026-a']);
+    expect(n._archivo.anios).toEqual([2025]);
     expect(consoleErrors).toEqual([]);
   });
 

@@ -191,7 +191,7 @@ test('e. borrar un gasto de 2025 anota la lápida y no resucita', async ({ cmPag
     CMAnual.diario(S);
     const borrar = __json(S._archivo.borrar);
     __ciclo(); __ciclo();
-    return { borrar: borrar.map(b => [b.a, b.k, b.id]), vuelve: S.transactions.some(x => x.id === 't2025-3'), resto: S.transactions.filter(x => x.date.startsWith('2025')).length };
+    return { borrar: borrar.map(b => [b.a, b.k, b.r]), vuelve: S.transactions.some(x => x.id === 't2025-3'), resto: S.transactions.filter(x => x.date.startsWith('2025')).length };
   });
   expect(r.borrar).toEqual([[2025, 'transactions', 't2025-3']]);
   expect(r.vuelve).toBe(false);
@@ -295,7 +295,7 @@ test('i. conciliar sube una carga tardía y un borrado; después el diario ya no
     const c2 = await CMAnual.conciliar();
     return { antes, despues, c, c2, guardo: __guardados > g0, enDoc: doc.datos.get('transactions').has('t-tarde'),
       lapida: doc.borrados.get('transactions').has('t2025-9'), sinT9: !doc.datos.get('transactions').has('t2025-9'),
-      confirmada: !!S._archivo.borrar.find(b => b.id === 't2025-9').c, tarde: S.transactions.filter(x => x.id === 't-tarde').length,
+      confirmada: !!S._archivo.borrar.find(b => b.r === 't2025-9').c, tarde: S.transactions.filter(x => x.id === 't-tarde').length,
       t9: S.transactions.some(x => x.id === 't2025-9') };
   });
   expect(r.antes).toBe(true);

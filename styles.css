@@ -9468,6 +9468,10 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .cie-ln:first-of-type { border-top:0; }
 .cie-ln > span { flex:1 1 auto; overflow-wrap:anywhere; }
 .cie-ln em { font:600 11px var(--ma-mono); font-style:normal; white-space:nowrap; }
+/* Archivo por año sin cargar (objetivos.js · renderCierreAnual): aviso de espera con el LED que late, como la píldora de fase. */
+.cie-espera { position:relative; margin:12px 0 2px; padding:10px 12px 10px 30px; border:1px solid rgb(var(--crgb, 245 166 35) / .35); border-radius:10px; background:rgb(var(--crgb, 245 166 35) / .07); box-shadow:0 0 18px rgb(var(--crgb, 245 166 35) / .12) inset; font:500 12.5px/1.45 var(--sans); color:var(--ts); }
+.cie-espera::before { content:''; position:absolute; left:12px; top:15px; width:7px; height:7px; border-radius:50%; background:var(--warn); box-shadow:0 0 8px var(--warn); animation:cax-lat 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .cie-espera::before { animation:none; } }
 .cie-ln em.ok { color:var(--ok); } .cie-ln em.no { color:#FF8DA0; }
 .cie-ln em.curso, .cie-falla.curso { color:var(--warn); }   /* diciembre: el año no terminó, lo que falta está «en curso» (ámbar, no el rojo de «no») */
 .cie-ln.off > span, .cie-ln.off > em { opacity:.45; }
