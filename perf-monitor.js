@@ -12,7 +12,13 @@
   const equipo = /iPhone|iPad/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'android' : 'pc';
   const version = (() => { const s = document.querySelector('script[src*="app.js"]'); return s ? (s.getAttribute('src').split('v=')[1] || '') : ''; })();
   let w = nueva();
-  function nueva() { return { ini: Date.now(), visibleMs: 0, cuadros: 0, loaf: { n: 0, ms: 0, bloqueo: 0, estilos: 0 }, scripts: {}, peores: [], eventos: {}, tabs: {} }; }
+  function nueva() { return { ini: Date.now(), visibleMs: 0, cuadros: 0, loaf: { n: 0, ms: 0, bloqueo: 0, estilos: 0 }, scripts: {}, peores: [], eventos: {}, tabs: {}, errores: [] }; }
+  // Errores (tarjetas en blanco, 21/12): mensaje + archivo:línea, sin datos. Los primeros 10 de cada ventana.
+  const anotarError = t => { if (w.errores.length < 10) w.errores.push(String(t).slice(0, 240)); };
+  addEventListener('error', e => anotarError((e.message || 'error') + ' @ ' + corto(e.filename) + ':' + e.lineno + ':' + e.colno + ' | ' + String(e.error && e.error.stack || '').split('\n').slice(1, 4).map(s => s.trim()).join(' < ')));
+  addEventListener('unhandledrejection', e => anotarError('promesa: ' + String(e.reason && (e.reason.message || e.reason) || '?')));
+  const ceOrig = console.error;
+  console.error = function () { try { anotarError('console: ' + [...arguments].map(a => a && a.message ? a.message : String(a)).join(' ')); } catch (x) {} return ceOrig.apply(this, arguments); };
 
   const tab = () => { const b = document.querySelector('.nav-btn.active'); return b ? b.dataset.tab : '?'; };
   const sel = el => { if (!el || !el.tagName) return '?'; const c = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''; return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (c ? '.' + c : ''); };
@@ -64,9 +70,14 @@
       tabs: v.tabs, memMB: performance.memory ? r(performance.memory.usedJSHeapSize / 1048576) : null,
       nodos: document.getElementsByTagName('*').length, animaciones: anim,
       ancho: innerWidth, dpr: devicePixelRatio,
+      errores: v.errores,
+      // Estado de las tarjetas de Vida (solo cantidades): ¿se pintaron?
+      vida: (() => { const g = id => document.getElementById(id); const l = g('plannerDateLabel'), p = g('dayPlannerList'), t = g('goalList'), c = g('dayPlannerCard');
+        return { etiqueta: !!(l && l.textContent.trim()), filasPlan: p ? p.children.length : -1, filasTareas: t ? t.children.length : -1, total: (g('goalsTotalNum') || {}).textContent || '', fuera: !!(c && c.hasAttribute('data-fuera')), armada: c ? c.className : '' }; })(),
     };
     try { _db.collection('appdata').doc('perf_' + equipo + '_' + v.ini).set(doc); } catch (e) {}
   }
+  setTimeout(enviar, 30000);   // el primer resumen a los 30 s: así el estado del arranque llega enseguida
   setInterval(enviar, VENTANA);
   addEventListener('pagehide', enviar);
 })();
