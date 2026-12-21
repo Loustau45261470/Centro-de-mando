@@ -148,6 +148,12 @@
 
   async function archivar(anio, opts) {
     opts = opts || {};
+    // Cerrado hasta que las pantallas lean diario + archivo (S4): archivar hoy sacaría el año de la vista.
+    if (!window.CMArchivo || !window.CMArchivo.habilitado) {
+      console.warn('[archivo] archivar está cerrado hasta que las pantallas lean lo archivado');
+      if (typeof showToast === 'function') showToast('El archivo por año todavía no está listo: no se movió nada');
+      return { ok: false, motivo: 'cerrado' };
+    }
     anio = parseInt(anio, 10);
     const actual = new Date().getFullYear();
     if (!anio || anio >= actual) {
@@ -321,7 +327,6 @@
       return;
     }
     const b = _crearBanner();
-    const anios = aniosArchivables();
     const pct = Math.round(m.pct * 100);
     b.classList.toggle('crit', !!critico);
 
@@ -329,22 +334,12 @@
       ? '<b>No se puede guardar en la nube: el espacio está lleno (' + pct + '%).</b> Tus datos están a salvo en este dispositivo. '
       : '<b>El espacio de guardado está al ' + pct + '%.</b> ';
 
-    if (!anios.length) {
-      b.innerHTML = '<div class="ab-txt">' + cabeza +
-        'No hay años cerrados para mover al archivo — hace falta revisar qué ocupa lugar (escribí <b>espacio()</b> en la consola).</div>' +
-        '<button class="ab-x" type="button">Cerrar</button>';
-      b.querySelector('.ab-x').onclick = () => { _descartado = true; b.classList.remove('abierto'); };
-    } else {
-      const anio = anios[0];
-      const prev = vistaPrevia(anio);
-      b.innerHTML = '<div class="ab-txt">' + cabeza +
-        'Puedo mover ' + (prev ? prev.items : 0) + ' registros de ' + anio + ' al archivo y liberar ' +
-        (prev ? fmtKB(prev.bytes * (m.crudo ? m.total / m.crudo : 1)) : '') + '. No se borra nada.</div>' +
-        '<button type="button">Archivar ' + anio + '</button>' +
-        '<button class="ab-x" type="button">Ahora no</button>';
-      b.querySelector('button').onclick = () => { archivar(anio); };
-      b.querySelector('.ab-x').onclick = () => { _descartado = true; b.classList.remove('abierto'); };
-    }
+    // Sin oferta de «Archivar <año>» (21/12, S1): mientras las pantallas no lean lo archivado, mover un año lo haría desaparecer
+    // de la vista. El aviso queda; el archivo por año llega solo, sin que haya que decidir nada acá.
+    b.innerHTML = '<div class="ab-txt">' + cabeza +
+      'No falta nada: todos tus datos siguen guardados y a la vista. El archivo por año, que libera espacio sin esconder nada, está en preparación.</div>' +
+      '<button class="ab-x" type="button">Cerrar</button>';
+    b.querySelector('.ab-x').onclick = () => { _descartado = true; b.classList.remove('abierto'); };
     b.classList.add('abierto');
   }
 

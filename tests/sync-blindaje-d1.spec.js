@@ -110,6 +110,7 @@ test.describe('D1.1 guardado forzado siempre por la transacción', () => {
     });
     await sembrarNube(cmPage); await espiar(cmPage);
     const r = await cmPage.evaluate(async () => {
+      CMArchivo.habilitado = true;   // archivar está cerrado en la app hasta S4; la prueba ejercita la poda igual
       const res = await CMArchivo.archivar(2025, { sinConfirmar: true });
       return { ok: res && res.ok, forzado: _forceSaveOnce, enS: S.transactions.map(t => t.id) };
     });
