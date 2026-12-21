@@ -104,7 +104,19 @@
   const MAX_PUNTOS = 36;
   const mesDe = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
 
-  async function medirMes(ahora) {
+  // Al arrancar se mide con {enEspera:true}: el punto queda acá y entra a S recién con el próximo saveState (sumarPuntoEnEspera).
+  // Así S no cambia sola segundos después de arrancar (punto-espacio-en-espera; antes eso hacía fallar al azar pruebas que comparan S).
+  let _puntoEnEspera = null;
+  function sumarPuntoEnEspera() {
+    const p = _puntoEnEspera;
+    if (!p || !listo()) return;
+    _puntoEnEspera = null;
+    const hist = Array.isArray(S._espacioHist) ? S._espacioHist : [];
+    if (hist.some(x => x && x.m === p.m)) return;
+    S._espacioHist = hist.concat(p).slice(-MAX_PUNTOS);
+  }
+
+  async function medirMes(ahora, opts) {
     if (!listo()) return false;
     const mes = mesDe(ahora instanceof Date ? ahora : new Date());
     const hist = Array.isArray(S._espacioHist) ? S._espacioHist : [];
@@ -114,7 +126,9 @@
     if ((Array.isArray(S._espacioHist) ? S._espacioHist : []).some(p => p && p.m === mes)) return false;   // otra llamada se adelantó mientras se medía
     const top = {};
     m.porClave.slice(0, 8).forEach(x => { top[x.clave] = x.bytes; });
-    S._espacioHist = (Array.isArray(S._espacioHist) ? S._espacioHist : []).concat({ m: mes, z: m.total, crudo: m.crudo, top }).slice(-MAX_PUNTOS);
+    const punto = { m: mes, z: m.total, crudo: m.crudo, top };
+    if (opts && opts.enEspera) { _puntoEnEspera = punto; return true; }
+    S._espacioHist = (Array.isArray(S._espacioHist) ? S._espacioHist : []).concat(punto).slice(-MAX_PUNTOS);
     // Sin saveState: arrancar sin cambios no escribe en la nube (sync-arranque-sin-cambios). El punto viaja con el próximo guardado.
     return true;
   }
@@ -289,12 +303,12 @@
     if (++_intentos > 40) { clearInterval(_esperar); return; }   // ~40s y desiste
     if (!listo()) return;
     clearInterval(_esperar);
-    setTimeout(() => { revisarUmbral(); medirMes().catch(() => {}); }, 2500);   // que no pelee con el render inicial
+    setTimeout(() => { revisarUmbral(); medirMes(undefined, { enEspera: true }).catch(() => {}); }, 2500);   // que no pelee con el render inicial
   }, 1000);
 
   window.CMArchivo = {
     medir, medirEscrito, aniosArchivables, vistaPrevia, archivar, cargar, obtener,
-    aniosArchivados, revisarUmbral, alertaCritica, medirMes, proyeccion, LIMITE, BLOQUEO, AVISO, CLAVES,
+    aniosArchivados, revisarUmbral, alertaCritica, medirMes, sumarPuntoEnEspera, proyeccion, LIMITE, BLOQUEO, AVISO, CLAVES,
   };
 
   // Consola: espacio() muestra qué ocupa lugar, de mayor a menor.

@@ -156,4 +156,18 @@ test.describe('Conteo de datos con hábitos archivados', () => {
     expect(r.sinClave).toBe(3);
     expect(r.nulo).toBe(0);
   });
+
+  test('al arrancar la medición del mes NO cambia S sola: queda en espera y entra con el próximo guardado', async ({ cmPage: page, consoleErrors }) => {
+    const m = await mesActual(page);
+    const t0 = await page.evaluate(() => JSON.stringify(S));
+    // la medición del arranque corre ~2,5-3,5 s después de que el estado está listo: se espera a que haya corrido
+    await page.waitForTimeout(6000);
+    const r = await page.evaluate((mes) => ({ punto: (S._espacioHist || []).some(x => x.m === mes) }), m);
+    expect(await page.evaluate((a) => JSON.stringify(S) === a, t0), 'S no cambió sola tras arrancar').toBe(true);
+    expect(r.punto, 'el punto del mes todavía no está en S').toBe(false);
+    await page.evaluate(() => { S.notas = [...(S.notas || []), { id: 'n-esp', categoria: 'x', titulo: 'x', texto: 'x', fecha: '2026-12-21' }]; saveState(); });
+    await expect.poll(() => page.evaluate((mes) => (S._espacioHist || []).filter(x => x.m === mes).length, m), { timeout: 8000 }).toBe(1);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('lifedash_v2') || ''), { timeout: 8000 }).toContain('"_espacioHist"');
+    expect(consoleErrors).toEqual([]);
+  });
 });

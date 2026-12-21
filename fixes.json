@@ -1366,6 +1366,13 @@
       "desc": "Con un año archivado sin cargar, los gastos de tarjeta y las partes de repartos no se recrean (pisaban la edición archivada al volver el archivo). Prueba h de anual-cableado.",
       "file": "finanzas.js",
       "marker": "anual-materializar-espera-archivo"
+    },
+    {
+      "id": "punto-espacio-en-espera",
+      "fecha": "2026-12-21",
+      "desc": "La medición mensual del arranque ya no cambia S sola segundos después de arrancar (hacía fallar al azar pruebas que comparan S: sync-formato-comprimido:145, archivo-cerrado:20, historial-versiones:106); el punto entra con el próximo saveState.",
+      "file": "archivo.js",
+      "marker": "punto-espacio-en-espera"
     }
   ]
 }

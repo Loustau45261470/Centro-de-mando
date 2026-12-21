@@ -2221,6 +2221,7 @@ function saveState() {
   // Pendiente en el acto: si iOS congela/mata la app antes de que el guardado llegue a la nube, el próximo arranque
   // lo mergea (loadState) y mientras tanto no se aplica encima una versión remota (onSnapshot/_syncOnFocus).
   try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {}
+  try { window.CMArchivo && CMArchivo.sumarPuntoEnEspera && CMArchivo.sumarPuntoEnEspera(); } catch (e) {}   // medición del mes (archivo.js): entra a S con un guardado real, nunca sola
   if (!_lsGuardar('lifedash_v2', JSON.stringify(_diario()))) console.warn('[saveState] localStorage lleno');   // aviso y evento en _lsGuardar
   window.CMCajaNegra && CMCajaNegra.tick();   // caja negra: copia periódica (máx. 1 cada 3 min, solo si hubo cambios)
   _fbSave();   // siempre, aunque localStorage falle (QuotaExceeded)
