@@ -23,7 +23,21 @@ service cloud.firestore {
         && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3";
       allow write: if request.auth != null
         && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3"
-        && docId != 'lifedash_v2';
+        && docId != 'lifedash_v2'
+        && !esArchivoAnual(docId);
+    }
+
+    // ARCHIVO POR AÑO (anual.js): appdata/archive_<año> y su respaldo archive_<año>_bak. Escribir exige _cv >= 292 (VERSION_ANUAL;
+    // anual.js lo pone en cada documento): una versión vieja de la app no puede pisar un año archivado. Borrar no se permite desde
+    // la app. La lectura es la de arriba (del dueño, igual que hoy).
+    function esArchivoAnual(docId) {
+      return docId.matches('archive_[0-9]{4}(_bak)?');
+    }
+    match /appdata/{docId} {
+      allow create, update: if request.auth != null
+        && request.auth.uid == "vy1BtfYJTJcbuAPWlRRPA0OKsOJ3"
+        && esArchivoAnual(docId)
+        && request.resource.data.get('_cv', 0) >= 292;
     }
 
     // CORTE DE VERSIÓN del documento principal. Escribir el estado (state/stateZ/fmt/_savedAt/_wid/_cv/_cvAt) exige que la escritura

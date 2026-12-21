@@ -132,12 +132,8 @@ function snapshotNW() {
     else S.accountHistory.push({ date:today, accountId:a.id, balance:a.balance });
   });
   S.accountHistory.sort((a,b)=>a.date.localeCompare(b.date));
-
-  // Poda: el selector de rango del gráfico llega hasta 12M, así que se conservan ~400
-  // días de historial por cuenta (evita inflar el documento único de Firestore).
-  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 400);
-  const cutoffStr = cutoff.toISOString().slice(0,10);
-  S.accountHistory = S.accountHistory.filter(h => h.date >= cutoffStr);
+  // Sin poda (snapshotnw-sin-poda-400): antes se borraban los puntos de más de 400 días, lo que incumplía la regla de ver siempre
+  // 2 años + el actual. El archivo por año (anual.js) los saca del documento principal sin sacarlos de la vista.
 }
 
 // opts.diferir (solo al entrar a la sección, switchTab): las piezas que hoy no se muestran (viven en un overlay cerrado: Presupuesto,

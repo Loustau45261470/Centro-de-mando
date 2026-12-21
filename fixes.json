@@ -1338,6 +1338,27 @@
       "desc": "_dataMetric y _dgCount cuentan también los días de S.habitosArchivados: archivar un hábito lo mueve de habitTrackers y bajaba el conteo (parecía pérdida de datos en los diálogos y diagnósticos).",
       "file": "app.js",
       "marker": "const ha = st.habitosArchivados;"
+    },
+    {
+      "id": "anual-con-archivo-en-reemplazos",
+      "fecha": "2026-12-21",
+      "desc": "Archivo por año (S4b): todo reemplazo de S (merges de _fbDoSave, _applyRemoteState, loadState, _deshacerForzado, speed-dial) pasa por CMAnual.conArchivo; si no, los años archivados desaparecían de pantalla con el primer cambio del otro equipo.",
+      "file": "app.js",
+      "marker": "S = _conArchivo(toSave);"
+    },
+    {
+      "id": "anual-diario-al-escribir",
+      "fecha": "2026-12-21",
+      "desc": "Archivo por año (S4b): lo que se escribe o se compara con la nube (localObj, localStorage, pendiente, _preForzado) es CMAnual.diario(S); con S entero el merge re-subía los años archivados y el pendiente no se limpiaba nunca.",
+      "file": "app.js",
+      "marker": "const localObj = JSON.parse(JSON.stringify(_diario()));"
+    },
+    {
+      "id": "snapshotnw-sin-poda-400",
+      "fecha": "2026-12-21",
+      "desc": "snapshotNW ya no borra los saldos de cuentas de más de 400 días (incumplía 2 años + el actual y, con el archivo por año, generaba lápidas).",
+      "file": "finanzas.js",
+      "marker": "Sin poda (snapshotnw-sin-poda-400)"
     }
   ]
 }

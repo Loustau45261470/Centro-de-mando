@@ -62,7 +62,7 @@ function _sdRestoreBackup() {
       );
       if (!ok) return;
 
-      S = data;
+      S = window.CMAnual ? CMAnual.conArchivo(data) : data;   // archivo por año: el respaldo se suma a lo archivado (y lo ya archivado no se duplica)
       saveState();
       warn('Restaurando y sincronizando…');
 

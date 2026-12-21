@@ -14,9 +14,9 @@
      · avisa solo cuando hace falta,
      · deja los datos archivados legibles bajo demanda.
 
-   REGLA CENTRAL: lo archivado NUNCA vuelve a S. Si volviera, la próxima
-   escritura re-inflaría el documento y estaríamos igual. Las vistas que
-   necesiten historia vieja la piden con CMArchivo.cargar(año).
+   Desde S4b el archivo por año vive en anual.js (CMAnual): S en memoria lleva
+   todo y lo que se escribe es el diario. Acá quedan la medición (del diario),
+   el aviso de espacio y archivar(), que delega en CMAnual.archivar.
    ══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -47,7 +47,6 @@
   const pesar = o => { try { return new TextEncoder().encode(JSON.stringify(o)).length; } catch (e) { return 0; } };   // bytes UTF-8, como cuenta Firestore
   const fmtKB = b => b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : Math.round(b / 1024) + ' KB';
   const listo = () => typeof S !== 'undefined' && S && Object.keys(S).length > 5;
-  const tipoDe = k => (CLAVES.find(c => c.k === k) || {}).tipo;
 
   // ── Partir una clave en {dentro, fuera} según el año ────────────────────────
   function partir(valor, tipo, anio) {
@@ -73,23 +72,17 @@
     return { dentro, fuera, n };
   }
 
-  // Cuántos registros de `anio` hay en un valor ya guardado (para verificar el archivo).
-  function contarEn(valor, tipo, anio) {
-    if (!valor) return 0;
-    if (tipo === 'porFecha') return Object.keys(valor).filter(f => esDelAnio(f, anio)).length;
-    if (tipo === 'lista')    return valor.filter(e => esDelAnio(e && e.date, anio)).length;
-    return Object.keys(valor).reduce((acc, id) =>
-      acc + (valor[id] || []).filter(e => esDelAnio(e && e.date, anio)).length, 0);
-  }
-
   // ── Medición ───────────────────────────────────────────────────────────────
   // medir(): reparto CRUDO (JSON sin comprimir, bytes UTF-8) — sirve para ver qué clave ocupa lugar. El % que decide avisos
   // y bloqueos es el de medirEscrito().
+  // Archivo por año (anual.js): lo que se escribe es el diario (S sin lo que está idéntico en su archivo), así que se mide eso.
+  const escrito = () => (window.CMAnual ? CMAnual.diario(S) : S);
   function medir() {
     if (!listo()) return null;
-    const total = pesar(S);
-    const porClave = Object.keys(S)
-      .map(k => ({ clave: k, bytes: pesar(S[k]) }))
+    const D = escrito();
+    const total = pesar(D);
+    const porClave = Object.keys(D)
+      .map(k => ({ clave: k, bytes: pesar(D[k]) }))
       .sort((a, b) => b.bytes - a.bytes);
     return { total, pct: total / LIMITE, limite: LIMITE, porClave };
   }
@@ -100,7 +93,7 @@
     const m = medir();
     if (!m) return null;
     let z = null;
-    try { if (typeof _estadoZ === 'function') z = await _estadoZ(JSON.stringify(S)); } catch (e) {}
+    try { if (typeof _estadoZ === 'function') z = await _estadoZ(JSON.stringify(escrito())); } catch (e) {}
     const total = z ? z.length : m.total;   // stateZ es base64: 1 byte por carácter
     return { total, pct: total / LIMITE, limite: LIMITE, crudo: m.total, comprimido: !!z, porClave: m.porClave };
   }
@@ -141,13 +134,11 @@
     return { ritmoMes, mesesAl60: hasta(AVISO * LIMITE), mesesAlTope: hasta(BLOQUEO) };
   }
 
-  // Cuánto del peso crudo ocupa de verdad en el documento (escrito / crudo; 1 si no se comprime).
-  async function _factorEscrito() { const m = await medirEscrito(); return m && m.crudo ? m.total / m.crudo : 1; }
-
-  // Años con datos archivables, del más viejo al más nuevo. Nunca el año en curso.
+  // Años con datos archivables, del más viejo al más nuevo. Nunca el año en curso ni uno ya archivado (S._archivo.anios).
   function aniosArchivables() {
     if (!listo()) return [];
     const actual = new Date().getFullYear();
+    const ya = new Set((S._archivo && Array.isArray(S._archivo.anios) ? S._archivo.anios : []).map(a => parseInt(a, 10)));
     const anios = new Set();
     CLAVES.forEach(({ k, tipo }) => {
       const v = S[k];
@@ -158,7 +149,7 @@
       else Object.keys(v).forEach(id => { (v[id] || []).forEach(e => fechas.push(e && e.date)); });
       fechas.forEach(f => {
         const a = parseInt(String(f || '').slice(0, 4), 10);
-        if (a && a < actual) anios.add(a);
+        if (a && a < actual && !ya.has(a)) anios.add(a);
       });
     });
     return [...anios].sort((a, b) => a - b);
@@ -179,119 +170,28 @@
     return { anio, items, bytes: pesar(extracto), detalle, extracto };
   }
 
-  // ── Archivar (destructivo sobre S: el orden de los pasos es la seguridad) ───
+  // ── Archivar: delega en el archivo por año (anual.js) ───────────────────────
+  // El archivar viejo podaba S (lo archivado salía de la vista). CMAnual.archivar no poda nada: escribe el año en su documento y el
+  // diario deja de llevar lo que quedó idéntico allá; S en memoria sigue teniendo todo. Sigue cerrado mientras los dos equipos no
+  // tengan esta versión (CMAnual.equiposAlDia(), que depende del corte de versión).
   const _cache = {};
 
   async function archivar(anio, opts) {
     opts = opts || {};
-    // Cerrado hasta que las pantallas lean diario + archivo (S4): archivar hoy sacaría el año de la vista.
-    if (!window.CMArchivo || !window.CMArchivo.habilitado) {
-      console.warn('[archivo] archivar está cerrado hasta que las pantallas lean lo archivado');
+    if (!window.CMAnual || !window.CMAnual.equiposAlDia()) {
+      console.warn('[archivo] archivar está cerrado hasta que los dos equipos tengan la versión del archivo por año');
       if (typeof showToast === 'function') showToast('El archivo por año todavía no está listo: no se movió nada');
       return { ok: false, motivo: 'cerrado' };
     }
-    anio = parseInt(anio, 10);
-    const actual = new Date().getFullYear();
-    if (!anio || anio >= actual) {
-      console.warn('[archivo] año inválido:', anio, '— nunca el año en curso');
-      return { ok: false, motivo: 'anio-invalido' };
-    }
-    const prev = vistaPrevia(anio);
-    if (!prev || !prev.items) return { ok: false, motivo: 'sin-datos' };
-    const k = await _factorEscrito();   // lo que se libera EN EL DOCUMENTO es menos que los bytes crudos cuando el guardado va comprimido
-
-    if (!opts.sinConfirmar) {
-      const lineas = prev.detalle.map(d => '· ' + d.n + ' ' + d.label).join('\n');
-      if (!confirm(
-        'Guardar ' + anio + ' en el archivo:\n' + lineas + '\n\n' +
-        'Son unos ' + fmtKB(prev.bytes * k) + ' que salen del documento principal.\n' +
-        'Los datos NO se borran: quedan guardados aparte y se pueden consultar.\n\n¿Seguimos?'
-      )) return { ok: false, motivo: 'cancelado' };
-    }
-
-    const ref = _db.collection('appdata').doc('archive_' + anio);
-
-    // 1) Combinar con lo que ya hubiera de ese año: archivar dos veces no puede
-    //    pisar la tanda anterior.
-    let previo = {};
-    try {
-      const d = await ref.get();
-      if (d.exists) previo = d.data() || {};
-    } catch (e) {
-      console.error('[archivo] no se pudo leer el archivo existente, se aborta sin tocar nada:', e.code || e.message);
-      if (typeof showToast === 'function') showToast('⚠️ No se pudo leer el archivo de ' + anio + ' — no se movió nada', 8000);
-      return { ok: false, motivo: 'lectura-fallida' };
-    }
-
-    const payload = { anio, archivadoEl: Date.now() };
-    CLAVES.forEach(({ k, tipo }) => {
-      const nuevo = prev.extracto[k];
-      const viejo = previo[k];
-      if (!nuevo && !viejo) return;
-      if (!viejo) { payload[k] = nuevo; return; }
-      if (!nuevo) { payload[k] = viejo; return; }
-      if (tipo === 'lista') {
-        const vistos = new Set((viejo || []).map(e => e && e.id).filter(Boolean));
-        payload[k] = (viejo || []).concat((nuevo || []).filter(e => !e || !e.id || !vistos.has(e.id)));
-      } else if (tipo === 'porFecha') {
-        payload[k] = Object.assign({}, viejo, nuevo);
-      } else {
-        const out = Object.assign({}, viejo);
-        Object.keys(nuevo).forEach(id => {
-          const vistos = new Set((out[id] || []).map(e => e && e.id).filter(Boolean));
-          out[id] = (out[id] || []).concat(nuevo[id].filter(e => !e || !e.id || !vistos.has(e.id)));
-        });
-        payload[k] = out;
-      }
-    });
-
-    // 2) Escribir el archivo PRIMERO. Si falla, S queda intacto.
-    try {
-      await ref.set(payload);
-    } catch (e) {
-      console.error('[archivo] falló la escritura, no se tocó ningún dato:', e.code || e.message);
-      if (typeof showToast === 'function') showToast('⚠️ No se pudo guardar el archivo de ' + anio + ' — no se borró nada', 8000);
-      return { ok: false, motivo: 'escritura-fallida' };
-    }
-
-    // 3) Releer y comprobar que quedó COMPLETO antes de podar. Podar contra un
-    //    archivo incompleto sería pérdida de datos irreversible.
-    try {
-      const check = await ref.get();
-      const guardado = check.exists ? (check.data() || {}) : {};
-      const faltan = prev.detalle.filter(d => contarEn(guardado[d.clave], tipoDe(d.clave), anio) < d.n);
-      if (faltan.length) {
-        console.error('[archivo] el archivo quedó incompleto, NO se poda nada:', faltan);
-        if (typeof showToast === 'function') showToast('⚠️ El archivo quedó incompleto — no se borró nada', 8000);
-        return { ok: false, motivo: 'verificacion-fallida', faltan };
-      }
-    } catch (e) {
-      console.error('[archivo] no se pudo verificar el archivo, NO se poda nada:', e.code || e.message);
-      if (typeof showToast === 'function') showToast('⚠️ No se pudo verificar el archivo — no se borró nada', 8000);
-      return { ok: false, motivo: 'verificacion-fallida' };
-    }
-
-    // 4) Recién ahora: podar S y guardar por el flujo normal (saveState → _fbSave).
-    CLAVES.forEach(({ k, tipo }) => {
-      if (!S[k] || !prev.extracto[k]) return;
-      const { fuera } = partir(S[k], tipo, anio);
-      S[k] = fuera;
-    });
-    _cache[anio] = payload;
-    // Guardado NORMAL (sin forzar): con la nube sin cambios respecto del ancestro no hay merge y se sube lo podado (el merge profundo
-    // respeta un borrado local cuando la nube no cambio); si otro dispositivo escribio en el medio, se combina en vez de pisar.
-    // Forzar escribia con la intencion de pisar todo (D1.1: el forzado ahora va por la transaccion, pero la poda no lo necesita).
-    if (typeof saveState === 'function') saveState();
-
-    const despues = await medirEscrito();
+    let confirmo = opts.confirmo === true || opts.sinConfirmar === true;
+    if (!confirmo) confirmo = confirm('Guardar ' + anio + ' en su archivo.\n\nNo se borra nada y todo sigue a la vista; solo deja de ocupar lugar en el documento principal.\n\n¿Seguimos?');
+    if (!confirmo) return { ok: false, motivo: 'cancelado' };
+    const r = await window.CMAnual.archivar(anio, { confirmo: true });
     if (typeof showToast === 'function') {
-      showToast('✅ ' + anio + ' guardado en el archivo · ' + fmtKB(prev.bytes * k) + ' liberados', 7000);
+      showToast(r.ok ? anio + ' quedó guardado en su archivo; todo sigue a la vista.' : 'No se pudo guardar ' + anio + ' en su archivo (' + r.motivo + '): no se movió nada.', 8000);
     }
-    console.log('[archivo] ' + anio + ' archivado:', prev.items, 'registros,', fmtKB(prev.bytes),
-                '→ documento ahora en', despues ? Math.round(despues.pct * 100) + '%' : '?');
-    _descartado = false;
-    _pintarBanner(false);
-    return { ok: true, anio, items: prev.items, bytes: prev.bytes };
+    if (r.ok) { _descartado = false; _pintarBanner(false); }
+    return r;
   }
 
   // ── Lectura bajo demanda (NUNCA vuelve a S) ────────────────────────────────

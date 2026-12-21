@@ -184,7 +184,7 @@ window.CMHistorial = (() => {
       body.querySelector('.hv-back').addEventListener('click', pintarLista);
       return;
     }
-    const actual = JSON.parse(JSON.stringify(S));
+    const actual = JSON.parse(JSON.stringify(window.CMAnual ? CMAnual.diario(S) : S));   // los snaps son diarios: se compara diario contra diario
     const cmp = comparar(ver, actual);
     const cuando = rotulo(e);
     body.innerHTML =
@@ -223,11 +223,12 @@ window.CMHistorial = (() => {
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
   async function aplicar(modo, ver, raw, cuando) {
     const t = Date.now(), id = 'snap_' + t;
-    const actualStr = JSON.stringify(S);
+    const actualDiario = window.CMAnual ? CMAnual.diario(S) : S;   // la copia «antes de restaurar» es del diario, como todo snap
+    const actualStr = JSON.stringify(actualDiario);
     // Comprimida como el resto de las copias (en texto, cuando el estado pase 1 MB no entraría y no se podría restaurar).
     const z = typeof _estadoZ === 'function' ? await _estadoZ(actualStr) : null;
     await col().doc(id).set(Object.assign(typeof _camposEstado === 'function' ? _camposEstado(actualStr, z, false) : { state: actualStr }, { savedAt: t, _dev: 'antes de restaurar' }));
-    await col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(S) }) }, { merge: true });
+    await col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(actualDiario) }) }, { merge: true });
     const nuevo = modo === 'falta' ? JSON.stringify(_merge3(undefined, ver, JSON.parse(actualStr))) : raw;
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado

@@ -17,7 +17,7 @@
        archivo y no en S». Frenos: >20 por llamada, >50 por día o >5 % de un año → no se anota nada y vuelven a aparecer.
      · Las lápidas filtran solo registros del archivo, nunca uno vivo del diario.
      · El archivo se escribe en transacción (leer → combinar → copia _bak → ver+1) y se relee: si no coincide, no se confirma.
-   NO está cableado a la app todavía (S4b).
+   Cableado en S4b: app.js pasa por conArchivo todo reemplazo de S y usa diario para lo que escribe o compara con la nube.
    ══════════════════════════════════════════════════════════════════════════ */
 window.CMAnual = (() => {
   // Versión mínima (_cv) que TODOS los equipos tienen que haber escrito antes de archivar un año (S4b sube CM_CORTE a esto).
@@ -59,6 +59,10 @@ window.CMAnual = (() => {
   const aniosDe = o => (o && esObj(o._archivo) && Array.isArray(o._archivo.anios))
     ? o._archivo.anios.map(a => parseInt(a, 10)).filter(a => a > 0) : [];
   const tieneAnios = o => aniosDe(o).length > 0;
+  // Lápida anotada en S._archivo.borrar: { id: 'año|clave|identidad', a, k, r: identidad, t, c? }. El id ÚNICO es para el merge 3 vías
+  // de app.js (_merge3 combina listas ítem por ítem por `id`): con la identidad sola, dos lápidas de claves distintas con la misma
+  // fecha chocaban y una se perdía. `r` es la identidad del registro (si falta, la identidad está en `id`).
+  const ridDe = b => String(b.r != null ? b.r : b.id);
   const verDe = (o, a) => (o && esObj(o._archivo) && esObj(o._archivo.ver) && +o._archivo.ver[a]) || 0;
 
   // ── Tipos: qué se archiva y con qué identidad (punto 2 de la revisión) ────
@@ -218,7 +222,7 @@ window.CMAnual = (() => {
     const borrados = {};
     c.borrados.forEach((s, k) => { if (s.size) borrados[k] = [...s]; });
     const doc = { anio: c.anio, fmt: 2, stateZ, borrados, ver: c.ver, escritoEl: Date.now() };
-    try { if (typeof CM_CORTE === 'number') doc._cv = CM_CORTE; } catch (e) {}
+    doc._cv = VERSION_ANUAL;   // firestore.rules exige _cv >= 292 para escribir archive_<año>: una versión vieja no puede pisarlo
     if (stateZ.length + JSON.stringify(borrados).length > TOPE_DOC) { const e = new Error('muy-grande'); e.code = 'muy-grande'; throw e; }
     return doc;
   }
@@ -282,7 +286,7 @@ window.CMAnual = (() => {
     const anios = aniosDe(o);
     const sB = new Map();
     const B = esObj(o._archivo) && Array.isArray(o._archivo.borrar) ? o._archivo.borrar : [];
-    B.forEach(b => { if (!b || b.k == null || b.id == null) return; const key = (+b.a) + '|' + b.k; let s = sB.get(key); if (!s) { s = new Set(); sB.set(key, s); } s.add(String(b.id)); });
+    B.forEach(b => { if (!b || b.k == null || (b.r == null && b.id == null)) return; const key = (+b.a) + '|' + b.k; let s = sB.get(key); if (!s) { s = new Set(); sB.set(key, s); } s.add(ridDe(b)); });
     return {
       anios, aniosSet: new Set(anios), usable: new Set(anios.filter(a => alDia(o, a))), sB,
       lap(a, k, id) {   // ¿lápida (del documento o anotada) para (año, clave, id)?
@@ -503,7 +507,7 @@ window.CMAnual = (() => {
       const A = o._archivo;
       if (!Array.isArray(A.borrar)) A.borrar = [];
       const t = Date.now();
-      nuevos.forEach(x => A.borrar.push({ a: x.a, k: x.k, id: x.id, t }));
+      nuevos.forEach(x => A.borrar.push({ id: x.a + '|' + x.k + '|' + x.id, a: x.a, k: x.k, r: x.id, t }));
       ev('archivo-borrado-anotado', { n: nuevos.length });
     }
     _vistos.set(o, rel);
@@ -926,13 +930,13 @@ window.CMAnual = (() => {
 
     // Una lápida anotada cuyo registro volvió a estar en S (deshacer, re-carga) ya no corresponde.
     const antes = A.borrar.length;
-    A.borrar = A.borrar.filter(b => !(b && vivos.get(b.k) && vivos.get(b.k).has(String(b.id))));
+    A.borrar = A.borrar.filter(b => !(b && vivos.get(b.k) && vivos.get(b.k).has(ridDe(b))));
     if (A.borrar.length !== antes) cambioS = true;
 
     for (const a of aniosDe(s)) {
       const cambios = extraer(s, a, true);
       const pend = A.borrar.filter(b => b && +b.a === a && !b.c && TIPO[b.k]);
-      pend.forEach(b => { let st = cambios.borrados.get(b.k); if (!st) { st = new Set(); cambios.borrados.set(b.k, st); } st.add(String(b.id)); });
+      pend.forEach(b => { let st = cambios.borrados.get(b.k); if (!st) { st = new Set(); cambios.borrados.set(b.k, st); } st.add(ridDe(b)); });
       // Registro que se movió a otro año: su copia vieja en este archivo recibe lápida (está vivo en S, no se pierde nada).
       _cache[a].datos.forEach((m, k) => {
         const vk = vivos.get(k); if (!vk) return;
@@ -963,10 +967,12 @@ window.CMAnual = (() => {
   }
 
   // ── archivar ──────────────────────────────────────────────────────────────
-  // TODO(S4b/enero): no hay hoy forma de saber la versión del último guardado de CADA equipo (_dev viaja sin _cv en snaps y
-  // en el doc principal solo queda el último que escribió). Hasta registrar {equipo → _cv del último guardado} en el diario,
-  // devuelve false y archivar se niega. Las pruebas lo reemplazan con CMAnual.equiposAlDia = () => true.
-  api.equiposAlDia = function () { return false; };
+  // Los dos equipos al día = el corte de versión (CM_CORTE de app.js, el mismo número que las reglas exigen para escribir) ya es
+  // ≥ VERSION_ANUAL: ningún equipo con una versión anterior a este código puede guardar. El corte lo sube el LEAD en enero, cuando
+  // los dos equipos tengan esta versión; mientras tanto da false y archivar se niega. Las pruebas lo reemplazan con () => true.
+  api.equiposAlDia = function () {
+    try { return typeof CM_CORTE === 'number' && CM_CORTE >= VERSION_ANUAL; } catch (e) { return false; }
+  };
 
   async function archivar(anio, opts) {
     opts = opts || {};

@@ -2033,7 +2033,11 @@ function renderCierreAnual(sec, quiet) {
   let html, M = null;
   try {
     if (est.confirmadoAt && _cieCerrado(est, fase)) html = _caxListoHTML(year, sec, est);
-    else {
+    else if (window.CMAnual && CMAnual.completo() === false) {
+      // Archivo por año: con un año archivado sin cargar, el balance y las sugerencias saldrían incompletos. No se calcula ni se guarda nada.
+      const f = typeof _anualFaltan === 'function' ? _anualFaltan() : [];
+      html = `${_caxCabecera(year, sec, fase)}<p class="cie-espera">Esperando los datos de ${escHtml(f.length ? f.join(' y ') : 'años anteriores')}: el cierre aparece solo cuando terminen de cargar.</p>`;
+    } else {
       M = _cieModelo(year, sec);
       if (!M.bal.length && !M.sugs.length) return quitar();
       html = `${_caxCabecera(year, sec, M.fase)}${_caxHero(M, year, sec)}${_caxStepper(M, year, sec)}${_caxPaneles(M, year, sec)}${_caxPie(M, sec)}`;
@@ -2102,6 +2106,11 @@ function cierreAnualDescartar(sec) {
 }
 function cierreAnualConfirmar(sec) {
   const year = cierreAnualVentana(); if (!year) return;
+  if (window.CMAnual && CMAnual.completo() === false) {   // archivo por año sin cargar: nada calculado con datos incompletos se guarda
+    const f = typeof _anualFaltan === 'function' ? _anualFaltan() : [];
+    showToast('Esperando los datos de ' + (f.length ? f.join(' y ') : 'años anteriores') + ': el cierre se puede confirmar cuando terminen de cargar.', 6000);
+    return;
+  }
   const M = _cieModelo(year, sec), y1 = M.y1, nuevas = [];
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
