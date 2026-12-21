@@ -173,10 +173,19 @@
   const speaking = () => { try { return !!(window.JARVIS && JARVIS.isSpeaking()); } catch (e) { return false; } };
 
   /* ── Glow aditivo barato (2 capas, sin shadowBlur) ── */
+  /* T25: el modo 'lighter' suma, así que el orden no importa: los glows y las sinapsis se juntan en un camino por estilo
+     (alfa a 1/32 y 1/48, invisible) y se pintan de una vez al final del cuadro, en vez de 2 rellenos / 1 trazo por elemento. */
+  const _lotes = new Map();
+  function lote(tipo, key, style, lw) { let b = _lotes.get(key); if (!b) { b = { tipo, style, lw, p: new Path2D() }; _lotes.set(key, b); } return b.p; }
+  function flushLotes() {
+    for (const b of _lotes.values()) { if (b.tipo === 'f') { ctx.fillStyle = b.style; ctx.fill(b.p); } else { ctx.strokeStyle = b.style; ctx.lineWidth = b.lw; ctx.stroke(b.p); } }
+    _lotes.clear();
+  }
   function glow(x, y, r, c, a) {
     if (a <= 0) return;
-    ctx.fillStyle = rgba(c, a * 0.26); ctx.beginPath(); ctx.arc(x, y, r * 2.6, 0, TAU); ctx.fill();
-    ctx.fillStyle = rgba(c, a);        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    const ci = c === C ? 0 : c === C2 ? 1 : 2, a1 = Math.round(Math.min(1, a * 0.26) * 32), a2 = Math.round(Math.min(1, a) * 32);
+    if (a1 > 0) { const p = lote('f', 'g1_' + ci + '_' + a1, rgba(c, a1 / 32)); p.moveTo(x + r * 2.6, y); p.arc(x, y, r * 2.6, 0, TAU); }
+    if (a2 > 0) { const p = lote('f', 'g2_' + ci + '_' + a2, rgba(c, a2 / 32)); p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU); }
   }
 
   /* ── Estructuras de fondo: grilla de puntería + anillos + radios (sólo expandido) ── */
@@ -193,10 +202,12 @@
     // radios tenues girando (los múltiplos de 4 llegan más lejos)
     const spokes = 48, rot = t * 0.05;
     ctx.strokeStyle = rgba(CD, 0.03 * a);
+    ctx.beginPath();   // (T25) un solo trazo para los 48 radios (mismo estilo)
     for (let i = 0; i < spokes; i++) {
       const ang = rot + i / spokes * TAU, c = Math.cos(ang), s = Math.sin(ang), far = i % 4 ? 1.0 : 1.18;
-      ctx.beginPath(); ctx.moveTo(cx + c * base * 0.42, cy + s * base * 0.42); ctx.lineTo(cx + c * base * far, cy + s * base * far); ctx.stroke();
+      ctx.moveTo(cx + c * base * 0.42, cy + s * base * 0.42); ctx.lineTo(cx + c * base * far, cy + s * base * far);
     }
+    ctx.stroke();
     // cruz de mira sutil a través del centro
     ctx.strokeStyle = rgba(CD, 0.045 * a);
     ctx.beginPath();
@@ -205,6 +216,17 @@
     ctx.stroke();
   }
 
+  const _sprites = new Map();
+  function orbeSprite(r, blur) {
+    const rq = Math.max(1, Math.round(r)), bq = Math.max(3, Math.round(blur / 3) * 3), key = rq + '_' + bq + '_' + DPR;
+    let s = _sprites.get(key); if (s) return s;
+    if (_sprites.size > 48) _sprites.clear();
+    const h = Math.ceil(rq + bq * 1.7), c = document.createElement('canvas'); c.width = c.height = Math.ceil(h * 2 * DPR);
+    const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.shadowColor = rgba(C2, 1); g.shadowBlur = bq; g.fillStyle = rgba(C2, 1);
+    g.beginPath(); g.arc(h, h, rq, 0, TAU); g.fill();
+    s = { c, h }; _sprites.set(key, s); return s;
+  }
   /* ── Núcleo tipo reactor: halo, anillos, arcos, iris doble, filamentos, satélites, orbe ── */
   function drawCore(cx, cy, cr) {
     const e = energy, rot = t, o = opacity;
@@ -218,12 +240,17 @@
     // anillo exterior con marcas finas (+ marcadores diamante en las mayores)
     const ticks = 60;
     ctx.lineWidth = 1;
-    for (let i = 0; i < ticks; i++) {
-      const a = rot * 0.2 + i / ticks * TAU, big = i % 5 === 0, ca = Math.cos(a), sa = Math.sin(a);
-      const r1 = cr * 1.45, r2 = cr * (big ? 1.64 : 1.55);
-      ctx.strokeStyle = rgba(C, (big ? 0.55 : 0.20) * o);
-      ctx.beginPath(); ctx.moveTo(cx + ca * r1, cy + sa * r1); ctx.lineTo(cx + ca * r2, cy + sa * r2); ctx.stroke();
-      if (big) { ctx.fillStyle = rgba(C2, 0.5 * o); ctx.beginPath(); ctx.arc(cx + ca * cr * 1.72, cy + sa * cr * 1.72, 1.3, 0, TAU); ctx.fill(); }
+    { // (T25) marcas del anillo: un trazo por estilo (chicas / mayores) y un relleno para los diamantes
+      const pS = new Path2D(), pB = new Path2D(), pD = new Path2D();
+      for (let i = 0; i < ticks; i++) {
+        const a = rot * 0.2 + i / ticks * TAU, big = i % 5 === 0, ca = Math.cos(a), sa = Math.sin(a);
+        const r1 = cr * 1.45, r2 = cr * (big ? 1.64 : 1.55), p = big ? pB : pS;
+        p.moveTo(cx + ca * r1, cy + sa * r1); p.lineTo(cx + ca * r2, cy + sa * r2);
+        if (big) { const dx = cx + ca * cr * 1.72, dy = cy + sa * cr * 1.72; pD.moveTo(dx + 1.3, dy); pD.arc(dx, dy, 1.3, 0, TAU); }
+      }
+      ctx.strokeStyle = rgba(C, 0.20 * o); ctx.stroke(pS);
+      ctx.strokeStyle = rgba(C, 0.55 * o); ctx.stroke(pB);
+      ctx.fillStyle = rgba(C2, 0.5 * o); ctx.fill(pD);
     }
 
     // arcos parciales rotando (gyroscopio, 4 niveles)
@@ -285,10 +312,9 @@
     }
 
     // orbe central con bloom
-    ctx.shadowColor = rgba(C2, 1); ctx.shadowBlur = 26 + e * 36 + levelS * 30;
-    ctx.fillStyle = rgba(C2, 0.85 * o);
-    ctx.beginPath(); ctx.arc(cx, cy, cr * 0.34 + levelS * 6, 0, TAU); ctx.fill();
-    ctx.shadowBlur = 0;
+    // (T25) el bloom (shadowBlur) se pre-renderiza una vez por radio/desenfoque (sprite) y se estampa con drawImage
+    { const spr = orbeSprite(cr * 0.34 + levelS * 6, 26 + e * 36 + levelS * 30);
+      ctx.globalAlpha = 0.85 * o; ctx.drawImage(spr.c, cx - spr.h, cy - spr.h, spr.h * 2, spr.h * 2); ctx.globalAlpha = 1; }
     ctx.fillStyle = rgba(CW, 0.95 * o);
     ctx.beginPath(); ctx.arc(cx, cy, cr * 0.16 + levelS * 3, 0, TAU); ctx.fill();
   }
@@ -309,10 +335,14 @@
     // retícula grande rotando con marcas de grado + cruces cardinales
     ctx.lineWidth = 1;
     for (let s = 0; s < 4; s++) { const a0 = t * 0.1 + s * (TAU / 4); ctx.strokeStyle = rgba(C, 0.10 * a); ctx.beginPath(); ctx.arc(cx, cy, rr, a0 + 0.15, a0 + TAU / 4 - 0.15); ctx.stroke(); }
-    for (let i = 0; i < 72; i++) {
-      const ang = i / 72 * TAU + t * 0.1, big = i % 9 === 0, c = Math.cos(ang), s = Math.sin(ang), len = big ? 9 : 4;
-      ctx.strokeStyle = rgba(C, (big ? 0.30 : 0.12) * a);
-      ctx.beginPath(); ctx.moveTo(cx + c * rr, cy + s * rr); ctx.lineTo(cx + c * (rr - len), cy + s * (rr - len)); ctx.stroke();
+    { // (T25) 72 marcas de grado: dos trazos (chicas / mayores) en vez de 72
+      const pS = new Path2D(), pB = new Path2D();
+      for (let i = 0; i < 72; i++) {
+        const ang = i / 72 * TAU + t * 0.1, big = i % 9 === 0, c = Math.cos(ang), s = Math.sin(ang), len = big ? 9 : 4, p = big ? pB : pS;
+        p.moveTo(cx + c * rr, cy + s * rr); p.lineTo(cx + c * (rr - len), cy + s * (rr - len));
+      }
+      ctx.strokeStyle = rgba(C, 0.12 * a); ctx.stroke(pS);
+      ctx.strokeStyle = rgba(C, 0.30 * a); ctx.stroke(pB);
     }
     for (let i = 0; i < 4; i++) { const ang = i * (TAU / 4) + t * 0.1, x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr; ctx.strokeStyle = rgba(C2, 0.4 * a); ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke(); }
     // barrido de radar (cuña con degradé + línea)
@@ -447,8 +477,10 @@
       const fireB = a.fire > b.fire ? a.fire : b.fire;
       const al = prox * (0.05 + 0.16 * energy + 0.5 * fireB) * opacity;
       const mx = (ax + bx) / 2, my = (ay + by) / 2, off = (a.ph - b.ph) * 6, inv = 1 / (d || 1);
-      ctx.strokeStyle = rgba(fireB > 0.2 ? C2 : C, al); ctx.lineWidth = 0.6 + fireB * 1.6;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx - (by - ay) * inv * off, my + (bx - ax) * inv * off, bx, by); ctx.stroke();
+      const ea = Math.round(Math.min(1, al) * 48); if (ea <= 0) continue;
+      const hot = fireB > 0.2, ew = Math.round((0.6 + fireB * 1.6) * 5) / 5;
+      const ep = lote('s', 'e' + (hot ? 1 : 0) + '_' + ew + '_' + ea, rgba(hot ? C2 : C, ea / 48), ew);
+      ep.moveTo(ax, ay); ep.quadraticCurveTo(mx - (by - ay) * inv * off, my + (bx - ax) * inv * off, bx, by);
     }
 
     // señales viajando (con cola) que se encadenan al llegar
@@ -461,9 +493,8 @@
       // cola tipo cometa en 2 segmentos (sin createLinearGradient por frame: mucho más barato en mobile)
       const back = Math.max(0, pl.t - 0.16), mid = Math.max(0, pl.t - 0.08);
       const tx = ax + (bx - ax) * back, ty = ay + (by - ay) * back, hx = ax + (bx - ax) * mid, hy = ay + (by - ay) * mid;
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = rgba(C2, opacity * 0.22); ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
-      ctx.strokeStyle = rgba(C2, opacity * 0.6);  ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(x, y); ctx.stroke();
+      const pt1 = lote('s', 'pt1', rgba(C2, opacity * 0.22), 1.6), pt2 = lote('s', 'pt2', rgba(C2, opacity * 0.6), 1.6);   // (T25) colas por lotes
+      pt1.moveTo(tx, ty); pt1.lineTo(hx, hy); pt2.moveTo(hx, hy); pt2.lineTo(x, y);
       glow(x, y, 1.8, CW, opacity);
     }
 
@@ -507,6 +538,7 @@
       ctx.beginPath(); ctx.arc(cx, cy, wv.t * Math.max(R.w, R.h) * 0.6, 0, TAU); ctx.stroke();
     }
 
+    flushLotes();
     ctx.globalCompositeOperation = 'source-over';
     raf = requestAnimationFrame(frame);
   }

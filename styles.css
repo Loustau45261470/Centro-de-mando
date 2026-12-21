@@ -2131,7 +2131,10 @@ button.goal-hora.tl-hr-fr { color: var(--mrd-accent); opacity: 1; }
 .study-cal-day.today-cell .study-cal-num { color:var(--accent); font-weight:800; font-size:var(--fs-12-5); }
 /* Hoy (propuesta HUD #4): borde que respira + anillo que se expande hacia afuera y se desvanece, color de la sección.
    La grilla no recorta (sin overflow:hidden): z-index sube la celda sobre las vecinas; solo anima la celda de hoy. */
-.study-cal-day.today-cell { position:relative; z-index:2; animation:cal-hoy-pulse 1.4s ease-in-out infinite; }
+.study-cal-day.today-cell { position:relative; z-index:2; box-shadow:0 0 6px 0 color-mix(in srgb, var(--card-accent, var(--accent)) 50%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--card-accent, var(--accent)) 45%, transparent); }
+/* T25: el pulso ya no anima box-shadow: la sombra grande es una capa fija que sube y baja de opacidad */
+.study-cal-day.today-cell::before { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; box-shadow:0 0 14px 1px color-mix(in srgb, var(--card-accent, var(--accent)) 95%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--card-accent, var(--accent)) 95%, transparent); opacity:0; animation:cal-hoy-glow 1.4s ease-in-out infinite; }
+@keyframes cal-hoy-glow { 50% { opacity:1; } }
 .study-cal-day.today-cell::after {
   content:""; position:absolute; inset:0; pointer-events:none;
   border:1.5px solid color-mix(in srgb, var(--card-accent, var(--accent)) 75%, transparent);

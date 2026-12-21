@@ -668,6 +668,8 @@ const CMViz = (() => {
   if (io) {
     document.addEventListener('animationstart', e => { const t = e.target; if (t && !vistos.has(t) && infinita(t, e.pseudoElement)) mirar(t); }, true);
     if (document.readyState === 'complete') barrido(); else window.addEventListener('load', barrido);
+    // pseudo-elementos con retardo (p. ej. brillos de las filas de objetivos) pueden no emitir 'animationstart' a tiempo: se repasa tras cada clic
+    let _bt = 0; document.addEventListener('click', () => { clearTimeout(_bt); _bt = setTimeout(barrido, 800); }, true);
   }
   return { en(el) { if (!io || !el) return true; mirar(el); return el._vizEn !== false; } };
 })();

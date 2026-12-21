@@ -36,7 +36,11 @@
 .cax-cie-yr .cax-ar{display:inline-flex;gap:1px;color:var(--c)}
 .cax-cie-yr .cax-ar i{font-style:normal;animation:cax-chev 1.6s ease-in-out infinite;opacity:.25}
 .cax-cie-yr .cax-ar i:nth-child(2){animation-delay:.18s}.cax-cie-yr .cax-ar i:nth-child(3){animation-delay:.36s}
-@keyframes cax-chev{40%{opacity:1;text-shadow:0 0 8px var(--c)}}
+@keyframes cax-chev{40%{opacity:1}}
+/* T25: el brillo del chevrón (text-shadow) vive en un ::after con el mismo glifo, transparente, que solo anima su opacidad */
+.cax-cie-yr .cax-ar i,.cax-chevs i{position:relative}
+.cax-cie-yr .cax-ar i::after,.cax-chevs i::after{content:"›";position:absolute;left:0;top:0;color:transparent;text-shadow:0 0 8px var(--c);opacity:0;animation:cax-chev-g infinite ease-in-out;animation-duration:inherit;animation-delay:inherit}
+@keyframes cax-chev-g{40%{opacity:1}}
 .cax-cie-yr .cax-y1{background:linear-gradient(100deg,var(--tp) 20%,#fff 40%,var(--c) 50%,var(--tp) 62%);background-size:260% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:cax-shim 4.5s linear infinite}
 @keyframes cax-shim{from{background-position:120% 0}to{background-position:-120% 0}}
 .cax-cie-fase{display:inline-flex;align-items:center;gap:7px;font:600 10.5px var(--mono);letter-spacing:.01em;color:var(--tp);border:1px solid rgb(var(--crgb) / .5);border-radius:99px;padding:5px 10px;background:rgb(var(--crgb) / .1)}
@@ -153,7 +157,7 @@
 .cax-lockp p{margin:3px 0 0;font:500 11px/1.45 var(--mono);color:var(--ts)}
 .cax-prev{flex-wrap:wrap;position:relative;border-radius:6px;padding:7px 9px;margin-top:6px;font:500 11px var(--mono);color:var(--ts);display:flex;justify-content:space-between;gap:8px;overflow:hidden;
   background:repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 6px,transparent 6px 12px);border:1px dashed rgb(var(--crgb) / .25)}
-.cax-prev::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgb(var(--crgb) / .12) 50%,transparent 70%);background-size:250% 100%;animation:cax-shim 3.2s linear infinite}
+.cax-prev::after{content:"";position:absolute;top:0;bottom:0;left:-250%;width:500%;background:linear-gradient(100deg,transparent 30%,rgb(var(--crgb) / .12) 50%,transparent 70%);background-size:50% 100%;animation: cax-shim250 3.2s linear infinite}
 .cax-prev span:last-child{color:var(--tt);white-space:nowrap}
 .cax-drow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:9px 0;border-top:1px solid rgba(255,255,255,.05);transition:opacity .25s}
 .cax-drow:first-of-type{border-top:0}
@@ -211,7 +215,7 @@
 .cax-cap .cax-ck b{color:var(--tp);font-size:11px}
 .cax-go{margin-left:auto;display:flex;gap:8px;align-items:center}
 .cax-btn{position:relative;overflow:hidden;border:1px solid var(--c);border-radius:8px;padding:9px 15px;min-height:40px;background:rgb(var(--crgb) / .2);color:var(--tp);font:700 12px var(--mono);letter-spacing:.01em;cursor:pointer;box-shadow:0 0 18px -6px var(--c)}
-.cax-btn::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:260% 100%;animation:cax-shim 3s linear infinite}
+.cax-btn::after{content:"";position:absolute;top:0;bottom:0;left:-260%;width:520%;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.28) 50%,transparent 65%);background-size:50% 100%;animation: cax-shim260 3s linear infinite}
 .cax-btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}.cax-btn:disabled::after{display:none}
 .cax-btn.cax-gh{background:transparent;border-color:var(--border);box-shadow:none;color:var(--ts)}.cax-btn.cax-gh::after{display:none}
 @container (max-width:470px){.cax-go{margin-left:0;width:100%}.cax-go .cax-btn:last-child{flex:1}}
@@ -247,3 +251,7 @@
 @media (prefers-reduced-motion:reduce){.cax-cie *,.cax-cie *::before,.cax-cie *::after{animation:none!important;transition:none!important}
   .cax-spk .cax-ln,.cax-dring .cax-arc,.cax-dring .cax-ckp{stroke-dashoffset:0}.cax-spk .cax-tip{opacity:1}}
 @media(max-width:430px){.cax-cie{padding:12px 11px}}
+
+/* T25: los brillos que corren (shimmer) animan transform en vez de background-position; mismo recorrido (el pseudo mide S% del anfitrión). */
+@keyframes cax-shim250 { from { transform: translateX(-36%); } to { transform: translateX(36%); } }
+@keyframes cax-shim260 { from { transform: translateX(-36.9231%); } to { transform: translateX(36.9231%); } }
