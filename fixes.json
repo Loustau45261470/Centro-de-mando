@@ -1254,6 +1254,13 @@
       "desc": "Hábito archivado en un equipo y marcado en otro antes de sincronizar: el merge lo dejaba en habitTrackers y en habitosArchivados. Se concilia en habitos.js (gana archivado, se unen los days, no escribe si no hay duplicado); el merge no se toca",
       "file": "habitos.js",
       "marker": "function habitConciliarArchivados() {"
+    },
+    {
+      "id": "monto-coma-parseador-unico",
+      "fecha": "2026-12-20",
+      "desc": "Monto con coma que se multiplicaba por 10 (y «1.234,5» daba 1,2345): <input type=number> depende del idioma del navegador y en inglés descarta la coma. Todos los campos de plata son ahora texto con teclado decimal (data-monto) y se leen con UN parseador (parseMonto/montoCanon en app.js): coma = decimal, punto = miles solo en grupos de 3. Ilegible → montoMalo avisa y no guarda",
+      "file": "app.js",
+      "marker": "function montoCanon(raw, parcial) {"
     }
   ]
 }

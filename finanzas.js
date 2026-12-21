@@ -231,7 +231,8 @@ function fmtMoney(val, cur, dec) {
 
 function addAccount() {
   const name=document.getElementById('accName').value.trim();
-  const balance=+document.getElementById('accBalance').value||0;
+  if (montoMalo(['accBalance'])) return;
+  const balance=montoOpc('accBalance');
   if (!name) { showToast('Escribe el nombre de la cuenta'); return; }
   S.accounts.push({
     id:uid(), name, type:document.getElementById('accType').value,
@@ -262,7 +263,7 @@ function openMoveMoney() {
 function updateMoveWarn() {
   const el = document.getElementById('moveWarn');
   const from = S.accounts.find(a => a.id === document.getElementById('moveFrom').value);
-  const amount = +document.getElementById('moveAmount').value;
+  const amount = montoOpc('moveAmount') || 0;
   if (from && amount > 0 && from.balance - amount < 0) {
     el.textContent = `Ojo: "${from.name}" va a quedar en negativo (${fmtMoney(Math.round((from.balance - amount)*100)/100, from.currency)}). Igual se puede mover.`;
     el.style.display = '';
@@ -281,7 +282,8 @@ function _moverCuentas(from, to, amount, note) {
 function moverPlata() {
   const fromId = document.getElementById('moveFrom').value;
   const toId = document.getElementById('moveTo').value;
-  const amount = Math.round((+document.getElementById('moveAmount').value)*100)/100;
+  if (montoMalo(['moveAmount'])) return;
+  const amount = Math.round(montoOpc('moveAmount')*100)/100;
   const note = document.getElementById('moveNote').value.trim();
   if (!fromId || !toId) { showToast('Elegí las dos cuentas'); return; }
   if (fromId === toId) { showToast('La cuenta de origen y la de destino no pueden ser la misma'); return; }
@@ -1121,13 +1123,7 @@ function _ccConcilDatos(card, today) {
 }
 // Monto escrito a la argentina: «101.310» = ciento un mil trescientos diez (punto de miles), «101.310,50» o «1500,5» (coma
 // decimal). Un solo punto seguido de 1 o 2 cifras («101.5») sí es decimal. Devuelve NaN si no se entiende.
-function _ccMontoAR(raw) {
-  let s = String(raw || '').replace(/[\s$]/g, '');
-  if (!s) return NaN;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
-}
+function _ccMontoAR(raw) { return parseMonto(raw); }   // el parseador de todos los montos vive en app.js (parseMonto)
 const _ccConcilEdit = new Set();   // tarjetas con el campo "el del banco" abierto (se redibuja todo el panel en cada cambio)
 function _ccConcilHtml(card, today) {
   const d = _ccConcilDatos(card, today);
@@ -1448,12 +1444,12 @@ function openCardModal(id) {
   document.getElementById('cardId').value = c ? c.id : '';
   document.getElementById('cardModalTitle').textContent = c ? 'Editar tarjeta' : 'Agregar tarjeta';
   document.getElementById('cardName').value = c ? c.name : '';
-  document.getElementById('cardLimit').value = c ? c.limit : '';
+  document.getElementById('cardLimit').value = c ? montoTxt(c.limit) : '';
   document.getElementById('cardCloseDay').value = c ? c.closeDay : '';
   document.getElementById('cardDueDay').value = c ? c.dueDay : '';
   // Al editar se muestra lo que la tarjeta debe HOY (cardUsed), no el saldo de apertura; saveCard solo ajusta si el usuario lo cambió.
   const usedHoy = c ? cardUsed(c) : '';
-  document.getElementById('cardOpeningUsed').value = usedHoy;
+  document.getElementById('cardOpeningUsed').value = montoTxt(usedHoy);
   document.getElementById('cardOpeningUsed').dataset.shown = String(usedHoy);
   document.getElementById('cardOpeningUsedLabel').textContent = c ? 'Lo que debés hoy en esta tarjeta' : 'Lo que ya usaste hoy (queda pendiente de pago)';
   document.getElementById('cardOpeningUsedHelp').style.display = c ? '' : 'none';
@@ -1470,11 +1466,12 @@ function openCardModal(id) {
 function saveCard() {
   const err = (m) => { document.getElementById('cardErr').textContent = m; };
   const name = document.getElementById('cardName').value.trim();
-  const limit = Number(document.getElementById('cardLimit').value);
+  if (montoMalo(['cardLimit', 'cardOpeningUsed'])) return;
+  const limit = montoVal('cardLimit');
   const closeDay = Number(document.getElementById('cardCloseDay').value);
   const dueDay = Number(document.getElementById('cardDueDay').value);
   const usedRaw = document.getElementById('cardOpeningUsed').value.trim();
-  let openingUsed = usedRaw === '' ? 0 : Number(usedRaw);
+  let openingUsed = usedRaw === '' ? 0 : parseMonto(usedRaw);
   const payAccountId = document.getElementById('cardPayAccount').value;
   const planZ = document.getElementById('cardPlanZ').checked;
   const okDay = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
@@ -1765,7 +1762,7 @@ function k1Apply(g) {
   const cat = el('txnCategory'), pay = el('txnAccount');
   if (g.cat && [...cat.options].some(o => o.value === g.cat)) cat.value = g.cat;
   if (g.pay && [...pay.options].some(o => o.value === g.pay)) pay.value = g.pay;
-  el('txnAmount').value = String(g.amount);
+  el('txnAmount').value = montoTxt(g.amount);
   onTxnPaymentChange();
   onTxnAmountInput();
   k1SugHide();
@@ -2005,7 +2002,7 @@ function updateTxnDiscountPreview() {
   if (!el) return;
   const pct = _txnDiscountPct();
   if (!pct) { el.textContent = ''; return; }
-  const total = Number(document.getElementById('txnAmount').value);
+  const total = montoVal('txnAmount');
   if (!(total > 0) || !_ccTwoDecimals(total)) { el.textContent = 'Cargá el total para ver cuánto pagás.'; return; }
   const fin = _discountFinal(total, pct);
   // Qué queda, en una línea: lo que va a la tarjeta (o sale de la cuenta) y, si es reintegro, cuánto te devuelven y dónde.
@@ -2039,7 +2036,7 @@ function onTxnAmountInput() { updateTxnDiscountPreview(); updateCardChargePrevie
 let _txnPrintRaw = '';
 function txnPrintSync(animar) {
   const box = document.getElementById('txnPrint'); if (!box) return;
-  const inp = document.getElementById('txnAmount'), raw = /^-?\d*\.?\d*$/.test(inp.value) ? inp.value : '';
+  const inp = document.getElementById('txnAmount'), raw = montoCanon(inp.value, true) || '';
   const neg = raw[0] === '-', pp = raw.replace('-', '').split('.'), ent = (pp[0] || '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const f = (neg ? '-' : '') + ent + (pp.length > 1 ? ',' + pp[1] : '');
   const cur = (document.getElementById('txnCurrency') || {}).value || 'ARS', sym = cur === 'USD' ? 'US$' : cur === 'EUR' ? '€' : '$';
@@ -2058,7 +2055,7 @@ const _r2 = n => Math.round(n * 100) / 100;
 // reintegro; la que cubre otra persona o el adelanto de un tercero no es gasto; un reparto cuenta la parte de ese mes.
 function _txnPrintImpact() {
   const g = (id) => document.getElementById(id);
-  const total = Number(g('txnAmount').value) || 0, pct = _txnDiscountPct();
+  const total = montoVal('txnAmount') || 0, pct = _txnDiscountPct();
   const old = _txnEditChargeId ? (S.cardCharges || []).find(c => c.id === _txnEditChargeId) : null;
   const cat = (key) => key || 'other';
   if (_txnPayCardId()) {
@@ -2102,7 +2099,7 @@ function _txnPrintBar() {
   const box = document.getElementById('txnPrint'); if (!box) return;
   const led = box.querySelector('.txn-print-led'), note = box.querySelector('.txn-print-note');
   const hide = () => { led.style.display = 'none'; note.textContent = ''; };
-  const raw = document.getElementById('txnAmount').value, monto = /^-?\d*\.?\d*$/.test(raw) ? Number(raw) || 0 : 0;
+  const raw = document.getElementById('txnAmount').value, monto = parseMonto(raw) || 0;
   const cur = (document.getElementById('txnCurrency') || {}).value || 'ARS';
   if (!(document.getElementById('txnType').value === 'expense' && cur === 'ARS' && monto > 0)) return hide();
   const imp = _txnPrintImpact(); if (!imp) return hide();
@@ -2217,7 +2214,7 @@ function _ccReadCharge() {
   const v = (id) => document.getElementById(id).value;
   const mode = v('ccChMode');
   // Con descuento, el cargo guarda el FINAL (lo que usan cuotas, límite y gasto) y el total cargado como referencia.
-  const total = Number(v('txnAmount')), pct = _txnDiscountPct();
+  const total = montoVal('txnAmount'), pct = _txnDiscountPct();
   // Con reintegro, el cargo guarda el TOTAL (cuotas y límite lo usan entero) y el reintegro aparte.
   const disc = pct > 0 && total > 0 && _ccTwoDecimals(total);
   const refund = disc && _txnDiscountKind() === 'refund';
@@ -2540,7 +2537,7 @@ function openEditCardCharge(id) {
   fillTxnPaymentSelect(_TXN_CARD_PREFIX + ch.cardId);
   fillTxnCategorySelect('txnCategory', ch.category || '');
   g('txnName').value = ch.name || '';
-  g('txnAmount').value = ch.discountPct > 0 && ch.amountOriginal > 0 ? ch.amountOriginal : ch.amount;   // con descuento se carga el total
+  g('txnAmount').value = montoTxt(ch.discountPct > 0 && ch.amountOriginal > 0 ? ch.amountOriginal : ch.amount);   // con descuento se carga el total
   g('ccChDate').value = ch.date;
   // La modalidad muestra solo cómo se paga: "uso diferido" se ve como 1 pago o en cuotas, y su reparto en el bloque Balance.
   g('ccChMode').value = ch.mode === 'deferred' ? ((ch.installments || 1) > 1 ? 'nowInst' : 'now1') : ch.mode;
@@ -2622,7 +2619,7 @@ function openCcAjusteCompra() {
   document.getElementById('txnAjusteBtn').style.display = 'none';
   document.getElementById('txnAjusteBox').style.display = '';
   const el = document.getElementById('txnAjusteMonto');
-  el.value = ch.montoCorregido > 0 ? ch.montoCorregido : ch.amount;
+  el.value = montoTxt(ch.montoCorregido > 0 ? ch.montoCorregido : ch.amount);
   ccAjusteCompraPreview();
   el.focus();
 }
@@ -2630,7 +2627,7 @@ function _ccAjusteCompraLeer() {
   const ch = (S.cardCharges || []).find(c => c && c.id === _txnEditChargeId);
   const card = ch && (S.cards || []).find(c => c.id === ch.cardId);
   if (!ch || !card) return { error: 'Esa compra ya no existe.' };
-  const raw = document.getElementById('txnAjusteMonto').value.trim(), v = Number(raw);
+  const raw = document.getElementById('txnAjusteMonto').value.trim(), v = parseMonto(raw);
   if (raw === '' || !isFinite(v) || v <= 0 || !_ccTwoDecimals(v)) return { error: 'Escribí el monto correcto de la compra (mayor a 0, hasta 2 decimales).' };
   const dif = _ccRound(v - (ch.montoCorregido > 0 ? ch.montoCorregido : ch.amount));
   if (!dif) return { error: 'Es el mismo monto: no hay nada que ajustar.' };
@@ -2859,13 +2856,13 @@ function _coverRowsSet(periods) {
   const el = document.getElementById('ccCoverRows');
   el.innerHTML = periods.map(p => `<div class="cc-cover-row">
     <input type="month" class="inp cc-cover-m" aria-label="Mes que cubre" value="${escHtml(p.month || '')}" oninput="_coverRowEdit()">
-    <input type="number" step="0.01" min="0" class="inp cc-cover-a" aria-label="Monto de ese mes" placeholder="0" value="${p.amount > 0 ? escHtml(String(p.amount)) : ''}" oninput="_coverRowEdit()">
+    <input type="text" inputmode="decimal" autocomplete="off" data-monto class="inp cc-cover-a" aria-label="Monto de ese mes" placeholder="0" value="${p.amount > 0 ? escHtml(montoTxt(p.amount)) : ''}" oninput="_coverRowEdit()">
     <button type="button" class="icon-btn" aria-label="Quitar este mes" onclick="removeCoverRow(this)">✕</button>
   </div>`).join('');
 }
 function _coverRowsRead() {
   return [...document.querySelectorAll('#ccCoverRows .cc-cover-row')].map(r => ({
-    month: r.querySelector('.cc-cover-m').value, amount: Number(r.querySelector('.cc-cover-a').value),
+    month: r.querySelector('.cc-cover-m').value, amount: (v => v.trim() === '' ? 0 : parseMonto(v))(r.querySelector('.cc-cover-a').value),
   }));
 }
 function _coverReset() {
@@ -2908,7 +2905,7 @@ function _coverAutoSync() {
 function addCoverRow() {
   _coverAuto = false;
   const rows = _coverRowsRead();
-  const total = Number(document.getElementById('txnAmount').value) || 0;
+  const total = montoVal('txnAmount') || 0;
   const rest = _ccRound(total - rows.reduce((s, r) => s + (r.amount || 0), 0));
   const last = rows.map(r => r.month).filter(Boolean).sort().pop() || document.getElementById('ccChDate').value.slice(0, 7);
   let next = '';
@@ -3029,7 +3026,7 @@ function openCoverCollect(accId) {
 }
 function updateCoverCollectPreview() {
   const el = document.getElementById('cvPreview');
-  const amount = Number(document.getElementById('cvAmount').value);
+  const amount = montoVal('cvAmount');
   if (!(amount > 0) || !_ccTwoDecimals(amount)) { el.textContent = 'Cargá lo que recibiste para ver cómo se reparte.'; return; }
   el.textContent = _coverPlanText(_coverPlan(document.getElementById('cvAccId').value, amount, getActiveDate()), amount);
 }
@@ -3039,7 +3036,7 @@ function saveCoverCollect() {
   const accId = g('cvAccId').value;
   const rec = (S.accounts || []).find(a => a.id === accId);
   if (!rec) { closeModal('modal-cover-collect'); showToast('Esa cuenta ya no existe'); return; }
-  const amount = Number(g('cvAmount').value);
+  const amount = montoVal('cvAmount');
   if (!(amount > 0)) return err('El monto tiene que ser mayor a cero.');
   if (!_ccTwoDecimals(amount)) return err('El monto puede tener como máximo 2 decimales.');
   const to = _ccAccounts().find(a => a.id === g('cvToAcc').value && a.id !== accId);
@@ -3131,7 +3128,7 @@ function onCardPaymentCardChange() {
 function updateCardPaymentWarn() {
   const el = document.getElementById('ccPayWarn');
   const card = (S.cards || []).find(c => c.id === document.getElementById('ccPayCard').value);
-  const amount = Number(document.getElementById('ccPayAmount').value);
+  const amount = montoVal('ccPayAmount');
   const acc = S.accounts.find(a => a.id === document.getElementById('ccPayAccount').value);
   const msgs = [];
   if (card && amount > 0 && amount > cardUsed(card)) msgs.push(`Ojo: es más de lo que figura usado en ${card.name} (${_ccPesos(cardUsed(card))}). Igual se puede registrar.`);
@@ -3145,7 +3142,7 @@ function saveCardPayment() {
   const errEl = document.getElementById('ccPayErr');
   const err = (m) => { errEl.textContent = m; };
   const card = (S.cards || []).find(c => c.id === document.getElementById('ccPayCard').value);
-  const amount = Number(document.getElementById('ccPayAmount').value);
+  const amount = montoVal('ccPayAmount');
   const acc = _ccAccounts().find(a => a.id === document.getElementById('ccPayAccount').value);
   const date = document.getElementById('ccPayDate').value;
   const note = document.getElementById('ccPayNote').value.trim();
@@ -3354,10 +3351,11 @@ function toggleWishDetail(id) {
 function addWish() {
   const name = document.getElementById('wishName').value.trim();
   if (!name) { showToast('Escribe el nombre'); return; }
+  if (montoMalo(['wishAmount'])) return;
   S.wishlist.push({
     id:       uid(),
     name,
-    amount:   +document.getElementById('wishAmount').value || 0,
+    amount:   montoOpc('wishAmount'),
     currency: document.getElementById('wishCurrency').value,
     category: document.getElementById('wishCategory').value,
     priority: document.getElementById('wishPriority').value || 'normal',
@@ -3922,9 +3920,9 @@ function pfToggleCondFields() {
 }
 function pfObjScopeChanged() { _pfFillObjSel(null); }
 function pfUpdateDailyCap() {
-  const perDay = +document.getElementById('fundPerDay').value || 0;
+  const perDay = montoOpc('fundPerDay') || 0;
   const mk = _pfMonthKey(new Date());
-  const bonusSum = [1,2,3].reduce((s,n) => s + (+document.getElementById(`fundMs${n}Bonus`).value || 0), 0);
+  const bonusSum = [1,2,3].reduce((s,n) => s + (montoOpc(`fundMs${n}Bonus`) || 0), 0);
   const cap = perDay * _pfDaysInMonth(mk) + bonusSum;
   const el = document.getElementById('fundCapDisplay');
   if (el) el.value = fmtMoney(cap, 'ARS');
@@ -3938,7 +3936,7 @@ function openFundModal(id) {
   document.getElementById('fund-modal-title').textContent = f ? 'Editar fondo' : 'Nuevo fondo';
   document.getElementById('fundName').value = f ? f.name : '';
   document.getElementById('fundEmoji').value = f ? (f.emoji || '') : '';
-  document.getElementById('fundAmount').value = f ? (+f.monthlyAmount || '') : '';
+  document.getElementById('fundAmount').value = f ? montoTxt(+f.monthlyAmount || '') : '';
   document.getElementById('fundAccount').value = f ? (f.accountId || '') : '';
   const c = f ? f.condition : null;
   document.getElementById('fundCondType').value = c ? c.type : 'ninguna';
@@ -3947,18 +3945,19 @@ function openFundModal(id) {
   _pfFillHabitSel('fundHabitSel', c);
   _pfFillObjSel(c);
   _pfFillHabitSel('fundDailyHabitSel', c);
-  document.getElementById('fundPerDay').value = c && c.type === 'diario' ? (+c.perDay || '') : '';
+  document.getElementById('fundPerDay').value = c && c.type === 'diario' ? montoTxt(+c.perDay || '') : '';
   const msDefaults = [{days:7,bonus:0},{days:14,bonus:0},{days:30,bonus:0}];
   const ms = c && c.type === 'diario' && Array.isArray(c.milestones) && c.milestones.length ? c.milestones : msDefaults;
   [1,2,3].forEach((n,i) => {
     document.getElementById(`fundMs${n}Days`).value = ms[i] ? (+ms[i].days || msDefaults[i].days) : msDefaults[i].days;
-    document.getElementById(`fundMs${n}Bonus`).value = ms[i] && +ms[i].bonus ? +ms[i].bonus : '';
+    document.getElementById(`fundMs${n}Bonus`).value = ms[i] && +ms[i].bonus ? montoTxt(+ms[i].bonus) : '';
   });
   pfToggleCondFields();
   openModal('modal-fund');
 }
 
 function saveFund() {
+  if (montoMalo(['fundAmount', 'fundPerDay', 'fundMs1Bonus', 'fundMs2Bonus', 'fundMs3Bonus'])) return;
   _pfEnsure();
   const name = document.getElementById('fundName').value.trim();
   if (!name) { showToast('Escribe el nombre'); return; }
@@ -3972,15 +3971,15 @@ function saveFund() {
     const v = document.getElementById('fundDailyHabitSel').value;
     if (!v) { showToast('Elegí un hábito para la condición'); return; }
     const [section, habitId] = v.split('|');
-    const perDay = +document.getElementById('fundPerDay').value || 0;
+    const perDay = montoOpc('fundPerDay') || 0;
     if (perDay <= 0) { showToast('El monto por día tiene que ser mayor a 0'); return; }
     const milestones = [1,2,3].map(n => ({
       days: +document.getElementById(`fundMs${n}Days`).value || 0,
-      bonus: +document.getElementById(`fundMs${n}Bonus`).value || 0
+      bonus: montoOpc(`fundMs${n}Bonus`) || 0
     }));
     condition = { type:'diario', section, habitId, perDay, milestones };
   } else {
-    monthlyAmount = +document.getElementById('fundAmount').value || 0;
+    monthlyAmount = montoOpc('fundAmount') || 0;
     if (monthlyAmount <= 0) { showToast('El monto mensual tiene que ser mayor a 0'); return; }
     if (type === 'habito') {
       const v = document.getElementById('fundHabitSel').value;
@@ -4033,7 +4032,7 @@ function openFundSpend(fundId, spendId) {
   document.getElementById('fund-spend-title').textContent = sp ? 'Editar compra' : `Compra de ${f.name}`;
   document.getElementById('fundSpendAvail').textContent = `Disponible en el fondo: ${fmtMoney(avail, 'ARS')} · podés gastar hasta ${fmtMoney(Math.max(0, avail + pfSpendMargin(f)), 'ARS')}`;
   document.getElementById('fundSpendDesc').value = sp ? sp.desc : '';
-  document.getElementById('fundSpendAmount').value = sp ? (+sp.amount || '') : '';
+  document.getElementById('fundSpendAmount').value = sp ? montoTxt(+sp.amount || '') : '';
   document.getElementById('fundSpendDate').value = sp ? sp.date : getActiveDate();
   openModal('modal-fund-spend');
 }
@@ -4045,7 +4044,8 @@ function saveFundSpend() {
   const f = _pfFund(fundId); if (!f) return;
   const desc = document.getElementById('fundSpendDesc').value.trim();
   if (!desc) { showToast('Escribe la descripción'); return; }
-  const amount = +document.getElementById('fundSpendAmount').value || 0;
+  if (montoMalo(['fundSpendAmount'])) return;
+  const amount = montoOpc('fundSpendAmount') || 0;
   if (amount <= 0) { showToast('El monto tiene que ser mayor a 0'); return; }
   const date = document.getElementById('fundSpendDate').value || getActiveDate();
   const prev = _pfSpendId ? (+(S.purchaseFundSpends.find(s => s.id === _pfSpendId) || {}).amount || 0) : 0;
@@ -5293,9 +5293,9 @@ function openBudgetFixed(id) {
   document.getElementById('budgetFixedName').value = it ? it.name : '';
   fillBudgetCatSelect('budgetFixedCat', it ? it.category : BUDGET_EXPENSE_CATS[0]);
   document.getElementById('budgetFixedUnit').value = it ? (it.unit || 'unidades') : 'unidades';
-  document.getElementById('budgetFixedV1').value = it ? it.v1 : '';
-  document.getElementById('budgetFixedV2').value = it ? it.v2 : '';
-  document.getElementById('budgetFixedV3').value = it ? it.v3 : '';
+  document.getElementById('budgetFixedV1').value = it ? montoTxt(it.v1) : '';
+  document.getElementById('budgetFixedV2').value = it ? montoTxt(it.v2) : '';
+  document.getElementById('budgetFixedV3').value = it ? montoTxt(it.v3) : '';
   document.getElementById('budgetFixedDel').style.display = it ? '' : 'none';
   updateBudgetFixedPreview();
   openModal('modal-budget-fixed');
@@ -5304,13 +5304,14 @@ function openBudgetFixed(id) {
 function updateBudgetFixedPreview() {
   const el = document.getElementById('budgetFixedPreview');
   if (!el) return;
-  const v1 = +document.getElementById('budgetFixedV1').value || 0;
-  const v2 = +document.getElementById('budgetFixedV2').value || 0;
-  const v3 = +document.getElementById('budgetFixedV3').value || 0;
+  const v1 = montoOpc('budgetFixedV1') || 0;
+  const v2 = montoOpc('budgetFixedV2') || 0;
+  const v3 = montoOpc('budgetFixedV3') || 0;
   el.textContent = `${v1} × ${v2} × ${v3} = ${fmtMoney(v1 * v2 * v3, 'ARS')}`;
 }
 
 function saveBudgetFixed() {
+  if (montoMalo(['budgetFixedV1', 'budgetFixedV2', 'budgetFixedV3'])) return;
   const name = document.getElementById('budgetFixedName').value.trim();
   if (!name) { showToast('Escribe el nombre'); return; }
   ensureBudgetMonth(budgetActiveMonth);
@@ -5320,9 +5321,9 @@ function saveBudgetFixed() {
     name,
     category: document.getElementById('budgetFixedCat').value,
     unit: document.getElementById('budgetFixedUnit').value,
-    v1: +document.getElementById('budgetFixedV1').value || 0,
-    v2: +document.getElementById('budgetFixedV2').value || 0,
-    v3: +document.getElementById('budgetFixedV3').value || 0,
+    v1: montoOpc('budgetFixedV1') || 0,
+    v2: montoOpc('budgetFixedV2') || 0,
+    v3: montoOpc('budgetFixedV3') || 0,
   };
   if (id) { const it = b.fixed.find(x => x.id === id); if (it) Object.assign(it, data); }
   else { b.fixed.push({ id: uid(), ...data }); }
@@ -5346,12 +5347,13 @@ function openBudgetReserved(id) {
   document.getElementById('budgetReservedId').value = it ? it.id : '';
   document.getElementById('budgetReservedName').value = it ? it.name : '';
   fillBudgetCatSelect('budgetReservedCat', it ? it.category : BUDGET_EXPENSE_CATS[0]);
-  document.getElementById('budgetReservedAmount').value = it ? it.amount : '';
+  document.getElementById('budgetReservedAmount').value = it ? montoTxt(it.amount) : '';
   document.getElementById('budgetReservedDel').style.display = it ? '' : 'none';
   openModal('modal-budget-reserved');
 }
 
 function saveBudgetReserved() {
+  if (montoMalo(['budgetReservedAmount'])) return;
   const name = document.getElementById('budgetReservedName').value.trim();
   if (!name) { showToast('Escribe el nombre'); return; }
   ensureBudgetMonth(budgetActiveMonth);
@@ -5360,7 +5362,7 @@ function saveBudgetReserved() {
   const data = {
     name,
     category: document.getElementById('budgetReservedCat').value,
-    amount: +document.getElementById('budgetReservedAmount').value || 0,
+    amount: montoOpc('budgetReservedAmount') || 0,
   };
   if (id) { const it = b.reserved.find(x => x.id === id); if (it) Object.assign(it, data); }
   else { b.reserved.push({ id: uid(), ...data }); }
@@ -5381,8 +5383,8 @@ function deleteBudgetReserved(id) {
 // Se crean/editan/eliminan acá; en su mes se cargan solos como línea del presupuesto (rollBudgets).
 // Monto válido: mayor a 0 y con hasta 2 decimales. Devuelve null si no sirve.
 function _parseMoney2(raw) {
-  const s = String(raw == null ? '' : raw).trim().replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const s = montoCanon(raw);
+  if (s === null || !/^\d+(\.\d{1,2})?$/.test(s)) return null;
   const n = +s;
   return n > 0 ? n : null;
 }
@@ -5397,7 +5399,7 @@ function openSeasonal(id) {
   document.getElementById('seasonalMonth').innerHTML = CAL_MONTHS.map((m, i) =>
     `<option value="${i + 1}" ${s && s.month === i + 1 ? 'selected' : ''}>${m}</option>`).join('');
   fillBudgetCatSelect('seasonalCat', s ? s.category : BUDGET_EXPENSE_CATS[0]);
-  document.getElementById('seasonalAmount').value = s ? s.amount : '';
+  document.getElementById('seasonalAmount').value = s ? montoTxt(s.amount) : '';
   document.getElementById('seasonalDel').style.display = s ? '' : 'none';
   openModal('modal-seasonal');
 }
@@ -5448,7 +5450,7 @@ function openSeasonalLine(lineId) {
   if (!line) return;
   document.getElementById('seasonalLineId').value = line.id;
   document.getElementById('seasonalLineTitle').textContent = line.name;
-  document.getElementById('seasonalLineAmount').value = line.amount;
+  document.getElementById('seasonalLineAmount').value = montoTxt(line.amount);
   openModal('modal-seasonal-line');
 }
 
@@ -6207,7 +6209,7 @@ function openEditTxn(id) {
   document.getElementById('editTxnId').value = txn.id;
   document.getElementById('editTxnName').value = txn.name;
   document.getElementById('editTxnType').value = txn.type;
-  document.getElementById('editTxnAmount').value = txn.amount;
+  document.getElementById('editTxnAmount').value = montoTxt(txn.amount);
   document.getElementById('editTxnCurrency').value = txn.currency;
   fillTxnCategorySelect('editTxnCategory', txn.category);
   const sel = document.getElementById('editTxnAccount');
@@ -6233,7 +6235,7 @@ function saveEditTxn() {
   if (typeof repUiOn === 'function' && repUiOn('editRep')) return repConvertTxn(txn);   // "Repartir en meses": reemplaza el gasto por un reparto
   // Un gasto con reintegro no cambia de monto, tipo ni mes (el reintegro quedaría descuadrado): se borra y se carga de nuevo.
   if (txn.refund && (document.getElementById('editTxnType').value !== txn.type
-      || (+document.getElementById('editTxnAmount').value || txn.amount) !== txn.amount
+      || (montoOpc('editTxnAmount') || txn.amount) !== txn.amount
       || (document.getElementById('editTxnMonth') && txn.date && document.getElementById('editTxnMonth').value && document.getElementById('editTxnMonth').value !== txn.date.slice(0,7)))) {
     showToast('Este gasto tiene reintegro: para cambiar el monto, el tipo o el mes, borralo y cargalo de nuevo.', 5500); return;
   }
@@ -6248,8 +6250,9 @@ function saveEditTxn() {
   const newMonth = monthEl ? (monthEl.value || origMonth) : origMonth;
   const willBePending = !!(monthEl && origMonth && newMonth !== origMonth && newType === 'expense');
   // Sin cuenta también se puede programar: al llegar el mes cuenta para el balance y no mueve ningún saldo.
+  if (montoMalo(['editTxnAmount'])) return;
   const rawAmount = String(document.getElementById('editTxnAmount').value).trim();
-  if (rawAmount !== '' && !(+rawAmount > 0 && isFinite(+rawAmount))) { showToast('El monto tiene que ser mayor a 0'); return; }
+  if (rawAmount !== '' && !(parseMonto(rawAmount) > 0)) { showToast('El monto tiene que ser mayor a 0'); return; }
   const curErr = _txnCurrencyErr(newAccountId, document.getElementById('editTxnCurrency').value);
   if (curErr) { showToast(curErr, 5000); return; }
 
@@ -6261,7 +6264,7 @@ function saveEditTxn() {
   }
   txn.name     = document.getElementById('editTxnName').value.trim() || txn.name;
   txn.type     = newType;
-  const newAmount = +document.getElementById('editTxnAmount').value || txn.amount;
+  const newAmount = montoOpc('editTxnAmount') || txn.amount;
   // El monto editado es el final: no reaplica descuento. Si cambia, el "total y descuento" de referencia ya no vale.
   if (newAmount !== txn.amount) { delete txn.discountPct; delete txn.amountOriginal; }
   txn.amount   = newAmount;
@@ -6334,12 +6337,13 @@ function _txnCurrencyErr(accountId, currency) {
 
 // forcedDate: la usa _cardChargeToTxn (compra que deja la tarjeta): conserva la fecha de la compra y nunca queda pendiente.
 function addTransaction(forcedDate) {
+  if (montoMalo(['txnAmount'])) return;
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
   if (!forcedDate && (_txnEditChargeId || _txnPayCardId())) return _saveTxnCardCharge();
   const name=document.getElementById('txnName').value.trim();
   if (!name) { showToast('Escribe la descripción'); return; }
   const type=document.getElementById('txnType').value;
-  const total=+document.getElementById('txnAmount').value||0;
+  const total=montoVal('txnAmount')||0;
   const pct=_txnDiscountPct();
   if (!(total > 0) || !isFinite(total)) { showToast('El monto tiene que ser mayor a 0'); return; }
   if (pct && !_ccTwoDecimals(total)) { showToast('El monto puede tener como máximo 2 decimales'); return; }

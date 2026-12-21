@@ -1128,7 +1128,7 @@
     <div class="modal-title">Mover plata</div>
     <div class="field"><label>De qué cuenta sale</label><select class="inp" id="moveFrom" onchange="updateMoveWarn()"></select></div>
     <div class="field"><label>A qué cuenta entra</label><select class="inp" id="moveTo" onchange="updateMoveWarn()"></select></div>
-    <div class="field"><label>Monto</label><input class="inp" type="number" step="0.01" min="0" id="moveAmount" placeholder="0" oninput="updateMoveWarn()"></div>
+    <div class="field"><label>Monto</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="moveAmount" placeholder="0" oninput="updateMoveWarn()"></div>
     <div class="field"><label>Nota (opcional)</label><input class="inp" id="moveNote" placeholder="Ej: le presté a Didi"></div>
     <div class="move-warn" id="moveWarn" role="status" style="display:none"></div>
     <div class="modal-actions">
@@ -1144,8 +1144,8 @@
     <div class="modal-handle"></div>
     <div class="modal-title" id="ventaTitulo">Registrar venta</div>
     <div class="venta-disp" id="ventaDisp"></div>
-    <div class="field"><label>Cuántas unidades vendiste</label><input class="inp" type="number" step="any" min="0" id="ventaUnidades" placeholder="0" oninput="Tenencias._ventaPreview()"></div>
-    <div class="field"><label>Precio de venta por unidad</label><input class="inp" type="number" step="any" min="0" id="ventaPrecio" placeholder="0" oninput="Tenencias._ventaPreview()"></div>
+    <div class="field"><label>Cuántas unidades vendiste</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="ventaUnidades" placeholder="0" oninput="Tenencias._ventaPreview()"></div>
+    <div class="field"><label>Precio de venta por unidad</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="ventaPrecio" placeholder="0" oninput="Tenencias._ventaPreview()"></div>
     <div class="field"><label>De qué cuenta sale lo invertido</label><select class="inp" id="ventaFrom" onchange="Tenencias._ventaPreview()"></select></div>
     <div class="field"><label>A qué cuenta entra la plata</label><select class="inp" id="ventaTo" onchange="Tenencias._ventaPreview()"></select></div>
     <div class="venta-resumen" id="ventaResumen" role="status" aria-live="polite"></div>
@@ -1164,10 +1164,10 @@
     <div class="modal-title" id="cardModalTitle">Agregar tarjeta</div>
     <input type="hidden" id="cardId">
     <div class="field"><label>Nombre</label><input class="inp" id="cardName" placeholder="Ej: Visa del banco"></div>
-    <div class="field"><label>Límite</label><input class="inp" type="number" step="0.01" min="0" id="cardLimit" placeholder="0"></div>
+    <div class="field"><label>Límite</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="cardLimit" placeholder="0"></div>
     <div class="field"><label>Día de cierre (1 a 31)</label><input class="inp" type="number" step="1" min="1" max="31" id="cardCloseDay" placeholder="Ej: 27"></div>
     <div class="field"><label>Día de vencimiento (1 a 31)</label><input class="inp" type="number" step="1" min="1" max="31" id="cardDueDay" placeholder="Ej: 10"></div>
-    <div class="field"><label id="cardOpeningUsedLabel">Lo que ya usaste hoy (queda pendiente de pago)</label><input class="inp" type="number" step="0.01" id="cardOpeningUsed" placeholder="0"><div class="cc-hint" id="cardOpeningUsedHelp" style="display:none">Cambia solo el total que debés; no borra compras ni pagos.</div></div>
+    <div class="field"><label id="cardOpeningUsedLabel">Lo que ya usaste hoy (queda pendiente de pago)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="cardOpeningUsed" placeholder="0"><div class="cc-hint" id="cardOpeningUsedHelp" style="display:none">Cambia solo el total que debés; no borra compras ni pagos.</div></div>
     <div class="field"><label>Cuenta desde la que se paga el resumen</label><select class="inp" id="cardPayAccount"></select></div>
     <div class="field cc-z-row"><label class="cc-z-opt" for="cardPlanZ"><span>Ofrece Plan Z (el total se paga en partes sin interés)</span><input type="checkbox" id="cardPlanZ"></label></div>
     <div class="cc-hint" id="cardCycleNote" style="display:none">No se pueden cambiar mientras la tarjeta tenga compras cargadas. Borrá las compras o creá una tarjeta nueva.</div>
@@ -1186,7 +1186,7 @@
     <div class="modal-title">Registrar pago de resumen</div>
     <div class="cc-hint cc-hint-top">Las compras que cargues acá se pagan solas en su vencimiento: no vuelvas a cargar ese pago. Usá esto para lo que ya debías antes de empezar, o para pagar por adelantado.</div>
     <div class="field"><label>Tarjeta</label><select class="inp" id="ccPayCard" onchange="onCardPaymentCardChange()"></select></div>
-    <div class="field"><label>Monto</label><input class="inp" type="number" step="0.01" min="0" id="ccPayAmount" placeholder="0" oninput="updateCardPaymentWarn()"></div>
+    <div class="field"><label>Monto</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="ccPayAmount" placeholder="0" oninput="updateCardPaymentWarn()"></div>
     <div class="field"><label>Cuenta desde la que se paga</label><select class="inp" id="ccPayAccount" onchange="updateCardPaymentWarn()"></select></div>
     <div class="field"><label>Fecha del pago</label><input class="inp" type="date" id="ccPayDate"></div>
     <div class="field"><label>Nota (opcional)</label><input class="inp" id="ccPayNote" maxlength="80" placeholder="Ej: resumen de septiembre"></div>
@@ -1205,7 +1205,7 @@
     <div class="modal-handle"></div>
     <div class="modal-title" id="cvTitle">Registrar cobro</div>
     <input type="hidden" id="cvAccId">
-    <div class="field"><label for="cvAmount">Monto recibido</label><input class="inp" type="number" step="0.01" min="0" id="cvAmount" placeholder="0" oninput="updateCoverCollectPreview()"></div>
+    <div class="field"><label for="cvAmount">Monto recibido</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="cvAmount" placeholder="0" oninput="updateCoverCollectPreview()"></div>
     <div class="field"><label for="cvToAcc">Cuenta donde entra</label><select class="inp" id="cvToAcc" onchange="updateCoverCollectPreview()"></select></div>
     <div class="cc-preview" id="cvPreview" aria-live="polite"></div>
     <div class="move-warn" id="cvErr" role="alert"></div>
@@ -1232,7 +1232,7 @@
       </select>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Balance</label><input class="inp" type="number" step="0.01" id="accBalance" placeholder="0.00"></div>
+      <div class="field" style="flex:1"><label>Balance</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="accBalance" placeholder="0.00"></div>
       <div class="field" style="width:90px"><label>Moneda</label>
         <select class="inp" id="accCurrency"><option>USD</option><option>EUR</option><option>ARS</option><option>BTC</option></select>
       </div>
@@ -1284,7 +1284,7 @@
       <div class="field" style="flex:1"><label>Nombre</label><input class="inp" id="fundName" placeholder="Ej: Musculosa del gym, Libros…"></div>
       <div class="field" style="width:80px"><label>Emoji</label><input class="inp" id="fundEmoji" placeholder="🪙"></div>
     </div>
-    <div class="field" id="fundAmountField"><label>Monto mensual (ARS)</label><input class="inp" type="number" step="0.01" id="fundAmount" placeholder="0.00"></div>
+    <div class="field" id="fundAmountField"><label>Monto mensual (ARS)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundAmount" placeholder="0.00"></div>
     <div class="field" id="fundCapField" style="display:none"><label>Tope mensual (calculado)</label><input class="inp" id="fundCapDisplay" disabled></div>
     <div class="field"><label>Descontar de cuenta</label><select class="inp" id="fundAccount"><option value="">— Ninguna —</option></select></div>
     <div class="field"><label>Condición</label>
@@ -1310,18 +1310,18 @@
     </div>
     <div id="fundCondDiario" style="display:none">
       <div class="field"><label>Hábito</label><select class="inp" id="fundDailyHabitSel"></select></div>
-      <div class="field"><label>Monto por día (ARS)</label><input class="inp" type="number" step="0.01" id="fundPerDay" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
+      <div class="field"><label>Monto por día (ARS)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundPerDay" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
       <div class="input-row">
         <div class="field" style="flex:1"><label>Hito 1 · días</label><input class="inp" type="number" min="1" id="fundMs1Days" value="7" oninput="pfUpdateDailyCap()"></div>
-        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="number" step="0.01" id="fundMs1Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
+        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundMs1Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
       </div>
       <div class="input-row">
         <div class="field" style="flex:1"><label>Hito 2 · días</label><input class="inp" type="number" min="1" id="fundMs2Days" value="14" oninput="pfUpdateDailyCap()"></div>
-        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="number" step="0.01" id="fundMs2Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
+        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundMs2Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
       </div>
       <div class="input-row">
         <div class="field" style="flex:1"><label>Hito 3 · días</label><input class="inp" type="number" min="1" id="fundMs3Days" value="30" oninput="pfUpdateDailyCap()"></div>
-        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="number" step="0.01" id="fundMs3Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
+        <div class="field" style="flex:1"><label>Bono ($)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundMs3Bonus" placeholder="0.00" oninput="pfUpdateDailyCap()"></div>
       </div>
     </div>
     <div class="modal-actions">
@@ -1352,7 +1352,7 @@
     <p class="text-sm text-ter" id="fundSpendAvail"></p>
     <div class="field"><label>Descripción</label><input class="inp" id="fundSpendDesc" placeholder="Ej: Musculosa Nike"></div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="number" step="0.01" id="fundSpendAmount" placeholder="0.00"></div>
+      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="fundSpendAmount" placeholder="0.00"></div>
       <div class="field" style="flex:1"><label>Fecha</label><input class="inp" type="date" id="fundSpendDate"></div>
     </div>
     <div class="modal-actions">
@@ -1370,7 +1370,7 @@
     <div class="modal-title">Agregar objetivo de adquisición</div>
     <div class="field"><label>Nombre</label><input class="inp" id="wishName" placeholder="Ej: Auto Ferrari…"></div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Precio objetivo</label><input class="inp" type="number" step="0.01" id="wishAmount" placeholder="0.00"></div>
+      <div class="field" style="flex:1"><label>Precio objetivo</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="wishAmount" placeholder="0.00"></div>
       <div class="field" style="width:90px"><label>Moneda</label>
         <select class="inp" id="wishCurrency"><option>USD</option><option>EUR</option><option>ARS</option></select>
       </div>
@@ -1438,7 +1438,7 @@
       </select>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Balance</label><input class="inp" type="number" step="0.01" id="editAccBalance"></div>
+      <div class="field" style="flex:1"><label>Balance</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="editAccBalance"></div>
       <div class="field" style="width:90px"><label>Moneda</label>
         <select class="inp" id="editAccCurrency"><option>USD</option><option>EUR</option><option>ARS</option><option>BTC</option></select>
       </div>
@@ -1460,8 +1460,8 @@
     <input type="hidden" id="foId">
     <div class="field"><label for="foDate">Mes del objetivo</label><input class="inp" type="month" id="foDate"></div>
     <div style="display:flex;gap:10px">
-      <div class="field" style="flex:1"><label>Cantidad esperada <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="number" id="foExpected" placeholder="6000000" min="0"></div>
-      <div class="field" style="flex:1"><label>Cantidad obtenida <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="number" id="foReal" placeholder="—" min="0"></div>
+      <div class="field" style="flex:1"><label>Cantidad esperada <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="foExpected" placeholder="6000000"></div>
+      <div class="field" style="flex:1"><label>Cantidad obtenida <span style="color:var(--tt);font-weight:400">(opcional)</span></label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="foReal" placeholder="—"></div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('modal-fin-objective')">Cancelar</button>
@@ -1702,7 +1702,7 @@
     <input type="hidden" id="editWishId">
     <div class="field"><label>Nombre</label><input class="inp" id="editWishName"></div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Precio objetivo</label><input class="inp" type="number" step="0.01" id="editWishAmount"></div>
+      <div class="field" style="flex:1"><label>Precio objetivo</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="editWishAmount"></div>
       <div class="field" style="width:90px"><label>Moneda</label>
         <select class="inp" id="editWishCurrency"><option>USD</option><option>EUR</option><option>ARS</option></select>
       </div>
@@ -1760,13 +1760,13 @@
     <div class="txn-ajuste" id="txnAjusteRow" style="display:none">
       <button type="button" class="btn btn-sm btn-cover" id="txnAjusteBtn" onclick="openCcAjusteCompra()">Corregir el monto con un ajuste</button>
       <div id="txnAjusteBox" style="display:none">
-        <div class="field"><label for="txnAjusteMonto">Monto correcto de la compra</label><input class="inp" type="number" step="0.01" min="0" inputmode="decimal" id="txnAjusteMonto" oninput="ccAjusteCompraPreview()"></div>
+        <div class="field"><label for="txnAjusteMonto">Monto correcto de la compra</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="txnAjusteMonto" oninput="ccAjusteCompraPreview()"></div>
         <div class="cc-hint" id="txnAjustePrev" aria-live="polite"></div>
         <div class="cc-pays-bar"><button type="button" class="btn btn-sm btn-cover" id="txnAjusteSave" onclick="saveCcAjusteCompra()">Aplicar el ajuste</button></div>
       </div>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="number" step="0.01" id="txnAmount" placeholder="0.00" oninput="onTxnAmountInput()"></div>
+      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="txnAmount" placeholder="0.00" oninput="onTxnAmountInput()"></div>
       <div class="field" id="txnCurrencyRow" style="width:90px"><label>Moneda</label>
         <select class="inp" id="txnCurrency" onchange="syncTxnDiscount();txnPrintSync(false)"><option>USD</option><option>EUR</option><option selected>ARS</option></select>
       </div>
@@ -1857,7 +1857,7 @@
     <div class="modal-title">Gasto repartido en meses</div>
     <div class="field"><label for="repEdName">Descripción</label><input class="inp" id="repEdName" maxlength="80"></div>
     <div class="field"><label for="repEdCategory">Categoría</label><select class="inp" id="repEdCategory"><option value="">— Sin categoría —</option></select></div>
-    <div class="field"><label for="repEdAmount">Monto total</label><input class="inp" type="number" step="0.01" id="repEdAmount"></div>
+    <div class="field"><label for="repEdAmount">Monto total</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="repEdAmount"></div>
     <div class="field"><label for="repEdAccount">Cuenta de donde salió</label><select class="inp" id="repEdAccount"></select></div>
     <div id="repEdSlot"></div>
     <div class="modal-actions" style="display:flex;gap:8px">
@@ -1889,7 +1889,7 @@
       </select>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="number" step="0.01" id="editTxnAmount"></div>
+      <div class="field" style="flex:1"><label>Monto</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="editTxnAmount"></div>
       <div class="field" style="width:90px"><label>Moneda</label>
         <select class="inp" id="editTxnCurrency"><option>USD</option><option>EUR</option><option>ARS</option></select>
       </div>
@@ -1969,9 +1969,9 @@
       </select>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Variable 1</label><input class="inp" type="number" step="any" id="budgetFixedV1" placeholder="Ej: 20" oninput="updateBudgetFixedPreview()"></div>
-      <div class="field" style="flex:1"><label>Variable 2</label><input class="inp" type="number" step="any" id="budgetFixedV2" placeholder="Ej: 0.7" oninput="updateBudgetFixedPreview()"></div>
-      <div class="field" style="flex:1"><label>Variable 3</label><input class="inp" type="number" step="any" id="budgetFixedV3" placeholder="Ej: 14000" oninput="updateBudgetFixedPreview()"></div>
+      <div class="field" style="flex:1"><label>Variable 1</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="budgetFixedV1" placeholder="Ej: 20" oninput="updateBudgetFixedPreview()"></div>
+      <div class="field" style="flex:1"><label>Variable 2</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="budgetFixedV2" placeholder="Ej: 0.7" oninput="updateBudgetFixedPreview()"></div>
+      <div class="field" style="flex:1"><label>Variable 3</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="budgetFixedV3" placeholder="Ej: 14000" oninput="updateBudgetFixedPreview()"></div>
     </div>
     <div class="budget-modal-preview" id="budgetFixedPreview"></div>
     <div class="modal-actions" style="display:flex;gap:8px">
@@ -2026,7 +2026,7 @@
     <input type="hidden" id="budgetReservedId">
     <div class="field"><label>Nombre</label><input class="inp" id="budgetReservedName" placeholder="Ej: Regalo novia"></div>
     <div class="field"><label>Categoría</label><select class="inp" id="budgetReservedCat"></select></div>
-    <div class="field"><label>Monto (ARS)</label><input class="inp" type="number" step="any" id="budgetReservedAmount" placeholder="Ej: 100000"></div>
+    <div class="field"><label>Monto (ARS)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="budgetReservedAmount" placeholder="Ej: 100000"></div>
     <div class="modal-actions" style="display:flex;gap:8px">
       <button class="btn btn-danger btn-sm" id="budgetReservedDel" onclick="deleteBudgetReserved(document.getElementById('budgetReservedId').value)">Eliminar</button>
       <div style="flex:1;display:flex;gap:8px;justify-content:flex-end">
@@ -2046,7 +2046,7 @@
     <div class="field"><label>Nombre</label><input class="inp" id="seasonalName" maxlength="60" placeholder="Ej: Regalo Navidad – mamá"></div>
     <div class="field"><label>Mes</label><select class="inp" id="seasonalMonth"></select></div>
     <div class="field"><label>Categoría</label><select class="inp" id="seasonalCat"></select></div>
-    <div class="field"><label>Monto (ARS)</label><input class="inp" type="number" step="0.01" min="0" id="seasonalAmount" placeholder="Ej: 80000"></div>
+    <div class="field"><label>Monto (ARS)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="seasonalAmount" placeholder="Ej: 80000"></div>
     <div class="modal-actions" style="display:flex;gap:8px">
       <button class="btn btn-danger btn-sm" id="seasonalDel" onclick="deleteSeasonal(document.getElementById('seasonalId').value)">Eliminar</button>
       <div style="flex:1;display:flex;gap:8px;justify-content:flex-end">
@@ -2063,7 +2063,7 @@
     <div class="modal-handle"></div>
     <div class="modal-title" id="seasonalLineTitle">Estacional</div>
     <input type="hidden" id="seasonalLineId">
-    <div class="field"><label>Monto de este mes (ARS)</label><input class="inp" type="number" step="0.01" min="0" id="seasonalLineAmount" placeholder="Ej: 80000"></div>
+    <div class="field"><label>Monto de este mes (ARS)</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="seasonalLineAmount" placeholder="Ej: 80000"></div>
     <div class="modal-actions" style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-danger btn-sm" onclick="deleteSeasonalLine(document.getElementById('seasonalLineId').value)">Quitar de este mes</button>
       <div style="flex:1;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">

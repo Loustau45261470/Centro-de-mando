@@ -208,7 +208,7 @@ test.describe('E9 monto que se imprime', () => {
     await expect(p.locator('#txnPrint .txn-print-d')).toHaveText('$0');
     await p.fill('#txnName', 'Gasto de ejemplo');
     await p.locator('#txnAmount').pressSequentially('1234,5');
-    expect(await p.inputValue('#txnAmount')).toBe('1234.5');          // el input real conserva su valor normal
+    expect(await p.inputValue('#txnAmount')).toBe('1234,5');          // el campo real conserva lo tipeado (texto con teclado decimal: la coma vale en cualquier idioma)
     await expect(p.locator('#txnPrint .txn-print-d')).toHaveText('$1.234,5');
     await expect(p.locator('#txnPrint .txn-print-ch.nw')).toHaveCount(1);   // solo el último carácter cae
     expect(await p.evaluate(() => getComputedStyle(document.querySelector('.txn-print-ch.nw')).animationName)).toBe('txn-print-in');

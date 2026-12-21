@@ -243,7 +243,7 @@ function _repRead(p) {
   const cfg = _REP_UI[p], mode = _repById(`${p}Desde`).value;
   const base = _repBase[p] || getActiveDate().slice(0, 7);
   const desde = mode === 'cur' ? base : mode === 'next' ? _repAddMonths(base, 1) : _repById(`${p}Mes`).value;
-  return { desde, meses: Number(_repById(`${p}Meses`).value), amount: Number(_repById(cfg.amount).value), accountId: _repById(cfg.acc).value, base };
+  return { desde, meses: Number(_repById(`${p}Meses`).value), amount: parseMonto(_repById(cfg.amount).value), accountId: _repById(cfg.acc).value, base };
 }
 
 function _repPreviewText(p) {
@@ -335,7 +335,7 @@ function openReparto(id) {
   _repEditId = id;
   _repBase.repEd = r.date.slice(0, 7);
   _repById('repEdName').value = r.name;
-  _repById('repEdAmount').value = r.amount;
+  _repById('repEdAmount').value = montoTxt(r.amount);
   const sel = _repById('repEdAccount');
   sel.innerHTML = _ccAccountOptions(r.accountId, '— Ninguna —');
   fillTxnCategorySelect('repEdCategory', r.category || '');

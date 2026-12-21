@@ -766,14 +766,15 @@ const Tenencias = (() => {
     $('ventaTitulo').textContent = 'Registrar venta · ' + t.simbolo;
     $('ventaDisp').textContent = 'Disponibles para vender: ' + disp.toLocaleString('es-AR');
     $('ventaUnidades').value = '';
-    $('ventaPrecio').value = num(t.precio) > 0 ? String(t.precio) : '';
+    $('ventaPrecio').value = num(t.precio) > 0 ? montoTxt(t.precio) : '';
     _venta = { t, generado: d.generado };
     ventaPreview();
     openModal('modal-venta-activo');
   }
 
   function ventaValores() {
-    return { unidades: $('ventaUnidades').value, precio: $('ventaPrecio').value, fromId: $('ventaFrom').value, toId: $('ventaTo').value };
+    const cv = id => String($(id).value).trim() === '' ? '' : String(parseMonto($(id).value));   // «1,5» → '1.5'; ilegible → 'NaN' (la cuenta lo rechaza)
+    return { unidades: cv('ventaUnidades'), precio: cv('ventaPrecio'), fromId: $('ventaFrom').value, toId: $('ventaTo').value };
   }
 
   // Resumen en vivo: cuánto entra, cuánto era el costo y el resultado; avisa si el origen queda en negativo (se permite).

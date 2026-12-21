@@ -2393,6 +2393,61 @@ function _toastCerrar(el) {
     if (box && !box.querySelector('.ts')) box.classList.remove('show');
   }, 260);
 }
+// ── Montos tipeados: UN solo parseador para todos los campos de plata (T21, 2026-12-20). El campo es de texto con teclado decimal (inputmode)
+//    porque <input type="number"> depende del idioma del navegador: en inglés descarta la coma («1234,5» → 12345, «0,5» → 5).
+//    Regla: la COMA es siempre el decimal («1234,5», «0,5»). El PUNTO es miles si hay grupos de exactamente 3 cifras («1.234» = 1234, «1.234.567»,
+//    «1.234,5») y decimal en cualquier otro caso («1234.5», «101.5», «0.500» = 0,5). Con los dos a la vez, el último es el decimal («1,234.5» = 1234,5).
+//    «1.500» es siempre 1500, nunca 1,5 (única ambigüedad: se resuelve a la argentina). Vacío o ilegible → NaN. Acepta «$», espacios y un «-» inicial. ──
+function montoCanon(raw, parcial) {
+  let s = String(raw == null ? '' : raw).replace(/[\s$]/g, ''), neg = false, cola = '';
+  if (s[0] === '-') { neg = true; s = s.slice(1); }
+  if (parcial && /[.,]$/.test(s)) { cola = '.'; s = s.slice(0, -1); }   // «1234,» a medio escribir (solo para repintar mientras se tipea)
+  if (!s || !/^[\d.,]+$/.test(s)) return null;
+  const miles = (t, sep) => { const g = t.split(sep); return /^\d{1,3}$/.test(g[0]) && g.slice(1).every(x => /^\d{3}$/.test(x)); };
+  let ent, fr = null;
+  const ic = s.lastIndexOf(','), ip = s.lastIndexOf('.');
+  if (ic >= 0 && ip >= 0) {
+    const dec = ic > ip ? ',' : '.', mil = dec === ',' ? '.' : ',', p = s.split(dec);
+    if (p.length !== 2 || !miles(p[0], mil) || !/^\d+$/.test(p[1])) return null;
+    ent = p[0].split(mil).join(''); fr = p[1];
+  } else if (ic >= 0) {
+    const p = s.split(',');
+    if (p.length !== 2 || !/^\d*$/.test(p[0]) || !/^\d+$/.test(p[1])) return null;
+    ent = p[0]; fr = p[1];
+  } else if (ip >= 0) {
+    const p = s.split('.');
+    if (p.length > 2 || (/^[1-9]\d{0,2}$/.test(p[0]) && /^\d{3}$/.test(p[1]))) { if (!miles(s, '.')) return null; ent = p.join(''); }
+    else if (/^\d*$/.test(p[0]) && /^\d+$/.test(p[1])) { ent = p[0]; fr = p[1]; }
+    else return null;
+  } else ent = s;
+  if (!/^\d*$/.test(ent)) return null;
+  return (neg ? '-' : '') + (ent || '0') + (fr !== null ? '.' + fr : cola);
+}
+function parseMonto(raw) { const c = montoCanon(raw); return c === null ? NaN : (Number(c) || 0); }
+// Campo de monto por id: NaN si está vacío o no se entiende. montoOpc: vacío vale 0 (campos opcionales), ilegible sigue siendo NaN.
+function montoVal(id) { const el = document.getElementById(id); return el ? parseMonto(el.value) : NaN; }
+function montoOpc(id) { const el = document.getElementById(id); return el && String(el.value).trim() === '' ? 0 : montoVal(id); }
+// Texto para cargar un número en un campo de monto: con coma decimal, sin miles («1234,5»).
+function montoTxt(n) { return n == null || n === '' || !isFinite(Number(n)) ? '' : String(Number(n)).replace('.', ','); }
+// Avisa y marca el primer campo escrito que no se entiende (vacío no cuenta). true = hay uno malo: quien llama frena y no guarda nada.
+function montoMalo(ids) {
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && String(el.value).trim() !== '' && isNaN(parseMonto(el.value))) {
+      showToast('No entiendo el monto «' + String(el.value).trim().slice(0, 20) + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error');
+      try { el.focus(); } catch (e) {}
+      return true;
+    }
+  }
+  return false;
+}
+// Los campos de monto solo aceptan cifras, coma, punto, «-» y «$» (el teclado decimal del celular ya viene así; esto cubre pegar texto).
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('input[data-monto]')) return;
+  const limpio = el.value.replace(/[^\d.,\-$ ]/g, '');
+  if (limpio !== el.value) el.value = limpio;
+}, true);
 function showToast(msg, duration, type) {
   const box = document.getElementById('toast');
   if (!box) return;
@@ -4933,8 +4988,8 @@ function openEditFinObjective(id) {
   document.getElementById('foModalTitle').textContent = 'Editar Objetivo';
   document.getElementById('foId').value       = id;
   document.getElementById('foDate').value     = _finObjDateToMonth(o.date);   // el dato viejo no se toca al abrir: solo se reescribe al guardar
-  document.getElementById('foExpected').value = o.expected !== null ? o.expected : '';
-  document.getElementById('foReal').value     = o.real !== null ? o.real : '';
+  document.getElementById('foExpected').value = o.expected !== null ? montoTxt(o.expected) : '';
+  document.getElementById('foReal').value     = o.real !== null ? montoTxt(o.real) : '';
   openModal('modal-fin-objective');
 }
 
@@ -4942,13 +4997,14 @@ function saveFinObjective() {
   const id       = document.getElementById('foId').value;
   const mes      = document.getElementById('foDate').value.trim();   // 'AAAA-MM'
   const mm       = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(mes);
+  if (montoMalo(['foExpected', 'foReal'])) return;
   const expRaw   = document.getElementById('foExpected').value.trim();
   const realRaw  = document.getElementById('foReal').value.trim();
   if (!mm) { showToast('Elegí el mes del objetivo'); return; }
   const date     = mm[2] + '/' + mm[1].slice(2);
   const label    = _etiquetaMes(+mm[2], +mm[1]);
-  const expected = expRaw  === '' ? null : parseFloat(expRaw)  || 0;
-  const real     = realRaw === '' ? null : parseFloat(realRaw) || 0;
+  const expected = expRaw  === '' ? null : parseMonto(expRaw)  || 0;
+  const real     = realRaw === '' ? null : parseMonto(realRaw) || 0;
   if (!S.finObjectives) S.finObjectives = [];
   if (id) {
     const o = S.finObjectives.find(o => o.id === id);
@@ -4999,7 +5055,7 @@ function openEditAccount(id) {
   document.getElementById('editAccId').value       = id;
   document.getElementById('editAccName').value     = acc.name;
   document.getElementById('editAccType').value     = acc.type;
-  document.getElementById('editAccBalance').value  = acc.balance;
+  document.getElementById('editAccBalance').value  = montoTxt(acc.balance);
   document.getElementById('editAccBalance').dataset.shown = String(acc.balance);   // saveEditAccount solo escribe el saldo si lo cambiaste
   document.getElementById('editAccCurrency').value = acc.currency;
   document.getElementById('editAccIcon').value     = acc.icon || '';
@@ -5014,8 +5070,8 @@ function saveEditAccount() {
   const cents = n => Math.round(n * 100);
   let newBalance = null;
   if (raw !== '') {
-    const n = Number(raw);
-    if (!isFinite(n)) { showToast('Escribí un número en el saldo'); return; }
+    const n = parseMonto(raw);
+    if (!isFinite(n)) { showToast('No entiendo el saldo «' + raw.slice(0, 20) + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error'); return; }
     if (!(isFinite(shown) && cents(n) === cents(shown))) {
       if (isFinite(shown) && cents(+acc.balance || 0) !== cents(shown)
         && !confirm(`Mientras editabas, el saldo de "${acc.name}" cambió de ${fmtMoney(shown, acc.currency)} a ${fmtMoney(acc.balance, acc.currency)} (entró o salió plata). ¿Igual lo dejamos en ${fmtMoney(n, acc.currency)}?`)) return;
@@ -5036,7 +5092,7 @@ function openEditWish(id) {
   if (!w) return;
   document.getElementById('editWishId').value       = id;
   document.getElementById('editWishName').value     = w.name;
-  document.getElementById('editWishAmount').value   = w.amount;
+  document.getElementById('editWishAmount').value   = montoTxt(w.amount);
   document.getElementById('editWishCurrency').value = w.currency;
   document.getElementById('editWishCategory').value = w.category || '';
   document.getElementById('editWishPriority').value = w.priority  || 'normal';
@@ -5044,12 +5100,13 @@ function openEditWish(id) {
   openModal('modal-edit-wish');
 }
 function saveEditWish() {
+  if (montoMalo(['editWishAmount'])) return;
   const id = document.getElementById('editWishId').value;
   const w = S.wishlist.find(w => w.id === id);
   if (!w) return;
   const name = document.getElementById('editWishName').value.trim();
   if (name) w.name = name;
-  w.amount   = +document.getElementById('editWishAmount').value   || 0;
+  w.amount   = montoOpc('editWishAmount') || 0;
   w.currency =  document.getElementById('editWishCurrency').value;
   w.category =  document.getElementById('editWishCategory').value;
   w.priority =  document.getElementById('editWishPriority').value || 'normal';

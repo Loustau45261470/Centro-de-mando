@@ -336,7 +336,7 @@ function _ngMovForm(n) {
       <label class="nt-flbl" for="ng-m-concepto">Concepto</label>
       <input class="nt-input" id="ng-m-concepto" type="text" maxlength="120" value="${_ngEsc(v.concepto || '')}" placeholder="Ej: Pedido de 10 frascos">
       <div class="nt-form-row">
-        <div><label class="nt-flbl" for="ng-m-monto">Monto</label><input class="nt-input" id="ng-m-monto" type="number" inputmode="decimal" min="0" step="0.01" value="${v.monto != null ? _ngEsc(v.monto) : ''}" placeholder="0"></div>
+        <div><label class="nt-flbl" for="ng-m-monto">Monto</label><input class="nt-input" id="ng-m-monto" type="text" inputmode="decimal" autocomplete="off" data-monto value="${v.monto != null ? _ngEsc(montoTxt(v.monto)) : ''}" placeholder="0"></div>
         <div><label class="nt-flbl" for="ng-m-moneda">Moneda</label>
           <select class="nt-input" id="ng-m-moneda">${NG_MONEDAS.map(c => `<option value="${c}"${_ngCurOf(v) === c ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
       </div>
@@ -517,7 +517,7 @@ function _ngAct(a, el) {
     case 'mov-cancelar': _ngV.mov = null; _ngRender(); break;
     case 'mov-guardar': {
       if (!n || !_ngV.mov) return;
-      const monto = Math.round(Number(document.getElementById('ng-m-monto').value) * 100) / 100;
+      const monto = Math.round(parseMonto(document.getElementById('ng-m-monto').value) * 100) / 100;
       if (!(monto > 0)) { _ngToast('Poné un monto mayor a cero'); _ngFocus('ng-m-monto'); return; }
       const fecha = _ngVal('ng-m-fecha');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { _ngToast('Elegí la fecha del movimiento'); _ngFocus('ng-m-fecha'); return; }

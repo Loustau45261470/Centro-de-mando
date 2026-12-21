@@ -203,7 +203,7 @@ const Rendimiento = (() => {
       <form class="rnd-form" autocomplete="off">
         <input class="inp rnd-f-fecha" type="date" value="${hoyLocal()}" aria-label="Fecha">
         <select class="rnd-f-tipo" aria-label="Tipo"><option value="aporte">Aporte</option><option value="retiro">Retiro</option><option value="cobro">Cobro (renta)</option></select>
-        <input class="inp rnd-f-monto" type="number" min="0" step="any" inputmode="decimal" placeholder="Monto" aria-label="Monto">
+        <input class="inp rnd-f-monto" type="text" autocomplete="off" data-monto inputmode="decimal" placeholder="Monto" aria-label="Monto">
         <select class="rnd-f-mon" aria-label="Moneda"><option value="ARS">ARS</option><option value="USD">USD</option></select>
         <button type="submit" class="btn btn-ghost btn-sm rnd-f-add">Agregar</button>
       </form>
@@ -325,7 +325,7 @@ const Rendimiento = (() => {
   function agregarFlujo(form) {
     const fecha = form.querySelector('.rnd-f-fecha').value;
     const tipo = form.querySelector('.rnd-f-tipo').value;
-    const monto = parseFloat(form.querySelector('.rnd-f-monto').value);
+    const monto = parseMonto(form.querySelector('.rnd-f-monto').value);
     const moneda = form.querySelector('.rnd-f-mon').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !(monto > 0)) { showToast('Poné una fecha y un monto mayor a cero.', 3000); return; }
     if (!Array.isArray(S.rendimientoFlujos)) S.rendimientoFlujos = [];

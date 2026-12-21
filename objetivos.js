@@ -370,19 +370,19 @@ function qobjFinanceSubFieldsHTML(idPrefix, metric, link) {
   const cats = _qobjTxnCats();
   const curAccount = (link && link.accountId) || '';
   const curCat = (link && link.category) || '';
-  const curTarget = (link && link.target != null) ? link.target : '';
+  const curTarget = (link && link.target != null) ? montoTxt(link.target) : '';
   const per = _qobjPer(idPrefix);
   if (metric === 'cuenta') {
     return `<select class="inp" id="${idPrefix}-fin-acc" style="width:100%;margin-bottom:8px">
       ${accounts.map(a => `<option value="${a.id}" ${a.id===curAccount?'selected':''}>${a.icon||'🏦'} ${escHtml(a.name)}</option>`).join('')}
     </select>
-    <input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Monto meta" value="${curTarget}" style="width:100%">`;
+    <input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="${idPrefix}-fin-target" placeholder="Monto meta" value="${curTarget}" style="width:100%">`;
   }
   if (metric === 'gasto') {
     return `<select class="inp" id="${idPrefix}-fin-cat" style="width:100%;margin-bottom:8px">
       ${cats.map(([id,c]) => `<option value="${id}" ${id===curCat?'selected':''}>${c.icon||''} ${c.label}</option>`).join('')}
     </select>
-    <input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Monto tope del ${per}" value="${curTarget}" style="width:100%">`;
+    <input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="${idPrefix}-fin-target" placeholder="Monto tope del ${per}" value="${curTarget}" style="width:100%">`;
   }
   if (metric === 'presupuesto') {
     return `<select class="inp" id="${idPrefix}-fin-cat" style="width:100%">
@@ -390,7 +390,7 @@ function qobjFinanceSubFieldsHTML(idPrefix, metric, link) {
     </select>`;
   }
   if (metric === 'gasto_total') {
-    return `<input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Tope de gasto total del ${per}" value="${curTarget}" style="width:100%">`;
+    return `<input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="${idPrefix}-fin-target" placeholder="Tope de gasto total del ${per}" value="${curTarget}" style="width:100%">`;
   }
   if (metric === 'superavit') {
     const modo = (link && link.modo) || 'total';
@@ -398,10 +398,10 @@ function qobjFinanceSubFieldsHTML(idPrefix, metric, link) {
       <option value="total" ${modo==='total'?'selected':''}>Total del trimestre</option>
       <option value="promedio" ${modo==='promedio'?'selected':''}>Promedio por mes</option>
     </select>`;
-    return `${sel}<input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Superávit meta" value="${curTarget}" style="width:100%">`;
+    return `${sel}<input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="${idPrefix}-fin-target" placeholder="Superávit meta" value="${curTarget}" style="width:100%">`;
   }
   if (metric === 'patrimonio' || metric === 'ingreso') {
-    return `<input class="inp" type="number" id="${idPrefix}-fin-target" placeholder="Monto meta" value="${curTarget}" style="width:100%">`;
+    return `<input class="inp" type="text" inputmode="decimal" autocomplete="off" data-monto id="${idPrefix}-fin-target" placeholder="Monto meta" value="${curTarget}" style="width:100%">`;
   }
   return '';
 }
@@ -550,7 +550,8 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
     const metric = el('fin-metric')?.value;
     if (!metric) return null;
     const targetEl = el('fin-target');
-    const target = targetEl ? (+targetEl.value || 0) : null;
+    if (targetEl && montoMalo([targetEl.id])) return null;
+    const target = targetEl ? (parseMonto(targetEl.value) || 0) : null;
     if (metric === 'cuenta') {
       const accountId = el('fin-acc')?.value;
       return accountId ? { type: 'finance', metric, accountId, target } : null;
@@ -1840,7 +1841,7 @@ function _caxFilaArrastre(x, sec, y1, primera) {
   const val = d.val / aj.esc, unidad = aj.pct ? '%' : aj.money ? (aj.esc > 1 ? ' M' : '') : aj.hs;
   return `<div class="drow${d.on ? '' : ' off'}" data-row="${g.id}" data-t="${aj.t}" data-v="${v}" data-esc="${aj.esc}"><div class="mn">${nm}</div>${cb}
     <div class="dcmp"><div class="dtx"><span>Hiciste ${aj.v != null ? escHtml(fu(aj.v)) : '—'}</span><s>·</s><span>${escHtml(fu(aj.t))} →</span>
-      <span class="inw">${aj.money ? '$' : ''}<input type="number" inputmode="decimal" step="any" min="0"${aj.pct ? ' max="100"' : ''} value="${val}" ${d.on ? '' : 'disabled'} oninput="cierreAnualVal('${sec}','${g.id}',this.value,${aj.esc},this)" aria-label="Nuevo objetivo de «${nm}»">${escHtml(unidad)}</span></div>
+      <span class="inw">${aj.money ? '$' : ''}<input ${aj.money ? 'type="text" autocomplete="off" data-monto' : 'type="number" step="any" min="0"'} inputmode="decimal"${aj.pct ? ' max="100"' : ''} value="${aj.money ? montoTxt(val) : val}" ${d.on ? '' : 'disabled'} oninput="cierreAnualVal('${sec}','${g.id}',this.value,${aj.esc},this)" aria-label="Nuevo objetivo de «${nm}»">${escHtml(unidad)}</span></div>
       <div class="track"><div class="ledrow">${pc.cells}</div><span class="mk old" style="left:${(aj.t / pc.max * 100).toFixed(1)}%" title="Objetivo ${y1 - 1}"></span><span class="mk new" style="left:${(nv / pc.max * 100).toFixed(1)}%" title="Objetivo ${y1}"></span></div>
       ${primera ? `<div class="tlg"><span><i style="background:var(--c);box-shadow:0 0 5px var(--c)"></i>lo que hiciste</span><span><i style="outline:1px dashed var(--c)"></i>lo que te pedís para ${y1}</span><span><i style="background:rgba(255,255,255,.55);width:2px"></i>objetivo ${y1 - 1}</span></div>` : ''}</div></div>`;
 }
@@ -2071,7 +2072,7 @@ function cierreAnualToggleDrag(sec, id) {
 }
 function cierreAnualVal(sec, id, raw, esc, inp) {
   const year = _cieTocar(sec, 2), d = year && _cieDraft[sec] && _cieDraft[sec].drag[id]; if (!d) return;
-  const x = parseFloat(String(raw).replace(',', '.'));
+  const x = inp && inp.hasAttribute('data-monto') ? parseMonto(raw) : parseFloat(String(raw).replace(',', '.'));
   d.val = x > 0 ? (esc > 1 ? Math.round(x * esc) : Math.round(x * 10) / 10) : 0;
   const row = inp && inp.closest('.cax-drow'); if (!row) return;   // la barra se mueve sin redibujar (el campo no pierde el foco)
   const t = +row.dataset.t, v = +row.dataset.v, N = 26, max = Math.max(t, d.val, v) * 1.08;
