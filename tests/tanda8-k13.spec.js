@@ -9,7 +9,8 @@ const SHOTS = process.env.T8_SHOTS || '';
 const girando = page => page.evaluate(() => document.getAnimations()
   .filter(a => a.animationName === 'card-borde-giro' && a.playState === 'running')
   .map(a => a.effect.target.id || a.effect.target.className));
-const hayGiro = el => el.evaluate(e => e.getAnimations().some(a => a.animationName === 'card-borde-giro'));
+// El giro va en el ::before de la tarjeta (capa propia): subtree:true incluye las animaciones de sus pseudo-elementos.
+const hayGiro = el => el.evaluate(e => e.getAnimations({ subtree: true }).some(a => a.animationName === 'card-borde-giro'));
 
 async function dosTarjetas(page) {
   await page.click('.nav-btn[data-tab="salud"]');
@@ -28,12 +29,15 @@ test('K13 · con hover gira el brillo en esa tarjeta y no en otra', async ({ cmP
   await expect.poll(async () => { await a.hover(); return hayGiro(a); }).toBe(true);   // gira con hover
   expect(await hayGiro(b)).toBe(false);                            // la otra no
   expect((await girando(page)).length).toBe(1);                    // un solo elemento animado
-  const ang = async () => a.evaluate(e => getComputedStyle(e).getPropertyValue('--card-ang'));
+  const ang = async () => a.evaluate(e => getComputedStyle(e, '::before').getPropertyValue('--card-ang'));
   const a0 = await ang();
   await expect.poll(ang).not.toBe(a0);                             // el ángulo avanza de verdad
   // 2 vueltas y queda quieto: girar sin fin repintaba la tarjeta en cada cuadro mientras el mouse descansaba encima (lentitud 21/12)
-  expect(await a.evaluate(e => e.getAnimations().find(x => x.animationName === 'card-borde-giro').effect.getTiming().iterations)).toBe(2);
-  expect(await a.evaluate(e => getComputedStyle(e).backgroundClip)).toContain('border-area');
+  expect(await a.evaluate(e => e.getAnimations({ subtree: true }).find(x => x.animationName === 'card-borde-giro').effect.getTiming().iterations)).toBe(2);
+  expect(await a.evaluate(e => getComputedStyle(e, '::before').backgroundClip)).toContain('border-area');
+  // Rendimiento (21/12): el aro anima en un ::before con capa propia; el fondo de la tarjeta no se anima (repintaba todo su contenido en cada cuadro).
+  expect(await a.evaluate(e => e.getAnimations().some(x => x.animationName === 'card-borde-giro'))).toBe(false);
+  expect(await a.evaluate(e => getComputedStyle(e, '::before').willChange)).toContain('transform');
   const despues = await a.evaluate(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
   expect(despues).toEqual(antes);                                  // no cambia el tamaño
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

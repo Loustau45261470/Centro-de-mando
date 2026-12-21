@@ -1289,6 +1289,13 @@
       "desc": "CMViz pausaba también a los hijos de lo que estaba fuera de pantalla y congelaba animaciones de ENTRADA (contenido en blanco). Solo se pausa el elemento marcado; y se repasa tras cada tanda de elementos nuevos (animationstart casi no llega). tests/cmviz-no-congela.spec.js",
       "file": "styles.css",
       "marker": "[data-fuera], [data-fuera]::before, [data-fuera]::after { animation-play-state: paused !important; }"
+    },
+    {
+      "id": "aro-borde-en-capa-propia",
+      "fecha": "2026-12-21",
+      "desc": "El brillo que gira en el borde de la tarjeta con mouse encima anima un ::before con capa propia (will-change) en vez del fondo de la tarjeta: animarlo repintaba todo el contenido en cada cuadro (Vida ~2.000-2.600, Salud ~1.000 ms de trabajo por segundo).",
+      "file": "styles.css",
+      "marker": ".card:not(.vph-card):is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible))))::before"
     }
   ]
 }

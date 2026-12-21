@@ -329,7 +329,16 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
 @keyframes card-borde-giro { to { --card-ang: 360deg; } }
 @supports (background-clip: border-area) {
   @media (prefers-reduced-motion: no-preference) {
-    .card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
+    /* El aro va en un ::before con capa propia (21/12): animar el fondo de la tarjeta repintaba TODO su contenido en cada cuadro
+       (Salud ~1.000, Vida ~2.000 ms de trabajo por segundo con el mouse encima). Así solo se repinta el aro de 1 px. La vph-card usa su ::before → sigue con el método de abajo. */
+    .card:not(.vph-card):is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) { border-color: transparent !important; }
+    .card:not(.vph-card):is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible))))::before {
+      content: ''; position: absolute; inset: 0; border: 1px solid transparent; border-radius: inherit; pointer-events: none; box-sizing: border-box;
+      background: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%) border-box; background-clip: border-area;
+      will-change: transform;
+      animation: card-borde-giro 5s linear 2;
+    }
+    .card.vph-card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
       border-color: transparent !important;
       background-image: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%), linear-gradient(transparent, transparent) !important;
       background-origin: border-box !important;
@@ -339,7 +348,7 @@ body:not([class*="theme-"]) #hud-ambient { display: none; }
       animation: card-borde-giro 5s linear 2;
     }
     /* las tarjetas de las secciones con grilla interna (ver «Textura tech») conservan su grilla debajo del aro */
-    :is(#tab-vida, #tab-salud, #tab-conocimiento, #tab-ia) .card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
+    :is(#tab-vida, #tab-salud, #tab-conocimiento, #tab-ia) .card.vph-card:is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible)))) {
       background-image: conic-gradient(from var(--card-ang), var(--card-accent), #fff 10%, var(--card-accent) 22%, color-mix(in srgb, var(--card-accent) 30%, transparent) 40%, color-mix(in srgb, var(--card-accent) 30%, transparent) 100%), linear-gradient(rgba(120,180,235,0.028) 1px, transparent 1px), linear-gradient(90deg, rgba(120,180,235,0.028) 1px, transparent 1px) !important;
       background-size: auto, 26px 26px, 26px 26px !important;
       background-origin: border-box, padding-box, padding-box !important;
