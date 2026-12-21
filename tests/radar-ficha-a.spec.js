@@ -409,9 +409,9 @@ test.describe('ficha v3 · datos clave (V2)', () => {
       await expect(kx(page, id).locator('.rda-ec')).toBeAttached();                          // esquina inferior; la superior es ::before
       await expect(kx(page, id).locator('i.rda-edge').first()).toBeAttached();               // brillo que recorre el borde (fxBind)
     }
-    // fuera de pantalla las animaciones se pausan a propósito (rda-idle, batería): a 390 Datos clave queda bajo el pliegue, así que se lo lleva a la vista antes de medir
+    // draw / ledIn / needle son de una sola pasada (1,3-2 s) y quedan 'finished' si la máquina es lenta: sirven 'running' o 'finished'; lo que no vale es 'paused' (fuera de pantalla se pausan a propósito: rda-idle, batería): a 390 Datos clave queda bajo el pliegue, así que se lo lleva a la vista antes de medir
     await page.evaluate(() => document.querySelector('#rda .rda-kxw').scrollIntoView({ block: 'center' }));
-    await expect.poll(() => page.evaluate(() => [...new Set(document.querySelectorAll('#rda .rda-kxw').length ? document.getElementById('rda').getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect.target.closest('.rda-kxw')).map((a) => a.animationName) : [])].sort()))
+    await expect.poll(() => page.evaluate(() => [...new Set(document.querySelectorAll('#rda .rda-kxw').length ? document.getElementById('rda').getAnimations({ subtree: true }).filter((a) => (a.playState === 'running' || a.playState === 'finished') && a.effect.target.closest('.rda-kxw')).map((a) => a.animationName) : [])].sort()))
       .toEqual(expect.arrayContaining(['rda-draw', 'rda-ledIn', 'rda-needle', 'rda-spin']));
   });
 

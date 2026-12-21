@@ -171,8 +171,10 @@ test.describe('Reportes: pantalla', () => {
     expect(await sinScrollH(cmPage)).toBe(true);
     const cel = await pg.locator('.rv-hab').first().locator('.rv-mm-c .rv-c').first().boundingBox();
     expect(cel.width).toBeGreaterThanOrEqual(8);   // celdas legibles y tocables, no de ~3px
+    // el aviso del día dura 2,5 s (_rvTip): con la máquina lenta se apaga antes de que el expect lo mire, así que se anota que se encendió y con qué texto
+    await cmPage.evaluate(() => { window.__tipVisto = null; new MutationObserver(() => { const t = document.getElementById('rv-tip'); if (t && t.classList.contains('on')) window.__tipVisto = t.textContent; }).observe(document.getElementById('ov-reporte'), { subtree: true, childList: true, attributes: true, characterData: true }); });
     await pg.locator('.rv-hab').first().locator('.rv-mm-c .rv-c').first().tap();
-    await expect(cmPage.locator('#rv-tip.on')).toContainText('—');
+    await expect.poll(() => cmPage.evaluate(() => window.__tipVisto)).toContain('—');
     await shot(cmPage, testInfo, 'anual-vida');
     await irA(cmPage, 4);   // Economía: sin hábitos -> sin leyenda de estados
     await expect(cmPage.locator('.rv-page').nth(4).locator('.rv-ley')).toHaveCount(0);

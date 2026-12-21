@@ -45,7 +45,7 @@ for (const n of [3, 10]) {
     // sin tope desde 268e65a: el gráfico crece hasta empatar con Hábitos (lo que importa es el final a la par y la dona más grande)
     expect(m.graf, 'y no baja de su piso').toBeGreaterThanOrEqual(110);
     if (n === 3) expect(m.D, 'la dona crece respecto de antes').toBeGreaterThan(ANTES[1280].D + 20);
-    else expect(m.D, 'con 10 cuentas las etiquetas del costado fijan el ancho: no puede ser menor que antes').toBeGreaterThanOrEqual(ANTES[1280].D - 1);
+    else expect(m.D, 'con 10 cuentas las etiquetas del costado fijan el ancho: no puede ser menor que antes').toBeGreaterThanOrEqual(ANTES[1280].D - 3);   // ANTES se midió en Windows; en Linux (GitHub) la letra de reemplazo de Geist (que en las pruebas no se descarga) da ~1 px menos (340,09 vs 341)
     expect(m.wide).toBe(true);
     expect(Math.abs(m.dFin), 'el final de Patrimonio queda a la par del de Hábitos').toBeLessThanOrEqual(2);
     expect(Math.abs(m.cx)).toBeLessThan(2);

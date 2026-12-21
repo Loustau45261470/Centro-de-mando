@@ -246,6 +246,8 @@ for (const ancho of [390, 360]) {
           inc('i', '2026-10-02', 987654321), exp('e', '2026-10-03', 876543210), exp('f', '2026-10-04', 123456789),
         ],
       });
+      // El brillo que barre los títulos (hdr-sweep, anima `left`) ensancha un instante el scrollWidth de .card-title según en qué cuadro se mida (falló a 390 en GitHub y a 360 acá, nunca los dos): se lo congela para medir el diseño y no la animación.
+      await cmPage.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important}' });
       await bloque(cmPage).scrollIntoViewIfNeeded();
       const medir = (sel) => cmPage.evaluate((sel) => {
         const card = document.querySelector(sel);
