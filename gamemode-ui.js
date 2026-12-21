@@ -21,6 +21,7 @@ async function openGameMode() {
 function _gmShowTab() {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.body.dataset.sec = 'game';   // fondo A1 con el color por defecto (ninguna sección activa)
   const panel = document.getElementById('tab-game');
   if (panel) panel.classList.add('active');
   if (typeof currentTab !== 'undefined') currentTab = 'game';

@@ -1261,6 +1261,34 @@
       "desc": "Monto con coma que se multiplicaba por 10 (y «1.234,5» daba 1,2345): <input type=number> depende del idioma del navegador y en inglés descarta la coma. Todos los campos de plata son ahora texto con teclado decimal (data-monto) y se leen con UN parseador (parseMonto/montoCanon en app.js): coma = decimal, punto = miles solo en grupos de 3. Ilegible → montoMalo avisa y no guarda",
       "file": "app.js",
       "marker": "function montoCanon(raw, parcial) {"
+    },
+    {
+      "id": "remtick-sin-offsetparent",
+      "fecha": "2026-12-21",
+      "desc": "Lentitud de fondo: la cuenta regresiva de Vencimientos (_remTick, cada 1 s) leía offsetParent fila por fila, intercalado con escrituras → layout forzado de ~21.000 nodos, ~200 ms por segundo. Ahora saltea por pestaña activa sin leer layout",
+      "file": "recordatorios.js",
+      "marker": "const panel = r.closest('.tab-panel'); if (panel && !panel.classList.contains('active')) return;"
+    },
+    {
+      "id": "fondo-a1-sin-has",
+      "fecha": "2026-12-21",
+      "desc": "Lentitud general: body:has(.nav-btn[data-tab=X].active)::before (color del fondo) y .mrd-item:has(> .mrd-time) hacían carísimo el recálculo de estilos de toda la página (entrar a Finanzas ~2,2 s de estilos con datos reales → ~0,45 s). Reemplazados por body[data-sec] y .mrd-item.con-hora. tests/estilos-sin-has-caro.spec.js lo vigila",
+      "file": "app.js",
+      "marker": "document.body.dataset.sec = tab;"
+    },
+    {
+      "id": "capas-cerradas-sin-blur",
+      "fecha": "2026-12-21",
+      "desc": "Placa de video saturada (8 cuadros/s en la notebook): overlays cerrados (opacidad 0) con backdrop-filter —incluso blur(0px)— se recalculaban en cada cuadro. Cerrados/invisibles sin desenfoque: JARVIS 21→51-58 fps, Vida 48→121 (headless). tests/capas-cerradas-sin-blur.spec.js",
+      "file": "styles.css",
+      "marker": "#jarvis-fx-backdrop:not(.on), #timer-pip:not(.visible), #cmundo-toast:not(.show) { backdrop-filter: none !important;"
+    },
+    {
+      "id": "cmviz-no-pausa-hijos",
+      "fecha": "2026-12-21",
+      "desc": "CMViz pausaba también a los hijos de lo que estaba fuera de pantalla y congelaba animaciones de ENTRADA (contenido en blanco). Solo se pausa el elemento marcado; y se repasa tras cada tanda de elementos nuevos (animationstart casi no llega). tests/cmviz-no-congela.spec.js",
+      "file": "styles.css",
+      "marker": "[data-fuera], [data-fuera]::before, [data-fuera]::after { animation-play-state: paused !important; }"
     }
   ]
 }

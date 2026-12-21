@@ -1991,7 +1991,10 @@ function _caxReactor(cv, bal, rgbTxt, ene, t0) {
     // ~30 cuadros/s (T25): el brillo (shadowBlur) se recalcula en cada dibujo; el tiempo `t` sigue en segundos reales, así que la velocidad no cambia
     if (now - last < 30) { raf = requestAnimationFrame(loop); return; }
     t += Math.min(.1, (now - last) / 1000); last = now;
-    if (cv.offsetParent && (!window.CMViz || CMViz.en(cv))) draw();   // pestaña escondida o lienzo fuera de pantalla: no se dibuja
+    // pestaña escondida o lienzo fuera de pantalla: no se dibuja. Sin offsetParent: leerlo 30 veces por segundo en cada sección
+    // forzaba el layout de toda la página (21/12); la pestaña se mira por su clase y la pantalla por CMViz (IntersectionObserver).
+    const pn = cv.closest('.tab-panel');
+    if ((!pn || pn.classList.contains('active')) && (!window.CMViz || CMViz.en(cv))) draw();
     raf = requestAnimationFrame(loop);
   };
   if (RM) draw(); else raf = requestAnimationFrame(loop);

@@ -2283,6 +2283,7 @@ saveState = function () {
   try { return _saveStateSinMarca.apply(this, arguments); } finally { if (S === a.raw) S = a.px; }
 };
 function _tabNav(tab, btn) {
+  document.body.dataset.sec = tab;   // color del fondo A1 (styles.css): antes body:has(.nav-btn[...].active), que recalculaba toda la página
   _navGlow(btn, true);
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
@@ -2301,7 +2302,7 @@ function switchTab(tab, btn) {
   setTimeout(ir, 150);   // red de seguridad: pestaña en segundo plano (rAF no corre)
 }
 function _switchTabNow(tab, btn, navHecha) {
-  if (!navHecha) { _navGlow(btn, true); document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active')); }
+  if (!navHecha) { document.body.dataset.sec = tab; _navGlow(btn, true); document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active')); }
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active', 'tab-out'));
   const _panel = document.getElementById('tab-' + tab);
   _panel.classList.add('active');
@@ -2938,7 +2939,10 @@ function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
   const ep = CMDeadlines.tareaEnProceso(g);   // «en proceso»: anillo a medias + texto; no cambia de lugar
   const txt = `<span class="mrd-text" title="Tocá para editar">${escHtml(g.text)}</span>`;
   const vencida = !g.done && (gd !== hoy || (g.time ? _tlMinDe(g.time) < ahoraMin : !!f && TL_FR.indexOf(f) < TL_FR.indexOf(ahora)));
-  return `<div class="mrd-item${g.done ? ' done' : ''}${ep ? ' proceso' : ''}${gd !== hoy ? ' mrd-arrastrada' : ''}" style="--qc:${TL_QS[q].c}" data-idx="${idx}"${gd !== hoy ? ` data-from="${escHtml(gd)}"` : ''}>`
+  // con-hora = la fila lleva el chip .mrd-time (el CSS del celular la arma en dos líneas). Antes lo decidía `.mrd-item:has(> .mrd-time)`,
+  // que hacía muy caro el recálculo de estilos de toda la página (≈1 s al entrar a una sección con datos reales, 21/12).
+  const conHora = !soloReloj && !!goalHoraTxt(g);
+  return `<div class="mrd-item${conHora ? ' con-hora' : ''}${g.done ? ' done' : ''}${ep ? ' proceso' : ''}${gd !== hoy ? ' mrd-arrastrada' : ''}" style="--qc:${TL_QS[q].c}" data-idx="${idx}"${gd !== hoy ? ` data-from="${escHtml(gd)}"` : ''}>`
     + (full ? `<span class="goal-drag" title="Arrastrar" aria-label="Arrastrar para cambiar de categoría">⋮⋮</span>` : '')
     + `<span class="mrd-prio"></span>`
     + `<span class="goal-q-wrap tl-qg q-${q}" title="${TL_QS[q].n} · tocá para cambiar"><i></i><i></i><i></i><i></i><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(q)}</select></span>`

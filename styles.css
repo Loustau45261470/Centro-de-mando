@@ -115,16 +115,16 @@ body::after {
 /* ── Fondo A1 "degradé quieto" (solo tema por defecto; bloomberg/amber/radar/infrared conservan el suyo).
    Reemplaza scanlines/radiales de body, la grilla (body::before) y el canvas de partículas (#hud-ambient).
    Luz suave arriba del color de la sección activa que respira lento. Solo CSS: sin JS por frame. */
-/* El color sigue al botón activo del nav (se marca en el click, antes del render de la sección: el fundido arranca ya). --a1-c NO hereda y se declara en el propio ::before: si viviera en body y heredara, cada cambio de sección (body:has(#tab-x.active)) recalculaba el estilo de ~1300 elementos (40-70 ms por cambio). */
+/* El color sigue a body[data-sec], que app.js marca junto con el botón activo del nav (en el click, antes del render de la sección: el fundido arranca ya). --a1-c NO hereda y se declara en el propio ::before: si viviera en body y heredara, cada cambio de sección (body:has(#tab-x.active)) recalculaba el estilo de ~1300 elementos (40-70 ms por cambio).  No usar body:has(...) acá: con datos reales hacía ~1 s más lento cada cambio de sección (21/12). */
 @property --a1-c { syntax: '<color>'; inherits: false; initial-value: #5CF6FF; }
 body:not([class*="theme-"]) {
   background: linear-gradient(165deg, #050A12, #08111D 55%, #050B14);
 }
-body:not([class*="theme-"]):has(.nav-btn[data-tab="vida"].active)::before         { --a1-c: var(--c-vida); }
-body:not([class*="theme-"]):has(.nav-btn[data-tab="finanzas"].active)::before     { --a1-c: var(--c-finanzas); }
-body:not([class*="theme-"]):has(.nav-btn[data-tab="salud"].active)::before        { --a1-c: var(--c-salud); }
-body:not([class*="theme-"]):has(.nav-btn[data-tab="conocimiento"].active)::before { --a1-c: var(--c-conocimiento); }
-body:not([class*="theme-"]):has(.nav-btn[data-tab="ia"].active)::before           { --a1-c: var(--c-ia); }
+body:not([class*="theme-"])[data-sec="vida"]::before         { --a1-c: var(--c-vida); }
+body:not([class*="theme-"])[data-sec="finanzas"]::before     { --a1-c: var(--c-finanzas); }
+body:not([class*="theme-"])[data-sec="salud"]::before        { --a1-c: var(--c-salud); }
+body:not([class*="theme-"])[data-sec="conocimiento"]::before { --a1-c: var(--c-conocimiento); }
+body:not([class*="theme-"])[data-sec="ia"]::before           { --a1-c: var(--c-ia); }
 body:not([class*="theme-"])::before {
   --a1-c: var(--c-jarvis);
   background: radial-gradient(70% 55% at 50% -5%, color-mix(in srgb, var(--a1-c) 22%, transparent), transparent 70%);
@@ -4569,7 +4569,9 @@ body.font-jakarta  { --sans: "Plus Jakarta Sans", sans-serif; }
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--card-accent) 16%, var(--tab-border, var(--border)));
   border-top-color: color-mix(in srgb, var(--card-accent) 34%, transparent);
-  backdrop-filter: blur(18px);
+  /* Sin desenfoque: el fondo termina en #070A0F (opaco), así que el blur no se veía pero la placa de video lo recalculaba en
+     cada cuadro por cada tarjeta (21/12: 8 cuadros/s en la notebook). Igual que #tab-finanzas .card. */
+  backdrop-filter: none; -webkit-backdrop-filter: none;
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,0.06),
     inset 0 0 26px color-mix(in srgb, var(--card-accent) 5%, transparent),
@@ -5389,6 +5391,12 @@ input:focus, select:focus, textarea:focus {
     rgba(3,6,12,.92);
   backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
 }
+/* Capas cerradas o invisibles: SIN desenfoque. Con opacidad 0 no se ven, pero un backdrop-filter (aunque sea blur(0px)) en una capa de
+   pantalla completa obliga a la placa de video a recalcularlo en cada cuadro: con los paneles cerrados (Presupuesto, Tarjetas, Notas…)
+   JARVIS iba a 21 cuadros/s y Vida a 48; sin esto, 51 y 121 (21/12, 8 cuadros/s en la notebook). Al abrir, el desenfoque vuelve igual. */
+.cm-overlay:not(.show), .cm-overlay:not(.show) *,
+#notas-overlay:not(.show), #notas-overlay:not(.show) *,
+#jarvis-fx-backdrop:not(.on), #timer-pip:not(.visible), #cmundo-toast:not(.show) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 /* trama HUD de fondo + barrido de luz */
 #notas-overlay::before {
   content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
@@ -9768,18 +9776,18 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
   #goalList .goal-more, #goalList .goal-more-cel { --cel: 1; }
   #goalList .goal-more-cel { display: grid; }
   /* con chip de hora: categoría + chip en una línea y el texto debajo, a todo el ancho (la columna del texto ya no se parte de a 2-3 letras); ⋯ y casilla quedan a la derecha */
-  #goalList .tl-q .mrd-item:has(> .mrd-time) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
-  #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-q-wrap { grid-column: 1; grid-row: 1; }
-  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
-  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-text, #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
-  #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more, #goalList .tl-q .mrd-item:has(> .mrd-time) > .goal-more-cel { grid-column: 3; grid-row: 1 / span 2; }
-  #goalList .tl-q .mrd-item:has(> .mrd-time) > .mrd-check { grid-column: 4; grid-row: 1 / span 2; }
+  #goalList .tl-q .mrd-item.con-hora { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
+  #goalList .tl-q .mrd-item.con-hora > .goal-q-wrap { grid-column: 1; grid-row: 1; }
+  #goalList .tl-q .mrd-item.con-hora > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
+  #goalList .tl-q .mrd-item.con-hora > .mrd-text, #goalList .tl-q .mrd-item.con-hora > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+  #goalList .tl-q .mrd-item.con-hora > .goal-more, #goalList .tl-q .mrd-item.con-hora > .goal-more-cel { grid-column: 3; grid-row: 1 / span 2; }
+  #goalList .tl-q .mrd-item.con-hora > .mrd-check { grid-column: 4; grid-row: 1 / span 2; }
   /* tarjeta de Vida: mismo armado (texto debajo del chip, a lo ancho); repetir, ⋯ y la casilla siguen en la fila, a la derecha */
-  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
-  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .goal-q-wrap { grid-column: 1; grid-row: 1; }
-  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
-  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-text, #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
-  #metasReadonlyBody .tl-q .mrd-item:has(> .mrd-time) > :not(.goal-q-wrap, .mrd-time, .mrd-text, .mrd-tx, .mrd-prio, .goal-drag) { grid-row: 1 / span 2; }
+  #metasReadonlyBody .tl-q .mrd-item.con-hora { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; column-gap: 6px; row-gap: 4px; align-items: center; }
+  #metasReadonlyBody .tl-q .mrd-item.con-hora > .goal-q-wrap { grid-column: 1; grid-row: 1; }
+  #metasReadonlyBody .tl-q .mrd-item.con-hora > .mrd-time { grid-column: 2; grid-row: 1; justify-self: start; }
+  #metasReadonlyBody .tl-q .mrd-item.con-hora > .mrd-text, #metasReadonlyBody .tl-q .mrd-item.con-hora > .mrd-tx { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+  #metasReadonlyBody .tl-q .mrd-item.con-hora > :not(.goal-q-wrap, .mrd-time, .mrd-text, .mrd-tx, .mrd-prio, .goal-drag) { grid-row: 1 / span 2; }
 }
 .hdm-sw-ic { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); color: var(--ts); }
 .hdm-item-del, .hdm-item-del .hdm-sw-ic { color: var(--danger); }
@@ -9908,7 +9916,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 }
 
 /* Rendimiento (T25): lo que no se ve no se anima. motion.js (CMViz) marca con [data-fuera] los elementos con animación infinita
-   que están fuera de pantalla o en una sección oculta; acá se pausan él, sus hijos y sus ::before/::after. Al volver a verse
-   siguen donde estaban (play-state no reinicia). */
-[data-fuera], [data-fuera]::before, [data-fuera]::after,
-[data-fuera] *, [data-fuera] *::before, [data-fuera] *::after { animation-play-state: paused !important; }
+   que están fuera de pantalla o en una sección oculta; acá se pausan él y sus ::before/::after. Al volver a verse siguen donde
+   estaban (play-state no reinicia). NO se pausan sus hijos (21/12): eso congelaba animaciones de ENTRADA (finitas, que arrancan
+   invisibles) y dejaba contenido en blanco; cada hijo con animación infinita ya se observa por separado. */
+[data-fuera], [data-fuera]::before, [data-fuera]::after { animation-play-state: paused !important; }

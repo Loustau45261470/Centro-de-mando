@@ -670,6 +670,13 @@ const CMViz = (() => {
     if (document.readyState === 'complete') barrido(); else window.addEventListener('load', barrido);
     // pseudo-elementos con retardo (p. ej. brillos de las filas de objetivos) pueden no emitir 'animationstart' a tiempo: se repasa tras cada clic
     let _bt = 0; document.addEventListener('click', () => { clearTimeout(_bt); _bt = setTimeout(barrido, 800); }, true);
+    // 'animationstart' casi nunca llega (21/12: 8 eventos en toda una visita con datos reales) y el repaso del clic corre antes de que
+    // la sección termine de dibujarse: también se repasa tras cada tanda de elementos NUEVOS (no por cambios de texto), como mucho cada 700 ms.
+    let _mt = 0;
+    if ('MutationObserver' in window) new MutationObserver(rs => {
+      if (_mt) return;
+      for (const r of rs) for (const n of r.addedNodes) if (n.nodeType === 1) { _mt = setTimeout(() => { _mt = 0; barrido(); }, 700); return; }
+    }).observe(document.body, { childList: true, subtree: true });
   }
   return { en(el) { if (!io || !el) return true; mirar(el); return el._vizEn !== false; } };
 })();
