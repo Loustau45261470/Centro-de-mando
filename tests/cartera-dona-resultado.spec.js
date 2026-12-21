@@ -129,7 +129,8 @@ test.describe('Dona de Cartera: Peso / Resultado', () => {
     expect(soloRuidoDeRed(consoleErrors)).toEqual([]);
   });
 
-  test('ficha: % = (valorizado − costo) / costo, al tocar la leyenda y al pasar el mouse por la dona', async ({ cmPage: page, consoleErrors }) => {
+  test('ficha: % = (valorizado − costo) / costo, al tocar la leyenda y al pasar el mouse por la dona', async ({ cmPage: page, consoleErrors }, info) => {
+    test.skip(info.project.name !== 'chromium-desktop', 'incluye pasar el mouse por la dona: el celular no tiene mouse');
     await abrir(page);
     const ficha = card(page).locator('.ten-dona-ficha');
     await card(page).locator('.ten-dona-item[data-id="PIERDE"]').click();

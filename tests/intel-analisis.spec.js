@@ -177,7 +177,7 @@ test.describe('Análisis · Hábitos del mes', () => {
 });
 
 test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
-  test('el clic abre ESE hábito en el calendario del mes actual de su sección, baja hasta la tarjeta y no escribe en S', async ({ cmPage: page }) => {
+  test('el clic abre ESE hábito en el calendario del mes actual de su sección, baja hasta la tarjeta y no escribe en S', async ({ cmPage: page }, info) => {
     await sembrar(page);
     await irA(page, 'vida');
     // estado de partida adverso: otro hábito activo, vista Año y mes anterior
@@ -192,11 +192,13 @@ test.describe('Análisis · tocar un hábito lleva a su calendario', () => {
     // ACTUAL del botón en cada intento: pasar el mouse por encima sigue siendo lo que muestra la pista.
     await t.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await expect(t.locator('.hb-go')).toHaveText(/Ver calendario/);
-    await expect.poll(async () => {
-      const b = await t.boundingBox(); if (!b) return -1;
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      return t.locator('.hb-go').evaluate(el => +getComputedStyle(el).opacity);
-    }).toBeGreaterThan(0.5);
+    if (info.project.name === 'chromium-desktop') {   // la pista «Ver calendario» aparece con el mouse encima: el celular no tiene hover (ahí se prueba el clic)
+      await expect.poll(async () => {
+        const b = await t.boundingBox(); if (!b) return -1;
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        return t.locator('.hb-go').evaluate(el => +getComputedStyle(el).opacity);
+      }).toBeGreaterThan(0.5);
+    }
     expect(await page.evaluate(() => _habitActiveId.vida)).toBe('hm');
 
     await t.click();

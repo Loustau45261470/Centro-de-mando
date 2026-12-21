@@ -77,7 +77,8 @@ test.describe('cierre del año por sección', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('una card por sección con metas o sugerencias; IA (sin nada) no tiene; a ANCHO COMPLETO y arriba de la card de Objetivos', async ({ cmPage }) => {
+  test('una card por sección con metas o sugerencias; IA (sin nada) no tiene; a ANCHO COMPLETO y arriba de la card de Objetivos', async ({ cmPage }, info) => {
+    test.skip(info.project.name !== 'chromium-desktop', 'mide un ancho de escritorio (> 900 px): en el celular (390) la card ocupa el ancho de la pantalla');
     await sembrar(cmPage);
     for (const sec of ['vida', 'finanzas', 'salud', 'conocimiento']) {
       await abrir(cmPage, sec);
