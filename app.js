@@ -5319,7 +5319,7 @@ function renderNWSeriesSelect() {
 }
 function setNWSeries(v) {
   _nwSeries = String(v || 'total');
-  NWTrazo.replay(nwLineInst);
+  NWTrazo.replay(nwLineInst); _nwUltimaFirma = null;
   updateNWCharts();
 }
 
@@ -5370,7 +5370,7 @@ function setNWRange(r) {
   if (!(r in _NW_RANGES)) return;
   try { localStorage.setItem(_NW_RANGE_KEY, r); } catch (e) {}
   _renderNWRange();
-  NWTrazo.replay(nwLineInst);
+  NWTrazo.replay(nwLineInst); _nwUltimaFirma = null;
   updateNWCharts();
 }
 
@@ -5503,19 +5503,27 @@ function initNWCharts() {
   updateNWCharts();
 }
 
+// T25b: renderFinanzasTab + renderAccounts + initNWCharts llaman a esto hasta 3 veces por visita con los MISMOS datos (cada una: layout de la dona
+// + recalcular ejes de Chart.js, ~0,3 s en total). Se arma la firma de todo lo que se dibuja; si es igual a la última aplicada a ESTAS instancias,
+// no se redibuja. Si cambia cualquier dato, serie, rango, tamaño de letra o se recrearon los gráficos, la firma cambia y se dibuja como siempre.
+let _nwUltimaFirma = null, _nwUltimasInst = null;
 function updateNWCharts() {
   if (!nwPieInst||!nwLineInst) return;
   const cats = _nwCats();
-  nwPieInst.setData(cats.map(c => ({ id: c.t.id, label: c.t.label, value: Math.max(0, c.sum), color: c.t.color })), { totalText: fmtMoney(calcNetWorth(), 'USD') });
+  const pie = cats.map(c => ({ id: c.t.id, label: c.t.label, value: Math.max(0, c.sum), color: c.t.color })), totalText = fmtMoney(calcNetWorth(), 'USD');
   renderNWLegend();
   renderNWSeriesSelect();
   const hist = _nwHist(), info = _nwSeriesInfo();
-  nwLineInst.data.labels = _nwLabels(hist);
-  nwLineInst.data.datasets = [_nwLineDataset(info, hist)];
+  const labels = _nwLabels(hist), ds = _nwLineDataset(info, hist), gran = _nwGran();
+  const firma = JSON.stringify([pie, totalText, labels, ds, gran, _cfs(13), _nwSeries, _nwRangeGet()]);
+  if (firma === _nwUltimaFirma && _nwUltimasInst === nwPieInst) return;
+  nwPieInst.setData(pie, { totalText });
+  nwLineInst.data.labels = labels;
+  nwLineInst.data.datasets = [ds];
   nwLineInst.options.scales = _nwLineScales();
-  const gran = _nwGran();
   nwLineInst._nwXh = { anchors:_nwAnchors(hist.map(h => h.date), nwLineInst.data.datasets[0].data, gran), sel:null, gran };
   nwLineInst.update('none');
+  _nwUltimaFirma = firma; _nwUltimasInst = nwPieInst;
 }
 
 // ════════════════════════════════════════════════════════
