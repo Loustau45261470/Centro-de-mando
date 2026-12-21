@@ -648,3 +648,27 @@ const CMMotion = (() => {
   return { enterPanel, countUp, numFrom, quiet, drawAge, reduced, burst };
 })();
 window.CMMotion = CMMotion;
+
+// ═══════════════════════════════════════════════════════════
+// CMViz — pausa lo que no se ve (rendimiento; no cambia nada de lo que se ve).
+// Un solo IntersectionObserver compartido. Cada elemento con una animación CSS infinita (se detecta por 'animationstart',
+// más un barrido inicial) se observa; fuera de pantalla (o en una pestaña/overlay oculto) lleva [data-fuera] y styles.css
+// le pone animation-play-state: paused a él, a sus hijos y a sus ::before/::after. Al volver a verse, sigue donde estaba.
+//   CMViz.en(el)  true si el elemento está en pantalla (los bucles de lienzo no dibujan si da false); lo observa la primera vez.
+// ═══════════════════════════════════════════════════════════
+const CMViz = (() => {
+  const IO = 'IntersectionObserver' in window;
+  const vistos = new WeakSet();
+  const io = IO ? new IntersectionObserver(es => {
+    for (const e of es) { const el = e.target; el._vizEn = e.isIntersecting; el.toggleAttribute('data-fuera', !e.isIntersecting); }
+  }, { rootMargin: '80px' }) : null;
+  function mirar(el) { if (io && el && el.nodeType === 1 && !vistos.has(el)) { vistos.add(el); io.observe(el); } }
+  const infinita = (el, ps) => { try { return getComputedStyle(el, ps || null).animationIterationCount.indexOf('infinite') >= 0; } catch (e) { return false; } };
+  function barrido() { try { document.getAnimations().forEach(a => { const t = a.effect && a.effect.target; if (t && a.effect.getTiming().iterations === Infinity) mirar(t); }); } catch (e) {} }
+  if (io) {
+    document.addEventListener('animationstart', e => { const t = e.target; if (t && !vistos.has(t) && infinita(t, e.pseudoElement)) mirar(t); }, true);
+    if (document.readyState === 'complete') barrido(); else window.addEventListener('load', barrido);
+  }
+  return { en(el) { if (!io || !el) return true; mirar(el); return el._vizEn !== false; } };
+})();
+window.CMViz = CMViz;

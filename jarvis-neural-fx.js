@@ -24,7 +24,13 @@
   const backdrop = document.createElement('div'); backdrop.id = 'jarvis-fx-backdrop';
   const canvas   = document.createElement('canvas'); canvas.id = 'jarvis-fx-canvas';
   document.body.appendChild(backdrop); document.body.appendChild(canvas);
-  const ctx = canvas.getContext('2d');
+  const ctx2d = canvas.getContext('2d');
+  let ctx = ctx2d;
+  // Rendimiento (T25): en reposo la red se dibuja a ~30 cuadros/s. La simulación sigue a 60 (velocidad idéntica); en los cuadros
+  // alternos el dibujo va a un contexto mudo y el lienzo conserva la imagen anterior.
+  const NOCTX = (() => { const o = { canvas }; Object.getOwnPropertyNames(CanvasRenderingContext2D.prototype).forEach(k => { if (k !== 'constructor' && k !== 'canvas') o[k] = () => undefined; });
+    o.createLinearGradient = o.createRadialGradient = () => ({ addColorStop() {} }); return o; })();
+  let _alt = false;
   backdrop.addEventListener('click', () => { if (api.onExit) api.onExit(); });
 
   let W = 0, H = 0, DPR = 1;
@@ -35,7 +41,7 @@
     else { W = window.innerWidth; H = window.innerHeight; }
     canvas.width = W * DPR; canvas.height = H * DPR;
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx2d.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
   let _resizeTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(_resizeTimer); _resizeTimer = setTimeout(resize, 150); });
@@ -359,6 +365,13 @@
 
   let raf;
   function frame() {
+    // lienzo fuera de pantalla (acoplado y con la sección desplazada, etc.): no se simula ni se dibuja; se vuelve a mirar en 400 ms
+    if (window.CMViz && canvas.style.display !== 'none' && !CMViz.en(canvas)) { idleTimer = setTimeout(() => { idleTimer = 0; raf = requestAnimationFrame(frame); }, 400); return; }
+    const reposo = state === 'passive' || state === 'off';
+    ctx = (reposo && (_alt = !_alt)) ? NOCTX : ctx2d;
+    try { frame0(); } finally { ctx = ctx2d; }
+  }
+  function frame0() {
     t += 1 / 60;
     levelS += (level - levelS) * 0.22;
     levelPk *= 0.90; if (level > levelPk) levelPk = level;

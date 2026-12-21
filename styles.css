@@ -4787,7 +4787,8 @@ body:has(#login-screen) #hud-frame { opacity: 0; }
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--card-accent) 26%, transparent), transparent);
   animation: hdr-sweep 7s linear infinite;
 }
-@keyframes hdr-sweep { 0% { left: -45%; } 55%, 100% { left: 145%; } }
+/* T25: antes animaba `left` (-45% → 145% del título = 190% del título); ahora transform, mismo recorrido: 190% / 45% de ancho propio = 422.222% */
+@keyframes hdr-sweep { 0% { transform: translateX(0); } 55%, 100% { transform: translateX(422.2222%); } }
 
 /* KPI grado-instrumento: glow radial bajo el valor + barra viva */
 .kpi-tile::before {
@@ -9902,3 +9903,9 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
   .arch-lista, .arch-lista::after, .arch-fila, .arch-led i { animation: none !important; }
   .arch-flecha { transition: none; }
 }
+
+/* Rendimiento (T25): lo que no se ve no se anima. motion.js (CMViz) marca con [data-fuera] los elementos con animación infinita
+   que están fuera de pantalla o en una sección oculta; acá se pausan él, sus hijos y sus ::before/::after. Al volver a verse
+   siguen donde estaban (play-state no reinicia). */
+[data-fuera], [data-fuera]::before, [data-fuera]::after,
+[data-fuera] *, [data-fuera] *::before, [data-fuera] *::after { animation-play-state: paused !important; }

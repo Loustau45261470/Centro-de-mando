@@ -1988,8 +1988,10 @@ function _caxReactor(cv, bal, rgbTxt, ene, t0) {
   }
   const loop = now => {
     if (parado || !cv.isConnected) { parado = true; return; }
+    // ~30 cuadros/s (T25): el brillo (shadowBlur) se recalcula en cada dibujo; el tiempo `t` sigue en segundos reales, así que la velocidad no cambia
+    if (now - last < 30) { raf = requestAnimationFrame(loop); return; }
     t += Math.min(.1, (now - last) / 1000); last = now;
-    if (cv.offsetParent) draw();   // pestaña escondida: no se dibuja
+    if (cv.offsetParent && (!window.CMViz || CMViz.en(cv))) draw();   // pestaña escondida o lienzo fuera de pantalla: no se dibuja
     raf = requestAnimationFrame(loop);
   };
   if (RM) draw(); else raf = requestAnimationFrame(loop);
