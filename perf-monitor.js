@@ -20,7 +20,8 @@
   const ceOrig = console.error;
   console.error = function () { try { anotarError('console: ' + [...arguments].map(a => a && a.message ? a.message : String(a)).join(' ')); } catch (x) {} return ceOrig.apply(this, arguments); };
 
-  const tab = () => { const b = document.querySelector('.nav-btn.active'); return b ? b.dataset.tab : '?'; };
+  // pestaña activa: se lee de body[data-sec] (lo marca app.js al cambiar de sección), sin buscar en el DOM en cada cuadro
+  const tab = () => document.body.dataset.sec || 'jarvis';
   const sel = el => { if (!el || !el.tagName) return '?'; const c = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''; return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (c ? '.' + c : ''); };
   const corto = u => String(u || '').split('/').pop().split('?')[0] || '(inline)';
 
