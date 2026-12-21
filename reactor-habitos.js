@@ -139,13 +139,16 @@
     cv.style.color = 'var(--card-accent)';
     if (o.label) cv.setAttribute('aria-label', o.label);
     reg.add(r); cv._reactor = r;
-    medir(r);
+    // Con ResizeObserver el primer tamaño y el primer cuadro llegan en su aviso (después del layout, antes de pintar: nunca queda en blanco).
+    // Leer clientWidth acá, a mitad del render, forzaba un layout de toda la pestaña (21/12: ~80 ms al entrar a Vida; 424 ms en la notebook).
+    const RO = 'ResizeObserver' in window;
+    if (!RO || RM()) medir(r);
     if (RM()) estatico(r);
     else {
-      r.sec = colorSeccion(cv); draw(r);   // cuadro inicial (nunca queda en blanco antes de entrar en pantalla)
+      if (!RO) { r.sec = colorSeccion(cv); draw(r); }   // cuadro inicial sin ResizeObserver
       if ('IntersectionObserver' in window) { r.io = new IntersectionObserver((es) => { r.inView = es[es.length - 1].isIntersecting; if (r.inView) { r.sec = colorSeccion(r.cv); medir(r); kick(); } }); r.io.observe(cv); }
       else kick();
-      if ('ResizeObserver' in window) { r.ro = new ResizeObserver(() => { r.sec = colorSeccion(r.cv); medir(r); if (!raf) draw(r); }); r.ro.observe(cv); }
+      if (RO) { r.ro = new ResizeObserver(() => { r.sec = colorSeccion(r.cv); const w0 = r.W; medir(r); if (!raf || r.W !== w0) draw(r); }); r.ro.observe(cv); }   // cambiar el tamaño borra el lienzo: se redibuja enseguida
     }
     return r;
   }
