@@ -272,7 +272,7 @@ test('pago manual: validaciones con mensaje en pantalla', async ({ cmPage }) => 
     [{ monto: '', cuenta: 'uala', fecha: '2026-10-15' }, 'mayor a 0'],
     [{ monto: '0', cuenta: 'uala', fecha: '2026-10-15' }, 'mayor a 0'],
     [{ monto: '-5', cuenta: 'uala', fecha: '2026-10-15' }, 'mayor a 0'],
-    [{ monto: '10.005', cuenta: 'uala', fecha: '2026-10-15' }, '2 decimales'],
+    [{ monto: '10,005', cuenta: 'uala', fecha: '2026-10-15' }, '2 decimales'],
     [{ monto: '100', cuenta: '', fecha: '2026-10-15' }, 'cuenta'],
     [{ monto: '100', cuenta: 'uala', fecha: '2026-10-16' }, 'futura'],
     [{ monto: '100', cuenta: 'uala', fecha: '' }, 'Fecha'],
@@ -370,9 +370,9 @@ test('validaciones de la compra: mensaje en pantalla y no se guarda nada', async
   const err = cmPage.locator('#ccChErr');
   const guardar = () => cmPage.click('#modal-add-txn .btn-primary');
   const casos = [
-    [{ monto: '100.123' }, '2 decimales'],
+    [{ monto: '100,123' }, '2 decimales'],
     [{ monto: '0.001' }, '2 decimales'],
-    [{ monto: '1.005' }, '2 decimales'],
+    [{ monto: '1,005' }, '2 decimales'],
     [{ monto: '0' }, 'mayor a 0'],
     [{ monto: '-10' }, 'mayor a 0'],
     [{ monto: '' }, 'mayor a 0'],

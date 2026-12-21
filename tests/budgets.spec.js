@@ -171,7 +171,7 @@ test('5. estacionales: alta, edición, baja y validaciones', async ({ cmPage }) 
   await crearEstacional(cmPage, { nombre: '   ', mes: 12, monto: 80000, cat: c1 });
   await expect(toast(cmPage)).toHaveText('Escribí un nombre');
   await cmPage.fill('#seasonalName', 'Regalo');
-  for (const monto of ['0', '-5', '10.123', '']) {
+  for (const monto of ['0', '-5', '10,123', '']) {
     await cmPage.fill('#seasonalAmount', monto);
     await cmPage.click('#modal-seasonal .btn-primary');
     await expect(toast(cmPage)).toHaveText(MSG_MONTO);
@@ -262,7 +262,7 @@ test('6. el estacional de diciembre aparece en diciembre, se edita sin tocar el 
 
   // Un monto inválido no se guarda.
   await linea.locator('button[aria-label="Cambiar el monto de este mes"]').click();
-  await cmPage.fill('#seasonalLineAmount', '1.234');
+  await cmPage.fill('#seasonalLineAmount', '1,234');
   await cmPage.click('#modal-seasonal-line .btn-primary');
   await expect(toast(cmPage)).toHaveText(MSG_MONTO);
   await cmPage.click('#modal-seasonal-line button:has-text("Cancelar")');

@@ -2214,7 +2214,7 @@ function _ccReadCharge() {
   const v = (id) => document.getElementById(id).value;
   const mode = v('ccChMode');
   // Con descuento, el cargo guarda el FINAL (lo que usan cuotas, límite y gasto) y el total cargado como referencia.
-  const total = montoVal('txnAmount'), pct = _txnDiscountPct();
+  const total = montoOpc('txnAmount') || 0, pct = _txnDiscountPct();   // vacío = 0 (el validador dice «mayor a 0»); lo ilegible ya frenó en addTransaction (montoMalo)
   // Con reintegro, el cargo guarda el TOTAL (cuotas y límite lo usan entero) y el reintegro aparte.
   const disc = pct > 0 && total > 0 && _ccTwoDecimals(total);
   const refund = disc && _txnDiscountKind() === 'refund';

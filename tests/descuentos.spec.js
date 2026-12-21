@@ -422,7 +422,7 @@ test('10b) validaciones: más de 2 decimales con descuento no se guarda; el mín
   await preparar(cmPage);
   await abrirMovimiento(cmPage, 'expense');
   await cmPage.fill('#txnName', 'Decimales');
-  await cmPage.fill('#txnAmount', '100.123');
+  await cmPage.fill('#txnAmount', '100,123');
   await cmPage.selectOption('#txnCurrency', 'ARS');
   await cmPage.selectOption('#txnAccount', 'efe');
   await elegir(cmPage, 20);
@@ -435,7 +435,7 @@ test('10b) validaciones: más de 2 decimales con descuento no se guarda; el mín
 
   // Tarjeta: mismo control sobre el total; la barra de error del panel lo dice.
   await abrirCompraDesdeMovimientos(cmPage);
-  await llenarCompra(cmPage, { monto: '100.123' });
+  await llenarCompra(cmPage, { monto: '100,123' });
   await elegir(cmPage, 20);
   await cmPage.click('#modal-add-txn .btn-primary');
   await expect(cmPage.locator('#ccChErr')).toContainText('2 decimales');

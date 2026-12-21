@@ -254,8 +254,8 @@ test('4) validaciones: mensaje en pantalla y no se guarda nada', async ({ cmPage
   await abrirCompraDesdeMovimientos(cmPage);
   const err = cmPage.locator('#ccChErr');
   const casos = [
-    [{ monto: '100.123' }, '2 decimales'],
-    [{ monto: '1.005' }, '2 decimales'],
+    [{ monto: '100,123' }, '2 decimales'],
+    [{ monto: '1,005' }, '2 decimales'],
     [{ monto: '0' }, 'mayor a 0'],
     [{ monto: '' }, 'mayor a 0'],
     [{ monto: '1000', modo: 'nowInst', cuotas: '0' }, 'cuotas'],
