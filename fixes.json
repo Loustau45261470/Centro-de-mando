@@ -2,6 +2,13 @@
   "_doc": "Registro witness de fixes (idea adaptada de ruflo-core/witness, sin criptografía). Cada entrada tiene un marker: una substring distintiva que DEBE seguir presente en el archivo. Si un marker desaparece, el fix pudo haber sido revertido — alertar antes de asumir que 'ya estaba arreglado'. Se chequea con grep en cada verificación y en /mantenimiento.",
   "fixes": [
     {
+      "id": "plan-materias-rendidas-al-historial",
+      "fecha": "2026-12-21",
+      "desc": "Las filas del Plan de materias con su final rendido quedaban 'colgadas' en el Plan (chip Rendida). Ahora no se dibujan en el Plan (la fila no se borra: vuelve si se reactiva el final) y el Historial muestra la nota en el final más reciente de la materia.",
+      "file": "abogacia.js",
+      "marker": "sale del Plan y queda en el Historial"
+    },
+    {
       "id": "push-worker-salud-endpoints-muertos",
       "fecha": "2026-11-23",
       "desc": "TimerAlarm solo hacia console.error ante 404/410. Ahora registra los endpoints muertos en el DO __salud__ y los expone en GET /push/salud (Bearer del dueno); la app renueva su suscripcion si el Worker la vio morir. VAPID subject = URL del sitio (no email personal).",
@@ -273,7 +280,8 @@
       "fecha": "2026-09-11",
       "desc": "La tarjeta Relaciones cacheaba por {ventana, dia activo} y nunca se invalidaba: quedaba congelada con el primer render de la sesion (vacio, porque al bootear no hay datos cruzados) y mostraba 'faltan N dias' toda la sesion aunque se cargaran datos. Se agrego una firma de datos barata (conteos + muestreo de los valores de hoy). Cubierto por tests/correlaciones.spec.js.",
       "file": "correlaciones.js",
-      "marker": "c.firma === firma"
+      "obsoleto": "2026-12-21",
+      "obsoletoMotivo": "El commit bf973e2 quito Relaciones de todo el Centro y borro correlaciones.js. El archivo ausente NO es una reversion: es codigo eliminado a proposito. No re-investigar."
     },
     {
       "id": "pwa-sw-update-unhandled-rejection",
