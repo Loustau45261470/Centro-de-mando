@@ -46,7 +46,11 @@ async function abrirSegunda(ctx) {
   });
   await p.goto('/');
   await waitForBoot(p);
-  await completeLoginOverlay(p);
+  // El aviso «otra ventana» puede aparecer antes de que la prueba toque «Entrar» y taparlo: el login se completa con un clic directo en el DOM, no por coordenadas.
+  await p.fill('#login-user', 'usuario-de-prueba');
+  await p.fill('#login-pass', 'clave-de-prueba');
+  await p.evaluate(() => document.getElementById('login-btn').click());
+  await p.locator('#login-screen').waitFor({ state: 'detached', timeout: 15000 });
   // login.js (pantalla de ingreso, antes de la app) siembra la nube desde localStorage solo si está VACÍA; no es el guardado del estado: se cuenta desde acá.
   await p.evaluate(() => { window.__cmEsc.fs = 0; window.__cmEsc.tx = 0; window.__cmEsc.ls = 0; });
   return p;
