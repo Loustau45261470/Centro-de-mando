@@ -1317,6 +1317,20 @@
       "desc": "Con una ventana abierta (.cm-overlay / Notas) la app de atrás queda oculta (visibility, tras --dur-slow) y la ventana va sin desenfoque: rehacer el blur de pantalla completa en cada cuadro dejaba Conexiones a ~15 cuadros/s (→ 33).",
       "file": "styles.css",
       "marker": "body:has(> .cm-overlay.show, > #notas-overlay.show) > :is(#app, #ticker, #nav"
+    },
+    {
+      "id": "reactor-sin-layout-forzado",
+      "fecha": "2026-12-21",
+      "desc": "reactor-habitos mount no lee clientWidth a mitad del render (forzaba un layout de toda la pestaña al entrar a Vida); el primer tamaño y cuadro llegan por ResizeObserver, que redibuja si el tamaño cambió.",
+      "file": "reactor-habitos.js",
+      "marker": "if (!RO || RM()) medir(r);"
+    },
+    {
+      "id": "graficos-finanzas-diferidos",
+      "fecha": "2026-12-21",
+      "desc": "Los gráficos de Finanzas (Chart.js + dona) se crean después del primer cuadro; si ya se fue de la sección, en la próxima entrada. Primera entrada a Finanzas 321 → 273 ms.",
+      "file": "app.js",
+      "marker": "if (currentTab === tab) initChartsForTab(tab); else chartsInited[tab] = false;"
     }
   ]
 }

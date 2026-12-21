@@ -2308,7 +2308,12 @@ function _switchTabNow(tab, btn, navHecha) {
   _panel.classList.add('active');
   btn.classList.add('active');
   currentTab = tab;
-  if (!chartsInited[tab]) { initChartsForTab(tab); chartsInited[tab] = true; }
+  // Los gráficos se crean después del primer cuadro (21/12): crear los lienzos de Chart.js y la dona frenaba ~90 ms la primera entrada a Finanzas,
+  // y en ese cuadro las tarjetas todavía están en opacidad 0 (cascada de entrada). Si ya se fue a otra sección, se crean en la próxima entrada.
+  if (!chartsInited[tab]) {
+    chartsInited[tab] = true;
+    requestAnimationFrame(() => setTimeout(() => { if (currentTab === tab) initChartsForTab(tab); else chartsInited[tab] = false; }, 0));
+  }
   // Livianos y de dependencias amplias (recordatorios lee todo lo que tiene fecha, incluidos los hábitos de todas las secciones;
   // proyectos vive fuera de S): se dibujan siempre al entrar (~20 ms) y no cuentan para decidir si la sección está vigente.
   const _livianos = () => {
