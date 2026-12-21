@@ -774,7 +774,6 @@ function gmCheckBuffs() {
   const entreno = gmKwHabit(['entrenamiento']); if (entreno) add('racha_entreno', 'Entrenamiento', gmHabitConsec(entreno));
   const estudio = gmKwHabit(['estudiar']); if (estudio) add('racha_estudio', 'Estudio', gmHabitConsec(estudio));
   const reg = gmKwHabit(['registro financiero']); if (reg) add('racha_finanzas', 'Finanzas', gmHabitConsec(reg));
-  add('racha_metas', 'Metas diarias', (S.streak && S.streak.count) || 0);
   GM.buffs_activos = buffs;
 }
 

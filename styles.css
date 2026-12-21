@@ -672,20 +672,6 @@ textarea { resize: vertical; min-height: 60px; }
 .dg2-mks span:last-child { transform: translateX(-100%); } .dg2-mks span:last-child::before { left: 100%; }
 @media (prefers-reduced-motion: reduce) { .dg2-ln, .dg2-sg.cur .dg2-fl::after { animation: none; } }
 
-.streak-pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 14px; border-radius: 99px;
-  background: rgba(255,176,32,.16); border: 2px solid rgba(255,176,32,.8);
-  color: var(--warn); font-size: var(--fs-14); font-weight: 800;
-  text-shadow: 0 0 10px rgba(255,176,32,.6);
-  animation: streak-pulse 1.6s ease-in-out infinite;
-}
-@keyframes streak-pulse {
-  0%,100% { box-shadow:0 0 8px  rgba(255,176,32,.4), 0 0 16px rgba(255,176,32,.15); }
-  50%     { box-shadow:0 0 24px rgba(255,176,32,.9), 0 0 48px rgba(255,176,32,.4); }
-}
-.streak-pill.zero { background: var(--card); border: 1px solid var(--border); color: var(--tt); box-shadow: none; text-shadow: none; font-size: var(--fs-13); font-weight: 700; }
-
 .goal-item {
   display: flex; align-items: center; gap: 10px;
   padding: 10px 12px; border-radius: 11px;

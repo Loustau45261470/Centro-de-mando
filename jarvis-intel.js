@@ -102,11 +102,6 @@
     .intel-card .mring .bk{fill:none;stroke:rgba(120,170,220,.16);stroke-width:5}
     .intel-card .mring .fg{fill:none;stroke:var(--s);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--s));animation:icDash 1.2s cubic-bezier(.2,.8,.2,1) both}
     .intel-card .mring .sp{fill:none;stroke:${m('--sh',.4)};stroke-width:1;stroke-dasharray:2 4;transform-origin:center;animation:icSpin 14s linear infinite}
-    /* tira LED de la racha */
-    .intel-card .leds{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;height:16px}
-    .intel-card .leds i{border-radius:2px;background:rgba(120,170,220,.13);animation:icLedIn .3s var(--d,0s) both}
-    .intel-card .leds i.on{background:var(--s);box-shadow:0 0 6px ${m('--s',.7)}}
-    .intel-card .leds i.now{background:#fff;box-shadow:0 0 10px var(--s),0 0 3px #fff;animation:icLedIn .3s var(--d,0s) both,icPulse 1.6s 1s ease-in-out infinite}
     /* barras verticales (energía, estudio) */
     .intel-card .vbars{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;height:34px;align-items:end}
     .intel-card .vbars i{display:block;border-radius:2px 2px 0 0;background:linear-gradient(0deg,${m('--s',.25)},var(--s));box-shadow:0 0 6px ${m('--s',.45)};transform-origin:bottom;animation:icGrowY .8s var(--d,0s) cubic-bezier(.2,.8,.2,1) both}
@@ -377,8 +372,6 @@
     if (sec === 'vida') {
       try { const g=((S.goals&&S.goals[today])||[]).filter(CMDeadlines.tareaCuenta); if (g.length){   // en proceso: ni hecha ni no hecha
         const d=g.filter(x=>x.done).length; out.push({lvl:d===g.length?'ok':'info', ic:'▮', html:`Metas de hoy: <b>${d}/${g.length}</b> completadas.`}); } } catch(e) {}
-      const st = (S.streak && S.streak.count) || 0;
-      if (st > 0) out.push({lvl: st>=7?'ok':'info', ic:'🔥', html:`Racha de <b>${st}</b> día${st!==1?'s':''} cumpliendo metas.`});
     } else if (sec === 'finanzas') {
       const sa = _spendAnomaly();
       if (sa && _money()) {
@@ -593,7 +586,6 @@
   const _plural = (n, uno, varios) => n === 1 ? uno : varios;
   const _num = (txt, to, fmt, post) => ({ txt, to, fmt: fmt || 'int', post: post || '' });   // número principal; `to` = valor al que cuenta la animación
   const HAB_IC = { vida:'🌱', finanzas:'📒', salud:'❤️', conocimiento:'📚', ia:'🤖' };
-  const _diaCumplido = ds => { const g = S.goals && S.goals[ds], c = Array.isArray(g) ? g.filter(CMDeadlines.tareaCuenta) : []; return c.length > 0 && c.every(x => x && x.done); };   // en proceso: fuera (un día solo con en proceso no cumple)
 
   // Objetivos del mes: ritmo contra el avance del mes (el mismo % que el reloj de la cabecera)
   function _tObj(sec){
@@ -625,16 +617,6 @@
     const g0 = S.goals && S.goals[_today()], g = Array.isArray(g0) ? g0.filter(CMDeadlines.tareaCuenta) : []; if (!g.length) return null;   // en proceso: fuera
     const d = g.filter(x => x && x.done).length, q = g.length - d;
     return { k:'metas', ic:'▮', lbl:'Metas de hoy', main:_num(String(d), d), unit:`/${g.length} hechas`, vis:`<div class="mring">${_anillo(d / g.length)}<span class="k-prev">${Math.round(d / g.length * 100)}% del día</span></div>`, sub: q ? `${_plural(q, 'Queda', 'Quedan')} <b>${q}</b> para hoy` : 'Todas hechas' };
-  }
-  // Racha: S.streak solo sube (nunca se pone en 0 sola), así que una racha cuyo último día no es hoy ni ayer ya se cortó
-  function _tRacha(){
-    const hoy = _today(), st = S.streak || {}, n = +st.count || 0;
-    if (!(n > 0 && (st.lastDate === hoy || st.lastDate === _sumar(hoy, -1)))) return null;
-    const dias = Array.from({ length: 13 }, (_, i) => _sumar(hoy, i - 12));
-    const leds = dias.map((ds, j) => `<i class="${j === 12 ? 'now' : _diaCumplido(ds) ? 'on' : ''}" style="--d:${(j * .04).toFixed(2)}s"></i>`).join('');
-    let mejor = 0, cur = 0; const dia = +hoy.slice(8,10);
-    for (let d = 1; d <= dia; d++) { cur = _diaCumplido(hoy.slice(0,8) + String(d).padStart(2,'0')) ? cur + 1 : 0; mejor = Math.max(mejor, cur); }
-    return { k:'racha', ic:'🔥', lbl:'Racha', main:_num(String(n), n), unit:_plural(n, 'día seguido', 'días seguidos'), vis:`<div class="leds" aria-hidden="true">${leds}</div><div class="pace-k">últimos 13 días</div>`, sub: mejor ? `Mejor del mes: <b>${mejor} ${_plural(mejor, 'día', 'días')}</b>` : '' };
   }
   function _tHabitos(sec){
     const hoy = _today(), { done, tot } = habCount(sec, hoy); if (!tot) return null;
@@ -739,7 +721,7 @@
   const _seguro = fn => { try { return fn(); } catch(e) { return null; } };   // un tile que falla no se lleva puesta la tarjeta
   function _hoyTiles(sec){
     const t = [_seguro(() => _tObj(sec))];
-    if (sec === 'vida') t.push(_seguro(_tMetas), _seguro(_tRacha));
+    if (sec === 'vida') t.push(_seguro(_tMetas));
     else if (sec === 'finanzas') t.push(_seguro(_tGasto));
     else if (sec === 'salud') t.push(_seguro(_tEnergia), _seguro(_tAnoche));
     else if (sec === 'conocimiento') t.push(_seguro(_tEstudio), _seguro(_tFinal), _seguro(_tCarrera));

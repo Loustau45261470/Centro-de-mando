@@ -142,17 +142,18 @@ test('3) contador «2 / 3 completadas · 1 en proceso», LED y barra con un tram
   expect(consoleErrors).toEqual([]);
 });
 
-test('4) un día con solo tareas en proceso se trata como un día sin tareas: no suma ni corta la racha', async ({ cmPage, consoleErrors }) => {
+test('4) un día con solo tareas en proceso se trata como un día sin tareas; y la racha de tareas ya no se calcula (S.streak queda intacto)', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, [{ text: 'Solo en proceso', enProceso: true }]);
   const ayer = '2026-11-23';
   await cmPage.evaluate((a) => { S.streak = { count: 3, lastDate: a }; saveState(); renderGoals(); }, ayer);
   const r = await cmPage.evaluate(() => ({ s: JSON.parse(JSON.stringify(S.streak)), tot: document.getElementById('goalsTotalNum').textContent, lbl: document.getElementById('goalsLabel').textContent, card: Array.from(document.querySelector('#metas-readonly-card .mrd-prog').children).map((c) => c.textContent).join(' ') }));
-  expect(r.s).toEqual({ count: 3, lastDate: ayer });   // no suma
+  expect(r.s).toEqual({ count: 3, lastDate: ayer });
   expect(r.tot).toBe('/ 0'); expect(r.lbl).toBe('1 en proceso');   // no dice «¡todo listo!»
   expect(r.card).toBe('0 / 0 completadas · 1 en proceso');
-  // tampoco corta: el estado de la racha queda intacto para el día siguiente
+  // día cumplido (una hecha + el resto en proceso): antes sumaba la racha, ahora no existe ni la píldora ni el cálculo
   await cmPage.evaluate(() => { S.goals[getActiveDate()].push({ id: 'ok1', text: 'Otra', done: true, q: 'ui', priority: 'high' }); saveState(); renderGoals(); });
-  expect(await cmPage.evaluate(() => S.streak)).toEqual({ count: 4, lastDate: HOY });   // una hecha + el resto (en proceso) fuera = día cumplido
+  expect(await cmPage.evaluate(() => S.streak)).toEqual({ count: 3, lastDate: ayer });
+  await expect(cmPage.locator('#streakPill')).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });
 

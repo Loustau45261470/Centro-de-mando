@@ -341,8 +341,6 @@
     TABS.forEach(tab => ((S.reminders && S.reminders[tab]) || []).forEach(r => rem.push(r.title + (r.datetime ? ' (' + r.datetime + ')' : ''))));
     if (rem.length) L.push('\nRECORDATORIOS: ' + rem.slice(0, 12).join(' · '));
 
-    if (S.streak) L.push('\nRACHA DE METAS: ' + S.streak.count + ' días');
-
     // Tendencias (contexto temporal, no solo hoy)
     const trendLines = _trends();
     if (trendLines.length) L.push('\nTENDENCIAS:\n' + trendLines.map(t => '  ' + t).join('\n'));

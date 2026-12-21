@@ -67,7 +67,6 @@
     const d = _date();
     const g = (St.goals && St.goals[d]) || [];
     const cn = CMDeadlines.tareasConteo(g), md = cn.hechas, mt = cn.total;   // en proceso: ni hecha ni no hecha
-    const streak = (St.streak && St.streak.count) || 0;
     let nw = 0; try { nw = calcNetWorth(); } catch(e){}
     let sleep = St.sleepLog && St.sleepLog[d] && St.sleepLog[d].hours;
     if (sleep == null){ const ks = Object.keys(St.sleepLog || {}).sort(); sleep = ks.length ? (St.sleepLog[ks[ks.length-1]].hours || 0) : 0; }
@@ -75,7 +74,6 @@
     ((St.lawProgress && St.lawProgress.years) || []).forEach(y => (y.subjects || []).forEach(s => { lt++; if (s.done) ld++; }));
     const lawPct = lt ? Math.round(ld / lt * 100) : 0;
     const now = new Date(); const dayPct = Math.round(((now.getHours()*60 + now.getMinutes()) / 1440) * 100);
-    setStat('streak', streak, Math.min(streak / 30, 1));
     setStat('metas', md + '/' + mt, mt ? md / mt : 0);
     setStat('dia', dayPct + '%', dayPct / 100);
     setStat('patrimonio', _money(nw), nw > 0 ? 1 : 0.04);

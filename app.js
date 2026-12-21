@@ -2797,7 +2797,6 @@ function renderGoals() {
   renderMetasReadonly();
   renderPendientes();
   renderProgramadasAcceso();
-  updateStreak();
   buildTickerAlerts();
   renderDayPlanner();
   // Refresh urgent block if any timed goal exists today or tomorrow
@@ -3516,7 +3515,7 @@ function pushRemaining() {
 // ni vienen de Proyectos (fromTask: syncDueProjectsToGoals las manejaría por su fecha de vencimiento).
 // Se muestran en la lista de hoy (sin marca de fecha) y en el bloque "Pendientes" con Confirmar / Reprogramar / Descartar.
 // Solo las acciones explícitas del usuario escriben en S: mover = sacar de la fecha vieja y agregar al destino si ese id no está.
-// PROGRESO: las arrastradas NO cuentan en el contador/barra/racha de hoy hasta que se confirmen o se marquen hechas
+// PROGRESO: las arrastradas NO cuentan en el contador/barra de hoy hasta que se confirmen o se marquen hechas
 // (así lo de ayer no castiga el día actual); al hacerlo ya son tareas de hoy.
 const PEND_DIAS = 14;
 function _esPasada(date) { return !!date && date < getActiveDate(); }
@@ -3874,23 +3873,6 @@ function stopGoalRepeat() {
   closeModal('modal-goal-repeat');
   saveState(); renderGoals();
   showToast('Dejó de repetirse');
-}
-
-function updateStreak() {
-  const today = getActiveDate();
-  const goals = S.goals[today] || [];
-  const cuentan = goals.filter(CMDeadlines.tareaCuenta);   // «en proceso»: un día solo con tareas en proceso no suma ni corta la racha
-  const allDone = cuentan.length > 0 && cuentan.every(g=>g.done);
-  if (allDone && S.streak.lastDate !== today) {
-    const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
-    const yStr = localStr(yesterday);
-    S.streak.count = S.streak.lastDate === yStr ? S.streak.count+1 : 1;
-    S.streak.lastDate = today;
-    saveState();
-  }
-  const pill = document.getElementById('streakPill');
-  pill.textContent = `⚡ ${S.streak.count} día${S.streak.count!==1?'s':''}`;
-  pill.className = `streak-pill ${S.streak.count===0?'zero':''}`;
 }
 
 // ════════════════════════════════════════════════════════
@@ -6062,16 +6044,7 @@ function _achRecord(id, metric) {
 //   cycleProgress = metric - threshold × n   [0..threshold]
 const ACHIEVEMENTS = [
   // ── VIDA ──────────────────────────────────────────────
-  { id:'streak_7',  section:'vida', icon:'⚡', rarity:'silver',
-    name:'Disciplinado',
-    desc:'Completar todas las tareas del día 7 días seguidos',
-    check() { const m=S.streak?.count||0; return {metric:m, threshold:7}; } },
-
-  { id:'streak_30', section:'vida', icon:'🔥', rarity:'gold',
-    name:'Imparable',
-    desc:'Completar todas las tareas del día 30 días seguidos',
-    check() { const m=S.streak?.count||0; return {metric:m, threshold:30}; } },
-
+  // (streak_7 / streak_30 «tareas del día seguidas» quitados 2026-12-21: un achievementLog viejo con esos ids queda ignorado, ACHIEVEMENTS es la única fuente de lo que se lista y cuenta)
   { id:'sleep_14',  section:'vida', icon:'😴', rarity:'silver',
     name:'Dormilón Sano',
     desc:'Registrar el sueño 14 días seguidos',

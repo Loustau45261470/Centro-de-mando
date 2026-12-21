@@ -310,7 +310,6 @@ const hm = min => { const h = Math.floor(min / 60), m = Math.round(min % 60); re
 // Vida
 const mkMetas = (n, hechas) => Array.from({ length: n }, (_, i) => ({ id: 'g' + i, text: 'meta ' + i, done: i < hechas }));
 const GOALS = { [D(10)]: mkMetas(4, 1), [D(1)]: mkMetas(2, 2), [D(2)]: mkMetas(2, 2), [D(3)]: mkMetas(3, 3), [D(4)]: mkMetas(1, 1), [D(5)]: mkMetas(2, 1), [D(8)]: mkMetas(2, 2), [D(9)]: mkMetas(1, 1) };
-const diaCumplido = ds => (GOALS[ds] || []).length > 0 && GOALS[ds].every(g => g.done);
 const MG_VIDA = [
   { id: 'm1', text: 'Madrugar al 90', done: false, link: { type: 'habit', section: 'vida', habitId: 'hm', target: 90 } },   // 83% < 90% → atrasada
   { id: 'm2', text: 'Ya hecho', done: true },
@@ -380,13 +379,13 @@ const sembrarHoy = (page, o = {}) => page.evaluate(({ hoy, goals, mgV, mgF, mgS,
 });
 
 const ORDEN = {
-  vida: ['obj', 'metas', 'racha', 'habitos', 'tareas'],
+  vida: ['obj', 'metas', 'habitos', 'tareas'],
   finanzas: ['obj', 'gasto', 'habitos', 'tareas'],
   salud: ['obj', 'energia', 'anoche', 'habitos', 'tareas'],
   conocimiento: ['obj', 'estudio', 'final', 'carrera', 'habitos'],
   ia: ['habitos', 'tareas'],
 };
-const LBL = { obj: 'Objetivos del mes', metas: 'Metas de hoy', racha: 'Racha', habitos: 'Hábitos de hoy', tareas: 'Tareas pendientes', gasto: 'Gasto del mes', energia: 'Energía', anoche: 'Anoche', estudio: 'Estudio hoy', final: 'Próximo final', carrera: 'Carrera' };
+const LBL = { obj: 'Objetivos del mes', metas: 'Metas de hoy', habitos: 'Hábitos de hoy', tareas: 'Tareas pendientes', gasto: 'Gasto del mes', energia: 'Energía', anoche: 'Anoche', estudio: 'Estudio hoy', final: 'Próximo final', carrera: 'Carrera' };
 const tl = (page, sec, k) => card(page, sec).locator(`.ic-hoy .ins > .tile[data-k="${k}"]`);
 const kinds = (page, sec) => card(page, sec).locator('.ic-hoy .ins > .tile').evaluateAll(els => els.map(e => e.dataset.k));
 // el número grande cuenta de 0 al valor al entrar la tarjeta: se espera a que deje de cambiar
@@ -433,7 +432,7 @@ test.describe('Análisis · «Hoy»: qué tiles aparecen y en qué orden', () =>
 });
 
 test.describe('Análisis · «Hoy»: los números salen de los datos', () => {
-  test('Vida: objetivos (ritmo del mes), metas de hoy, racha con sus 13 LED, hábitos de hoy y tareas por fecha', async ({ cmPage: page }) => {
+  test('Vida: objetivos (ritmo del mes), metas de hoy, hábitos de hoy y tareas por fecha', async ({ cmPage: page }) => {
     await sembrarHoy(page);
     await irA(page, 'vida');
 
@@ -453,17 +452,6 @@ test.describe('Análisis · «Hoy»: los números salen de los datos', () => {
     expect(await txt(m.locator('.k-prev'))).toBe(`${Math.round(1 / 4 * 100)}% del día`);
     expect(await txt(m.locator('.t-sub'))).toBe(`Quedan ${hoyMetas.filter(g => !g.done).length} para hoy`);
     await expect(m.locator('svg circle.fg')).toHaveCount(1);
-
-    const r = tl(page, 'vida', 'racha');                                 // racha 2 (8 y 9) · mejor del mes 4 (1 al 4)
-    const dias13 = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2026, 11, 10 - 12 + i)).toISOString().slice(0, 10));
-    const prendidos = dias13.slice(0, 12).filter(diaCumplido).length;
-    let mejor = 0, cur = 0; for (let d = 1; d <= 10; d++) { cur = diaCumplido(D(d)) ? cur + 1 : 0; mejor = Math.max(mejor, cur); }
-    expect(await main(r)).toEqual({ n: '2', u: 'días seguidos' });
-    await expect(r.locator('.leds i')).toHaveCount(13);
-    await expect(r.locator('.leds i.on')).toHaveCount(prendidos);
-    await expect(r.locator('.leds i.now')).toHaveCount(1);
-    expect(await txt(r.locator('.t-sub'))).toBe(`Mejor del mes: ${mejor} días`);
-    expect(mejor).toBe(4);
 
     const h = tl(page, 'vida', 'habitos');                               // Madrugar hecho · Oración sin marcar
     expect(await main(h)).toEqual({ n: '1', u: '/2 marcados' });
@@ -617,28 +605,29 @@ test.describe('Análisis · «Hoy»: estados vacíos', () => {
     await page.evaluate(() => { S.transactions.push({ id: 'y', type: 'expense', amount: 8000, currency: 'ARS', category: 'food', date: '2026-11-02' }); JARVIS_INTEL.renderCard('finanzas'); });
     expect(await kinds(page, 'finanzas')).toEqual(['gasto']);
     await irA(page, 'vida');
-    expect(await kinds(page, 'vida')).toEqual([]);                        // racha 0, sin metas, sin hábitos, sin tareas
+    expect(await kinds(page, 'vida')).toEqual([]);                        // sin metas, sin hábitos, sin tareas
     await page.evaluate(() => { S.goals = { '2026-12-10': [{ id: 'q', text: 'x', done: false }] }; JARVIS_INTEL.renderCard('vida'); });
     expect(await kinds(page, 'vida')).toEqual(['metas']);
     expect(await main(tl(page, 'vida', 'metas'))).toEqual({ n: '0', u: '/1 hechas' });
   });
 
-  test('una racha vieja (último día cumplido anteayer o antes) ya no es racha: el tile se oculta', async ({ cmPage: page }) => {
+  test('la racha de tareas del día ya no existe: ni con una racha viva guardada en el estado hay tile ni línea de racha', async ({ cmPage: page }) => {
     await sembrarHoy(page);
-    await page.evaluate(() => { S.streak = { count: 5, lastDate: '2026-12-07' }; JARVIS_INTEL.renderCard('vida'); });
+    await page.evaluate(() => { S.streak = { count: 5, lastDate: '2026-12-10' }; JARVIS_INTEL.renderCard('vida'); });
     await irA(page, 'vida');
+    expect(await txt(card(page, 'vida'))).not.toMatch(/racha/i);
     expect(await kinds(page, 'vida')).toEqual(['obj', 'metas', 'habitos', 'tareas']);
   });
 });
 
 test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
-  test('a 1280 px los 5 tiles de Vida van en una sola fila, sin desborde', async ({ cmPage: page }) => {
+  test('a 1280 px los 4 tiles de Vida van en una sola fila, sin desborde', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await sembrarHoy(page);
     await irA(page, 'vida');
     await page.waitForTimeout(1200);
     const tops = await card(page, 'vida').locator('.ic-hoy .ins > .tile').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)));
-    expect(tops).toHaveLength(5);
+    expect(tops).toHaveLength(4);
     expect(new Set(tops).size).toBe(1);
     expect(await card(page, 'vida').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
@@ -668,11 +657,12 @@ test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
     await minimoDe(page, '#intel-body-vida .ins > .tile[data-k="tareas"] .t-main .cu');
     await irA(page, 'vida');
     const c = card(page, 'vida');
-    const anim = await c.evaluate(el => ['.pace u', 'svg circle.fg', '.leds i.on', '.pips i', '.stk i'].map(q => getComputedStyle(el.querySelector('.ic-hoy ' + q)).animationName));
+    const anim = await c.evaluate(el => ['.pace u', 'svg circle.fg', '.pips i', '.stk i'].map(q => getComputedStyle(el.querySelector('.ic-hoy ' + q)).animationName));
     anim.forEach(a => expect(a).not.toBe('none'));
+    await c.locator('.ic-hoy .ins').scrollIntoViewIfNeeded();   // con 4 tiles en 390 px el bloque queda bajo el pliegue: lo animado espera a verse (data-fuera)
     await expect.poll(() => c.evaluate(el => {
-      const els = [...el.querySelectorAll('.ic-hoy .pace u, .ic-hoy .leds i, .ic-hoy .pips i, .ic-hoy .stk i, .ic-hoy svg circle.fg, .ic-hoy .chip')];
-      return els.filter(n => !n.matches('.leds i.now') && +getComputedStyle(n).opacity < 0.99).length + els.filter(n => !(n instanceof SVGElement) && /^matrix\(0, 0, 0, 1|^matrix\(1, 0, 0, 0|scale\(0/.test(getComputedStyle(n).transform)).length;
+      const els = [...el.querySelectorAll('.ic-hoy .pace u,.ic-hoy .pips i, .ic-hoy .stk i, .ic-hoy svg circle.fg, .ic-hoy .chip')];
+      return els.filter(n => +getComputedStyle(n).opacity < 0.99).length + els.filter(n => !(n instanceof SVGElement) && /^matrix\(0, 0, 0, 1|^matrix\(1, 0, 0, 0|scale\(0/.test(getComputedStyle(n).transform)).length;
     }), { timeout: 6000, message: 'todo lo animado queda en su estado final' }).toBe(0);
     // la cuenta (1.ª vez): el número de «Tareas pendientes» pasó por un valor más bajo que el final
     expect(await page.evaluate(() => window.__min)).toBeLessThan(pendientes(reparto(ARBOL.vida)));
@@ -691,7 +681,7 @@ test.describe('Análisis · «Hoy»: pantallas y movimiento', () => {
   test('con prefers-reduced-motion: valores finales de una vez y ninguna animación en los tiles', async ({ cmPage: page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await sembrarHoy(page);
-    const secs = { vida: ['.pace u', 'svg circle.fg', 'svg circle.sp', '.leds i.on', '.leds i.now', '.pips i', '.stk i'], finanzas: ['.gauge u'], salud: ['.vbars i', '.gauge u'], conocimiento: ['.vbars i.now', '.segs i.on', '.segs i.hd'] };
+    const secs = { vida: ['.pace u', 'svg circle.fg', 'svg circle.sp', '.pips i', '.stk i'], finanzas: ['.gauge u'], salud: ['.vbars i', '.gauge u'], conocimiento: ['.vbars i.now', '.segs i.on', '.segs i.hd'] };
     for (const [sec, qs] of Object.entries(secs)) {
       await irA(page, sec);
       const r = await card(page, sec).evaluate((el, qs) => qs.map(q => { const n = el.querySelector('.ic-hoy ' + q); return n ? getComputedStyle(n).animationName : 'FALTA ' + q; }), qs);
