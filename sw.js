@@ -1,7 +1,7 @@
 // Centro de Mando â€” Service Worker
 // Maneja Web Push, clicks de notificaciÃ³n, y cachÃ© offline del app shell.
 
-const CACHE = 'cdm-shell-v661';
+const CACHE = 'cdm-shell-v662';
 const BASE  = '/Centro-de-mando/';
 const SHELL = [
   BASE,
@@ -22,6 +22,7 @@ const SHELL = [
   BASE + 'caja-negra.js',
   BASE + 'ventana-unica.js',
   BASE + 'sync-diagnostico.js',
+  BASE + 'perf-monitor.js',
   BASE + 'historial-versiones.js',
   BASE + 'historial-versiones.css',
   BASE + 'errores.js',
