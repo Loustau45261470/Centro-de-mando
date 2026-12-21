@@ -1359,6 +1359,13 @@
       "desc": "snapshotNW ya no borra los saldos de cuentas de más de 400 días (incumplía 2 años + el actual y, con el archivo por año, generaba lápidas).",
       "file": "finanzas.js",
       "marker": "Sin poda (snapshotnw-sin-poda-400)"
+    },
+    {
+      "id": "anual-materializar-espera-archivo",
+      "fecha": "2026-12-21",
+      "desc": "Con un año archivado sin cargar, los gastos de tarjeta y las partes de repartos no se recrean (pisaban la edición archivada al volver el archivo). Prueba h de anual-cableado.",
+      "file": "finanzas.js",
+      "marker": "anual-materializar-espera-archivo"
     }
   ]
 }

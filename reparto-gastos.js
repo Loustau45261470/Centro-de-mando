@@ -39,6 +39,7 @@ const _repPartName = (r, p) => (p.n > 1 ? `${r.name} (${p.i}/${p.n})` : r.name);
 // Crea (una por mes) las partes cuyo mes ya llegó. Los meses futuros no se crean hasta que el mes llega.
 function materializeRepartos() {
   if (!window.CMTarjetas || !Array.isArray(S.repartos) || !Array.isArray(S.transactions)) return false;
+  if (window.CMAnual && CMAnual.completo() === false) return false;   // archivo por año sin cargar: no recrear partes de un año archivado
   const cur = getActiveDate().slice(0, 7);
   const have = new Set(S.transactions.map(t => t && t.id));
   let made = 0;

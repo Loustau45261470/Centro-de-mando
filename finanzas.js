@@ -626,6 +626,9 @@ function cardsCatchUp() {
 // Los meses futuros no se crean hasta que el mes llega. id = cc:<cargo>:<YYYY-MM>: si ya existe, no se toca.
 function materializeCardExpenses() {
   if (!window.CMTarjetas || !Array.isArray(S.cardCharges) || !Array.isArray(S.transactions)) return false;
+  // Archivo por año sin cargar: el gasto de un año archivado no está en S y se recrearía con los valores por defecto, pisando una
+  // edición al volver el archivo. Se espera a que esté completo ('cm-anual-cargado' redibuja). anual-materializar-espera-archivo
+  if (window.CMAnual && CMAnual.completo() === false) return false;
   const thisMonth = getActiveDate().slice(0, 7);
   const have = new Set(S.transactions.map(t => t && t.id));
   let made = 0;

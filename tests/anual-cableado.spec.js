@@ -80,6 +80,7 @@ async function tresAnios(page, archivar) {
     st.cardCharges = [{ id: 'cc-2025', cardId: 'tj', date: '2025-10-05', amount: 120000, mode: 'nowInst', installments: 12, name: 'Heladera', category: '' }];
     st.cardPayments = []; st.cardDues = [];
     S = st;
+    materializeCardExpenses();   // como en la app real: los gastos de la compra en cuotas ya existen antes de cualquier foto
     saveState();
   });
   await idle(page);
@@ -132,9 +133,9 @@ test('a. sin años archivados: diario(S) es S y lo que se escribe es JSON de S, 
   expect(consoleErrors).toEqual([]);
 });
 
-// FIXME (S4b-2): tras recargar con 2025 archivado aparece en S el gasto de tarjeta cc:cc-2025:2025-10 que antes no figuraba en porMes
-// (materializeCardExpenses). Ver reporte; no se tapa.
-test.fixme('b/c/f/i. con 2024 y 2025 archivados: la recarga ve todo, la nube y localStorage no llevan lo archivado, mismas pantallas', async ({ cmPage, consoleErrors }) => {
+// (S4b-2: el gasto de tarjeta que «aparecía» tras recargar venía de que la foto previa se tomaba antes de que la app materializara
+// las cuotas; tresAnios ahora las materializa antes de guardar, como en la app real.)
+test('b/c/f/i. con 2024 y 2025 archivados: la recarga ve todo, la nube y localStorage no llevan lo archivado, mismas pantallas', async ({ cmPage, consoleErrors }) => {
   await nubePersistente(cmPage);
   await tresAnios(cmPage, false);
   const antes = await pantallas(cmPage);   // las mismas pantallas, con todo en el diario (sin archivar)
@@ -157,7 +158,7 @@ test.fixme('b/c/f/i. con 2024 y 2025 archivados: la recarga ve todo, la nube y l
   const f = await cmPage.evaluate(async () => {
     const d = (await _DOC().get()).data();
     _applyRemoteState(await _docStateRaw(d), d._savedAt);
-    return { tx2024: S.transactions.filter(t => t.date.startsWith('2024')).length, tx2025: S.transactions.filter(t => t.date.startsWith('2025')).length, marcado: CMAnual.marcado(S) };
+    return { tx2024: S.transactions.filter(t => t.date.startsWith('2024')).length, tx2025: S.transactions.filter(t => t.date.startsWith('2025') && !/^cc:/.test(t.id)).length, marcado: CMAnual.marcado(S) };
   });
   expect(f).toEqual({ tx2024: 300, tx2025: 300, marcado: true });
   expect(await pantallas(cmPage)).toEqual(antes);
@@ -179,7 +180,7 @@ test('d/e. borrar, editar y cargar tarde un gasto de 2025 persisten tras recarga
   await recargar(cmPage);
   const d = await cmPage.evaluate(() => ({
     borrado: S.transactions.some(t => t.id === 't202505-3'), editado: S.transactions.find(t => t.id === 't202506-4').amount,
-    tarde: S.transactions.filter(t => t.id === 't-tarde').length, n2025: S.transactions.filter(t => t.date.startsWith('2025')).length,
+    tarde: S.transactions.filter(t => t.id === 't-tarde').length, n2025: S.transactions.filter(t => t.date.startsWith('2025') && !/^cc:/.test(t.id)).length,
   }));
   expect(d).toEqual({ borrado: false, editado: 777, tarde: 1, n2025: 300 });
   // e. edición de un registro archivado y alta 2026 SIN SEÑAL (iPhone): ninguna escritura a la nube sale (tampoco el flush del cierre)
@@ -204,8 +205,15 @@ test('h. archivo que no carga: aviso visible, el cierre anual no guarda nada y e
   await nubePersistente(cmPage);
   const ar = await tresAnios(cmPage, true);
   expect(ar.r1.ok && ar.r2.ok).toBe(true);
+  // Un gasto de tarjeta de 2025 editado (categoría) que ya pasó a archive_2025: sin el archivo, la app no lo puede recrear con
+  // los valores por defecto (pisaría la edición al volver el archivo).
+  await cmPage.evaluate(() => { S.transactions.find(t => t.id === 'cc:cc-2025:2025-10').category = 'home'; saveState(); });
+  await cmPage.waitForTimeout(2300); await idle(cmPage);
+  await cmPage.waitForTimeout(12000); await idle(cmPage);   // conciliación (10 s): la edición pasa a archive_2025
   await recargar(cmPage, { caido: true });
   await expect(cmPage.locator('#toast .ts').filter({ hasText: 'Faltan cargar los datos de 2024 y 2025' }).first()).toBeVisible({ timeout: 15000 });
+  const cc = await cmPage.evaluate(() => { cardsCatchUp(); renderActivity(); return S.transactions.filter(t => /^cc:cc-2025:2025-/.test(t.id)).length; });
+  expect(cc, 'sin el archivo no se recrean gastos de tarjeta de un año archivado').toBe(0);
   const r = await cmPage.evaluate(async () => {
     const completo = CMAnual.completo();
     const antesCierre = JSON.stringify(S.annualClosings || null), antesAnuales = JSON.stringify(S.annualGoals || null);
@@ -236,8 +244,12 @@ test('h. archivo que no carga: aviso visible, el cierre anual no guarda nada y e
   expect(await eventos(cmPage, 'bloqueado-achique')).toEqual([]);
   // vuelve la señal: el archivo se completa solo y no se perdió nada (ni lo archivado ni la edición hecha sin él)
   await cmPage.evaluate(() => { sessionStorage.removeItem('__archivoCaido'); window.dispatchEvent(new Event('online')); });
-  await cmPage.waitForFunction(() => CMAnual.completo() && S.transactions.filter(t => t.date < '2026').length === 600, null, { timeout: 20000 });
+  await cmPage.waitForFunction(() => CMAnual.completo() && S.transactions.filter(t => t.date < '2026' && !/^cc:/.test(t.id)).length === 600, null, { timeout: 20000 });
   expect(await cmPage.evaluate(() => S.transactions.find(t => t.id === 't202612-1').amount)).toBe(31337);
+  await cmPage.evaluate(() => { cardsCatchUp(); renderActivity(); });
+  await cmPage.waitForTimeout(2300); await idle(cmPage);
+  const cc2 = await cmPage.evaluate(() => S.transactions.filter(t => /^cc:cc-2025:2025-/.test(t.id)).map(t => t.id.slice(-7) + ':' + t.category).sort());
+  expect(cc2, 'vuelve el archivo: el gasto de la compra (un solo gasto, en el mes de la compra), con la edición intacta').toEqual(['2025-10:home']);
   expect(consoleErrors).toEqual([]);
 });
 
