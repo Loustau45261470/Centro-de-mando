@@ -4660,7 +4660,7 @@ body.font-jakarta  { --sans: "Plus Jakarta Sans", sans-serif; }
 .hf-rail.left { left: 4px; } .hf-rail.right { right: 4px; }
 
 /* Mientras el login está presente (se elimina del DOM al autenticar), ocultar marco */
-body:has(#login-screen) #hud-frame { opacity: 0; }
+body:has(> #login-screen) #hud-frame { opacity: 0; }   /* «> » (21/12): sin él, cada chequeo recorría toda la página (~17.000 nodos); el login es hijo directo de body */
 
 /* ═══════════════ SHELL DESKTOP · command center (≥980px) ═══════════════ */
 @media (min-width: 980px) {
@@ -5021,7 +5021,7 @@ body:has(#login-screen) #hud-frame { opacity: 0; }
   border-radius: 13px; position: relative; overflow: hidden;
   background: linear-gradient(135deg, rgba(11,18,30,0.84), rgba(7,12,22,0.72));
   border: 1px solid color-mix(in srgb, var(--c-jarvis) 22%, var(--border));
-  backdrop-filter: blur(16px);
+  /* sin backdrop-filter (21/12): con fondo al 72-84 % el desenfoque no se veía (diferencia media 0,4/765) y costaba ~25 % de la placa en JARVIS */
   box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 14px 30px rgba(0,0,0,.5), 0 0 22px color-mix(in srgb, var(--c-jarvis) 7%, transparent);
   transition: border-color .25s, transform .25s, box-shadow .25s;
 }

@@ -9,6 +9,16 @@ test('el CSS no vuelve a usar las reglas :has() caras', async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
   expect(css).not.toMatch(/body[^{]*:has\(\s*\.nav-btn/);
   expect(css).not.toMatch(/\.mrd-item:has\(/);
+  // body:has(#login-screen) recorría toda la página en cada chequeo: va con «>» (el login es hijo directo de body)
+  expect(css).not.toMatch(/body:has\(\s*#login-screen/);
+});
+
+test('el marco HUD sigue oculto mientras está el login y aparece al quitarlo', async ({ cmPage: page }) => {
+  const op = () => page.evaluate(() => getComputedStyle(document.getElementById('hud-frame')).opacity);
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'login-screen'; document.body.appendChild(d); });
+  expect(await op()).toBe('0');
+  await page.evaluate(() => document.getElementById('login-screen').remove());
+  expect(await op()).not.toBe('0');
 });
 
 test('body[data-sec] sigue a la sección activa (y al modo juego)', async ({ cmPage: page, consoleErrors }) => {

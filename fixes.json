@@ -1296,6 +1296,20 @@
       "desc": "El brillo que gira en el borde de la tarjeta con mouse encima anima un ::before con capa propia (will-change) en vez del fondo de la tarjeta: animarlo repintaba todo el contenido en cada cuadro (Vida ~2.000-2.600, Salud ~1.000 ms de trabajo por segundo).",
       "file": "styles.css",
       "marker": ".card:not(.vph-card):is(:hover, :active, :has(:focus-visible)):not(:has(.card:is(:hover, :active, :has(:focus-visible))))::before"
+    },
+    {
+      "id": "jstat-sin-blur",
+      "fecha": "2026-12-21",
+      "desc": "Las 6 fichas de JARVIS (.jstat, fondo al 72-84 %) van sin backdrop-filter: no se veía (dif. media 0,4/765) y costaba ~25 % de la placa en JARVIS (970 → 655 ms/s).",
+      "file": "styles.css",
+      "marker": "sin backdrop-filter (21/12): con fondo al 72-84 %"
+    },
+    {
+      "id": "login-has-hijo-directo",
+      "fecha": "2026-12-21",
+      "desc": "body:has(#login-screen) recorría toda la página en cada chequeo de estilos (38 ms en 4 cambios de sección): va como body:has(> #login-screen).",
+      "file": "styles.css",
+      "marker": "body:has(> #login-screen) #hud-frame"
     }
   ]
 }

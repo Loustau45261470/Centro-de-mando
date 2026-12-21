@@ -20,5 +20,7 @@ test('capas cerradas sin desenfoque; al abrir vuelve', async ({ cmPage: page, co
   // la barra de arriba conserva su vidrio; el menú (fondo al 90-97 %) va sin desenfoque: no se notaba y costaba ~23 % de la placa
   expect(await bf(page, '#nav')).toBe('none');
   expect(await bf(page, '#ticker')).toBe('blur(16px)');
+  // las 6 fichas de JARVIS (fondo al 72-84 %) tampoco: el desenfoque no se veía y costaba ~25 % de la placa
+  expect(await bf(page, '.jstat')).toBe('none');
   expect(consoleErrors).toEqual([]);
 });
