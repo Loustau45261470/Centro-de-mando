@@ -1247,6 +1247,13 @@
       "desc": "Tareas del día: arrastrar dentro de la misma categoría no guardaba la posición (la vista se reordenaba sola). Ahora al soltar se numera el cuadro en g.ord y la vista respeta ese orden; empate entre equipos por id",
       "file": "app.js",
       "marker": "function _tlOrdenNueva(L, V, g) {"
+    },
+    {
+      "id": "habitos-archivados-conciliacion",
+      "fecha": "2026-12-20",
+      "desc": "Hábito archivado en un equipo y marcado en otro antes de sincronizar: el merge lo dejaba en habitTrackers y en habitosArchivados. Se concilia en habitos.js (gana archivado, se unen los days, no escribe si no hay duplicado); el merge no se toca",
+      "file": "habitos.js",
+      "marker": "function habitConciliarArchivados() {"
     }
   ]
 }
