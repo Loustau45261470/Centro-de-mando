@@ -155,7 +155,27 @@ window.CMSyncDiag = (() => {
       '<dt>Guardado pendiente</dt><dd>' + esc(pendiente()) + '</dd>' +
       '<dt>Último estado de la nube que vio</dt><dd>' + (sync ? esc(fechaHora(sync)) : 'ninguno (sesión sin confirmar con la nube)') + '</dd>' +
       '<dt>Datos ahora en pantalla</dt><dd>' + esc(metrica()) + '</dd>' +
+      '<dt>Espacio en la nube</dt><dd class="sdiag-espacio">midiendo…</dd>' +
       '</dl>';
+  }
+
+  // Una línea en lenguaje simple: cuánto del espacio se usa, a qué ritmo crece y en cuántos meses se llegaría al tope (CMArchivo.proyeccion).
+  async function textoEspacio() {
+    if (!window.CMArchivo) return 'no disponible en esta versión';
+    const m = await CMArchivo.medirEscrito();
+    if (!m) return 'sin datos suficientes todavía';
+    const pct = Math.round(m.pct * 100) + ' %';
+    const p = CMArchivo.proyeccion();
+    if (!p) return pct + ' · sin datos suficientes todavía';
+    if (!(p.ritmoMes > 0)) return pct + ' · no está creciendo';
+    const meses = p.mesesAlTope;
+    const tope = meses == null ? '' : meses > 120 ? ' · tope: a más de 10 años' : ' · tope en ~' + Math.max(1, Math.round(meses)) + ' ' + (Math.round(meses) <= 1 ? 'mes' : 'meses');
+    return pct + ' · crece ~' + Math.max(1, Math.round(p.ritmoMes / 1024)) + ' KB/mes' + tope;
+  }
+  async function pintarEspacio() {
+    const el = ov && ov.querySelector('.sdiag-espacio'); if (!el) return;
+    let t; try { t = await textoEspacio(); } catch (e) { t = 'sin datos suficientes todavía'; }
+    el.textContent = t;
   }
 
   // ── Copias locales de recuperación (caja-negra.js): lista y envío de UNA copia a appdata/rescate_<ts>. No restaura nada.
@@ -199,6 +219,7 @@ window.CMSyncDiag = (() => {
     if (!ov) return;
     const guardados = arr('_saveDiag').slice(0, 15), eventos = arr('_syncEvents').slice(0, 30);
     ov.querySelector('.sdiag-resumen').innerHTML = resumenHtml();
+    pintarEspacio();
     ov.querySelector('.sdiag-guardados').innerHTML = guardados.length ? guardados.map(filaGuardado).join('') : '<li class="sdiag-item sdiag-muted">Todavía no hay guardados registrados en este dispositivo.</li>';
     pintarCopias();
     ov.querySelector('.sdiag-eventos').innerHTML = eventos.length ? eventos.map(filaEvento).join('') : '<li class="sdiag-item sdiag-muted">Todavía no hay eventos registrados.</li>';

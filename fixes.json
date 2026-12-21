@@ -1331,6 +1331,13 @@
       "desc": "Los gráficos de Finanzas (Chart.js + dona) se crean después del primer cuadro; si ya se fue de la sección, en la próxima entrada. Primera entrada a Finanzas 321 → 273 ms.",
       "file": "app.js",
       "marker": "if (currentTab === tab) initChartsForTab(tab); else chartsInited[tab] = false;"
+    },
+    {
+      "id": "conteo-habitos-archivados",
+      "fecha": "2026-12-21",
+      "desc": "_dataMetric y _dgCount cuentan también los días de S.habitosArchivados: archivar un hábito lo mueve de habitTrackers y bajaba el conteo (parecía pérdida de datos en los diálogos y diagnósticos).",
+      "file": "app.js",
+      "marker": "const ha = st.habitosArchivados;"
     }
   ]
 }

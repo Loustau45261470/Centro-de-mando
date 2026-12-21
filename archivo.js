@@ -24,7 +24,7 @@
   // Los tres topes se miden contra lo que REALMENTE se escribe en el documento: el `stateZ` (gzip + base64) cuando el
   // guardado va comprimido, o los bytes UTF-8 del JSON si no se puede comprimir (ver medirEscrito y _fbDoSave en app.js).
   const LIMITE  = 1048576;   // techo duro de Firestore por documento
-  const AVISO   = 0.63;      // desde acá conviene archivar (misma proporción al bloqueo que antes: 0.70 de 1 000 000)
+  const AVISO   = 0.60;      // desde acá aparece el aviso de espacio (S2, 21/12: antes 0.63; más margen para decidir con tiempo)
   const BLOQUEO = 900000;    // BYTES ESCRITOS desde acá no se escribe: el write fallaría y perderíamos el cambio (margen bajo el 1 MiB real)
 
   // Claves históricas: append-only, de alto volumen y que casi nunca se leen enteras.
@@ -103,6 +103,42 @@
     try { if (typeof _estadoZ === 'function') z = await _estadoZ(JSON.stringify(S)); } catch (e) {}
     const total = z ? z.length : m.total;   // stateZ es base64: 1 byte por carácter
     return { total, pct: total / LIMITE, limite: LIMITE, crudo: m.total, comprimido: !!z, porClave: m.porClave };
+  }
+
+  // ── Medición mensual del crecimiento (S2) ──────────────────────────────────
+  // Un punto por mes calendario en S._espacioHist: { m: 'AAAA-MM', z: bytes escritos, crudo: bytes sin comprimir, top: { clave: bytes } }.
+  // SOLO tamaños y nombres de claves, ningún contenido. Máx. 36 puntos (el más viejo sale). Sirve para proyectar cuándo se llegaría al tope.
+  const MAX_PUNTOS = 36;
+  const mesDe = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+
+  async function medirMes(ahora) {
+    if (!listo()) return false;
+    const mes = mesDe(ahora instanceof Date ? ahora : new Date());
+    const hist = Array.isArray(S._espacioHist) ? S._espacioHist : [];
+    if (hist.some(p => p && p.m === mes)) return false;   // ya medido este mes
+    const m = await medirEscrito();
+    if (!m) return false;
+    if ((Array.isArray(S._espacioHist) ? S._espacioHist : []).some(p => p && p.m === mes)) return false;   // otra llamada se adelantó mientras se medía
+    const top = {};
+    m.porClave.slice(0, 8).forEach(x => { top[x.clave] = x.bytes; });
+    S._espacioHist = (Array.isArray(S._espacioHist) ? S._espacioHist : []).concat({ m: mes, z: m.total, crudo: m.crudo, top }).slice(-MAX_PUNTOS);
+    // Sin saveState: arrancar sin cambios no escribe en la nube (sync-arranque-sin-cambios). El punto viaja con el próximo guardado.
+    return true;
+  }
+
+  // Proyección lineal desde el primer al último punto. Necesita ≥2 puntos (null si no). Si no crece, los meses quedan en null.
+  function proyeccion() {
+    const h = (listo() && Array.isArray(S._espacioHist) ? S._espacioHist : [])
+      .filter(p => p && /^\d{4}-\d{2}$/.test(p.m) && typeof p.z === 'number')
+      .sort((a, b) => (a.m < b.m ? -1 : 1));
+    if (h.length < 2) return null;
+    const idx = p => parseInt(p.m.slice(0, 4), 10) * 12 + parseInt(p.m.slice(5), 10);
+    const a = h[0], z = h[h.length - 1];
+    const meses = idx(z) - idx(a);
+    if (meses < 1) return null;
+    const ritmoMes = (z.z - a.z) / meses;
+    const hasta = tope => (ritmoMes > 0 ? Math.max(0, Math.round(((tope - z.z) / ritmoMes) * 10) / 10) : null);
+    return { ritmoMes, mesesAl60: hasta(AVISO * LIMITE), mesesAlTope: hasta(BLOQUEO) };
   }
 
   // Cuánto del peso crudo ocupa de verdad en el documento (escrito / crudo; 1 si no se comprime).
@@ -353,12 +389,12 @@
     if (++_intentos > 40) { clearInterval(_esperar); return; }   // ~40s y desiste
     if (!listo()) return;
     clearInterval(_esperar);
-    setTimeout(revisarUmbral, 2500);   // que no pelee con el render inicial
+    setTimeout(() => { revisarUmbral(); medirMes().catch(() => {}); }, 2500);   // que no pelee con el render inicial
   }, 1000);
 
   window.CMArchivo = {
     medir, medirEscrito, aniosArchivables, vistaPrevia, archivar, cargar, obtener,
-    aniosArchivados, revisarUmbral, alertaCritica, LIMITE, BLOQUEO, CLAVES,
+    aniosArchivados, revisarUmbral, alertaCritica, medirMes, proyeccion, LIMITE, BLOQUEO, AVISO, CLAVES,
   };
 
   // Consola: espacio() muestra qué ocupa lugar, de mayor a menor.

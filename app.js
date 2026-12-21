@@ -750,6 +750,9 @@ function _dataMetric(st) {
   ['transactions','accounts','subscriptions','nwHistory','goals','tomorrowGoals','wishlist'].forEach(k => { n += (Array.isArray(st[k]) ? st[k].length : 0); });
   const ht = st.habitTrackers || {};
   Object.values(ht).forEach(arr => Array.isArray(arr) && arr.forEach(h => { n += Object.keys(h && h.days || {}).length; }));
+  // Los hábitos archivados se MUEVEN de habitTrackers a habitosArchivados con su `days`: sin contarlos, archivar parecería perder datos.
+  const ha = st.habitosArchivados;
+  if (ha && typeof ha === 'object') Object.values(ha).forEach(arr => Array.isArray(arr) && arr.forEach(h => { n += Object.keys(h && h.days || {}).length; }));
   return n;
 }
 
@@ -909,7 +912,7 @@ function _dgCount(k, v) {
     if (v == null) return 0;
     if (k === 'routineLog') return Object.values(v).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
     if (k === 'workoutLog') return Object.keys(v).length;
-    if (k === 'habitTrackers') { let n = 0; Object.values(v).forEach(arr => Array.isArray(arr) && arr.forEach(h => { n += Object.keys(h && h.days || {}).length; })); return n; }
+    if (k === 'habitTrackers' || k === 'habitosArchivados') { let n = 0; Object.values(v).forEach(arr => Array.isArray(arr) && arr.forEach(h => { n += Object.keys(h && h.days || {}).length; })); return n; }
     if (k === 'activeRtnSession') return Object.values(v.exSets || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
     return Array.isArray(v) ? v.length : Object.keys(v).length;
   } catch (e) { return -1; }
