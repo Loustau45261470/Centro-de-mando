@@ -344,7 +344,9 @@ function _remTick() {
   if (document.hidden) return;
   const now = Date.now(), vencidas = new Set();
   rows.forEach(r => {
-    if (!r.offsetParent) return;
+    // Fila de una pestaña que no está a la vista: se saltea sin preguntar su posición (offsetParent obligaba a recalcular el layout
+    // de toda la página en cada fila, ~200 ms por segundo con datos reales — la lentitud de fondo del 21/12).
+    const panel = r.closest('.tab-panel'); if (panel && !panel.classList.contains('active')) return;
     const left = Number(r.dataset.at) - now;
     if (left <= 0) { const b = r.closest('[id^="reminders-notif-"]'); if (b) vencidas.add(b.id.slice('reminders-notif-'.length)); return; }
     const cd = r.querySelector('.rnotif-cd'), t = _remHMS(left);
