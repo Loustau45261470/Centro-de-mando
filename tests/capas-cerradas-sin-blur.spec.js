@@ -17,8 +17,8 @@ test('capas cerradas sin desenfoque; al abrir vuelve', async ({ cmPage: page, co
   expect(await bf(page, '#notas-overlay')).toBe('blur(22px)');
   await page.evaluate(() => document.getElementById('notas-overlay').classList.remove('show'));
 
-  // lo visible no cambia: el menú y la barra de arriba conservan su vidrio
-  expect(await bf(page, '#nav')).toBe('blur(24px)');
+  // la barra de arriba conserva su vidrio; el menú (fondo al 90-97 %) va sin desenfoque: no se notaba y costaba ~23 % de la placa
+  expect(await bf(page, '#nav')).toBe('none');
   expect(await bf(page, '#ticker')).toBe('blur(16px)');
   expect(consoleErrors).toEqual([]);
 });
