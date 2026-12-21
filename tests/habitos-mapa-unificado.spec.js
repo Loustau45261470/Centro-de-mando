@@ -179,11 +179,12 @@ test('recuadros Racha / Completados / Mejor racha: estilo HUD, números es-AR y 
   const compl = cards.nth(1).locator('.hs-n');
   await expect(compl).toHaveText(new RegExp(`^2,5/${dn - 1}$`));
   expect(await compl.textContent()).not.toContain('.');
-  // HUD: borde con color-mix y esquinas 10×2 (8 degradados), número en mono
+  // HUD: borde con color-mix y esquinas 10×2 (8 degradados), número en Geist (regla 2b: nada de monoespaciada)
   const css = await cards.first().evaluate(e => { const c = getComputedStyle(e); return { size: c.backgroundSize, grads: (c.backgroundImage.match(/linear-gradient/g) || []).length, font: getComputedStyle(e.querySelector('.hs-n')).fontFamily }; });
   expect(css.grads).toBe(8);
   expect(css.size).toContain('10px 2px');
-  expect(css.font.toLowerCase()).toMatch(/mono|consolas|ui-monospace/);
+  expect(css.font.toLowerCase()).toMatch(/geist/);
+  expect(css.font.toLowerCase()).not.toMatch(/mono|consolas|ui-monospace/);
   // racha vs. récord: la barra es racha/mejor (solo 'en tu récord' cuando coinciden)
   const info = await cmPage.evaluate(() => { const c = [...document.querySelectorAll('#habit-stats-salud .hs')]; return { s: c[0].querySelector('.hs-s').textContent, w: c[0].querySelector('.hs-bar u').style.width, best: c[2].querySelector('.hs-n').firstChild.textContent }; });
   expect(info.best).toBe('2');
