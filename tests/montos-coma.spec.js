@@ -153,3 +153,67 @@ test('parseMonto: regla punto/coma', async ({ cmPage: p }) => {
   const r = await p.evaluate((cs) => cs.map(([t]) => parseMonto(t)), casos);
   casos.forEach(([t, esp], i) => { if (Number.isNaN(esp)) expect(Number.isNaN(r[i]), `«${t}» debía ser ilegible`).toBe(true); else expect(r[i], `«${t}»`).toBe(esp); });
 });
+
+// Un monto ilegible nunca queda en 0 en silencio: ni en las filas de «compra cubierta» ni en el cierre anual. Avisa y no guarda.
+const { abrirCompraDesdeMovimientos, llenarCompra } = require('./support/tarjetas-ui');
+const avisos = (p) => p.locator('#toast .ts').count();
+
+test('compra cubierta: un monto ilegible en una fila avisa y no guarda la compra; uno bueno sí', async ({ cmPage: p, consoleErrors }) => {
+  await p.click('.nav-btn[data-tab="finanzas"]');
+  await p.evaluate(() => {
+    window.getActiveDate = () => '2026-10-27';
+    S.accounts = [{ id: 'uala', name: 'Ualá', type: 'bank', balance: 1000000, currency: 'ARS', icon: '🏦' }];
+    S.cards = [{ id: 'nar', name: 'Naranja', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'uala' }];
+    S.transactions = []; S.cardCharges = []; S.cardPayments = []; S.moves = []; S.coverCollections = [];
+    txnActiveMonth = '2026-10'; renderFinanzasTab();
+  });
+  await abrirCompraDesdeMovimientos(p);
+  await llenarCompra(p, { monto: 570000, nombre: 'Cuota facultad', fecha: '2026-10-15', modo: 'nowInst', cuotas: 12 });
+  await p.check('#ccChCover');
+  const fila = p.locator('#ccCoverRows .cc-cover-row').first();
+  await fila.locator('.cc-cover-m').fill('2026-10');
+  expect(await fila.locator('.cc-cover-a').getAttribute('data-monto')).not.toBeNull();
+  await fila.locator('.cc-cover-a').fill('');
+  await fila.locator('.cc-cover-a').pressSequentially('1,2,3');
+  await p.evaluate(() => { const b = document.getElementById('toast'); if (b) b.innerHTML = ''; });
+  await p.evaluate(() => addTransaction());
+  expect(await p.evaluate(() => S.cardCharges.length), 'no debe guardar la compra').toBe(0);
+  expect(await avisos(p), 'debe avisar').toBeGreaterThan(0);
+  expect(await p.locator('#toast .ts').last().textContent()).toContain('1,2,3');
+  // con un monto bueno, sí se guarda tal cual
+  await fila.locator('.cc-cover-a').fill('');
+  await fila.locator('.cc-cover-a').pressSequentially('570.000');
+  await p.evaluate(() => addTransaction());
+  expect(await p.evaluate(() => S.cardCharges.length && S.cardCharges[0].cover.periods.map((x) => x.amount))).toEqual([570000]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('cierre anual: un monto ilegible en la meta avisa y no crea metas; uno bueno («5,5») sí', async ({ cmPage: p, consoleErrors }) => {
+  await p.clock.setFixedTime(new Date(2027, 0, 2, 12, 0));
+  for (const s of ['salud', 'finanzas', 'conocimiento', 'ia', 'vida']) await p.evaluate((t) => switchTab(t, document.querySelector(`.nav-btn[data-tab="${t}"]`)), s);
+  await p.evaluate(() => {
+    _cieDraft = {};
+    S.annualGoals = { '2026': [{ id: 'g3', text: 'Superávit $5 M', area: 'finanzas', why: '', link: { type: 'finance', metric: 'superavit', target: 5000000 }, done: false, milestones: [] }] };
+    S.annualClosings = {};
+    S.quarterlyObjectives = { activePeriod: 't4-2026', periods: [{ id: 't4-2026', label: 'T4 2026', flat: false, note: null, objectives: [] }] };
+    S.transactions = [{ id: 't1', type: 'income', amount: 4800000, currency: 'ARS', date: '2026-06-01', category: 'Sueldo' }];
+    saveState();
+    switchTab('finanzas', document.querySelector('.nav-btn[data-tab="finanzas"]')); renderQuarterlyObjectives();
+  });
+  const card = p.locator('#cierre-anual-finanzas');
+  await card.locator('.cax-btn', { hasText: 'Siguiente' }).click();
+  const campo = card.locator('.cax-pan').nth(1).locator('input[data-monto]');
+  await expect(campo).toHaveValue('5');
+  await campo.fill('');
+  await campo.pressSequentially('1,2,3');
+  await p.evaluate(() => { const b = document.getElementById('toast'); if (b) b.innerHTML = ''; });
+  await p.evaluate(() => cierreAnualConfirmar('finanzas'));
+  expect(await p.evaluate(() => (S.annualGoals['2027'] || []).length), 'no debe crear la meta').toBe(0);
+  expect(await avisos(p), 'debe avisar').toBeGreaterThan(0);
+  expect(await p.locator('#toast .ts').last().textContent()).toContain('1,2,3');
+  await campo.fill('');
+  await campo.pressSequentially('5,5');
+  await p.evaluate(() => cierreAnualConfirmar('finanzas'));
+  expect(await p.evaluate(() => (S.annualGoals['2027'] || []).map((g) => g.link.target))).toEqual([5500000]);
+  expect(consoleErrors).toEqual([]);
+});

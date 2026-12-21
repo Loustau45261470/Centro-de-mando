@@ -2429,10 +2429,10 @@ function montoVal(id) { const el = document.getElementById(id); return el ? pars
 function montoOpc(id) { const el = document.getElementById(id); return el && String(el.value).trim() === '' ? 0 : montoVal(id); }
 // Texto para cargar un número en un campo de monto: con coma decimal, sin miles («1234,5»).
 function montoTxt(n) { return n == null || n === '' || !isFinite(Number(n)) ? '' : String(Number(n)).replace('.', ','); }
-// Avisa y marca el primer campo escrito que no se entiende (vacío no cuenta). true = hay uno malo: quien llama frena y no guarda nada.
+// Avisa y marca el primer campo escrito que no se entiende (vacío no cuenta). Acepta ids o elementos (campos creados por JS sin id). true = hay uno malo: quien llama frena y no guarda nada.
 function montoMalo(ids) {
   for (const id of ids) {
-    const el = document.getElementById(id);
+    const el = typeof id === 'string' ? document.getElementById(id) : id;
     if (el && String(el.value).trim() !== '' && isNaN(parseMonto(el.value))) {
       showToast('No entiendo el monto «' + String(el.value).trim().slice(0, 20) + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error');
       try { el.focus(); } catch (e) {}

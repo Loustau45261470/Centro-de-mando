@@ -2073,6 +2073,7 @@ function cierreAnualToggleDrag(sec, id) {
 function cierreAnualVal(sec, id, raw, esc, inp) {
   const year = _cieTocar(sec, 2), d = year && _cieDraft[sec] && _cieDraft[sec].drag[id]; if (!d) return;
   const x = inp && inp.hasAttribute('data-monto') ? parseMonto(raw) : parseFloat(String(raw).replace(',', '.'));
+  d.malo = inp && inp.hasAttribute('data-monto') && String(raw).trim() !== '' && isNaN(x) ? String(raw).trim().slice(0, 20) : '';   // ilegible: Confirmar avisa y no crea nada
   d.val = x > 0 ? (esc > 1 ? Math.round(x * esc) : Math.round(x * 10) / 10) : 0;
   const row = inp && inp.closest('.cax-drow'); if (!row) return;   // la barra se mueve sin redibujar (el campo no pierde el foco)
   const t = +row.dataset.t, v = +row.dataset.v, N = 26, max = Math.max(t, d.val, v) * 1.08;
@@ -2100,6 +2101,7 @@ function cierreAnualConfirmar(sec) {
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
     const g = r.g;
+    if (d.malo) { showToast('No entiendo el monto «' + d.malo + '» de «' + g.text + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error'); return; }
     if (r.a && r.a.multi) {   // varias mediciones: se copian con ids nuevos; de las materias elegidas pasan solo las que faltan; una sola acumulada puede cambiar de objetivo
       let v = null;
       if (aj) { v = d.val; if (!(v > 0)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; } }

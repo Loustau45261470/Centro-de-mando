@@ -6337,7 +6337,7 @@ function _txnCurrencyErr(accountId, currency) {
 
 // forcedDate: la usa _cardChargeToTxn (compra que deja la tarjeta): conserva la fecha de la compra y nunca queda pendiente.
 function addTransaction(forcedDate) {
-  if (montoMalo(['txnAmount'])) return;
+  if (montoMalo(['txnAmount', ...(_coverOn() ? document.querySelectorAll('#ccCoverRows .cc-cover-a') : [])])) return;   // también las filas de «compra cubierta»
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
   if (!forcedDate && (_txnEditChargeId || _txnPayCardId())) return _saveTxnCardCharge();
   const name=document.getElementById('txnName').value.trim();
