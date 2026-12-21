@@ -1310,6 +1310,13 @@
       "desc": "body:has(#login-screen) recorría toda la página en cada chequeo de estilos (38 ms en 4 cambios de sección): va como body:has(> #login-screen).",
       "file": "styles.css",
       "marker": "body:has(> #login-screen) #hud-frame"
+    },
+    {
+      "id": "ventana-abierta-oculta-app",
+      "fecha": "2026-12-21",
+      "desc": "Con una ventana abierta (.cm-overlay / Notas) la app de atrás queda oculta (visibility, tras --dur-slow) y la ventana va sin desenfoque: rehacer el blur de pantalla completa en cada cuadro dejaba Conexiones a ~15 cuadros/s (→ 33).",
+      "file": "styles.css",
+      "marker": "body:has(> .cm-overlay.show, > #notas-overlay.show) > :is(#app, #ticker, #nav"
     }
   ]
 }
