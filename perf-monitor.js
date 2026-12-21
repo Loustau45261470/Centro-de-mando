@@ -71,6 +71,9 @@
       nodos: document.getElementsByTagName('*').length, animaciones: anim,
       ancho: innerWidth, dpr: devicePixelRatio,
       errores: v.errores,
+      // Dónde están los nodos (la página crece con el uso): los bloques más grandes de body y de #app.
+      bloques: (() => { const out = []; const mirar = p => { if (p) for (const c of p.children) { const n = c.getElementsByTagName('*').length; if (n > 300) out.push([sel(c), n]); } };
+        mirar(document.body); mirar(document.getElementById('app')); return out.sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0] + ' ' + x[1]); })(),
       // Estado de las tarjetas de Vida (solo cantidades): ¿se pintaron?
       vida: (() => { const g = id => document.getElementById(id); const l = g('plannerDateLabel'), p = g('dayPlannerList'), t = g('goalList'), c = g('dayPlannerCard');
         return { etiqueta: !!(l && l.textContent.trim()), filasPlan: p ? p.children.length : -1, filasTareas: t ? t.children.length : -1, total: (g('goalsTotalNum') || {}).textContent || '', fuera: !!(c && c.hasAttribute('data-fuera')), armada: c ? c.className : '' }; })(),
