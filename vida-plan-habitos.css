@@ -29,7 +29,7 @@
   mix-blend-mode: screen; animation: vph-scan 8s linear infinite; animation-delay: .8s;
 }
 .vph-card > :not(.vph-hc) { position: relative; z-index: 1; }
-@keyframes vph-scan { 0% { top: -30%; } 62%, 100% { top: 110%; } }
+@keyframes vph-scan { 0% { transform: translateY(0); } 62%, 100% { transform: translateY(538.4615%); } } /* T25: transform en vez de left/top (mismo recorrido: distancia / tamaño propio) */
 
 .vph-hc, .vph-hy-wrap .vph-hc {
   position: absolute !important; width: 14px; height: 14px; border: 2px solid var(--vph-c); pointer-events: none; z-index: 3 !important;
