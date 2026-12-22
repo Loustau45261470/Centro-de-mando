@@ -7338,8 +7338,9 @@ body:has(> .cm-overlay.show, > #notas-overlay.show) > :is(.cm-overlay.show, #not
 .txn-disc-kind { margin-top: 8px; }
 .txn-refund-acc { margin: 8px 0 0; }
 /* Compra que cubre otra persona: opción en el formulario, filas mes + monto, etiqueta en Compras y botón en la cuenta a cobrar */
-.cc-cover-opt { display: flex !important; align-items: center; gap: 8px; cursor: pointer; letter-spacing: 0 !important; }
-.cc-cover-opt input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.cc-cover-opt { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; letter-spacing: 0 !important; padding-right: 44px; }   /* casilla a la derecha, igual que .rep-opt */
+.cc-cover-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cc-cover-opt input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--accent); }
 /* Plan Z: texto a la izquierda y casilla chica al final, a la derecha */
 .cc-z-opt { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; letter-spacing: 0 !important; }
 .cc-z-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -21,7 +21,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=444">
+<link rel="stylesheet" href="styles.css?v=445">
 <link rel="stylesheet" href="finanzas-vara.css?v=10">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css?v=2">
@@ -1805,7 +1805,7 @@
       <div class="field" id="ccChToAccRow"><label for="ccChToAcc">Cuenta donde entra la plata</label><select class="inp" id="ccChToAcc" onchange="updateCardChargePreview()"></select></div>
       <!-- La cubre otra persona: la compra ocupa la tarjeta pero no es gasto; lo que esa persona debe queda como saldo a cobrar -->
       <div class="field cc-cover" id="ccCoverRow">
-        <label class="cc-cover-opt" for="ccChCover"><input type="checkbox" id="ccChCover" onchange="onCoverToggle()"> La cubre otra persona</label>
+        <label class="cc-cover-opt" for="ccChCover"><span>La cubre otra persona</span><input type="checkbox" id="ccChCover" onchange="onCoverToggle()"></label>
         <div class="cc-hint" id="ccCoverHint" style="display:none">No se puede combinar con descuento ni reintegro. Elegí "Sin descuento" para usarla.</div>
         <div id="ccCoverBox" style="display:none">
           <label for="ccCoverWho">Quién</label>
