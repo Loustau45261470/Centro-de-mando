@@ -46,7 +46,8 @@ test('#1 un final cerrado sin «Desaprobé» no bloquea la fila: con fecha nueva
   await cmPage.evaluate((i) => Finales.done(i), id);
   await cmPage.click('#modal-final-nota .btn-ghost >> text=Sin cargar nota');
   const filaBeta = tabla(cmPage).locator('tr', { hasText: 'Beta' });
-  await expect(filaBeta).toContainText('✅ Rendida');
+  await expect(filaBeta).toHaveCount(0);   // rendida (sin nota): sale del Plan y queda en el Historial
+  await expect(cmPage.locator('#ov-finales-list')).toContainText('Beta');
 
   await cmPage.evaluate(() => openEditLawPlan('r1'));
   await llenarFecha(cmPage, await cmPage.evaluate(() => __txt(40)));
@@ -58,12 +59,13 @@ test('#1 un final cerrado sin «Desaprobé» no bloquea la fila: con fecha nueva
   expect(activos[0]).toMatchObject({ lawPlanId: 'r1', subjectId: 'a2', fecha: await cmPage.evaluate(() => __mas(40)) });
   expect(fs.find((f) => f.id === id)).toMatchObject({ done: true });   // el viejo sigue en el historial
   expect(fs.filter((f) => f.lawPlanId === 'r1').length).toBe(1);        // y ya no cuelga de la fila
-  await expect(filaBeta).not.toContainText('Rendida');
+  await expect(filaBeta).toHaveCount(1);                                // con fecha nueva la fila vuelve al Plan
+  await expect(filaBeta).toContainText((await cmPage.evaluate(() => __txt(40))).split(' ')[2]);   // y muestra la fecha nueva (el mes)
   await expect(filaBeta.locator('.law-rendida')).toHaveCount(1);        // vuelve a tener su casilla
   expect(consoleErrors).toEqual([]);
 });
 
-test('#1 sin fecha nueva la fila sigue «Rendida» y el final aprobado no se recrea aunque cambie la fecha', async ({ cmPage }) => {
+test('#1 sin fecha nueva la fila sigue fuera del Plan (rendida) y el final aprobado no se recrea aunque cambie la fecha', async ({ cmPage }) => {
   await armar(cmPage, { filas: [{ id: 'r1', subject: 'Beta', subjectId: 'a2', n: 20 }] });
   const id = (await finales(cmPage))[0].id;
   await cmPage.evaluate((i) => Finales.done(i), id);
@@ -103,7 +105,8 @@ test('#15 tocar fuera del modal de nota solo cierra el modal: el final no se cie
   await expect(cmPage.locator('#modal-final-nota')).not.toHaveClass(/open/);
   expect(await final(cmPage, id)).toMatchObject({ done: false, doneEl: null });
   expect(await sub(cmPage, 'a2')).toMatchObject({ done: false });
-  await expect(tabla(cmPage).locator('tr', { hasText: 'Beta' })).not.toContainText('Rendida');
+  await cmPage.evaluate(() => Finales.open('plan'));
+  await expect(tabla(cmPage).locator('tr', { hasText: 'Beta' })).toHaveCount(1);   // sin rendir: la fila sigue en el Plan
 });
 
 async function armarSeminario(page) {

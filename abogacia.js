@@ -553,16 +553,15 @@ function _lawPlanRows(plan) {
 
 const _LAW_COMISIONES = ['A', 'B', 'C', 'Unificada'];
 
-// Celda de fecha de una fila: chip de fecha (o "Rendida" si su final vinculado está aprobado) + chips de comisión y tipo.
+// Celda de fecha de una fila: chip de fecha + chips de comisión y tipo (las filas rendidas no se dibujan: están en el Historial).
 function _lawFechaCell(e) {
   const F = window.Finales;
-  const est = F && F.estadoFila ? F.estadoFila(e.id) : null;
-  const fecha = est ? `<span class="law-tag law-tag-ok">✅ Rendida${est.nota != null ? ' · ' + est.nota : ''}</span>` : _lawTargetTag(e.target);
+  const fecha = _lawTargetTag(e.target);
   const chips = [];
   if (_LAW_COMISIONES.includes(e.comision)) chips.push(`<span class="law-tag law-tag-mini">${e.comision === 'Unificada' ? 'Unificada' : 'Com. ' + e.comision}</span>`);
   if (e.tipo && F && F.TIPOS.includes(e.tipo)) chips.push(`<span class="law-tag law-tag-mini">${e.tipo}</span>`);
   const hr = _lawFilaCampos(e).hora;
-  if (hr && !est) chips.push(`<span class="law-tag law-tag-mini">🕒 ${hr}</span>`);
+  if (hr) chips.push(`<span class="law-tag law-tag-mini">🕒 ${hr}</span>`);
   return `<div class="law-tags">${fecha}${chips.join('')}</div>`;
 }
 
@@ -572,7 +571,8 @@ function renderLawPlan(keepSort) {
   if (!keepSort) _lawPlanSort = 0;
   if (window.Finales && Finales.sincronizarDesdePlan) Finales.sincronizarDesdePlan();   // filas con fecha completa → final propio
   if (!wrap) return;
-  const plan = _lawPlanRows(S.lawPlan);
+  // Fila con su final rendido: sale del Plan y queda en el Historial (la fila no se borra: si se reactiva el final, vuelve).
+  const plan = _lawPlanRows(S.lawPlan.filter(e => !(window.Finales && Finales.estadoFila && Finales.estadoFila(e.id))));
   const PENCIL = `<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
   const TRASH  = `<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>`;
   const CHECK  = `<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`;

@@ -1189,15 +1189,27 @@ const Finales = (() => {
     </div>`;
   }
 
-  function filaHist(f) {
+  // `nota` = nota de la carrera; solo la lleva el final más reciente de esa materia (los anteriores no fueron la aprobación).
+  function filaHist(f, nota) {
     if (_editId === f.id) return filaEdit(f);
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;font-size:var(--fs-12-5);color:var(--tt);border-bottom:1px solid rgba(255,255,255,.05)">
-      <span>✅ <b>${esc(f.materia)}</b> · ${esc(f.tipo)} · ${fmtF(f.fecha)}</span>
+      <span>✅ <b>${esc(f.materia)}</b> · ${esc(f.tipo)} · ${fmtF(f.fecha)}${nota != null ? ` · <b class="fin-hist-nota" style="color:var(--ok)">Nota ${esc(String(nota))}</b>` : ''}</span>
       <span style="white-space:nowrap">
         <button class="btn btn-ghost btn-sm" style="padding:2px 6px" onclick="Finales.edit('${f.id}')" title="Editar fecha / reactivar">✎</button>
         <button class="btn btn-ghost btn-sm" style="padding:2px 6px" onclick="Finales.reactivar('${f.id}')" title="Reactivar">↩</button>
         <button class="btn btn-ghost btn-sm" style="padding:2px 6px;opacity:.6" onclick="Finales.del('${f.id}')">🗑</button></span>
     </div>`;
+  }
+
+  // Nota de la carrera para `f` si es el final más reciente de su materia en el historial (`hist`, ordenado del más nuevo).
+  function notaHist(f, hist) {
+    const sid = subjectIdDe(f);
+    if (!sid || hist.find(x => subjectIdDe(x) === sid) !== f) return null;
+    let nota = null;
+    ((S.lawProgress && S.lawProgress.years) || []).forEach(y => (y.subjects || []).forEach(s => {
+      if (s.id === sid && s.done && s.grade != null && s.grade !== '') nota = s.grade;
+    }));
+    return nota;
   }
 
   // Pestaña Historial: los finales rendidos. Un final activo en edición (solo por API: la UI edita los activos desde el
@@ -1209,7 +1221,7 @@ const Finales = (() => {
     const head = 'font-size:var(--fs-12-5);font-weight:800;letter-spacing:.02em;color:var(--tt);margin-bottom:6px';
     el.innerHTML = `${editando ? filaEdit(editando) : ''}
       <div style="${head}">Historial (${hist.length})</div>
-      ${hist.length ? hist.map(filaHist).join('') : '<div class="empty-state" style="padding:8px 0">Todavía no rendiste ningún final.</div>'}`;
+      ${hist.length ? hist.map(f => filaHist(f, notaHist(f, hist))).join('') : '<div class="empty-state" style="padding:8px 0">Todavía no rendiste ningún final.</div>'}`;
   }
 
   // También repinta Progreso de carrera: su línea "Próximo final" sale de los finales activos.

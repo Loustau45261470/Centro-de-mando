@@ -137,7 +137,7 @@ test('Plan: la tabla del plan con sus funciones (+ Materia, chips, orden por fec
   expect(consoleErrors).toEqual([]);
 });
 
-test('✓ en la fila con final activo: pide la nota, el final va al Historial y la fila queda "Rendida"', async ({ cmPage, consoleErrors }) => {
+test('✓ en la fila con final activo: pide la nota, el final va al Historial (con su nota) y la fila sale del Plan', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
   await abrir(cmPage, 'plan');
   const t = tabla(cmPage);
@@ -150,9 +150,7 @@ test('✓ en la fila con final activo: pide la nota, el final va al Historial y 
   await cmPage.click('#modal-final-nota .btn-primary');
 
   await expect(cmPage.locator('#modal-final-nota')).not.toHaveClass(/open/);
-  await expect(beta).toContainText('✅ Rendida');
-  await expect(beta).toContainText('8');
-  await expect(beta.locator('.law-rendida')).toHaveCount(0);
+  await expect(beta).toHaveCount(0);   // rendida: la fila sale del Plan
   expect(await cmPage.evaluate(() => S.sgc.finales.find((f) => f.lawPlanId === 'r1').done)).toBe(true);
   expect(await cmPage.evaluate(() => S.lawProgress.years[0].subjects.find((s) => s.id === 'a2'))).toMatchObject({ done: true, grade: 8 });
 
@@ -160,6 +158,7 @@ test('✓ en la fila con final activo: pide la nota, el final va al Historial y 
   await tab(cmPage, 'historial').click();
   await expect(pane(cmPage, 'historial')).toContainText('Beta');
   await expect(pane(cmPage, 'historial')).toContainText('Historial (2)');
+  await expect(pane(cmPage, 'historial')).toContainText('Nota 8');
   expect(consoleErrors).toEqual([]);
 });
 
@@ -205,7 +204,7 @@ test('pantalla Conocimiento: la card del plan ya no está; botón "Ir a Finales 
   await abrir(cmPage, 'historial');
   await expect(pane(cmPage, 'historial')).toContainText('Beta');
   await abrir(cmPage, 'plan');
-  await expect(tabla(cmPage).locator('tr', { hasText: 'Beta' })).toContainText('✅ Rendida');
+  await expect(tabla(cmPage).locator('tr', { hasText: 'Beta' })).toHaveCount(0);   // rendida: ya no figura en el Plan
   expect(consoleErrors).toEqual([]);
 });
 

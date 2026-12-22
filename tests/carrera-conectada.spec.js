@@ -49,27 +49,29 @@ const tildarProgreso = (page, nombre) => page.evaluate((n) => {
 }, nombre);
 const cardPlan = (page, nombre) => page.locator('#corr-list .corr-card', { hasText: nombre });
 
-test('aprobar desde Progreso: guarda doneAt, cierra el final, la fila del plan queda Rendida y desmarcar todo lo deshace', async ({ cmPage, consoleErrors }) => {
+test('aprobar desde Progreso: guarda doneAt, cierra el final, la fila sale del Plan (queda en el Historial) y desmarcar todo lo deshace', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
   await cmPage.evaluate(() => Finales.open('plan'));   // Plan de materias abierto: se tiene que repintar solo
-  await expect(cmPage.locator('#law-plan-wrap')).not.toContainText('Rendida');
+  const filaFilo = cmPage.locator('#law-plan-wrap tr', { hasText: 'Introducción a la filosofía' });
+  await expect(filaFilo).toHaveCount(1);
 
   await tildarProgreso(cmPage, 'Introducción a la filosofía');
   expect(await sub(cmPage, 's1_1')).toEqual({ done: true, doneAt: await hoy(cmPage), grade: null });
   expect(await fin(cmPage, 'f1')).toEqual({ done: true, doneEl: await hoy(cmPage), aprobo: true });
   expect((await fin(cmPage, 'f2')).done).toBe(false);   // otras materias no se tocan
-  await expect(cmPage.locator('#law-plan-wrap')).toContainText('Rendida');
+  await expect(filaFilo).toHaveCount(0);   // rendida: sale del Plan
   await expect(cmPage.locator('#ov-finales-list')).toContainText('Introducción a la filosofía');   // historial
   await expect(cmPage.locator('#law-progress-wrap .law-subject-row.done')).toHaveCount(1);
 
-  // La nota de Progreso se ve enseguida en la fila del plan.
+  // La nota de Progreso se ve enseguida en el Historial (el final más reciente de la materia).
   await cmPage.evaluate(() => setLawGrade('y1', 's1_1', '8'));
-  await expect(cmPage.locator('#law-plan-wrap')).toContainText('Rendida · 8');
+  await expect(cmPage.locator('#ov-finales-list')).toContainText('Nota 8');
 
   await tildarProgreso(cmPage, 'Introducción a la filosofía');   // desmarcar
   expect(await sub(cmPage, 's1_1')).toMatchObject({ done: false, doneAt: null });
   expect(await fin(cmPage, 'f1')).toEqual({ done: false, doneEl: null, aprobo: false });   // el final vuelve a estar activo
-  await expect(cmPage.locator('#law-plan-wrap')).not.toContainText('Rendida');
+  await expect(filaFilo).toHaveCount(1);   // el final vuelve a estar activo: la fila vuelve al Plan
+  await expect(cmPage.locator('#ov-finales-list')).not.toContainText('Nota 8');
   expect(consoleErrors).toEqual([]);
 });
 

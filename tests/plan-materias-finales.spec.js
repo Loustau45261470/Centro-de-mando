@@ -1,5 +1,5 @@
 // Plan de Materias <-> Finales: una fila con día+mes+año crea su final (f.lawPlanId); fecha y tipo se reflejan en
-// ambos sentidos; la fila suma Comisión y Tipo de examen; al aprobar el final la fila figura "Rendida".
+// ambos sentidos; la fila suma Comisión y Tipo de examen; al aprobar el final la fila sale del Plan (queda en el Historial con su nota).
 // Todas las materias y fechas son de ejemplo (fechas relativas a hoy para que nunca se venzan).
 'use strict';
 const { test, expect } = require('./support/fixtures');
@@ -219,30 +219,31 @@ test('borrar el final vinculado deja la fila con su fecha y finalOff; cambiar la
   expect(consoleErrors).toEqual([]);
 });
 
-test('aprobar el final marca la fila "Rendida" (con la nota) y reactivarlo la devuelve a su fecha', async ({ cmPage, consoleErrors }) => {
+test('aprobar el final saca la fila del Plan (la nota queda en el Historial) y reactivarlo la devuelve a su fecha', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, `{ id: 'r1', subject: 'Beta', target: __txt(20) }, { id: 'r2', subject: 'Gamma', target: 'Online 2027' }`);
   const id = (await finales(cmPage))[0].id;
   const t20 = await cmPage.evaluate(() => __txt(20));
   const filaBeta = tabla(cmPage).locator('tr', { hasText: 'Beta' });
   await expect(filaBeta).toContainText(t20.split(' ')[2]);   // el mes
-  await expect(filaBeta).not.toContainText('Rendida');
+  await expect(filaBeta).toHaveCount(1);
 
   await cmPage.evaluate((i) => Finales.done(i), id);
   await cmPage.fill('#fin-nota', '8');
   await cmPage.click('#modal-final-nota .btn-primary');
-  await expect(filaBeta).toContainText('✅ Rendida');
-  await expect(filaBeta).toContainText('8');
-  await expect(filaBeta).not.toContainText(t20.split(' ')[2]);
-  await expect(tabla(cmPage).locator('tr', { hasText: 'Gamma' })).not.toContainText('Rendida');
+  await expect(filaBeta).toHaveCount(0);   // rendida: sale del Plan
+  await expect(tabla(cmPage).locator('tr', { hasText: 'Gamma' })).toHaveCount(1);   // las otras filas siguen
+  await cmPage.evaluate(() => Finales.open('historial'));
+  await expect(cmPage.locator('#ov-finales-list')).toContainText('Nota 8');
+  await cmPage.evaluate(() => Finales.open('plan'));
   expect((await finales(cmPage))[0].done).toBe(true);
   await cmPage.evaluate(() => { renderLawPlan(); });
   expect((await finales(cmPage)).length).toBe(1);   // rendido no se recrea
 
   await cmPage.evaluate((i) => Finales.reactivar(i), id);
-  await expect(filaBeta).not.toContainText('Rendida');
+  await expect(filaBeta).toHaveCount(1);   // reactivado: la fila vuelve con su fecha
   await expect(filaBeta).toContainText(t20.split(' ')[2]);
 
-  // Cerrado sin cargar nota (la carrera no se toca): igual figura rendida, sin nota.
+  // Cerrado sin cargar nota (la carrera no se toca): igual sale del Plan, y en el Historial va sin nota.
   await cmPage.evaluate(() => { S.lawProgress.years[0].subjects.find((x) => x.id === 'a2').done = false; });   // la nota de arriba la había aprobado
   await cmPage.evaluate((i) => Finales.del(i), id);
   await cmPage.click('#fin-borrar-ok');   // borrar pide confirmación
@@ -251,18 +252,21 @@ test('aprobar el final marca la fila "Rendida" (con la nota) y reactivarlo la de
   await cmPage.click('#modal-law-plan .btn-primary');
   const id2 = (await finales(cmPage))[0].id;
   await cmPage.evaluate((i) => { const f = S.sgc.finales.find((x) => x.id === i); f.done = true; f.doneEl = getActiveDate(); renderLawPlan(true); }, id2);
-  await expect(filaBeta).toContainText('✅ Rendida');
+  await expect(filaBeta).toHaveCount(0);
+  await cmPage.evaluate(() => Finales.open('historial'));
+  await expect(cmPage.locator('#ov-finales-list')).toContainText('Beta');
+  await expect(cmPage.locator('#ov-finales-list')).not.toContainText('Nota');
   expect(consoleErrors).toEqual([]);
 });
 
-test('desaprobar: la fila no figura "Rendida", no se recrea con la misma fecha y una fecha nueva crea el final nuevo', async ({ cmPage, consoleErrors }) => {
+test('desaprobar: la fila sigue en el Plan (no pasa a rendida), no se recrea con la misma fecha y una fecha nueva crea el final nuevo', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, `{ id: 'r1', subject: 'Beta', target: __txt(20) }`);
   const f1 = (await finales(cmPage))[0];
   expect(f1.id).toBe('lp_r1_' + (await cmPage.evaluate(() => __mas(20))));   // id fijo: dos dispositivos crean el mismo
   await cmPage.evaluate((i) => Finales.done(i), f1.id);
   await cmPage.evaluate(() => Finales.notaDesaprobe());
   const filaBeta = tabla(cmPage).locator('tr', { hasText: 'Beta' });
-  await expect(filaBeta).not.toContainText('Rendida');
+  await expect(filaBeta).toHaveCount(1);   // desaprobado: se desvincula y la fila sigue en el Plan
   await cmPage.evaluate(() => { renderLawPlan(); });
   expect((await finales(cmPage)).filter((f) => !f.done)).toEqual([]);   // misma fecha: no vuelve a aparecer
 
@@ -272,6 +276,36 @@ test('desaprobar: la fila no figura "Rendida", no se recrea con la misma fecha y
   const activos = (await finales(cmPage)).filter((f) => !f.done);
   expect(activos.length).toBe(1);
   expect(activos[0]).toMatchObject({ lawPlanId: 'r1', fecha: await cmPage.evaluate(() => __mas(40)) });
+  expect(consoleErrors).toEqual([]);
+});
+
+test('datos reales: fila con final rendido sin «aprobó» y materia aprobada con nota → sale del Plan; solo el final más reciente lleva la nota en el Historial; reactivar la devuelve', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, `{ id: 'r1', subject: 'Beta', subjectId: 'a2', target: 'Online 2027' }, { id: 'r2', subject: 'Gamma', target: 'Online 2027' }`);
+  await cmPage.evaluate(() => {
+    S.lawProgress.years[0].subjects.find((x) => x.id === 'a2').done = true;
+    S.lawProgress.years[0].subjects.find((x) => x.id === 'a2').grade = 7;
+    S.sgc.finales = [
+      { id: 'fviejo', materia: 'Beta', subjectId: 'a2', fecha: __mas(-100), tipo: 'Final Escrito', done: true, doneEl: __mas(-100) },
+      { id: 'fnuevo', materia: 'Beta', subjectId: 'a2', fecha: __mas(-10), tipo: 'Final Oral', done: true, doneEl: __mas(-10), lawPlanId: 'r1' },   // sin `aprobo`: cerrado «sin cargar nota» o importado
+    ];
+    saveState();
+    renderLawPlan(true);
+  });
+  const filaBeta = tabla(cmPage).locator('tr', { hasText: 'Beta' });
+  await expect(filaBeta).toHaveCount(0);
+  await expect(tabla(cmPage).locator('tr', { hasText: 'Gamma' })).toHaveCount(1);
+  expect(await cmPage.evaluate(() => S.lawPlan.length)).toBe(2);   // la fila no se borra: solo deja de dibujarse
+
+  await cmPage.evaluate(() => Finales.open('historial'));
+  const lista = cmPage.locator('#ov-finales-list');
+  await expect(lista).toContainText('Historial (2)');
+  await expect(lista.locator('.fin-hist-nota')).toHaveCount(1);
+  await expect(lista.locator('> div', { hasText: 'Final Oral' }).locator('.fin-hist-nota')).toHaveText('Nota 7');   // el más reciente
+  await expect(lista.locator('> div', { hasText: 'Final Escrito' }).locator('.fin-hist-nota')).toHaveCount(0);      // el anterior no
+
+  await cmPage.evaluate(() => Finales.reactivar('fnuevo'));
+  await cmPage.evaluate(() => Finales.open('plan'));
+  await expect(filaBeta).toHaveCount(1);   // reactivado: la fila vuelve al Plan
   expect(consoleErrors).toEqual([]);
 });
 
