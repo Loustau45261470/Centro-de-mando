@@ -36,7 +36,7 @@ function renderLawProgress() {
         ${y.subjects.map(sub => `
           <div class="law-subject-row${sub.done ? ' done' : ''}">
             <span class="law-subject-name">${escHtml(sub.name)}</span>
-            <input type="number" class="law-grade" min="1" max="10" step="0.1"
+            <input type="text" inputmode="decimal" autocomplete="off" class="law-grade"
               value="${sub.grade != null ? sub.grade : ''}" placeholder="–" title="Nota del final"
               onclick="event.stopPropagation()" onchange="setLawGrade('${y.id}','${sub.id}',this.value)">
             <input type="checkbox" class="law-check" ${sub.done ? 'checked' : ''}
@@ -120,7 +120,7 @@ function setLawGrade(yearId, subId, value) {
   if (!y) return;
   const sub = y.subjects.find(s => s.id === subId);
   if (!sub) return;
-  const v = parseFloat(String(value).replace(',', '.'));
+  const v = parseDecimal(value);
   sub.grade = (value === '' || isNaN(v)) ? null : Math.max(1, Math.min(10, Math.round(v * 10) / 10));
   saveState();
   // La nota también se ve en el Plan de materias ("Rendida · 8"): se repinta todo lo conectado.

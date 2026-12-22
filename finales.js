@@ -276,7 +276,7 @@ const Finales = (() => {
       <div class="modal-handle"></div>
       <div class="modal-title">Plan de estudio · ${esc(f.materia)}</div>
       <div class="field"><label>Horas por semana</label>
-        <input class="inp" id="plan-horas" type="number" inputmode="decimal" min="0.5" max="40" step="0.5" placeholder="Ej: 6" value="${esc(p.horasSemana)}"></div>
+        <input class="inp" id="plan-horas" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej: 6" value="${esc(p.horasSemana)}"></div>
       <div class="field"><label>Días disponibles</label>
         <div class="fin-plan-dias">${DIAS_PLAN.map(([l, n]) => `<label class="fin-plan-dia"><input type="checkbox" value="${n}" ${p.dias.includes(n) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       <div class="field"><label>Hora de inicio</label>
@@ -295,7 +295,7 @@ const Finales = (() => {
     const ov = document.getElementById('modal-plan-estudio'); if (!ov) return;
     const f = ensureF().find(x => x.id === ov.dataset.id); if (!f) { planCerrar(); return; }
     if (!plannerOk()) { notify('El planificador no está disponible'); return; }
-    const horasSemana = parseFloat(String(document.getElementById('plan-horas')?.value || '').replace(',', '.'));
+    const horasSemana = parseDecimal(document.getElementById('plan-horas')?.value);
     const dias = Array.from(ov.querySelectorAll('.fin-plan-dias input:checked')).map(i => parseInt(i.value, 10));
     const hora = document.getElementById('plan-hora')?.value || '';
     if (!(horasSemana > 0) || horasSemana > 40) { notify('Poné las horas por semana (entre 0,5 y 40)'); return; }
@@ -1312,7 +1312,7 @@ const Finales = (() => {
       <div class="modal-title">${esc(m ? m.name : f.materia)}</div>
       ${extra}
       <div class="field"><label>Si aprobaste, ¿con qué nota? (1 a 10)</label>
-        <input class="inp" id="fin-nota" type="number" inputmode="decimal" min="1" max="10" step="0.5" placeholder="Ej: 8" value="${nota == null ? '' : esc(nota)}" onkeydown="if(event.key==='Enter')Finales.notaGuardar()"></div>
+        <input class="inp" id="fin-nota" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej: 8" value="${nota == null ? '' : esc(nota)}" onkeydown="if(event.key==='Enter')Finales.notaGuardar()"></div>
       <div class="modal-actions" style="flex-wrap:wrap">
         <button class="btn btn-ghost" onclick="Finales.notaMasTarde()">Sin cargar nota</button>
         <button class="btn btn-ghost" onclick="Finales.notaDesaprobe()">Desaprobé / no rendí</button>
@@ -1329,7 +1329,7 @@ const Finales = (() => {
   }
   function notaGuardar() {
     const f = ensureF().find(x => x.id === _notaId); if (!f) { cerrarModalNota(); return; }
-    const n = parseFloat(String(document.getElementById('fin-nota')?.value || '').replace(',', '.'));
+    const n = parseDecimal(document.getElementById('fin-nota')?.value);
     if (isNaN(n) || n < 1 || n > 10) { notify('Poné una nota entre 1 y 10'); return; }
     let sid = subjectIdDe(f);
     // Se valida todo ANTES de cerrar el modal: si falta elegir algo, el modal sigue abierto y la nota no se pierde.

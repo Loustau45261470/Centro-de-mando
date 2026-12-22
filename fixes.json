@@ -1388,6 +1388,13 @@
       "desc": "«La cubre otra persona» también en gastos pagados desde una cuenta (Ualá): transacción type:'cover' (la cuenta baja, «A cobrar · quién» sube, no es gasto en ningún lado). Las sumas que cuentan «todo lo que no es ingreso» la saltean con type === 'cover'.",
       "file": "finanzas.js",
       "marker": "_coverTxns = () =>"
+    },
+    {
+      "id": "decimales-no-plata-texto",
+      "fecha": "2026-12-22",
+      "desc": "Campos con decimales que no son plata (incremento de ejercicio, horas de sueño de un hábito/objetivo/aviso, veces por semana, cantidad de comida, nota de materia y de final, horas de pantalla): de type=number a texto con inputmode=decimal y lector único parseDecimal (coma o punto = decimal), porque Chrome en inglés descarta la coma en un type=number.",
+      "file": "app.js",
+      "marker": "function parseDecimal(raw)"
     }
   ]
 }

@@ -539,7 +539,7 @@ function _prFormDisparo(p) {
   }
   else if (tipo === 'diario') h += '<div class="pr-nota">Una vez por día, como aviso al abrir el Centro, con el motivo.</div>';
   else if (tipo === 'datos') {
-    const def = (v, x) => (v == null || v === '' ? x : v), pl = r.plantilla || PR_PLANTILLAS[0][0], num = (id, lbl, v, min, max, step) => '<label class="pr-l">' + lbl + '</label><input id="' + id + '" class="pr-in fo-hs" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" value="' + _prEsc(v == null ? '' : v) + '">';
+    const def = (v, x) => (v == null || v === '' ? x : v), pl = r.plantilla || PR_PLANTILLAS[0][0], num = (id, lbl, v, min, max, step) => '<label class="pr-l">' + lbl + '</label><input id="' + id + '" class="pr-in fo-hs" type="' + (step % 1 ? 'text' : 'number') + '" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + step + '" value="' + _prEsc(v == null ? '' : v) + '">';
     h += '<label class="pr-l">Avisarme cuando…</label>' + _prSelect('prf-pl', PR_PLANTILLAS, pl, 'onchange="Principios.cambioDisparo()"');
     if (pl === 'habito_sin_cumplir') h += '<label class="pr-l">Hábito</label>' + _prSelect('prf-hab', _prHabitos().map(x => [x.ref, x.label + ' · ' + x.seccion]), r.habito || '') + num('prf-dias', 'Días sin cumplirlo', def(r.dias, 3), 1, 365, 1);
     else if (pl === 'sin_entrenar') h += num('prf-dias', 'Días sin entrenar', def(r.dias, 3), 1, 365, 1);

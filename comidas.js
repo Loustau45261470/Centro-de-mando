@@ -92,9 +92,9 @@ function comUsado(id) {
   return Object.keys(reg).some(ds => COM_COMIDAS.some(c => reg[ds] && reg[ds][c.id] && reg[ds][c.id][id]));
 }
 function _comParseCant(v) {
-  const t = String(v == null ? '' : v).trim().replace(',', '.');
+  const t = String(v == null ? '' : v).trim();
   if (t === '') return null;
-  const n = Number(t);
+  const n = parseDecimal(t);
   return isFinite(n) && n >= 0 ? n : undefined;   // undefined = no es un número válido
 }
 function _comEscribir(ds, comida, id, cambio) {
@@ -272,7 +272,7 @@ function _comFilaHTML(ds, comida, a) {
   const cant = e && e.cant != null ? e.cant : '';
   return `<div class="com-row${on ? ' on' : ''}" data-com="${comida}" data-id="${escHtml(a.id)}">
     ${_comMarcaSana(a)}<span class="com-name">${escHtml(a.nombre)}</span>
-    <span class="com-qty"><input class="inp com-cant" type="number" inputmode="decimal" step="any" min="0" value="${cant}" aria-label="Cantidad de ${escHtml(a.nombre)}" oninput="comOnCant(this,false)" onchange="comOnCant(this,true)"><span class="com-unit">${a.unidad === 'u' ? 'u' : 'g'}</span></span>
+    <span class="com-qty"><input class="inp com-cant" type="text" inputmode="decimal" autocomplete="off" value="${cant}" aria-label="Cantidad de ${escHtml(a.nombre)}" oninput="comOnCant(this,false)" onchange="comOnCant(this,true)"><span class="com-unit">${a.unidad === 'u' ? 'u' : 'g'}</span></span>
     <label class="ptask-check"><input type="checkbox" ${on ? 'checked' : ''} aria-label="Comí ${escHtml(a.nombre)}" onchange="comOnOk(this)"></label>
   </div>`;
 }

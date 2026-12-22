@@ -345,11 +345,11 @@ function _agoalHabitMinHTML(p, link) {
   const l = link && link.type === 'habit' ? link : null, sem = !!(l && l.metric === 'semana');
   return `<select class="inp" id="${p}-habit-modo" style="width:100%;margin-top:8px" onchange="_agoalHabitModo('${p}')" aria-label="Cómo se mide el hábito">
     <option value="dias" ${sem ? '' : 'selected'}>% de los días habilitados</option><option value="semana" ${sem ? 'selected' : ''}>Veces por semana</option></select>
-  <div class="qobj-link-row" style="margin-top:8px"><span>Mínimo</span><input class="inp" type="number" min="1" max="${sem ? 7 : 100}" step="${sem ? 0.5 : 1}" id="${p}-habit-target" placeholder="${sem ? 'veces' : '%'}" value="${(l && l.target) || ''}"><span id="${p}-habit-unidad">${sem ? 'veces por semana' : '% de los días (vacío: 100)'}</span></div>`;
+  <div class="qobj-link-row" style="margin-top:8px"><span>Mínimo</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" id="${p}-habit-target" placeholder="${sem ? 'veces' : '%'}" value="${(l && l.target) || ''}"><span id="${p}-habit-unidad">${sem ? 'veces por semana' : '% de los días (vacío: 100)'}</span></div>`;
 }
 function _agoalHabitModo(p) {
   const sem = document.getElementById(p + '-habit-modo').value === 'semana', t = document.getElementById(p + '-habit-target');
-  t.max = sem ? 7 : 100; t.step = sem ? 0.5 : 1; t.placeholder = sem ? 'veces' : '%';
+  t.placeholder = sem ? 'veces' : '%';
   document.getElementById(p + '-habit-unidad').textContent = sem ? 'veces por semana' : '% de los días (vacío: 100)';
 }
 function _qobjHabitSelectHTML(idPrefix, section, link) {
@@ -435,7 +435,7 @@ function qobjSleepFieldsHTML(p, metric, l) {
   let f = '';
   if (metric === 'wake_in') f = `<div class="qobj-link-row"><span>Entre</span><input class="inp" type="time" id="${p}-sl-desde" value="${v('desde','07:00')}"><span>y</span><input class="inp" type="time" id="${p}-sl-hasta" value="${v('hasta','07:30')}"></div>`;
   else if (metric === 'bed_before') f = `<div class="qobj-link-row"><span>Antes de las</span><input class="inp" type="time" id="${p}-sl-hora" value="${v('hora','23:30')}"></div>`;
-  else f = `<div class="qobj-link-row"><span>Al menos</span><input class="inp" type="number" min="1" max="14" step="0.5" id="${p}-sl-horas" value="${v('horas',8)}"><span>horas</span></div>`;
+  else f = `<div class="qobj-link-row"><span>Al menos</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" id="${p}-sl-horas" value="${v('horas',8)}"><span>horas</span></div>`;
   return f + `<div class="qobj-link-row"><span>En el</span><input class="inp" type="number" min="1" max="100" id="${p}-sl-target" value="${(l && l.target) || 80}"><span>% de los días</span></div>`;
 }
 function qobjSleepSubHTML(p, link) {
@@ -466,8 +466,8 @@ function qobjKindSubHTML(p, tab, kind, link) {
       <div class="qobj-link-year-label">${y.label}</div>
       ${y.subjects.map(sub => `
         <label class="qobj-link-subj-row">
+          <span>${escHtml(sub.name)}${sub.done ? ' ✓' : ''}</span>
           <input type="checkbox" id="${p}-subj-${y.id}-${sub.id}" data-year="${y.id}" data-sub="${sub.id}" ${checked(y.id, sub.id)}>
-          <span>${sub.name}${sub.done ? ' ✓' : ''}</span>
         </label>`).join('')}`).join('');
     return `<div class="qobj-link-subj-list">${rows || '<div class="empty-state" style="padding:8px 0">Sin materias cargadas</div>'}</div>`;
   }
@@ -514,10 +514,10 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
   if (kind === 'habit') {
     const sel = el('habit');
     if (idPrefix.indexOf('agoal') === 0 && el('habit-modo')?.value === 'semana') {   // meta anual: veces por semana (1 a 7, de a medio)
-      const v = Math.min(7, Math.round((+el('habit-target')?.value || 0) * 2) / 2);
+      const v = Math.min(7, Math.round((parseDecimal(el('habit-target')?.value) || 0) * 2) / 2);
       return (sel && sel.value && v > 0) ? { type: 'habit', section: sel.dataset.section || tabName, habitId: sel.value, metric: 'semana', target: v } : null;
     }
-    const t = Math.min(100, Math.round(+el('habit-target')?.value || 0));
+    const t = Math.min(100, Math.round(parseDecimal(el('habit-target')?.value) || 0));
     return (sel && sel.value) ? { type: 'habit', section: sel.dataset.section || tabName, habitId: sel.value, ...(t >= 1 ? { target: t } : {}) } : null;
   }
   if (kind === 'law' && idPrefix.indexOf('agoal') === 0 && el('law-count')) {
@@ -538,7 +538,7 @@ function qobjReadLinkFromPicker(idPrefix, tabName) {
     const target = Math.min(100, Math.max(1, Math.round(+el('sl-target')?.value || 80)));
     if (metric === 'wake_in') { const desde = el('sl-desde')?.value, hasta = el('sl-hasta')?.value; return (desde && hasta) ? { type: 'sleep', metric, desde, hasta, target } : null; }
     if (metric === 'bed_before') { const hora = el('sl-hora')?.value; return hora ? { type: 'sleep', metric, hora, target } : null; }
-    if (metric === 'hours_min') { const horas = +el('sl-horas')?.value; return horas > 0 ? { type: 'sleep', metric, horas, target } : null; }
+    if (metric === 'hours_min') { const horas = parseDecimal(el('sl-horas')?.value); return horas > 0 ? { type: 'sleep', metric, horas, target } : null; }
     return null;
   }
   if (kind === 'gym' || kind === 'estudio') {

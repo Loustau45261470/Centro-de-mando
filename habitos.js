@@ -1161,7 +1161,7 @@ function _habitAutoLeer() {
     if (C.horaAMin(v('habitAutoHora')) == null) { showToast('Completá la hora de acostarte'); return undefined; }
     return { type: 'sleep', metric: m, hora: v('habitAutoHora') };
   }
-  const hs = Number(String(v('habitAutoHoras')).replace(',', '.'));
+  const hs = parseDecimal(v('habitAutoHoras'));
   if (!(hs >= 1 && hs <= 14)) { showToast('Poné las horas de sueño (entre 1 y 14)'); return undefined; }
   return { type: 'sleep', metric: 'hours_min', horas: hs };
 }

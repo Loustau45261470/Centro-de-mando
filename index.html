@@ -992,7 +992,7 @@
       <div class="field" style="flex:1"><label>Reps máx.</label><input class="inp" type="number" id="exRepMax" placeholder="8"></div>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Incremento de peso</label><input class="inp" type="number" step="0.5" id="exIncrement" placeholder="2.5"></div>
+      <div class="field" style="flex:1"><label>Incremento de peso</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" id="exIncrement" placeholder="2.5"></div>
       <div class="field" style="width:90px"><label>Unidad</label>
         <select class="inp" id="exUnit"><option value="kg">kg</option><option value="lb">lb</option></select>
       </div>
@@ -1404,7 +1404,7 @@
       <div class="field" style="flex:1"><label>Reps máx.</label><input class="inp" type="number" id="editExRepMax"></div>
     </div>
     <div class="input-row">
-      <div class="field" style="flex:1"><label>Incremento</label><input class="inp" type="number" step="0.5" id="editExIncrement"></div>
+      <div class="field" style="flex:1"><label>Incremento</label><input class="inp" type="text" inputmode="decimal" autocomplete="off" id="editExIncrement"></div>
       <div class="field" style="width:90px"><label>Unidad</label>
         <select class="inp" id="editExUnit"><option value="kg">kg</option><option value="lb">lb</option></select>
       </div>
@@ -2104,7 +2104,7 @@
         </select>
         <div class="habit-auto-vals" data-m="wake_in"><span>entre</span><input class="inp" type="time" id="habitAutoDesde" value="06:45"><span>y</span><input class="inp" type="time" id="habitAutoHasta" value="07:15"></div>
         <div class="habit-auto-vals" data-m="bed_before" style="display:none"><span>antes de las</span><input class="inp" type="time" id="habitAutoHora" value="00:30"></div>
-        <div class="habit-auto-vals" data-m="hours_min" style="display:none"><span>al menos</span><input class="inp" type="number" id="habitAutoHoras" value="7" min="1" max="14" step="0.5"><span>horas</span></div>
+        <div class="habit-auto-vals" data-m="hours_min" style="display:none"><span>al menos</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" id="habitAutoHoras" value="7"><span>horas</span></div>
         <div class="habit-auto-nota">Se tilda solo al guardar tus horarios de sueño del día, y se destilda si dejás de cumplirlo. No pisa lo que marques a mano como parcial, descanso o fallado.</div>
       </div>
     </div>
@@ -2220,7 +2220,7 @@
 <script src="ventana-unica.js?v=3"></script>
 <script src="fflate.min.js?v=1"></script>
 <script src="anual.js?v=1"></script>
-<script src="app.js?v=314"></script>
+<script src="app.js?v=315"></script>
 <script src="datos-privados.js?v=2"></script>
 <script src="sync-diagnostico.js?v=5"></script>
 <script src="perf-monitor.js?v=4"></script>
@@ -2228,17 +2228,17 @@
 <script src="archivo.js?v=9"></script>
 <script src="undo.js?v=3"></script>
 <script src="workspace.js?v=201"></script>
-<script src="abogacia.js?v=16"></script>
+<script src="abogacia.js?v=17"></script>
 <script src="correlativas.js?v=11"></script>
 <script src="constelacion-materias.js?v=5"></script>
 <script src="reactor-habitos.js?v=4"></script>
-<script src="habitos.js?v=24"></script>
-<script src="rutinas.js?v=3"></script>
+<script src="habitos.js?v=25"></script>
+<script src="rutinas.js?v=4"></script>
 <script src="plan-entreno.js?v=3"></script>
 <script src="plan-entreno-ui.js?v=6"></script>
 <script src="entreno-progreso.js?v=3"></script>
 <script src="entreno-historial.js?v=2"></script>
-<script src="comidas.js?v=6"></script>
+<script src="comidas.js?v=7"></script>
 <script src="tarjetas-motor.js?v=12"></script>
 <script src="reintegros.js?v=1"></script>
 <script src="finanzas.js?v=90"></script>
@@ -2247,9 +2247,9 @@
 <script src="reparto-gastos.js?v=5"></script>
 <script src="cuotas.js?v=4"></script>
 <script src="recordatorios.js?v=25"></script>
-<script src="objetivos.js?v=34"></script>
-<script src="principios.js?v=26"></script>
-<script src="foco.js?v=9"></script>
+<script src="objetivos.js?v=35"></script>
+<script src="principios.js?v=27"></script>
+<script src="foco.js?v=10"></script>
 <script src="registros.js?v=14"></script>
 <script src="sueno-stats.js?v=2"></script>
 <script src="salud-t7b.js?v=2"></script>
@@ -2316,7 +2316,7 @@
 <script src="planificacion-overlay.js?v=2"></script>
 <script src="fichero-personas.js?v=2"></script>
 <script src="pomodoro.js?v=15"></script>
-<script src="finales.js?v=27"></script>
+<script src="finales.js?v=28"></script>
 <script src="negocios.js?v=3"></script>
 <script src="libros.js?v=6"></script>
 <script src="frases.js?v=3"></script>

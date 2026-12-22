@@ -2338,7 +2338,7 @@ function addExercise() {
     id: uid(), gymId: S.currentGym||'', name,
     repMin: +document.getElementById('exRepMin').value||6,
     repMax: +document.getElementById('exRepMax').value||8,
-    increment: +document.getElementById('exIncrement').value||2.5,
+    increment: parseDecimal(document.getElementById('exIncrement').value)||2.5,
     unit: document.getElementById('exUnit').value
   });
   // [SUPABASE] await supabase.from('exercises').insert({ ... });

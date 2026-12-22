@@ -2508,6 +2508,12 @@ function parseMonto(raw) { const c = montoCanon(raw); return c === null ? NaN : 
 function montoVal(id) { const el = document.getElementById(id); return el ? parseMonto(el.value) : NaN; }
 function montoOpc(id) { const el = document.getElementById(id); return el && String(el.value).trim() === '' ? 0 : montoVal(id); }
 // Texto para cargar un número en un campo de monto: con coma decimal, sin miles («1234,5»).
+// Decimales que NO son plata (kilos, horas, notas, porciones): COMA o PUNTO = decimal, sin separador de miles («72,5» y «72.5» = 72.5; «1.250» = 1,25).
+//    Los campos son de texto con inputmode="decimal" porque <input type="number"> descarta la coma con el navegador en inglés. Vacío o ilegible → NaN.
+function parseDecimal(raw) {
+  const s = String(raw == null ? '' : raw).replace(/\s/g, '').replace(',', '.');
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN;
+}
 function montoTxt(n) { return n == null || n === '' || !isFinite(Number(n)) ? '' : String(Number(n)).replace('.', ','); }
 // Avisa y marca el primer campo escrito que no se entiende (vacío no cuenta). Acepta ids o elementos (campos creados por JS sin id). true = hay uno malo: quien llama frena y no guarda nada.
 function montoMalo(ids) {
@@ -5108,7 +5114,7 @@ function saveEditExercise() {
   if (name) ex.name = name;
   ex.repMin    = +document.getElementById('editExRepMin').value    || ex.repMin;
   ex.repMax    = +document.getElementById('editExRepMax').value    || ex.repMax;
-  ex.increment = +document.getElementById('editExIncrement').value || ex.increment;
+  ex.increment = parseDecimal(document.getElementById('editExIncrement').value) || ex.increment;
   ex.unit      =  document.getElementById('editExUnit').value;
   saveState(); renderExercises(); closeModal('modal-edit-exercise');
 }

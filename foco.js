@@ -766,7 +766,7 @@ function foHtml() {
   for (let i = 0; i < 6; i++) {
     const k = foSumarDias(lunes, -7 * i), v = d.pantalla[k];
     h += '<div class="pr-cat"><span>' + (i === 0 ? 'Esta semana' : 'Semana del ' + _foFechaCorta(k)) + ' <small class="pr-meta">desde el ' + _foFechaCorta(k) + '</small></span>'
-      + '<input class="pr-in fo-hs" type="number" inputmode="decimal" min="0" max="168" step="0.5" placeholder="horas" value="' + (v == null ? '' : _foEsc(v)) + '" onchange="Foco.guardarPantalla(\'' + k + '\',this.value,this.validity.badInput)"></div>';
+      + '<input class="pr-in fo-hs" type="text" inputmode="decimal" autocomplete="off" placeholder="horas" value="' + (v == null ? '' : _foEsc(v)) + '" onchange="Foco.guardarPantalla(\'' + k + '\',this.value,this.validity.badInput)"></div>';
   }
   h += '</div>';
 
