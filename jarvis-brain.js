@@ -838,8 +838,9 @@
         case 'delete_transaction': {
           const f = _find(S.transactions || [], a.search, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that transaction, sir." };
-          // Atados a una compra con tarjeta, un reintegro o un reparto: borrarlos sueltos descuadra la tarjeta o las cuentas.
-          if (f.item.cardChargeId || f.item.refundOf || f.item.refund || f.item.repartoId) return { ok: false, msg: `'${f.item.name}' is tied to a card purchase, a refund or a split expense, sir: please delete it from Finanzas so the card and the accounts stay right.` };
+          // Atados a una compra con tarjeta, un reintegro, un reparto o un gasto que cubre otra persona (type 'cover', mueve también
+          // su cuenta «A cobrar»): borrarlos sueltos descuadra la tarjeta o las cuentas.
+          if (f.item.cardChargeId || f.item.refundOf || f.item.refund || f.item.repartoId || f.item.type === 'cover') return { ok: false, msg: `'${f.item.name}' is tied to a card purchase, a refund, a split expense or a cost someone else covers, sir: please delete it from Finanzas so the card and the accounts stay right.` };
           if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the transaction '${f.item.name}', sir?` };
           const clone = _clone(f.item);
           const txn = f.item;

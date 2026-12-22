@@ -282,3 +282,17 @@ test('7) la casilla aparece con una cuenta en pesos, no con dólares ni en un in
   await cmPage.screenshot({ path: '.foreman/scratch/cubre-cuenta-modal-1280.png' });
   expect(consoleErrors).toEqual([]);
 });
+
+test('JARVIS no borra suelto un gasto que cubre otra persona (descuadraría «A cobrar» y el patrimonio)', async ({ cmPage, consoleErrors }) => {
+  await preparar(cmPage);
+  await cargarGastoCubierto(cmPage);
+  const nw = await patrimonio(cmPage);
+  const r = await cmPage.evaluate(() => window.JARVIS_BRAIN.execute('delete_transaction', { search: 'Cuota facultad', confirm: true }));
+  expect(r.ok).toBe(false);
+  expect(r.confirm_required).toBeFalsy();
+  expect((await txns(cmPage)).filter((t) => t.type === 'cover')).toHaveLength(1);
+  expect(await saldo(cmPage, 'uala')).toBe(BASE_UALA - TOTAL);
+  expect(await aCobrar(cmPage)).toBe(TOTAL);
+  expect(await patrimonio(cmPage)).toBe(nw);
+  expect(consoleErrors).toEqual([]);
+});
