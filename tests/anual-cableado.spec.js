@@ -219,7 +219,7 @@ test('h. archivo que no carga: aviso visible, el cierre anual no guarda nada y e
     const antesCierre = JSON.stringify(S.annualClosings || null), antesAnuales = JSON.stringify(S.annualGoals || null);
     switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]'));
     if (typeof renderCierreAnual === 'function') renderCierreAnual('vida');
-    const espera = (document.querySelector('#cierre-anual-vida .cie-espera') || {}).textContent || null;
+    const espera = (document.querySelector('#cierre-anual-vida .cax-cie-espera') || {}).textContent || null;
     if (typeof cierreAnualConfirmar === 'function') cierreAnualConfirmar('vida');
     const cierreIgual = JSON.stringify(S.annualClosings || null) === antesCierre && JSON.stringify(S.annualGoals || null) === antesAnuales;
     S.transactions.find(t => t.id === 't202612-1').amount = 31337;
@@ -235,7 +235,7 @@ test('h. archivo que no carga: aviso visible, el cierre anual no guarda nada y e
       borrar: (S._archivo.borrar || []).length, archivos: !!leidos.archive_2024 && !!leidos.archive_2025 };
   });
   expect(r.completo).toBe(false);
-  // PENDIENTE: la card de espera del cierre anual no se dibujó en la prueba (espera = null); falta ver por qué (ancla de Objetivos).
+  expect(r.espera, 'el cierre anual avisa que espera los años que faltan').toContain('Esperando los datos de 2024 y 2025');   // la card antepone «cax-» a sus clases
   expect(r.cierreIgual, 'el cierre anual no guarda nada con datos incompletos').toBe(true);
   expect(r.nubeEd, 'el diario se sigue guardando').toBe(31337);
   expect(r.nubeAnios).toEqual([2024, 2025]);
