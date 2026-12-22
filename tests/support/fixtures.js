@@ -65,7 +65,11 @@ const test = base.test.extend({
     await use([]);
   },
 
-  cmPage: async ({ page, consoleErrors, knownAppBugs }, use) => {
+  cmPage: async ({ page, consoleErrors, knownAppBugs }, use, testInfo) => {
+    // Las pruebas de plata/tarjetas hacen decenas de renders de Finanzas (~0,2 s cada uno en esta PC, el doble en las máquinas de GitHub con
+    // 4 trabajadores y Chromium pintando por software): rozan los 30 s del config y fallan por tiempo, no por lógica (T12). Margen x2;
+    // un cuelgue de verdad igual corta a los 60 s. No toca ninguna afirmación.
+    testInfo.setTimeout(testInfo.timeout * 2);
     page.on('console', (msg) => {
       if (msg.type() === 'error') classifyConsoleText(msg.text(), consoleErrors, knownAppBugs);
     });

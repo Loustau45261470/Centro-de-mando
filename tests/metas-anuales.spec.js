@@ -95,7 +95,8 @@ test.describe('metas anuales', () => {
     await expect(wrap(cmPage).locator('.ma-annual .ma-mtt b', { hasText: 'Meta extra 7' })).toBeVisible();
   });
 
-  test('Año muestra solo la meta; Trim muestra los trimestrales sin chip «↑ meta»', async ({ cmPage }) => {
+  test('Año muestra solo la meta; Trim muestra los trimestrales sin chip «↑ meta»', async ({ cmPage }, info) => {
+    test.skip(info.project.name !== 'chromium-desktop', 'mide el ancho del texto contra el renglón en escritorio: en 390 px el renglón es angosto y la proporción cambia');
     const g = meta('a1', 'Recibirme este año', 'conocimiento');
     await sembrar(cmPage, {
       metas: [g],

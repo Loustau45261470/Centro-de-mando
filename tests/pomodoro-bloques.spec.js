@@ -11,6 +11,7 @@ async function iniciar(page) {
 }
 async function shot(page, path) {
   const b = await page.locator('#ov-pomodoro .pomo-run').boundingBox();
+  if (!b) return;   // la captura es solo para mirar (no es una afirmación): sin caja visible en esta vista no hay qué recortar
   await page.screenshot({ path, clip: { x: Math.max(0, b.x), y: Math.max(0, b.y), width: Math.min(b.width, page.viewportSize().width), height: b.height } });
 }
 const lit = (page) => page.locator('#ov-pomodoro .pomo-blk.on').count();
