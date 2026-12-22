@@ -1,6 +1,11 @@
 'use strict';
 const { defineConfig, devices } = require('@playwright/test');
 
+// Las pruebas corren en la misma notebook donde se usa el Centro: con prioridad normal le sacaban la máquina
+// (registros perf_* del 21/12: 39 fps sin pruebas, 12-14 fps con pruebas). Prioridad baja: la heredan los
+// workers y los navegadores que se lanzan después, y el navegador del usuario va siempre primero.
+try { const os = require('os'); os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) {}
+
 const PORT = 4173;
 
 module.exports = defineConfig({
