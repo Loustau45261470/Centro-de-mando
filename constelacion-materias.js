@@ -34,7 +34,7 @@ const Constelacion = (() => {
   const pad = n => String(n).padStart(2, '0');
 
   // ══════════ Datos estáticos del plan (una vez) ══════════
-  let N = null, EDGES = null, FR = null, RK = null, POR_ANIO = null, MAX_ANIO = 0;
+  let N = null, EDGES = null, FR = null, RK = null, POR_SEM = null, MAX_SEM = 0;
   function init() {
     if (N) return true;
     if (typeof CORR_SUBJECTS === 'undefined' || !window.Correlativas) return false;
@@ -42,7 +42,10 @@ const Constelacion = (() => {
     N = CORR_SUBJECTS.map((s, i) => {
       idx[s.code] = i;
       const t = Correlativas.nombrePorCodigo ? Correlativas.nombrePorCodigo(s.code) : s.nombre;
-      return { i, code: s.code, subj: s, anio: s.anio, nombre: t, corto: CORTO[s.code] || (t.length > 12 ? t.slice(0, 11) + '…' : t), padres: [], hijos: [] };
+      // Semestre del plan (regimen): '2° Semestre' → 2; '1° Semestre' y 'Anual' → 1 (la anual arranca con el año).
+      const sem = /^2/.test(s.regimen || '') ? 2 : 1;
+      return { i, code: s.code, subj: s, anio: s.anio, sem, anual: /anual/i.test(s.regimen || ''), g: (s.anio - 1) * 2 + sem - 1,
+        nombre: t, corto: CORTO[s.code] || (t.length > 12 ? t.slice(0, 11) + '…' : t), padres: [], hijos: [] };
     });
     EDGES = [];
     N.forEach(n => {
@@ -55,46 +58,52 @@ const Constelacion = (() => {
         n.padres.push(idx[c]); N[idx[c]].hijos.push(n.i); EDGES.push([idx[c], n.i, req[c].cur || null, !!req[c].rend]);
       });
     });
-    // Orden dentro de cada año: promedio de la posición de sus correlativas (menos cruces de líneas).
+    // Una columna (o franja) por semestre. Orden dentro de cada semestre: promedio de la posición de sus correlativas (menos cruces).
     FR = new Array(N.length).fill(0.5); RK = new Array(N.length).fill(0);
-    POR_ANIO = {}; N.forEach(n => { (POR_ANIO[n.anio] = POR_ANIO[n.anio] || []).push(n.i); });
-    Object.keys(POR_ANIO).map(Number).sort((a, b) => a - b).forEach(y => {
-      const arr = POR_ANIO[y];
+    POR_SEM = {}; N.forEach(n => { (POR_SEM[n.g] = POR_SEM[n.g] || []).push(n.i); });
+    Object.keys(POR_SEM).map(Number).sort((a, b) => a - b).forEach(g => {
+      const arr = POR_SEM[g];
       const ord = arr.map((i, k) => ({ i, k: (N[i].padres.length ? N[i].padres.reduce((a, p) => a + FR[p], 0) / N[i].padres.length : (k + 0.5) / arr.length) + k * 1e-4 }))
         .sort((a, b) => a.k - b.k);
       ord.forEach((o, r) => { FR[o.i] = (r + 0.5) / ord.length; RK[o.i] = r; });
-      POR_ANIO[y] = ord.map(o => o.i);
-      MAX_ANIO = Math.max(MAX_ANIO, arr.length);
+      POR_SEM[g] = ord.map(o => o.i);
+      MAX_SEM = Math.max(MAX_SEM, arr.length);
     });
     return true;
   }
 
   // ══════════ Geometría ══════════
-  const ANIOS = () => Object.keys(POR_ANIO).map(Number).sort((a, b) => a - b);
+  const GRUPOS = () => Object.keys(POR_SEM).map(Number).sort((a, b) => a - b);
+  const anioDe = g => Math.floor(g / 2) + 1, semDe = g => (g % 2) + 1;
+  const ORD = n => n + (n === 1 || n === 3 ? '.er' : '.º');   // 1.er, 2.º, 3.er, 4.º, 5.º
   const jit = i => [((i * 37) % 11) / 11 - 0.5, ((i * 53) % 13) / 13 - 0.5];
   function geo(ancho) {
-    const P = new Array(N.length), anios = ANIOS();
+    const P = new Array(N.length), grupos = GRUPOS();
     if (ancho) {
-      const W = 1000, H = 56 + MAX_ANIO * 38, paso = (W - 140) / (anios.length - 1);
-      anios.forEach((y, a) => POR_ANIO[y].forEach((i, r, arr) => {
+      // Una columna por semestre, de a dos por año (franja de fondo por año). Arriba: el año y debajo el semestre.
+      const W = 1000, TOP = 58, H = TOP + 14 + MAX_SEM * 82, paso = (W - 110) / (grupos.length - 1);
+      const xDe = a => 55 + a * paso;
+      grupos.forEach((g, a) => POR_SEM[g].forEach((i, r, arr) => {
         const j = jit(i);
-        P[i] = { x: 70 + a * paso + j[0] * 12, y: 40 + (r + 0.5) * (H - 56) / arr.length, ly: 21 };
+        P[i] = { x: xDe(a) + j[0] * 6, y: TOP + (r + 0.5) * (H - TOP - 14) / arr.length, ly: 27 };
       }));
-      return { W, H, P, anios, ancho };
+      const cols = grupos.map((g, a) => ({ g, x: xDe(a) }));
+      return { W, H, P, cols, paso, ancho };
     }
-    const W = 340, FILA = 78, bandas = [];
+    // Celular: una franja por semestre (hasta 3 por fila); las franjas del mismo año comparten el tono de fondo.
+    const W = 340, FILA = 80, bandas = [];
     let top = 4;
-    anios.forEach(y => {
-      const arr = POR_ANIO[y], filas = Math.ceil(arr.length / 4), cols = Math.ceil(arr.length / filas);
-      const paso = cols > 1 ? Math.min(66, 240 / (cols - 1)) : 0, x0 = 50 + (240 - paso * (cols - 1)) / 2;
+    grupos.forEach(g => {
+      const arr = POR_SEM[g], filas = Math.ceil(arr.length / 3), cols = Math.ceil(arr.length / filas);
+      const paso = cols > 1 ? Math.min(92, 236 / (cols - 1)) : 0, x0 = 74 + (236 - paso * (cols - 1)) / 2;
       arr.forEach((i, r) => {
         const f = Math.floor(r / cols), c = r % cols, j = jit(i);
-        P[i] = { x: x0 + c * paso + j[0] * 3, y: top + f * FILA + FILA / 2 + j[1] * 5, ly: c % 2 === 0 ? -13 : 22 };
+        P[i] = { x: x0 + c * paso + j[0] * 3, y: top + f * FILA + FILA / 2 + j[1] * 5, ly: c % 2 === 0 ? -16 : 26 };
       });
-      bandas.push({ y, top, h: filas * FILA });
+      bandas.push({ g, top, h: filas * FILA });
       top += filas * FILA;
     });
-    return { W, H: top + 4, P, anios, bandas, ancho };
+    return { W, H: top + 4, P, bandas, ancho };
   }
 
   // ══════════ Estado vivo (solo lectura) ══════════
@@ -178,14 +187,23 @@ const Constelacion = (() => {
 
   function armar(ancho) {
     const G = geo(ancho); construido = ancho;
-    const R = ancho ? 8.5 : 7.5;
+    const R = ancho ? 11 : 9.5, TK = (R / 8.5).toFixed(3);
     let h = '';
     if (ancho) {
-      G.anios.forEach((y, a) => { h += `<text class="cmz-yr" x="${(70 + a * (G.W - 140) / (G.anios.length - 1)).toFixed(0)}" y="16">AÑO ${y}</text>`; });
+      // Franja por año (alternada) + «1.er año» sobre sus dos columnas + «1.er sem.» / «2.º sem.» sobre cada una.
+      const porAnio = {};
+      G.cols.forEach(c => { (porAnio[anioDe(c.g)] = porAnio[anioDe(c.g)] || []).push(c.x); });
+      Object.keys(porAnio).forEach(y => {
+        const xs = porAnio[y], x0 = Math.min(...xs) - G.paso / 2 + 4, x1 = Math.max(...xs) + G.paso / 2 - 4;
+        h += `<rect class="cmz-band${y % 2 ? '' : ' cmz-band-b'}" x="${x0.toFixed(1)}" y="2" width="${(x1 - x0).toFixed(1)}" height="${G.H - 4}" rx="10"/>`;
+        h += `<text class="cmz-yr" x="${((x0 + x1) / 2).toFixed(1)}" y="20">${ORD(+y)} año</text>`;
+      });
+      G.cols.forEach(c => { h += `<text class="cmz-sm" x="${c.x.toFixed(1)}" y="38">${ORD(semDe(c.g))} sem.</text>`; });
     } else {
       G.bandas.forEach(b => {
-        if (b.y % 2) h += `<rect class="cmz-band" x="0" y="${b.top}" width="${G.W}" height="${b.h}"/>`;
-        h += `<text class="cmz-yn" x="14" y="${b.top + 4 + b.h / 2}">${b.y}°</text>`;
+        if (anioDe(b.g) % 2) h += `<rect class="cmz-band" x="0" y="${b.top}" width="${G.W}" height="${b.h}"/>`;
+        const cy = b.top + b.h / 2;
+        h += `<text class="cmz-yn" x="30" y="${cy - 2}">${ORD(anioDe(b.g))} año</text><text class="cmz-sm" x="30" y="${cy + 13}">${ORD(semDe(b.g))} sem.</text>`;
       });
     }
     // Una línea por tipo de requisito: continua = aprobada para cursar, rayada = regularizada para cursar, punteada = aprobada para rendir el final.
@@ -198,7 +216,7 @@ const Constelacion = (() => {
       if (e[2]) linea(e[2] === 'R' ? 'rq-r' : 'rq-a', doble ? -1 : 0);
       if (e[3]) linea('rq-f', doble ? 1 : 0);
     });
-    h += N.map(n => `<g class="cmz-nd" tabindex="0" role="button" data-i="${n.i}" data-code="${esc(n.code)}" transform="translate(${G.P[n.i].x.toFixed(1)} ${G.P[n.i].y.toFixed(1)})"><circle class="cmz-hit" r="15"/><circle class="cmz-rg" r="${R}"/><circle class="cmz-c" r="${R}"/><path class="cmz-tk" d="M-3.4 0l2.6 2.6 4.2-5"/><text y="${G.P[n.i].ly}">${esc(n.corto)}</text></g>`).join('');
+    h += N.map(n => `<g class="cmz-nd" tabindex="0" role="button" data-i="${n.i}" data-code="${esc(n.code)}" transform="translate(${G.P[n.i].x.toFixed(1)} ${G.P[n.i].y.toFixed(1)})"><circle class="cmz-hit" r="${R + 7}"/><circle class="cmz-rg" r="${R}"/><circle class="cmz-c" r="${R}"/><path class="cmz-tk" transform="scale(${TK})" d="M-3.4 0l2.6 2.6 4.2-5"/><text y="${G.P[n.i].ly}">${esc(n.corto)}</text></g>`).join('');
     svg.innerHTML = h;
     svg.setAttribute('viewBox', `0 0 ${G.W} ${G.H}`);
     root.classList.toggle('cmz-wd', ancho);
@@ -254,7 +272,7 @@ const Constelacion = (() => {
     const hs = n.hijos.map(h => N[h].corto);
     const habilita = hs.length ? esc(hs.slice(0, 6).join(', ')) + (hs.length > 6 ? ' y ' + (hs.length - 6) + ' más' : '') : 'ninguna';
     const fin = d.st === 'ap' || d.st === 'ex' ? '' : `<br>Final: ${d.fecha ? esc(d.fecha) : 'sin fecha'}`;
-    return `<b>${esc(n.nombre)}</b> · ${n.anio}° año · ${ESTADOS[d.st]}${fin}<br><b>Para cursar:</b> ${cursar}<br><b>Para rendir el final:</b> ${rendir}<br>Habilita: ${habilita}`;
+    return `<b>${esc(n.nombre)}</b> · ${n.anio}° año, ${n.anual ? 'anual' : n.sem + '° semestre'} · ${ESTADOS[d.st]}${fin}<br><b>Para cursar:</b> ${cursar}<br><b>Para rendir el final:</b> ${rendir}<br>Habilita: ${habilita}`;
   }
 
   function elegir(i) { sel = sel === i ? -1 : i; pintar(); }
