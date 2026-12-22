@@ -141,7 +141,7 @@ test.describe('cierre del año por sección', () => {
     await siguiente(cmPage, 'vida');
     await expect(c.locator('.cax-pn')).toHaveText('paso 2 de 3');
     await expect(pan(cmPage, 'vida', 2)).toBeVisible(); await expect(pan(cmPage, 'vida', 1)).toBeHidden();
-    await expect(pan(cmPage, 'vida', 2).locator('input[type=number]')).toHaveValue('80');
+    await expect(pan(cmPage, 'vida', 2).locator('input[inputmode=decimal]:not([data-monto])')).toHaveValue('80');
     await expect(confirmar(cmPage, 'vida')).toHaveCount(0);
     await siguiente(cmPage, 'vida');
     await expect(c.locator('.cax-pn')).toHaveText('paso 3 de 3');
@@ -172,16 +172,19 @@ test.describe('cierre del año por sección', () => {
     const fila = pan(cmPage, 'salud', 2).locator('.cax-drow');
     await expect(fila).toHaveCount(1);
     await expect(fila).toContainText('Entrenar 200 veces'); await expect(fila).toContainText('Hiciste 184'); await expect(fila).toContainText('200 →');
-    await expect(fila.locator('input[type=number]')).toHaveValue('190');
+    await expect(fila.locator('input[inputmode=decimal]:not([data-monto])')).toHaveValue('190');
     await expect(fila.locator('.cax-cbx input')).toBeChecked();
     // la casilla es chica y va a la derecha
     const pos = await fila.evaluate((f) => { const a = f.getBoundingClientRect(), b = f.querySelector('.cax-cbx input').getBoundingClientRect(); return { derecha: b.left > a.left + a.width * 0.75, chica: b.width <= 20 }; });
     expect(pos).toEqual({ derecha: true, chica: true });
     // al tipear, el marcador nuevo de la barra se mueve (sin redibujar el campo)
     const antes = await fila.locator('.cax-mk.cax-new').evaluate((e) => e.style.left);
-    await fila.locator('input[type=number]').fill('185');
+    await fila.locator('input[inputmode=decimal]:not([data-monto])').fill('185');
     expect(await fila.locator('.cax-mk.cax-new').evaluate((e) => e.style.left)).not.toBe(antes);
-    await expect(fila.locator('input[type=number]')).toBeFocused();
+    await expect(fila.locator('input[inputmode=decimal]:not([data-monto])')).toBeFocused();
+    // campo de texto (no numérico): la coma decimal no se pierde aunque el navegador esté en inglés
+    await fila.locator('input[inputmode=decimal]:not([data-monto])').fill('185,5');
+    expect(await cmPage.evaluate(() => Object.values(_cieDraft.salud.drag).map((d) => d.val))).toEqual([185.5]);
     await fila.locator('.cax-cbx input').uncheck();
     await expect(pan(cmPage, 'salud', 2).locator('.cax-drow')).toHaveClass(/cax-off/);
     await siguiente(cmPage, 'salud');
@@ -217,7 +220,7 @@ test.describe('cierre del año por sección', () => {
   test('nada se crea sin confirmar; confirmar en una sección crea en el año nuevo con el número editado, el texto actualizado y fromId, y muestra el «Listo»', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage, { tab: 'salud' });
     await siguiente(cmPage, 'salud');
-    await pan(cmPage, 'salud', 2).locator('input[type=number]').fill('185');
+    await pan(cmPage, 'salud', 2).locator('input[inputmode=decimal]:not([data-monto])').fill('185');
     expect(await cmPage.evaluate(() => (S.annualGoals['2027'] || []).length)).toBe(0);
     await siguiente(cmPage, 'salud');
     await confirmar(cmPage, 'salud').click();
