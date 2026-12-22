@@ -2081,7 +2081,7 @@ function cierreAnualToggleDrag(sec, id) {
 }
 function cierreAnualVal(sec, id, raw, esc, inp) {
   const year = _cieTocar(sec, 2), d = year && _cieDraft[sec] && _cieDraft[sec].drag[id]; if (!d) return;
-  const x = inp && inp.hasAttribute('data-monto') ? parseMonto(raw) : parseFloat(String(raw).replace(',', '.'));
+  const x = inp && inp.hasAttribute('data-monto') ? parseMonto(raw) : parseDecimal(raw);
   d.malo = inp && inp.hasAttribute('data-monto') && String(raw).trim() !== '' && isNaN(x) ? String(raw).trim().slice(0, 20) : '';   // ilegible: Confirmar avisa y no crea nada
   d.val = x > 0 ? (esc > 1 ? Math.round(x * esc) : Math.round(x * 10) / 10) : 0;
   const row = inp && inp.closest('.cax-drow'); if (!row) return;   // la barra se mueve sin redibujar (el campo no pierde el foco)
