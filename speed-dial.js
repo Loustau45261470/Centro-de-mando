@@ -10,6 +10,12 @@
 // ════════════════════════════════════════════════════════════════════════
 
 function _sdExportBackup() {
+  // Archivo por año: con un año archivado sin cargar, S no lo tiene y el respaldo saldría incompleto sin avisar.
+  if (window.CMAnual && CMAnual.completo() === false) {
+    const f = typeof _anualFaltan === 'function' ? _anualFaltan() : [];
+    if (typeof showToast === 'function') showToast('Faltan cargar los datos de ' + (f.length ? f.join(' y ') : 'años anteriores') + ': el respaldo saldría incompleto. Probá de nuevo con conexión.', 8000);
+    return;
+  }
   const state = typeof S !== 'undefined' ? S : {};
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
