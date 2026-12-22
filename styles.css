@@ -2387,7 +2387,8 @@ html.mo-in .tab-panel.active .qobj-link-bar { animation:qobj-led-on .55s steps(1
 .qobj-link-subj-list { max-height:180px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:6px 10px; }
 .qobj-link-year-label { font-size:11px; font-weight:800; letter-spacing: .02em; color:var(--tt); margin:8px 0 2px; }
 .qobj-link-year-label:first-child { margin-top:0; }
-.qobj-link-subj-row { display:flex; align-items:center; gap:8px; padding:3px 0; font-size:var(--fs-13); cursor:pointer; }
+.qobj-link-subj-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 0; font-size:var(--fs-13); cursor:pointer; }   /* casilla a la derecha */
+.qobj-link-subj-row > span { min-width:0; overflow-wrap:anywhere; }
 .qobj-link-subj-row input[type=checkbox] { accent-color:var(--accent); flex-shrink:0; }
 
 /* ── Monthly Goal Tabs & Items ── */

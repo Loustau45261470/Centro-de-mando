@@ -295,7 +295,7 @@
     };
     el.querySelector('[data-mex]').onclick = () => {
       const sv = ch.querySelector('svg'); if (!sv) return;
-      const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit').forEach(x => x.remove()); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'JetBrains Mono, monospace');
+      const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit').forEach(x => x.remove()); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'Geist, system-ui, sans-serif');
       const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
       cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
       cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);

@@ -1,10 +1,9 @@
 /* Radar v3 · base HUD compartida (ticket V0). Portada de la maqueta index-a-v3.html (líneas 44-49 pestañas, 56 keyframes, 69-201 marco/cabecera/gráficos/KPI y 299-484 capa de luz y piezas v3).
    Convención (para los tickets que siguen): TODA clase de la maqueta X se llama rda-X aquí y en radar-hud.js, sin excepciones
    (también las de estado: rda-on, rda-open, rda-off, rda-idle). Todo cuelga de #rda; los keyframes se llaman rda-*.
-   Las variables de color de la maqueta viven en #rda (no en :root). La tipografía: var(--sans) de la app y --mono redefinida abajo a JetBrains Mono,
-   (la carga index.html). Con prefers-reduced-motion todo queda quieto. */
+   Las variables de color de la maqueta viven en #rda (no en :root). La tipografía: var(--sans) de la app también para --mono (Geist, números tabulares). Con prefers-reduced-motion todo queda quieto. */
 #rda{color-scheme:dark;color:var(--fg);font-family:var(--sans);line-height:1.5;
-  --mono:"JetBrains Mono",ui-monospace,monospace; /* fidelidad a la maqueta: la app tiene --mono = Geist; dentro del Radar los números van en JetBrains Mono (ya cargada en index.html:15) */
+  --mono:var(--sans); font-variant-numeric:tabular-nums; /* tipografía seria (22/12, Tobías eligió la opción B): la misma Geist del resto del Centro, números en columna */
   --bg:#020508; --bg2:#070E19; --pg:#0A111C; --fg:#EDF4FF; --ts:#9CB3CC; --tt:#6F83A0;
   --bd:rgba(100,155,220,.18); --bdh:rgba(130,185,240,.34);
   --core:#2F80ED; --cy:#2F80ED; --cy-in:#9CC3FF; --cy-hi:#5EA8FF; --ok:#10E07C; --ok-in:#BBF7D0; --warn:#F5A623; --warn-in:#FFD69A; --danger:#FF3B30; --dang2:#FF7A6E;

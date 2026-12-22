@@ -106,7 +106,7 @@ test('aislamiento: todo el CSS cuelga de #rda, las clases y los keyframes llevan
   expect(r.keyframes.filter(n => !n.startsWith('rda-'))).toEqual([]);
   expect(r.luxRaiz).toBe('');
   expect(r.luxRda).toBe('#22D3EE'); expect(r.okRda).toBe('#10E07C');
-  expect(r.monoRda).toContain("JetBrains Mono");            // fidelidad a la maqueta: #rda redefine --mono (la app usa Geist)
+  expect(r.monoRda).toContain('Geist'); expect(r.monoRda).not.toContain('JetBrains');   // tipografía seria (22/12): el Radar usa la Geist de la app
   expect(r.bordeFuera).toBe('0px'); expect(r.bordeDentro).toBe('1px');
 });
 
@@ -142,7 +142,7 @@ test('panel HUD: dial de bloques LED, medidores bajo cada dato y línea con su t
   await expect(page.locator('#chart.rda-ch.rda-scan')).toHaveCount(1);
   expect(await page.locator('#chart svg text').count()).toBeGreaterThan(6);
   const fam = await page.locator('#chart svg text').first().evaluate(t => getComputedStyle(t).fontFamily);
-  expect(fam).toContain('JetBrains Mono');                  // var(--mono) redefinida en #rda, como la maqueta (fuente ya cargada por index.html)
+  expect(fam).toContain('Geist'); expect(fam).not.toContain('JetBrains');   // tipografía seria (22/12): Geist, como el resto del Centro
 });
 
 test('la línea se dibuja en el tiempo y el tooltip sigue al puntero', async ({ page }) => {

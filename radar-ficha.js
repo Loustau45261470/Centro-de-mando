@@ -157,7 +157,7 @@
       [0, 1, 2, 3].map(j => `<line x1="0" x2="${W}" y1="${8 + j * (HH - 20) / 3}" y2="${8 + j * (HH - 20) / 3}" stroke="rgba(34,211,238,.09)"/>`).join('') +
       `<path d="${dp}L${H.f2(X_(n - 1))} ${HH - 12}L${H.f2(X_(0))} ${HH - 12}Z" fill="url(#${id}a)"/><path d="${dp}" fill="none" stroke="url(#${id}s)" stroke-width="2" stroke-linejoin="round" filter="url(#${id}f)" pathLength="1" class="rda-draw"/>` +
       (H.RM ? '' : `<path d="${dp}" fill="none" stroke="#E6FDFF" stroke-width="2.4" stroke-linecap="round" pathLength="1" class="rda-pulse-run"/>`) +
-      `<text x="0" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">${mesAnio(c.desde || c.serie[0][0])}</text><text x="${W}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">hoy</text></svg>` +
+      `<text x="0" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="Geist, system-ui, sans-serif">${mesAnio(c.desde || c.serie[0][0])}</text><text x="${W}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="Geist, system-ui, sans-serif">hoy</text></svg>` +
       `<span class="rda-tipd" style="left:${H.f2(X_(n - 1) / W * 100)}%;top:${H.f2(Y(cs[n - 1]) / HH * 100)}%"></span>`;
     const ch = c.var1a != null ? c.var1a * 100 : null, largo = c.desde && c.fecha ? dif(c.desde, c.fecha) >= 350 : true;
     const var1 = ch != null ? ` · <span class="${cls(ch)}">${H.P(ch)} ${largo ? 'en 1 año' : 'desde ' + fechaCorta(c.desde)}</span>` : '';
@@ -186,7 +186,7 @@
       }
     });
     const xf = 2 + (items.length - 1) * (bw + gp) + bw;
-    const vis = `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id, 1.8)}</defs><g filter="url(#${id})">${br}</g><text x="2" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">${H.esc(hs[0].trimestre)}</text><text x="${xf}" y="${HH}" fill="${hayEst ? '#1DB954' : '#6F83A0'}" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">${H.esc(items[items.length - 1].t)}${hayEst ? ' e' : ''}</text></svg>`;
+    const vis = `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id, 1.8)}</defs><g filter="url(#${id})">${br}</g><text x="2" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="Geist, system-ui, sans-serif">${H.esc(hs[0].trimestre)}</text><text x="${xf}" y="${HH}" fill="${hayEst ? '#1DB954' : '#6F83A0'}" font-size="8.5" text-anchor="end" font-family="Geist, system-ui, sans-serif">${H.esc(items[items.length - 1].t)}${hayEst ? ' e' : ''}</text></svg>`;
     const rot = `BPA último · ${H.esc(b.ult.trimestre)}` + (hayAprox ? ' · <span class="rda-aprox">aproximado</span>' : '');
     const sub = hayAprox ? 'contable · ganancia ÷ acciones' : 'contable · últimos ' + hs.length + ' trimestres';
     return card(k, rot, usd(b.ult.v), sub, vis, 'bpa');
@@ -199,7 +199,7 @@
     return `<svg viewBox="0 0 ${W} ${HH}" aria-hidden="true"><defs>${H.glowF(id, 2)}<filter id="${id}n" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${HH}"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#${id})">` +
       H.ledArc(cx, cy, R - 12, R, N3, i => { const on = hay && (pos ? (i >= 15 && i < iv) : (i < 15 && i >= iv)); return [on ? gc : '#8BA5C0', on]; }, { a0: Math.PI, span: Math.PI, gap: .3, ord: i => Math.abs(i - 15) }) + '</g>' +
       `<g class="rda-ndl" style="--r:${deg}deg;transform-origin:${cx}px ${cy}px" filter="url(#${id}n)"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - (R - 16)}" stroke="#fff" stroke-width="2" stroke-linecap="round"/></g><circle cx="${cx}" cy="${cy}" r="3.5" fill="#fff"/>` +
-      `<text x="${cx - R}" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="JetBrains Mono">−30%</text><text x="${cx + R}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="JetBrains Mono">+30%</text></svg>`;
+      `<text x="${cx - R}" y="${HH}" fill="#6F83A0" font-size="8.5" font-family="Geist, system-ui, sans-serif">−30%</text><text x="${cx + R}" y="${HH}" fill="#6F83A0" font-size="8.5" text-anchor="end" font-family="Geist, system-ui, sans-serif">+30%</text></svg>`;
   }
   function instEst(dc) {
     const e = dc.bpaEst;
@@ -391,13 +391,13 @@
     // bandas: por encima de lo habitual, lo habitual (azul) y por debajo; los bordes de la banda brillan
     g += `<rect data-banda="alta" x="${pl}" y="${pt}" width="${PW}" height="${f2(Math.max(0, yH - pt))}" fill="url(#${id}ga)"/><rect data-banda="habitual" x="${pl}" y="${f2(yH)}" width="${PW}" height="${f2(yL - yH)}" fill="rgba(94,168,255,.1)"/><rect data-banda="baja" x="${pl}" y="${f2(yL)}" width="${PW}" height="${f2(Math.max(0, HH - pb - yL))}" fill="url(#${id}gb)"/>`;
     [S.hi, S.lo].forEach(v => { g += `<line x1="${pl}" x2="${W - pr}" y1="${f2(Y(v))}" y2="${f2(Y(v))}" stroke="rgba(156,195,255,.55)" stroke-width="1" filter="url(#${id}b)"/>`; });
-    for (let i = 0; i < 4; i++) { const v = y0 + (y1 - y0) * (i + .5) / 4; g += `<text x="${W - pr + 6}" y="${f2(Y(v) + 3.5)}" fill="#6F83A0" font-size="10" font-family="JetBrains Mono">${FM(k, v)}</text>`; }
-    const xt = mob ? 3 : 5; for (let i = 0; i < xt; i++) { const t = t0 + (t1 - t0) * (i + .5) / xt; g += `<text x="${f2(X(t))}" y="${HH - 6}" fill="#6F83A0" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${mesTick(t)}</text>`; }
+    for (let i = 0; i < 4; i++) { const v = y0 + (y1 - y0) * (i + .5) / 4; g += `<text x="${W - pr + 6}" y="${f2(Y(v) + 3.5)}" fill="#6F83A0" font-size="10" font-family="Geist, system-ui, sans-serif">${FM(k, v)}</text>`; }
+    const xt = mob ? 3 : 5; for (let i = 0; i < xt; i++) { const t = t0 + (t1 - t0) * (i + .5) / xt; g += `<text x="${f2(X(t))}" y="${HH - 6}" fill="#6F83A0" font-size="10" text-anchor="middle" font-family="Geist, system-ui, sans-serif">${mesTick(t)}</text>`; }
     // huecos (días sin número): una marca ámbar sobre el eje, para que se vea que ahí no se dibujó nada
     hu.gap.forEach((gp, i) => { if (gp) g += `<rect data-hueco x="${f2(X(tt[i - 1]))}" y="${HH - pb - 3}" width="${f2(Math.max(2, X(tt[i]) - X(tt[i - 1])))}" height="3" rx="1.5" fill="#F5A623" fill-opacity=".7"/>`; });
     // promedio: raya punteada con su rótulo y una rayita firme en el borde derecho
     const ym = Y(S.mean);
-    g += `<line data-promedio x1="${pl}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-opacity=".7" stroke-dasharray="2 4"/><line x1="${W - pr - 9}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" filter="url(#${id}b)"/><text data-promedio x="${pl + 4}" y="${f2(ym - 5)}" fill="#EDF4FF" font-size="10" font-family="JetBrains Mono">promedio ${FM(k, S.mean)}</text>`;
+    g += `<line data-promedio x1="${pl}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-opacity=".7" stroke-dasharray="2 4"/><line x1="${W - pr - 9}" x2="${W - pr}" y1="${f2(ym)}" y2="${f2(ym)}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" filter="url(#${id}b)"/><text data-promedio x="${pl + 4}" y="${f2(ym - 5)}" fill="#EDF4FF" font-size="10" font-family="Geist, system-ui, sans-serif">promedio ${FM(k, S.mean)}</text>`;
     // línea: un tramo por zona (arriba / dentro / debajo de lo habitual), cada uno con su color y su brillo
     [[hiC, 'h'], ['#9CC3FF', 'm'], [loC, 'l']].forEach(([c, z]) => { g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" clip-path="url(#${id}${z})" filter="url(#${id}f)" pathLength="1" class="rda-draw"/>`; });
     if (!RM) {
@@ -405,15 +405,15 @@
       g += `<circle r="3.6" fill="#fff" filter="url(#${id}f)"><animateMotion dur="1.5s" fill="freeze" calcMode="spline" keyTimes="0;1" keyPoints="0;1" keySplines=".3 .7 .2 1" path="${d}"/></circle>`;
     }
     // mínimo y máximo: punto blanco que late y su rótulo (con el mes)
-    const ex = (i, tx, top, tag) => { if (i < 0) return ''; const x = X(tt[i]), y = Y(q[i][1]); return `<circle class="rda-buy" cx="${f2(x)}" cy="${f2(y)}" r="5" fill="none" stroke="#fff"/><circle cx="${f2(x)}" cy="${f2(y)}" r="3.5" fill="#fff" style="filter:drop-shadow(0 0 5px #fff)"/><text data-ext="${tag}" x="${f2(H.clamp(x, 72, W - pr - 72))}" y="${f2(top ? y - 10 : y + 17)}" fill="#EDF4FF" font-size="10" font-weight="700" text-anchor="middle" font-family="JetBrains Mono" style="paint-order:stroke;stroke:#03070D;stroke-width:3px">${tx}</text>`; };
+    const ex = (i, tx, top, tag) => { if (i < 0) return ''; const x = X(tt[i]), y = Y(q[i][1]); return `<circle class="rda-buy" cx="${f2(x)}" cy="${f2(y)}" r="5" fill="none" stroke="#fff"/><circle cx="${f2(x)}" cy="${f2(y)}" r="3.5" fill="#fff" style="filter:drop-shadow(0 0 5px #fff)"/><text data-ext="${tag}" x="${f2(H.clamp(x, 72, W - pr - 72))}" y="${f2(top ? y - 10 : y + 17)}" fill="#EDF4FF" font-size="10" font-weight="700" text-anchor="middle" font-family="Geist, system-ui, sans-serif" style="paint-order:stroke;stroke:#03070D;stroke-width:3px">${tx}</text>`; };
     g += ex(imax, 'Máximo ' + FM(k, S.max) + ' · ' + mesAnioIso(S.fmax), true, 'max') + ex(imin, 'Mínimo ' + FM(k, S.min) + ' · ' + mesAnioIso(S.fmin), false, 'min');
     // hoy: punto que late y píldora con el número, dentro del gráfico
     if (hay) {
       const lx = X(t1), ly = Y(M.now), pw = 56, py = ly - 24 < 2 ? ly + 8 : ly - 24;
-      g += `<circle class="rda-buy" cx="${f2(lx)}" cy="${f2(ly)}" r="6" fill="none" stroke="#fff"/><circle cx="${f2(lx)}" cy="${f2(ly)}" r="4" fill="#fff"/><g data-pildora transform="translate(${f2(lx - pw - 8)},${f2(py)})"><rect width="${pw}" height="18" rx="5" fill="#9CF3FF" style="filter:drop-shadow(0 0 8px #22D3EE)"/><text x="${pw / 2}" y="12.5" text-anchor="middle" fill="#04121C" font-size="10" font-weight="800" font-family="JetBrains Mono">${FM(k, M.now)}</text></g>`;
+      g += `<circle class="rda-buy" cx="${f2(lx)}" cy="${f2(ly)}" r="6" fill="none" stroke="#fff"/><circle cx="${f2(lx)}" cy="${f2(ly)}" r="4" fill="#fff"/><g data-pildora transform="translate(${f2(lx - pw - 8)},${f2(py)})"><rect width="${pw}" height="18" rx="5" fill="#9CF3FF" style="filter:drop-shadow(0 0 8px #22D3EE)"/><text x="${pw / 2}" y="12.5" text-anchor="middle" fill="#04121C" font-size="10" font-weight="800" font-family="Geist, system-ui, sans-serif">${FM(k, M.now)}</text></g>`;
     }
     g += `<g class="rda-hov" style="display:none"><rect class="rda-trl" y="${pt}" width="60" height="${HH - pt - pb}" fill="url(#${id}t)"/><line y1="${pt}" y2="${HH - pb}" stroke="rgba(255,255,255,.55)" stroke-dasharray="3 3"/><circle r="5" fill="#020508" stroke="#fff" stroke-width="2"/></g><rect class="rda-hit" x="${pl}" y="0" width="${PW}" height="${HH}" fill="transparent"/>`;
-    host.innerHTML = `<svg viewBox="0 0 ${W} ${HH}" font-family="JetBrains Mono, monospace" role="img" aria-label="${H.esc(lab)} en el tiempo: línea por zona, banda habitual y promedio">${g}</svg><div class="rda-tip" role="status"></div>`;
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${HH}" font-family="Geist, system-ui, sans-serif" role="img" aria-label="${H.esc(lab)} en el tiempo: línea por zona, banda habitual y promedio">${g}</svg><div class="rda-tip" role="status"></div>`;
     const sv = host.querySelector('svg'), hv = sv.querySelector('.rda-hov'), tip = host.querySelector('.rda-tip'), hit = sv.querySelector('.rda-hit');
     const cerca = t => { let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (tt[m] < t) a = m; else b = m; } return Math.abs(tt[a] - t) <= Math.abs(tt[b] - t) ? a : b; };
     const ocultar = () => { hv.style.display = 'none'; tip.style.display = 'none'; };
@@ -928,7 +928,7 @@
     $('[data-pxexp]').onclick = () => {
       const sv = $('[data-px] svg'); if (!sv) return;
       const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit,.rda-pulse-run,.rda-buy').forEach(x => x.remove());
-      cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'JetBrains Mono, monospace');
+      cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'Geist, system-ui, sans-serif');
       const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
       cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
       cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);
