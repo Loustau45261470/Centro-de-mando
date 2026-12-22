@@ -241,7 +241,7 @@
     (S.transactions || []).forEach(t => {
       if (!(t.date || '').startsWith(ym)) return;
       if (t.currency && t.currency !== 'ARS') return;
-      if (t.refundOf) return;   // un reintegro no es ingreso: resta del gasto de su compra (reintegros.js)
+      if (t.refundOf || t.type === 'cover') return;   // un reintegro no es ingreso: resta del gasto de su compra (reintegros.js); un gasto que cubre otra persona no es gasto
       const a = +t.amount || 0;
       if (t.type === 'income') inc += a; else exp += a;
     });

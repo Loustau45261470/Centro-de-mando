@@ -47,3 +47,18 @@ mes entre 400 y 500 mil: la cuota del mes + un extra. En oct-2026 se compra la c
 3. Cobro en feb-2027 de 480.000 → 250.000 a febrero, 230.000 ingreso; "A cobrar" = 0.
 4. Deshacer el cobro 2 → todo vuelve como estaba en 1 (saldo, collected, sin el ingreso).
 5. Borrar la compra sin cobros → crédito, saldo a cobrar y patrimonio vuelven al estado previo.
+
+## Desde una cuenta (2026-12-22)
+Pedido: «Los gastos con Ualá no puedo ponerlo como que los paga otra persona?». Mismas reglas, pero el gasto sale de una cuenta (no de una tarjeta).
+- Formulario: gasto en pesos con una cuenta como medio de pago → aparece la misma casilla «La cubre otra persona» y el mismo selector de persona
+  (cuentas «A cobrar · <nombre>» o «persona nueva»). Sin filas de meses: cubre un solo período, el mes de la fecha del gasto, por el total.
+  No se ofrece en dólares, en ingresos ni con «Repartir en meses»; no lleva descuento ni reintegro. Solo en el mes en curso.
+- Modelo: transacción `type:'cover'` (no `'expense'`) con `cover { accountId, who, periods:[{ month, amount, collected }] }`. Como las sumas de
+  gastos miran `type === 'expense'`, queda fuera de mes, presupuesto, categorías, metas e informes sin tocar cada una; las pocas sumas que
+  cuentan «todo lo que no es ingreso» (Actividad, JARVIS, gamemode) la saltean a mano (`grep "type === 'cover'"`).
+- Alta: cuenta de origen −= total, «A cobrar · quién» += total (patrimonio igual). Cobro y deshacer: los mismos que con tarjeta; el reparto junta
+  cargos de tarjeta y gastos de cuenta de la misma persona, del mes más viejo al más nuevo. «Deshacer último cobro» está en la cuenta a cobrar.
+- Edición sin cobros: se edita todo (monto, cuenta, persona, descripción); ambas cuentas se ajustan por la diferencia. Con cobros: bloqueado
+  («Deshacé los cobros primero»). Borrado: solo sin cobros; devuelve la cuenta de origen y resta lo no cobrado de la cuenta a cobrar.
+- Lista de movimientos: etiqueta «La cubre <quién>», importe con «−» en color de aviso (no es gasto).
+- Pruebas: tests/compra-cubierta-cuenta.spec.js.

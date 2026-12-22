@@ -192,7 +192,7 @@ function _fitNwTotal() {
 window.addEventListener('resize', _fitNwTotal);
 
 function renderAccounts() {
-  const coverAccs = new Set((S.cardCharges || []).filter(c => c && c.cover).map(c => c.cover.accountId));   // cuentas "A cobrar · <nombre>"
+  const coverAccs = new Set(_coverItems().map(c => c.cover.accountId));   // cuentas "A cobrar · <nombre>"
   const nw = calcNetWorth();
   cmDescifrar(document.getElementById('nwTotal'), fmtMoney(nw, 'USD'));
   cmDescifrar(document.getElementById('nwCash'), fmtMoney(calcCash(), 'USD'));
@@ -207,7 +207,7 @@ function renderAccounts() {
       <div class="account-info">
         <div class="account-name">${escHtml(a.name)}</div>
         <div class="account-type">${escHtml(acctTypeLabel(a.type))}</div>
-        ${coverAccs.has(a.id) ? `<button class="btn btn-sm btn-cover acc-cobro" onclick="openCoverCollect('${escHtml(a.id)}')">Registrar cobro</button>` : ''}
+        ${coverAccs.has(a.id) ? `<button class="btn btn-sm btn-cover acc-cobro" onclick="openCoverCollect('${escHtml(a.id)}')">Registrar cobro</button>${_coverUndoLastBtn(a.id)}` : ''}
       </div>
       <div class="account-bal pos">${fmtMoney(a.balance,a.currency)}</div>
       <button class="icon-btn" onclick="openEditAccount('${a.id}')"><svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
@@ -1632,6 +1632,7 @@ function _lastTxnAccount() {
 // La llama openModal('modal-add-txn'): deja el formulario en su estado inicial (Gasto, pesos, último medio de pago usado).
 function initTxnForm() {
   const g = (id) => document.getElementById(id);
+  if (_coverTxnEditId) _coverEditOff();   // venía de editar un gasto cubierto: vuelve a modo alta
   if (_txnEditChargeId) {   // venía de editar una compra: vuelve a modo alta y sin los datos de esa compra
     _setTxnEditMode(null);
     g('txnName').value = ''; g('txnAmount').value = '';
@@ -2027,6 +2028,7 @@ function syncTxnDiscount() {
     syncTxnRefundUi(); updateTxnDiscountPreview();
   }
   if (typeof repUiSync === 'function') repUiSync('txnRep');
+  _coverSyncUi();   // la moneda (o el medio de pago) decide si se puede cubrir
 }
 function onTxnAmountInput() { updateTxnDiscountPreview(); updateCardChargePreview(); txnPrintSync(true); }
 // ── Monto que se imprime (HUD E9): réplica visual del campo #txnAmount (que sigue siendo el real: no se toca su valor ni su teclado). Cada carácter que
@@ -2100,7 +2102,7 @@ function _txnPrintBar() {
   const hide = () => { led.style.display = 'none'; note.textContent = ''; };
   const raw = document.getElementById('txnAmount').value, monto = parseMonto(raw) || 0;
   const cur = (document.getElementById('txnCurrency') || {}).value || 'ARS';
-  if (!(document.getElementById('txnType').value === 'expense' && cur === 'ARS' && monto > 0)) return hide();
+  if (!(document.getElementById('txnType').value === 'expense' && cur === 'ARS' && monto > 0) || (_coverOn() && !_txnPayCardId())) return hide();   // la que cubre otra persona no suma al presupuesto
   const imp = _txnPrintImpact(); if (!imp) return hide();
   const { mk, cat, compra, parts, old } = imp;
   const bm = _budgetCatMonth(mk), plan = bm.budByCat[cat] || 0;
@@ -2138,6 +2140,7 @@ function _refundTagHtml(rec) {
 }
 // Etiquetas del monto de un gasto en Movimientos: descuento o reintegro (el de una compra con tarjeta sale del cargo).
 function _actTagsHtml(t) {
+  if (t.type === 'cover') return `<span class="disc-tag disc-tag-cover" title="No cuenta como gasto: lo cubre ${escHtml(_coverWho(t))}">La cubre ${escHtml(_coverWho(t))}</span>`;
   if (t.type !== 'expense') return '';
   if (t.cardChargeId) { const ch = (S.cardCharges || []).find(c => c.id === t.cardChargeId); return _discTagHtml(ch, true) + _refundTagHtml(ch) + _ccCuentaTagHtml(ch); }
   return _discTagHtml(t) + _refundTagHtml(t);
@@ -2282,6 +2285,7 @@ function updateCardChargePreview() {
   _txnPrintBar();   // fecha, cuotas, meses o modalidad cambian cuánto de la compra cuenta en el mes
   const el = document.getElementById('ccChPreview');
   if (el && document.getElementById('txnBlkBal')) _ccBalanceRowsSync();
+  if (!_txnPayCardId()) _coverAcctHint();
   if (!el || !_txnPayCardId()) return;
   _coverAutoSync();   // antes de leer: deja la fila única con el mes y el total actuales
   const ch = _ccReadCharge();
@@ -2675,6 +2679,7 @@ function _cardChargeToTxn() {
 
 // "Borrar compra" del formulario de edición: mismo confirm que en Tarjetas → Compras.
 function deleteCardChargeFromForm() {
+  if (_coverTxnEditId) { _deleteCoverTxn(_coverTxnEditId); return; }
   const id = _txnEditChargeId;
   if (!id) return;
   deleteCardCharge(id);
@@ -2806,6 +2811,17 @@ function _coverWho(ch) {
   return a ? a.name.replace(_COVER_ACC_PREFIX, '') : 'otra persona';
 }
 const _coverCollectedAny = (ch) => !!(ch && ch.cover && (ch.cover.periods || []).some(p => (+p.collected || 0) > 0));
+// Lo que cubre otra persona: compras con tarjeta (S.cardCharges) y gastos pagados desde una cuenta (S.transactions, type:'cover').
+// Los dos llevan `cover { accountId, who, periods }`, `id`, `date` y `amount`: el cobro los trata igual (más viejo primero).
+const _coverTxns = () => (S.transactions || []).filter(t => t && t.type === 'cover' && t.cover);
+const _coverItems = () => (S.cardCharges || []).filter(c => c && c.cover).concat(_coverTxns());
+const _coverItemById = (id) => _coverItems().find(c => c.id === id);
+// «Deshacer último cobro» en la cuenta a cobrar: los gastos de cuenta no tienen otra pantalla donde deshacerlo.
+function _coverUndoLastBtn(accId) {
+  const cols = (Array.isArray(S.coverCollections) ? S.coverCollections : []).filter(c => c && c.accountId === accId && (c.applied || []).some(x => _coverTxns().some(t => t.id === x.chargeId)));
+  const last = cols[cols.length - 1];
+  return last ? ` <button class="btn btn-sm btn-cover acc-cobro acc-cobro-undo" data-undo-cobro onclick="undoCoverCollection('${escHtml(last.id)}')">Deshacer último cobro</button>` : '';
+}
 // Solo para datos viejos (compras que guardaron el nombre y no el id): enlaza por nombre, sin distinguir mayúsculas.
 function _coverAccountByWho(who) {
   const name = (_COVER_ACC_PREFIX + who).toLowerCase();
@@ -2829,7 +2845,15 @@ function _coverRevert(ch) {
 // — Formulario —
 function _coverOn() {
   const el = document.getElementById('ccChCover');
-  return !!el && el.checked && !!_txnPayCardId() && document.getElementById('ccChMode').value !== 'advance';
+  if (!el || !el.checked) return false;
+  return _txnPayCardId() ? document.getElementById('ccChMode').value !== 'advance' : _coverAcctOk();
+}
+// Gasto común (no tarjeta) que se puede cubrir: gasto en pesos pagado desde una cuenta real en pesos.
+function _coverAcctOk() {
+  const g = (id) => document.getElementById(id);
+  if (!g('txnType') || g('txnType').value !== 'expense' || _txnPayCardId() || g('txnCurrency').value !== 'ARS') return false;
+  const acc = (S.accounts || []).find(a => a.id === g('txnAccount').value);
+  return !!acc && (!acc.currency || acc.currency === 'ARS');   // no consulta repUiOn: _repEligible llama a _txnDiscountPct → _coverOn (bucle); el choque con «Repartir en meses» se frena al guardar
 }
 // Arma el selector «Quién»: las personas que ya existen + «+ Nueva persona». `selId` = cuenta elegida; vacío = la primera (o nueva si no hay ninguna).
 function _coverWhoFill(selId, nuevoNombre) {
@@ -2877,7 +2901,12 @@ function _coverSyncUi() {
   const g = (id) => document.getElementById(id);
   const row = g('ccCoverRow');
   if (!row) return;
-  const ok = !!_txnPayCardId() && g('ccChMode').value !== 'advance';
+  const card = !!_txnPayCardId();
+  const ok = card ? g('ccChMode').value !== 'advance' : _coverAcctOk();
+  // La casilla vive dentro del bloque de la tarjeta; con una cuenta como medio de pago pasa al hueco de abajo (mismos ids).
+  const dest = card ? g('txnCardPanel') : g('txnCoverSlot');
+  if (dest && row.parentNode !== dest) { if (card) dest.insertBefore(row, g('ccChPreview')); else dest.appendChild(row); }
+  ['ccCoverMonthsLbl', 'ccCoverRows', 'ccCoverAdd'].forEach(id => { g(id).style.display = card ? '' : 'none'; });   // un gasto de cuenta cubre un solo mes: el de su fecha
   row.style.display = ok ? '' : 'none';
   const cb = g('ccChCover');
   const blocked = ok && !cb.checked && _txnDiscountPct() > 0;
@@ -2886,7 +2915,7 @@ function _coverSyncUi() {
   g('ccCoverBox').style.display = ok && cb.checked ? '' : 'none';
 }
 function onCoverToggle() {
-  if (_coverOn() && !document.querySelector('#ccCoverRows .cc-cover-row')) { _coverAuto = true; _coverRowsSet([{ month: '', amount: 0 }]); }
+  if (_coverOn() && _txnPayCardId() && !document.querySelector('#ccCoverRows .cc-cover-row')) { _coverAuto = true; _coverRowsSet([{ month: '', amount: 0 }]); }
   syncTxnDiscount();   // con "la cubre otra persona" no hay descuento ni reintegro
   _coverSyncUi();
   updateCardChargePreview();
@@ -2959,6 +2988,99 @@ function _coverError(ch) {
   return null;
 }
 
+// — Gasto pagado desde una cuenta que cubre otra persona (pedido 2026-12-22: «los gastos con Ualá») —
+// Se guarda como transacción type:'cover' (no 'expense'): así queda fuera de TODA suma de gastos que mira type === 'expense' (mes, presupuesto,
+// categorías, metas, informes) sin tocar cada una; las sumas que cuentan «todo lo que no es ingreso» la saltean a mano (grep type === 'cover').
+// La cuenta de origen baja por el total y «A cobrar · <quién>» sube por lo mismo: el patrimonio no cambia. Un solo período: el mes de su fecha.
+let _coverTxnEditId = null;   // id del gasto cubierto que se está editando en el formulario de alta (null = alta normal)
+const _COVER_TXN_EDIT_MSG = 'Este gasto ya tiene cobros registrados: no se puede editar. Deshacé los cobros primero (en la cuenta «A cobrar»).';
+function _coverEditOff() {
+  const g = (id) => document.getElementById(id);
+  _coverTxnEditId = null;
+  g('txnModalTitle').textContent = 'Registrar movimiento';
+  g('txnSaveBtn').textContent = 'Registrar';
+  g('txnDeleteChargeBtn').style.display = 'none';
+  g('txnDeleteChargeBtn').textContent = 'Borrar compra';
+  g('txnType').disabled = false;
+}
+function _coverAcctHint() {
+  const el = document.getElementById('ccCoverSum');
+  if (!el || !_coverOn()) return;
+  const who = _coverWhoRead().who || 'La persona', amt = montoVal('txnAmount') || 0;
+  const acc = (S.accounts || []).find(a => a.id === document.getElementById('txnAccount').value);
+  el.textContent = `No cuenta como gasto. ${acc ? acc.name : 'La cuenta'} baja ${amt > 0 ? _ccPesos(amt) : 'el monto'} y ${who} te lo debe: queda en «${_COVER_ACC_PREFIX}${who}».`;
+}
+function _saveCoverTxn({ name, amount, accountId }) {
+  const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const idx = _coverTxnEditId ? S.transactions.findIndex(t => t && t.id === _coverTxnEditId) : -1;
+  const old = idx > -1 ? S.transactions[idx] : null;
+  if (_coverTxnEditId && !old) { closeModal('modal-add-txn'); showToast('Ese gasto ya no existe'); return; }
+  if (old && _coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
+  if (!old && (txnActiveMonth || curMK) !== curMK) { showToast('Un gasto que cubre otra persona se carga en el mes en curso.', 5000); return; }
+  const date = old ? old.date : getActiveDate();
+  const t = { id: old ? old.id : uid(), date, name, type: 'cover', amount, currency: 'ARS', accountId, category: '',
+    cover: { ..._coverWhoRead(), periods: [{ month: String(date).slice(0, 7), amount, collected: 0 }] } };
+  const error = _coverError(t);
+  if (error) { showToast(error, 5000); return; }
+  if (old) {   // lo anterior vuelve atrás y se aplica lo nuevo (cuenta de origen y cuenta a cobrar, por la diferencia)
+    const oa = (S.accounts || []).find(a => a.id === old.accountId);
+    if (oa) oa.balance = _ccRound(oa.balance + old.amount);
+    _coverRevert(old);
+  }
+  const acc = S.accounts.find(a => a.id === accountId);
+  acc.balance = _ccRound(acc.balance - amount);
+  _coverApply(t);
+  if (old) S.transactions[idx] = t; else S.transactions.unshift(t);
+  _rememberTxnAccount();
+  snapshotNW();
+  closeModal('modal-add-txn');
+  document.getElementById('txnName').value = '';
+  document.getElementById('txnAmount').value = '';
+  saveState(); renderFinanzasTab();
+  showToast(old ? 'Gasto actualizado' : `Gasto guardado: lo cubre ${_coverWho(t)}`);
+}
+function _openEditCoverTxn(txn) {
+  if (_coverCollectedAny(txn)) {
+    showToast(_COVER_TXN_EDIT_MSG, 5500);
+    // Con la deuda saldada la cuenta «A cobrar» se oculta: desde acá también se puede deshacer el último cobro de este gasto.
+    const cols = (Array.isArray(S.coverCollections) ? S.coverCollections : []).filter(c => c && (c.applied || []).some(x => x.chargeId === txn.id));
+    const last = cols[cols.length - 1];
+    if (last && confirm(`¿Deshacer el último cobro de este gasto (${_ccDate(last.date)} · ${_ccPesos(_ccRound(last.applied.filter(x => x.chargeId === txn.id).reduce((s, x) => s + x.amount, 0)))})?`)) undoCoverCollection(last.id, true);
+    return;
+  }
+  const g = (id) => document.getElementById(id);
+  openModal('modal-add-txn');   // initTxnForm deja el formulario en modo alta; abajo se precarga el gasto
+  _coverTxnEditId = txn.id;
+  g('txnModalTitle').textContent = 'Editar gasto cubierto';
+  g('txnSaveBtn').textContent = 'Guardar cambios';
+  g('txnDeleteChargeBtn').textContent = 'Borrar gasto';
+  g('txnDeleteChargeBtn').style.display = '';
+  g('txnType').value = 'expense'; g('txnType').disabled = true;
+  g('txnCurrency').value = 'ARS';
+  fillTxnPaymentSelect(txn.accountId);
+  g('txnName').value = txn.name || '';
+  g('txnAmount').value = montoTxt(txn.amount);
+  g('ccChCover').checked = true;
+  const acc = (S.accounts || []).find(a => a.id === txn.cover.accountId) || _coverAccountByWho(_coverWho(txn));
+  _coverWhoFill(acc ? acc.id : _COVER_NEW, _coverWho(txn));
+  onTxnPaymentChange();
+  onTxnAmountInput();
+  k1Render();
+}
+function _deleteCoverTxn(id) {
+  const t = (S.transactions || []).find(x => x && x.id === id && x.type === 'cover');
+  if (!t) return;
+  if (_coverCollectedAny(t)) { showToast('Este gasto ya tiene cobros registrados: deshacé los cobros primero.', 5500); return; }
+  const who = _coverWho(t), acc = (S.accounts || []).find(a => a.id === t.accountId);
+  if (!confirm(`¿Borrar «${t.name}» de ${_ccPesos(t.amount)}?\n\nVuelven ${_ccPesos(t.amount)} a «${acc ? acc.name : 'la cuenta de origen'}» y se quitan de «${_COVER_ACC_PREFIX}${who}», que es lo que ${who} te iba a pagar.`)) return;
+  if (acc) acc.balance = _ccRound(acc.balance + t.amount);
+  _coverRevert(t);
+  S.transactions = S.transactions.filter(x => x !== t);
+  snapshotNW(); saveState(); renderFinanzasTab();
+  if (document.getElementById('modal-add-txn').classList.contains('open')) closeModal('modal-add-txn');
+  showToast('Gasto borrado');
+}
+
 // — Tarjetas → Compras: etiqueta, estado por mes y "Deshacer cobro" —
 function _coverChargeHtml(ch) {
   if (!ch.cover) return '';
@@ -2979,8 +3101,8 @@ function _coverChargeHtml(ch) {
 // Reparto: a los períodos pendientes con month <= mes actual, del más viejo al más nuevo, hasta agotar el monto; lo que sobra es ingreso.
 function _coverPlan(accId, amount, today) {
   const thisMonth = today.slice(0, 7), items = [];
-  (S.cardCharges || []).forEach(ch => {
-    if (!ch || !ch.cover || ch.cover.accountId !== accId) return;
+  _coverItems().forEach(ch => {
+    if (ch.cover.accountId !== accId) return;
     ch.cover.periods.forEach(p => {
       const rem = _coverCents(p.amount) - _coverCents(+p.collected || 0);
       if (rem > 0 && p.month <= thisMonth) items.push({ ch, p, rem });
@@ -3015,9 +3137,9 @@ function openCoverCollect(accId) {
   g('cvTitle').textContent = `Registrar cobro · ${rec.name.replace(_COVER_ACC_PREFIX, '')}`;
   g('cvAmount').value = '';
   g('cvErr').textContent = '';
-  const ch = (S.cardCharges || []).find(c => c && c.cover && c.cover.accountId === accId);
-  const card = ch && (S.cards || []).find(c => c.id === ch.cardId);
-  const def = card ? card.payAccountId : '';
+  const ch = _coverItems().find(c => c.cover.accountId === accId);
+  const card = ch && ch.cardId && (S.cards || []).find(c => c.id === ch.cardId);
+  const def = card ? card.payAccountId : (ch && ch.type === 'cover' ? ch.accountId : '');   // gasto de cuenta: la plata vuelve a la cuenta de donde salió
   g('cvToAcc').innerHTML = '<option value="">— Elegí una cuenta —</option>'
     + _ccAccounts().filter(a => a.id !== accId && (acctVisible(a) || a.id === def)).map(a => `<option value="${escHtml(a.id)}"${a.id === def ? ' selected' : ''}>${a.icon || '🏦'} ${escHtml(a.name)} · ${fmtMoney(a.balance, a.currency)}</option>`).join('');
   updateCoverCollectPreview();
@@ -3043,7 +3165,7 @@ function saveCoverCollect() {
   err('');
   const today = getActiveDate(), plan = _coverPlan(accId, amount, today), id = uid(), who = rec.name.replace(_COVER_ACC_PREFIX, '');
   plan.applied.forEach(x => {
-    const ch = S.cardCharges.find(c => c.id === x.chargeId);
+    const ch = _coverItemById(x.chargeId);
     const p = ch.cover.periods.find(q => q.month === x.month);
     p.collected = _ccRound((+p.collected || 0) + x.amount);
   });
@@ -3064,7 +3186,7 @@ function saveCoverCollect() {
   saveState(); renderFinanzasTab();
   showToast('Cobro registrado');
 }
-function undoCoverCollection(id) {
+function undoCoverCollection(id, sinConfirmar) {
   const col = (S.coverCollections || []).find(c => c && c.id === id);
   if (!col) return;
   const applied = _ccRound((col.applied || []).reduce((s, x) => s + x.amount, 0));
@@ -3077,11 +3199,11 @@ function undoCoverCollection(id) {
 
 Ojo: ya no existe ${faltan.join(' ni ')}, así que esos saldos no se van a mover (las cuotas sí vuelven a figurar como pendientes).`;
   if (extra) msg += `\n\nTambién se quita el ingreso extra de ${_ccPesos(extra.amount)}.`;
-  if (!confirm(msg)) return;
+  if (!sinConfirmar && !confirm(msg)) return;
   // Solo se revierte lo que el mes todavía tiene cobrado: un registro que reaparece (sync) no mueve saldos dos veces.
   let reverted = 0;
   (col.applied || []).forEach(x => {
-    const ch = (S.cardCharges || []).find(c => c && c.id === x.chargeId);
+    const ch = _coverItemById(x.chargeId);
     const p = ch && ch.cover && ch.cover.periods.find(q => q.month === x.month);
     if (!p) return;
     const r = Math.min(x.amount, +p.collected || 0);
@@ -5685,7 +5807,7 @@ function renderActivity() {
   // Summary
   let totalInc = 0, totalExp = 0;
   // Solo pesos: un movimiento en dólares no se suma a los pesos (se ve en la lista con su moneda). Un reintegro nunca es ingreso: el gasto de su compra suma neto (reintegros.js). El movimiento sigue en la lista (es plata que entró a la cuenta).
-  filtered.forEach(t => { if (t.refundOf || (t.currency || 'ARS') !== 'ARS') return; if (t.type==='income') totalInc+=t.amount; else totalExp+=t.amount; });
+  filtered.forEach(t => { if (t.refundOf || t.type === 'cover' || (t.currency || 'ARS') !== 'ARS') return; if (t.type==='income') totalInc+=t.amount; else totalExp+=t.amount; });
   totalExp = Math.round((totalExp - _reintMes(txnActiveMonth).total) * 100) / 100;
   const bal = totalInc - totalExp;
   const sumRow = document.getElementById('txnSummaryRow');
@@ -5839,7 +5961,7 @@ function _vmLista(items, srcOf) {
   return grupos.map(g => {
     let cab = '';
     if (g.fecha !== null) {
-      const net = {}; g.filas.forEach(t => { const c = t.currency || ''; net[c] = Math.round(((net[c] || 0) + (t.type === 'expense' ? -1 : 1) * (+t.amount || 0)) * 100) / 100; });
+      const net = {}; g.filas.forEach(t => { if (t.type === 'cover') return; const c = t.currency || ''; net[c] = Math.round(((net[c] || 0) + (t.type === 'expense' ? -1 : 1) * (+t.amount || 0)) * 100) / 100; });
       const prog = g.filas.every(t => t.pending || t.preview);
       cab = `<div class="vm-dg" role="presentation"><span class="vm-dl">${escHtml(_vmDiaLabel(g.fecha))}</span>${prog ? '<span class="vm-tag"><i class="vm-dot"></i>programado</span>' : ''}<span class="ln"></span>`
         + _varaLed(gastoDia(g) / maxDia, 8, '#FF3358', 'thin tint').replace(/aria-label="[^"]*"/, 'aria-label="Gastado ese día"')
@@ -5849,8 +5971,8 @@ function _vmLista(items, srcOf) {
   }).join('');
 }
 function _vmFila(t, srcOf, mx, k, prev) {
-  const exp = t.type === 'expense', cat = getCatInfo(t.category, t.type), src = srcOf(t), cur = t.currency || '';
-  const rf = !!t.refundOf, cut = t.verdict === 'bad', ac = rf || (!exp && !t.category) ? '#10E07C' : _varaCatColor(t.category);
+  const exp = t.type === 'expense', cv = t.type === 'cover', cat = getCatInfo(t.category, t.type), src = srcOf(t), cur = t.currency || '';   // cv: gasto de cuenta que cubre otra persona (sale de la cuenta, no es gasto)
+  const rf = !!t.refundOf, cut = t.verdict === 'bad', ac = cv ? 'var(--warn)' : rf || (!exp && !t.category) ? '#10E07C' : _varaCatColor(t.category);
   const cls = (rf ? ' rf' : '') + (rf && prev && prev.id === t.refundOf ? ' rfh' : '') + (cut ? ' cut' : '') + (t.pending ? ' pnd' : '');
   const chip = t.category && !rf ? `<span class="vm-cc"><i></i>${escHtml(cat.label)}</span>` : '';
   const marcas = (t.pending ? '<span class="txn-pending-badge vm-tag">Pendiente</span>' : '') + (rf ? '<span class="vm-cc vm-cc-rf"><i></i>Reintegro</span>' : '');
@@ -5860,13 +5982,13 @@ function _vmFila(t, srcOf, mx, k, prev) {
   const w = exp && mx[cur] > 0 ? Math.max(1, Math.round((+t.amount || 0) / mx[cur] * 6)) : 0;
   const peso = exp ? `<span class="vm-wt" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i class="${i < w ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</span>` : '';
   return `<div class="activity-row vm-r${cls}" style="--ac:${escHtml(ac)};--k:${k}${t.preview ? ';cursor:pointer' : ''}"${t.preview ? ` data-preview="1" onclick="${t._open}"` : ''}>
-    <span class="act-icon vm-ti" aria-hidden="true">${escHtml(rf ? '↩' : cat.icon || (exp ? '🔴' : '💚'))}</span>
+    <span class="act-icon vm-ti" aria-hidden="true">${escHtml(rf ? '↩' : cv ? '🤝' : cat.icon || (exp ? '🔴' : '💚'))}</span>
     <div class="act-info vm-in">
       <div class="act-name vm-nm">${escHtml(t.name)}${chip}${marcas}${typeof repBadgeHtml === 'function' ? repBadgeHtml(t) : ''}</div>
       <div class="act-date vm-sub">${fmtDate(t.date)}${src ? ` <span>· ${src}</span>` : ''}</div>
     </div>
     ${vd}
-    <div class="act-amount ${t.type} vm-am"><b class="${exp ? 'out' : 'in'}">${exp ? '−' : '+'}${escHtml(fmtMoney(t.amount, t.currency))}</b>${_actTagsHtml(t)}${peso}</div>
+    <div class="act-amount ${t.type} vm-am"><b class="${exp ? 'out' : cv ? 'cv' : 'in'}"${cv ? ' style="color:var(--warn)"' : ''}>${exp || cv ? '−' : '+'}${escHtml(fmtMoney(t.amount, t.currency))}</b>${_actTagsHtml(t)}${peso}</div>
     <button type="button" class="vm-ibtn" onclick="${t.preview ? `event.stopPropagation();${t._open}` : `openEditTxn('${t.id}')`}" title="Editar" aria-label="Editar ${escHtml(t.name)}">${_VM_EDIT}</button>
   </div>`;
 }
@@ -6203,6 +6325,7 @@ function openEditTxn(id) {
     if ((S.cardCharges || []).some(c => c.id === txn.cardChargeId)) { openEditCardCharge(txn.cardChargeId); return; }
     showToast(_CC_EDIT_BLOCK_MSG, 4500); return;
   }
+  if (txn.type === 'cover') { _openEditCoverTxn(txn); return; }   // gasto de cuenta que cubre otra persona: se edita en el formulario de alta
   if (txn.refundOf) { _openRefundOrigin(txn); return; }   // el ingreso del reintegro se cambia editando su compra o gasto
   if (txn.repartoId) { openReparto(txn.repartoId); return; }   // una parte de un gasto repartido: se edita el reparto
   document.getElementById('editTxnId').value = txn.id;
@@ -6229,6 +6352,7 @@ function saveEditTxn() {
   const txn = S.transactions.find(t=>t.id===id);
   if (!txn) return;
   if (txn.cardChargeId) { showToast(_CC_EDIT_BLOCK_MSG, 4500); return; }
+  if (txn.type === 'cover') { closeModal('modal-edit-txn'); _openEditCoverTxn(txn); return; }
   if (txn.refundOf) { showToast('Este reintegro viene de una compra o gasto: cambialo desde ahí', 4500); return; }
   if (txn.repartoId) { closeModal('modal-edit-txn'); openReparto(txn.repartoId); return; }
   if (typeof repUiOn === 'function' && repUiOn('editRep')) return repConvertTxn(txn);   // "Repartir en meses": reemplaza el gasto por un reparto
@@ -6294,6 +6418,7 @@ function saveEditTxn() {
 function deleteTransaction(id) {
   const linked = S.transactions.find(t => t.id === id);
   if (linked && linked.cardChargeId) { showToast('Este gasto viene de una compra con tarjeta. Borralo desde la compra en Tarjetas.', 4500); return; }
+  if (linked && linked.type === 'cover') { _deleteCoverTxn(id); return; }
   if (linked && linked.refundOf) { _openRefundOrigin(linked); return; }   // el reintegro se quita desde su compra o gasto
   if (linked && linked.repartoId) { closeModal('modal-edit-txn'); openReparto(linked.repartoId); return; }   // una parte se borra borrando el reparto
   const rfNote = _refundNote(id);
@@ -6336,7 +6461,7 @@ function _txnCurrencyErr(accountId, currency) {
 
 // forcedDate: la usa _cardChargeToTxn (compra que deja la tarjeta): conserva la fecha de la compra y nunca queda pendiente.
 function addTransaction(forcedDate) {
-  if (montoMalo(['txnAmount', ...(_coverOn() ? document.querySelectorAll('#ccCoverRows .cc-cover-a') : [])])) return;   // también las filas de «compra cubierta»
+  if (montoMalo(['txnAmount', ...(_coverOn() && _txnPayCardId() ? document.querySelectorAll('#ccCoverRows .cc-cover-a') : [])])) return;   // también las filas de «compra cubierta»
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
   if (!forcedDate && (_txnEditChargeId || _txnPayCardId())) return _saveTxnCardCharge();
   const name=document.getElementById('txnName').value.trim();
@@ -6353,6 +6478,8 @@ function addTransaction(forcedDate) {
   const accountId=document.getElementById('txnAccount').value;
   const category=document.getElementById('txnCategory').value;
   if (_txnCurrencyErr(accountId, currency)) { showToast(_txnCurrencyErr(accountId, currency), 5000); return; }
+  if (!forcedDate && type === 'expense' && document.getElementById('ccChCover').checked && typeof repUiOn === 'function' && repUiOn('txnRep')) { showToast('«La cubre otra persona» no se combina con «Repartir en meses»', 5000); return; }
+  if (!forcedDate && _coverOn()) return _saveCoverTxn({ name, amount, accountId });   // gasto pagado desde una cuenta que cubre otra persona
   // "Repartir en meses": la cuenta se debita ya por el total y el gasto cuenta repartido (reparto-gastos.js)
   if (!forcedDate && typeof repUiOn === 'function' && repUiOn('txnRep')) return _repAddFromTxnForm({ name, amount, accountId, category });
 

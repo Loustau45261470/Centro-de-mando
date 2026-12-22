@@ -129,7 +129,7 @@
       const pmk = py + '-' + String(pm).padStart(2, '0');
       let inc = 0, exp = 0, pinc = 0, pexp = 0;
       (S.transactions || []).forEach(t => {
-        if (t.refundOf) return;   // un reintegro no es ingreso: resta del gasto de su compra (reintegros.js)
+        if (t.refundOf || t.type === 'cover') return;   // un reintegro no es ingreso: resta del gasto de su compra (reintegros.js); lo que cubre otra persona no es gasto
         const tm = (t.date || '').slice(0, 7), amt = +t.amount || 0;
         if (tm === mk) { if (t.type === 'income') inc += amt; else exp += amt; }
         else if (tm === pmk) { if (t.type === 'income') pinc += amt; else pexp += amt; }
@@ -215,7 +215,7 @@
       const pmk = py + '-' + String(pm).padStart(2, '0');
       let exp = 0, pexp = 0;
       (S.transactions || []).forEach(t => {
-        if (t.type === 'income') return;
+        if (t.type === 'income' || t.type === 'cover') return;   // lo que cubre otra persona no es gasto
         const tm = (t.date || '').slice(0, 7);
         if (tm === mk) exp += (+t.amount || 0);
         else if (tm === pmk) pexp += (+t.amount || 0);
@@ -307,7 +307,7 @@
       S.accounts.forEach(ac => L.push(`  ${ac.name}: ${ac.balance} ${ac.currency || ''}`));
     }
     let inc = 0, exp = 0;
-    (S.transactions || []).forEach(t => { if (t.refundOf) return; if ((t.date || '').slice(0, 7) === mk) { if (t.type === 'income') inc += (+t.amount || 0); else exp += (+t.amount || 0); } });
+    (S.transactions || []).forEach(t => { if (t.refundOf || t.type === 'cover') return; if ((t.date || '').slice(0, 7) === mk) { if (t.type === 'income') inc += (+t.amount || 0); else exp += (+t.amount || 0); } });
     if (window.CMReintegros) exp -= CMReintegros.restarMes(S, mk);   // un reintegro no es ingreso: resta del gasto de su compra (reintegros.js)
     L.push('MOVIMIENTOS DEL MES: ingresos ' + inc + ' · gastos ' + exp);
     if (S.wishlist && S.wishlist.length) L.push('OBJETIVOS DE ADQUISICIÓN: ' + S.wishlist.map(w => `${w.name} (${w.amount} ${w.currency || ''})`).join(', '));
@@ -1070,7 +1070,7 @@
           (st.transactions || []).forEach(t => {
             if (!_inRange(t.date)) return;
             if (!_qMatch(t.name, q)) return;
-            if (!t.refundOf) { if (t.type === 'income') total_income += (+t.amount || 0); else total_expense += (+t.amount || 0); }   // reintegro: ni ingreso ni gasto (se resta abajo)
+            if (!t.refundOf && t.type !== 'cover') { if (t.type === 'income') total_income += (+t.amount || 0); else total_expense += (+t.amount || 0); }   // reintegro: ni ingreso ni gasto (se resta abajo)
             items.push(t.refundOf ? { date: t.date, name: t.name, type: t.type, amount: t.amount, reintegro: true } : { date: t.date, name: t.name, type: t.type, amount: t.amount });
           });
           if (window.CMReintegros) {   // el reintegro resta del gasto de su compra (reintegros.js)

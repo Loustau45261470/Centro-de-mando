@@ -1381,6 +1381,13 @@
       "desc": "La medición mensual del arranque ya no cambia S sola segundos después de arrancar (hacía fallar al azar pruebas que comparan S: sync-formato-comprimido:145, archivo-cerrado:20, historial-versiones:106); el punto entra con el próximo saveState.",
       "file": "archivo.js",
       "marker": "punto-espacio-en-espera"
+    },
+    {
+      "id": "cubre-otra-persona-desde-cuenta",
+      "fecha": "2026-12-22",
+      "desc": "«La cubre otra persona» también en gastos pagados desde una cuenta (Ualá): transacción type:'cover' (la cuenta baja, «A cobrar · quién» sube, no es gasto en ningún lado). Las sumas que cuentan «todo lo que no es ingreso» la saltean con type === 'cover'.",
+      "file": "finanzas.js",
+      "marker": "_coverTxns = () =>"
     }
   ]
 }
