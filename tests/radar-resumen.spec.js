@@ -96,7 +96,7 @@ test.describe('ficha v3 · Resumen: precio (V12)', () => {
     await expect(px(r).locator('[data-pxr] button[data-k="5D"]')).toBeDisabled();
     await expect(px(r).locator('[data-pxr] button[data-k="1M"]')).toBeEnabled();
     await expect(px(r).locator('[data-pxr] button.rda-on')).toHaveText('1A');
-    await expect(px(r)).toContainText('FUENTE PENDIENTE');          // el precio dentro del día todavía no tiene fuente
+    await expect(px(r)).toContainText('Fuente pendiente');          // el precio dentro del día todavía no tiene fuente
     await expect(px(r).locator('[data-pxcmp]')).toHaveCount(0);     // «+ Añadir empresa o ETF» llega en la tanda 2
     await expect(px(r)).not.toContainText('Añadir empresa');
     await expect(px(r)).not.toContainText('Tus compras');
@@ -107,7 +107,7 @@ test.describe('ficha v3 · Resumen: precio (V12)', () => {
     await expect(px(r).locator('[data-px] svg path.rda-draw')).toHaveCount(1);
     await expect(px(r).locator('[data-pxlg]')).toContainText('KAEL');
     await expect(px(r).locator('[data-pxlg]')).toContainText('Tu valor justo');
-    expect(await px(r).locator('[data-px] svg text', { hasText: 'TU VALOR JUSTO' }).count()).toBe(1);
+    expect(await px(r).locator('[data-px] svg text', { hasText: 'Tu valor justo' }).count()).toBe(1);
     await expect(px(r).locator('[data-pxsrc]')).toContainText('Fuente:');
     expect(errores).toEqual([]);
   });
@@ -162,7 +162,7 @@ test.describe('ficha v3 · Resumen: precio (V12)', () => {
     const q = tr('KAEL'), acc = q.acciones_diluidas, dn = q.deuda - q.caja;
     const dd = px(r).locator('[data-pxm]');
     await dd.locator('.rda-ddb').click();
-    await expect(dd.locator('.rda-ddm h6')).toHaveText(['LA ACCIÓN', 'TU INVERSIÓN', 'LA EMPRESA ENTERA']);
+    await expect(dd.locator('.rda-ddm h6')).toHaveText(['La acción', 'Tu inversión', 'La empresa entera']);
     await expect(dd.locator('.rda-ddm button')).toHaveCount(6);
     await expect(dd.locator('.rda-ddm button.rda-on .rda-ck')).toHaveText('✓');
     await expect(dd.locator('.rda-ck')).toHaveCount(1);
@@ -288,7 +288,7 @@ test.describe('ficha v3 · Resumen: precio (V12)', () => {
     const [dl] = await Promise.all([page.waitForEvent('download'), px(r).locator('[data-pxexp]').click()]);
     expect(dl.suggestedFilename()).toBe('KAEL-precio.svg');
     const txt = fs.readFileSync(await dl.path(), 'utf8');
-    expect(txt).toContain('<svg'); expect(txt).toContain('CENTRO DE MANDO');
+    expect(txt).toContain('<svg'); expect(txt).toContain('Centro de Mando');
     expect(txt).not.toContain('rda-hit'); expect(txt).not.toContain('rda-pulse-run');
   });
 
@@ -316,12 +316,12 @@ test.describe('ficha v3 · Resumen: precio (V12)', () => {
     await expect(px(r).locator('[data-pxbig] b').first()).toHaveText(capTxt(c[c.length - 1][1] * acc));
   });
 
-  test('sin serie de precios (ORBX): el panel lo dice con FUENTE PENDIENTE, no dibuja nada inventado y Lo esencial sigue', async ({ cmPage: page }) => {
+  test('sin serie de precios (ORBX): el panel lo dice con Fuente pendiente, no dibuja nada inventado y Lo esencial sigue', async ({ cmPage: page }) => {
     const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
     await page.setViewportSize({ width: 1280, height: 1400 });
     await abrir(page, { archivos: { 'precio-ORBX.json': undefined } });
     const r = await resumen(page, 'ORBX');
-    await expect(px(r)).toContainText('FUENTE PENDIENTE');
+    await expect(px(r)).toContainText('Fuente pendiente');
     await expect(px(r)).toContainText('serie de precios');
     await expect(px(r).locator('svg')).toHaveCount(0);
     await expect(r.locator('[data-ese] .rda-kc2').first()).toBeVisible();
@@ -375,7 +375,7 @@ test.describe('ficha v3 · Resumen: Lo esencial (V12)', () => {
         await expect(k.locator('.rda-bars u')).toHaveCount(5);
       } else {
         await expect(k.locator('.rda-bars u')).toHaveCount(1);   // el PEG no tiene historia: solo hoy
-        await expect(k).toContainText('FUENTE PENDIENTE');
+        await expect(k).toContainText('Fuente pendiente');
       }
     }
   });
@@ -445,11 +445,11 @@ test.describe('ficha v3 · Resumen: Lo esencial (V12)', () => {
     await expect(pane(page).locator('.rda-mdl [data-mt]')).toHaveText(RN.CATALOGO.mop.nombre);
   });
 
-  test('empresa sin estados financieros: Lo esencial dice FUENTE PENDIENTE y no inventa tarjetas', async ({ cmPage: page }) => {
+  test('empresa sin estados financieros: Lo esencial dice Fuente pendiente y no inventa tarjetas', async ({ cmPage: page }) => {
     await page.setViewportSize({ width: 1280, height: 1400 });
     await abrir(page, { archivos: { 'historia-NOVA.json': undefined } });
     const r = await resumen(page, 'NOVA');
-    await expect(r.locator('[data-ese]')).toContainText('FUENTE PENDIENTE');
+    await expect(r.locator('[data-ese]')).toContainText('Fuente pendiente');
     await expect(r.locator('[data-ese] .rda-kc2')).toHaveCount(0);
     await expect(px(r).locator('[data-px] svg')).toBeVisible();   // el precio no depende de los estados financieros
   });

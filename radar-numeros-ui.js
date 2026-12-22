@@ -271,12 +271,12 @@
     const host = box.closest('#rda') || document.body, el = document.createElement('div');
     el.className = 'rda-mdl'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', def.nombre + ' · vista ampliada');
     el.innerHTML = `<div class="rda-apw"><div class="rda-halo"></div><div class="rda-ap" style="--c2:var(--lux)"><div class="rda-mh"><span class="rda-row"><button type="button" class="rda-ib" data-mp aria-label="Anterior">‹</button><b data-mt>${esc(def.nombre)}</b><span data-mn>${i + 1} de ${L.length}</span><button type="button" class="rda-ib" data-ms aria-label="Siguiente">›</button></span>
-      <span class="rda-row"><span data-mper>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, ''])]], _per, { r: 1, pre: '▣ ' })}</span><button type="button" class="rda-btn" data-mcp>Copiar</button><button type="button" class="rda-btn rda-g" data-mex>Exportar</button><button type="button" class="rda-ib" data-mx aria-label="Cerrar">✕</button></span></div>
+      <span class="rda-row"><span data-mper>${H.ddHTML([['Periodicidad', PERS.map(([p, l]) => [p, l, ''])]], _per, { r: 1, pre: '▣ ' })}</span><button type="button" class="rda-btn" data-mcp>Copiar</button><button type="button" class="rda-btn rda-g" data-mex>Exportar</button><button type="button" class="rda-ib" data-mx aria-label="Cerrar">✕</button></span></div>
       <div class="rda-row rda-mv"><span class="rda-lm">${esc(mono(emp.ticker))}</span><b class="rda-mvn">${esc(fmt(S.unidad, st.ult, X))}</b><span class="${clsDe(dir)} rda-mvd">${esc(st.txtDelta)} vs año anterior</span><span class="rda-hint">${esc(emp.nombre || emp.ticker)} · ${esc(S.labs[S.labs.length - 1])}</span></div>
       <div class="rda-ch rda-mch" data-tipo="${t === 'hide' ? defTipo(S) : t}" style="margin-top:8px"></div>
       <div class="rda-ft2"><span>Cambio total <b class="${clsDe(dtot)}">${esc(totTxt)}</b></span>${st.cagr !== null ? `<span>Crecimiento anual compuesto <b class="${clsDe(dcg)}">${P(st.cagr)}</b></span>` : ''}<span style="color:var(--tt)">${esc(perL)} · ${esc(rango)} · ${esc(unitLine(S.unidad, X))} · ${esc(tl)}</span></div>
       ${multi ? `<div class="rda-lgd">${S.names.map((x, j) => `<span><i class="rda-b" style="--l:${SCOL[j % 5]}"></i>${esc(x)}</span>`).join('')}</div>` : ''}
-      <p class="rda-nc-f" style="color:var(--ts)">${esc(frase(def, S, st, X))}</p><span class="rda-wm">CENTRO DE MANDO · RADAR</span></div></div>`;
+      <p class="rda-nc-f" style="color:var(--ts)">${esc(frase(def, S, st, X))}</p><span class="rda-wm">Centro de Mando · Radar</span></div></div>`;
     host.appendChild(el);
     // El panel de Cartera (.plov-pane) anima su entrada y por eso forma su propio nivel de apilamiento: sin esto, las pestañas de Cartera (z-index 2) se pintarían encima de la ventana.
     const pane = box.closest('.plov-pane'); if (pane) pane.classList.add('rda-mdl-up');
@@ -298,7 +298,7 @@
       const cl = sv.cloneNode(true); cl.querySelectorAll('.rda-hov,.rda-hit').forEach(x => x.remove()); cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'Geist, system-ui, sans-serif');
       const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
       cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
-      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);
+      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">Centro de Mando · Radar</text>`);
       H.dlSVG(cl, c.id + '-' + emp.ticker);
     };
     const onKey = ev => {
@@ -458,7 +458,7 @@
       if (cards.length) pick = `<button type="button" class="rda-btn" data-pickb aria-haspopup="true" aria-expanded="false">▦ Elegir gráficas</button><div class="rda-pick" role="group" aria-label="Gráficas que se muestran">${cards.map(c => `<label>${esc(c.def.nombre)}<input type="checkbox" data-pk="${c.id}"${_off[c.id] ? '' : ' checked'}></label>`).join('')}</div>`;
     }
     box._lista = cu.l; box._cards = cards;
-    const barra = `<div class="rda-nbar">${H.sw(NSUB, _sub, 1)}<span class="rda-row"><span class="rda-row" data-nx>${pick}</span><span data-perdd>${H.ddHTML([['PERIODICIDAD', PERS.map(([p, l]) => [p, l, rango(p) || 'sin datos'])]], _per, { r: 1, pre: '▣ ' })}</span><span class="rda-hint">${esc(vacio ? '' : rango(_per))}</span></span></div>`;
+    const barra = `<div class="rda-nbar">${H.sw(NSUB, _sub, 1)}<span class="rda-row"><span class="rda-row" data-nx>${pick}</span><span data-perdd>${H.ddHTML([['Periodicidad', PERS.map(([p, l]) => [p, l, rango(p) || 'sin datos'])]], _per, { r: 1, pre: '▣ ' })}</span><span class="rda-hint">${esc(vacio ? '' : rango(_per))}</span></span></div>`;
     box.innerHTML = barra + cuerpo + '<div class="rda-mt" data-tbl></div>';
     const nb = box.querySelector('.rda-nbar');
     H.swInit(nb.querySelector('.rda-sw'), k => { _sub = k; pintar(box, ctx); });

@@ -206,7 +206,7 @@ test.describe('ficha v3 · Números: sub-pestañas y tarjetas (V9)', () => {
     await expect(card(n, 'crecq')).toHaveCount(1);
   });
 
-  test('sub-pestañas: Resultados, Balance, Flujo de caja y Ratios muestran las tarjetas de su grupo; lo que no se puede medir va con FUENTE PENDIENTE y su motivo', async ({ cmPage: page }) => {
+  test('sub-pestañas: Resultados, Balance, Flujo de caja y Ratios muestran las tarjetas de su grupo; lo que no se puede medir va con Fuente pendiente y su motivo', async ({ cmPage: page }) => {
     const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
     await page.setViewportSize({ width: 1280, height: 1000 });
     await abrir(page);
@@ -221,7 +221,7 @@ test.describe('ficha v3 · Números: sub-pestañas y tarjetas (V9)', () => {
     // Ratios (ORBX no tiene WACC cargado): ROIC vs costo del capital → tarjeta con el motivo, sin gráfico
     const sw = serie('ORBX', 'roicw', 'q'); expect(sw.pend).toBeTruthy();
     const c = card(n, 'roicw');
-    await expect(c.locator('.rda-tag')).toHaveText('FUENTE PENDIENTE');
+    await expect(c.locator('.rda-tag')).toHaveText('Fuente pendiente');
     await expect(c.locator('.rda-nc-pend')).toContainText(sw.pend);
     await expect(c.locator('svg')).toHaveCount(0);
     expect(errores).toEqual([]);
@@ -508,7 +508,7 @@ test.describe('ficha v3 · Números: tipo de gráfica, Elegir gráficas y vista 
     await expect(m.locator('.rda-mch svg path.rda-draw')).toHaveCount(1);
     await expect(m.locator('.rda-mch svg rect.rda-nb')).toHaveCount(0);
     await expect(m.locator('.rda-mvn')).toHaveText(miles(k.ult));
-    await expect(m.locator('.rda-wm')).toHaveText('CENTRO DE MANDO · RADAR');
+    await expect(m.locator('.rda-wm')).toHaveText('Centro de Mando · Radar');
     await expect(m.getByRole('button', { name: 'Copiar' })).toBeVisible(); await expect(m.getByRole('button', { name: 'Exportar' })).toBeVisible();
     // gráfico grande: rotula todos los períodos y el tooltip funciona
     await expect(m.locator('.rda-mch svg')).toHaveAttribute('data-h', '320');
@@ -562,7 +562,7 @@ test.describe('ficha v3 · Números: tipo de gráfica, Elegir gráficas y vista 
     const [dl] = await Promise.all([page.waitForEvent('download'), m.getByRole('button', { name: 'Exportar' }).click()]);
     expect(dl.suggestedFilename()).toBe('eps-KAEL.svg');
     const svg = fs.readFileSync(await dl.path(), 'utf8');
-    expect(svg).toContain('CENTRO DE MANDO · RADAR'); expect(svg).not.toContain('rda-hit');
+    expect(svg).toContain('Centro de Mando · Radar'); expect(svg).not.toContain('rda-hit');
     // periodicidad dentro de la ampliada
     await m.locator('[data-mper] .rda-ddb').click();
     await m.locator('[data-mper] .rda-ddm button', { hasText: 'Anual' }).click();

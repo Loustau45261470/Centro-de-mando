@@ -74,7 +74,7 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
   // V7 = la forma de ESCRITORIO (≥640 px). En el proyecto de 390 px el gráfico sería el vertical (V8, más abajo), con otras medidas y rótulos: estos tests fijan el escritorio.
   test.beforeEach(async ({ cmPage }) => { test.setTimeout(120000); await cmPage.setViewportSize({ width: 1280, height: 900 }); cmPage.on('dialog', (d) => d.accept()); });
 
-  test('KAEL: 5 columnas, años y cintas son los de flujo(); lo que entra a un nodo es lo que sale; segmentos = un solo nodo + FUENTE PENDIENTE', async ({ cmPage: page }) => {
+  test('KAEL: 5 columnas, años y cintas son los de flujo(); lo que entra a un nodo es lo que sale; segmentos = un solo nodo + Fuente pendiente', async ({ cmPage: page }) => {
     const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
     await abrir(page);
     const s = await sankey(page, 'KAEL');
@@ -87,7 +87,7 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
     await expect(s.locator('.rda-hl em')).toHaveText(nf(netDe(r)) + '%');
     await expect(s.locator('.rda-hl')).toContainText('El beneficio neto de Kael');
     // 5 encabezados de columna
-    await expect(s.locator('svg text.rda-skh2')).toHaveText(['QUIÉN LE PAGA', 'LO QUE COBRA', 'EL SERVICIO', 'LA OPERACIÓN', 'LO QUE QUEDA']);
+    await expect(s.locator('svg text.rda-skh2')).toHaveText(['Quién le paga', 'Lo que cobra', 'El servicio', 'La operación', 'Lo que queda']);
     // una cinta por flujo, con su nombre y su % (accesible)
     const cintas = s.locator('svg .rda-skl[data-i]');
     await expect(cintas).toHaveCount(r.flujos.length);
@@ -110,7 +110,7 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
     await expect(s.locator('svg rect.rda-skn[data-n="seg"]')).toHaveCount(1);
     await expect(s.locator('svg text[data-n="seg"]').first()).toHaveText('Ingresos');
     await expect(s.locator('svg')).toContainText('sin desglose por negocio');
-    await expect(s.locator('[data-pend="segmentos"]')).toContainText('FUENTE PENDIENTE');
+    await expect(s.locator('[data-pend="segmentos"]')).toContainText('Fuente pendiente');
     await expect(s.locator('[data-pend="segmentos"]')).toContainText('segmentos');
     await expect(s.locator('[data-banco]')).toHaveCount(0);
     await expect(s.locator('.rda-src2')).toContainText(r.fuente.split(' · ')[0]);
@@ -231,10 +231,10 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
     await expect(s.locator('[data-banco]')).not.toContainText('o sin costo de ventas');
     await expect(s.locator('.rda-hl em')).toHaveText(nf(netDe(r)) + '%');
     for (const f of r.flujos) await expect(s.locator(`svg .rda-skl[data-k="${f.k}"]`)).toHaveAttribute('aria-label', `${f.nombre}: ${nf(f.v)}% de los ingresos`);
-    await expect(s.locator('svg text.rda-skh2')).toHaveText(['QUIÉN LE PAGA', 'LO QUE COBRA', 'LA OPERACIÓN', 'LO QUE QUEDA']);   // sin nodos en la columna del medio, sin su encabezado
+    await expect(s.locator('svg text.rda-skh2')).toHaveText(['Quién le paga', 'Lo que cobra', 'La operación', 'Lo que queda']);   // sin nodos en la columna del medio, sin su encabezado
   });
 
-  test('período en pérdida (pend): panel con FUENTE PENDIENTE y la explicación, sin flujos falsos; otro año sí dibuja', async ({ cmPage: page }) => {
+  test('período en pérdida (pend): panel con Fuente pendiente y la explicación, sin flujos falsos; otro año sí dibuja', async ({ cmPage: page }) => {
     const h = JSON.parse(JSON.stringify(D.historia('KAEL')));
     for (const q of h.trimestres) if (q.fin.startsWith('2025')) { q.utilidad_operativa = -Math.abs(q.utilidad_operativa) / 4; q.utilidad_antes_impuestos = q.utilidad_operativa; }
     const r = flujo('KAEL', 2025, h);
@@ -242,7 +242,7 @@ test.describe('ficha v3 · Sankey «Ingresos y gastos» (V7)', () => {
     const errores = []; page.on('pageerror', (e) => errores.push(String(e)));
     await abrir(page, { archivos: { 'historia-KAEL.json': h } });
     const s = await sankey(page, 'KAEL');
-    await expect(s.locator('[data-pend]').first()).toContainText('FUENTE PENDIENTE');
+    await expect(s.locator('[data-pend]').first()).toContainText('Fuente pendiente');
     await expect(s.locator('[data-pend]').first()).toContainText('pérdida');
     await expect(s).toContainText('no se dibuja nada estimado');
     await expect(s.locator('svg')).toHaveCount(0);

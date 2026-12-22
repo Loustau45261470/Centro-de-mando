@@ -65,7 +65,7 @@
   const info = html => `<button class="rda-info" type="button" aria-label="Más información">i<span class="rda-pop" role="tooltip">${html}</span></button>`;
   // Pie de fuente: «Fuente: a» a la izquierda y, si hay, el corte o aclaración (b) a la derecha.
   const srcl = (a, b) => `<div class="rda-src2"><span>Fuente: <b>${a}</b></span>${b ? `<span>${b}</span>` : ''}</div>`;
-  const PEND = '<span class="rda-tag" style="--a:var(--warn)">FUENTE PENDIENTE</span>';
+  const PEND = '<span class="rda-tag" style="--a:var(--warn)">Fuente pendiente</span>';
 
   /* ═════════ anillos de bloques LED y dial holográfico ═════════ */
   function sector(cx, cy, r0, r1, a0, a1) {

@@ -497,11 +497,11 @@ test.describe('ficha v3 · datos clave (V2)', () => {
     await expect(kx(page, 'res').locator('button')).toHaveCount(0);
   });
 
-  test('sin estimado de analistas: BPA estimado muestra «FUENTE PENDIENTE» y el medidor queda apagado', async ({ cmPage: page }) => {
+  test('sin estimado de analistas: BPA estimado muestra «Fuente pendiente» y el medidor queda apagado', async ({ cmPage: page }) => {
     await abrir(page, { archivos: mercadoCon('KAEL', (m) => { m.estimaciones.valor.trimestre_actual = null; }) });
     await elegir(page, 'KAEL');
     const est = kx(page, 'est');
-    await expect(est.locator('.rda-kx-s')).toContainText('FUENTE PENDIENTE');
+    await expect(est.locator('.rda-kx-s')).toContainText('Fuente pendiente');
     await expect(est.locator('.rda-kx-v')).toHaveText('—');
     expect(await est.locator('svg path.rda-led:not(.rda-off)').count()).toBe(0);
     await expect(kx(page, 'bpa').locator('.rda-kx-v')).toHaveText(us(esperadoDC('KAEL').bpa.ult.v));   // lo contable sigue

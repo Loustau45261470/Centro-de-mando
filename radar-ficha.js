@@ -216,12 +216,12 @@
   const estadoAgenda = (T, fechaIso) => { const a = E.agendado(T, fechaIso); return !a ? 'no' : a.cambio ? 'chg' : 'ok'; };
   function instRes(dc, emp) {
     const r = dc.resultados, k = '#00E5A0';
-    if (r.sinFecha) return card(k, 'Próximos resultados', 'Sin fecha', 'sin fecha anunciada', H.holoDial(92, 0, k, '<b>—</b><small>DÍAS</small>', { n: 30 }), 'res');
+    if (r.sinFecha) return card(k, 'Próximos resultados', 'Sin fecha', 'sin fecha anunciada', H.holoDial(92, 0, k, '<b>—</b><small>días</small>', { n: 30 }), 'res');
     const d = r.dias, est = estadoAgenda(emp.ticker, r.fecha);
     const falta = d === 0 ? '<span style="color:var(--vj-in)">hoy</span>' : d <= 14 ? '<span style="color:var(--vj-in)">muy pronto</span>' : `faltan ${d} días`;
     const sub = `${falta} · <span class="${r.estimada ? 'rda-est' : ''}">${r.estimada ? 'fecha estimada' : 'fecha confirmada'}</span>`;
     const boton = `<div class="rda-cal"><button type="button" class="rda-bell${est === 'ok' ? ' rda-on' : est === 'chg' ? ' rda-chg' : ''}" data-bell="${H.esc(emp.ticker)}" data-f="${r.fecha}" aria-pressed="${est === 'ok'}">${etiquetaAgenda(est)}</button></div>`;
-    return card(k, 'Próximos resultados', H.fds(new Date(+r.fecha.slice(0, 4), +r.fecha.slice(5, 7) - 1, +r.fecha.slice(8, 10))), sub, H.holoDial(92, 1 - d / 90, k, `<b>${d}</b><small>DÍAS</small>`, { n: 30 }), 'res', boton);
+    return card(k, 'Próximos resultados', H.fds(new Date(+r.fecha.slice(0, 4), +r.fecha.slice(5, 7) - 1, +r.fecha.slice(8, 10))), sub, H.holoDial(92, 1 - d / 90, k, `<b>${d}</b><small>días</small>`, { n: 30 }), 'res', boton);
   }
 
   function pintarDatosClave(dx, emp, datos, hoy) {
@@ -628,9 +628,9 @@
     const regla = `<div class="rda-ruler" role="img" aria-label="Regla del sector: mediana ${FM(k, r.med)}, mitad central de ${FM(k, r.p25)} a ${FM(k, r.p75)}${hay ? `, hoy ${FM(k, r.now)}` : ''}"><div class="rda-tr"></div><div class="rda-iq" style="left:${H.f2(p(r.p25))}%;width:${H.f2(p(r.p75) - p(r.p25))}%"></div>` +
       tks.map(v => `<span class="rda-tk" style="left:${H.f2(p(v))}%"><span>${FM(k, v)}</span></span>`).join('') +
       rivs.map((f, i) => `<span class="rda-rd" title="${esc(f.t)} ${FM(k, f.v)}" style="left:${H.f2(p(f.v))}%;--l:${colRival(e2, f.t)};--i:${i}"></span>`).join('') +
-      `<div class="rda-mk rda-lo${pos(r.med)}" style="left:${H.f2(p(r.med))}%;--l:#E2E8F0"><i></i><span>MEDIANA ${FM(k, r.med)}</span></div>` +
+      `<div class="rda-mk rda-lo${pos(r.med)}" style="left:${H.f2(p(r.med))}%;--l:#E2E8F0"><i></i><span>Mediana ${FM(k, r.med)}</span></div>` +
       (esNum(r.prom5) ? `<div class="rda-mk rda-lo${pos(r.prom5)}" style="left:${H.f2(p(r.prom5))}%;--l:#7DB8FF"><i style="opacity:.7"></i><span style="bottom:-60px">SU PROM. 5A ${FM(k, r.prom5)}</span></div>` : '') +
-      (hay ? `<div class="rda-mk rda-me${pos(r.now)}" style="left:${H.f2(p(r.now))}%;--l:#9CF3FF"><i></i><span>HOY ${FM(k, r.now)}</span></div>` : '') + '</div>';
+      (hay ? `<div class="rda-mk rda-me${pos(r.now)}" style="left:${H.f2(p(r.now))}%;--l:#9CF3FF"><i></i><span>Hoy ${FM(k, r.now)}</span></div>` : '') + '</div>';
     const ver = esNum(r.puesto) ? `${r.puesto} de ${r.de}` : '—';
     const dato = (t, b, c, pie) => `<div><small>${t}</small><b${c ? ` class="${c}"` : ''}>${b}</b><i>${pie}</i></div>`;
     const s3 = `<div class="rda-s3" style="margin-top:44px">` +
@@ -768,14 +768,14 @@
 
   // ── Resumen · precio (V12) ──
   // Gráfico de precio con la luz del trazo de patrimonio-trazo.js (trazo que se dibuja, pulso que lo recorre, punto final que late) y el motor de H.multiLine (V0): rangos 1M…Máx y Desde/Hasta,
-  // seis métricas (el título y el número grande la siguen), medir un tramo arrastrando, pantalla completa, Exportar y 3 datos de toda la serie. 1D y 5D quedan apagados con «FUENTE PENDIENTE»
+  // seis métricas (el título y el número grande la siguen), medir un tramo arrastrando, pantalla completa, Exportar y 3 datos de toda la serie. 1D y 5D quedan apagados con «Fuente pendiente»
   // (no hay serie dentro del día). «+ Añadir empresa o ETF» y «tus compras» llegan en la tanda 2. Maqueta: index-a-v3.html precioHTML/precioRender/multiLine 1498-1574, CSS 591-610.
   // Cada rango se arma sobre fechas de calendario (último cierre menos N meses), no sobre un número fijo de filas; YTD arranca del último cierre del año anterior.
   const PXR = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1A', '3A', '5A', '10A', 'Máx'];
   const PXR_MESES = { '1M': 1, '3M': 3, '6M': 6, '1A': 12, '3A': 36, '5A': 60, '10A': 120 };
-  const PXM = [['LA ACCIÓN', [['precio', '$ Precio', 'Cuánto cuesta una acción'], ['var', '% Variación', 'Cuánto subió o bajó desde el inicio'], ['dd', '↘ Caída desde máximos', 'Cuánto cayó desde su punto más alto']]],
-    ['TU INVERSIÓN', [['k10', '↗ Crecimiento de US$ 10.000', 'Si hubieras puesto US$ 10.000']]],
-    ['LA EMPRESA ENTERA', [['cap', '▦ Valor en bolsa', 'Precio × todas sus acciones'], ['ev', '⌂ Valor de empresa', 'Valor en bolsa más deuda neta']]]];
+  const PXM = [['La acción', [['precio', '$ Precio', 'Cuánto cuesta una acción'], ['var', '% Variación', 'Cuánto subió o bajó desde el inicio'], ['dd', '↘ Caída desde máximos', 'Cuánto cayó desde su punto más alto']]],
+    ['Tu inversión', [['k10', '↗ Crecimiento de US$ 10.000', 'Si hubieras puesto US$ 10.000']]],
+    ['La empresa entera', [['cap', '▦ Valor en bolsa', 'Precio × todas sus acciones'], ['ev', '⌂ Valor de empresa', 'Valor en bolsa más deuda neta']]]];
   const PX_COL = '#5EA8FF';
   const EDGES = '<i class="rda-edge"></i><i class="rda-edge rda-b"></i>';
   const _px = { T: null, rango: '1A', desde: null, hasta: null, metrica: 'precio', meas: null, full: false, anim: true };   // lo elegido se conserva al cambiar de pestaña; al cambiar de empresa se parte del año
@@ -902,7 +902,7 @@
       if (_px.anim) { _px.anim = false; animarNum($('[data-pxbig] b')); }
       // gráfico
       const mob = innerWidth < 520, vj = m.vj && !m.vj.sin ? m.vj.valor : null, refs = [];
-      if (met === 'precio' && vj) refs.push({ v: vj, label: (mob ? 'V. JUSTO ' + H.nf(vj, 0) : 'TU VALOR JUSTO ' + H.U(vj, 0)), c: '#1DB954', dash: '2 3' });
+      if (met === 'precio' && vj) refs.push({ v: vj, label: (mob ? 'V. justo ' + H.nf(vj, 0) : 'Tu valor justo ' + H.U(vj, 0)), c: '#1DB954', dash: '2 3' });
       const host2 = $('[data-px]');
       H.multiLine(host2, {
         series: [{ v: vals, c: PX_COL, name: T }], dates: base.map(p => p.d), refs, fy, h: _px.full ? Math.max(320, innerHeight - 420) : 250,
@@ -931,7 +931,7 @@
       cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('font-family', 'Geist, system-ui, sans-serif');
       const [, , vw, vh] = cl.getAttribute('viewBox').split(' ').map(Number);
       cl.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${vw}" height="${vh}" fill="#060C16"/>`);
-      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">CENTRO DE MANDO · RADAR</text>`);
+      cl.insertAdjacentHTML('beforeend', `<text x="${vw - 8}" y="${vh - 8}" text-anchor="end" fill="rgba(156,195,255,.3)" font-size="10" font-weight="700" letter-spacing="2">Centro de Mando · Radar</text>`);
       H.dlSVG(cl, T + '-' + _px.metrica);
     };
     if (plov && !hayModal()) plov.classList.remove('rda-mdl-up');

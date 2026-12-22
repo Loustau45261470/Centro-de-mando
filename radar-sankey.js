@@ -1,6 +1,6 @@
 // Radar v3 · V7+V8 · «Ingresos y gastos» (Sankey) (window.RadarSankey).
 // Cinco columnas: quién le paga · lo que cobra · el servicio · la operación · lo que queda. Todo sale de RadarNumeros.flujo() (§4.4 de specs/radar-a-v3.md):
-// acá no se calcula nada, solo se dibuja. La columna de segmentos muestra UN nodo «Ingresos» + FUENTE PENDIENTE «segmentos» (tanda 2): no se inventa el desglose.
+// acá no se calcula nada, solo se dibuja. La columna de segmentos muestra UN nodo «Ingresos» + Fuente pendiente «segmentos» (tanda 2): no se inventa el desglose.
 // Banco o empresa sin costo de ventas: no hay «ganancia bruta», el gráfico arranca en los ingresos. Período en pérdida (pend): panel con la explicación, sin flujos.
 // Luz y movimiento (referencia: holo-anillos.js —bloques que se encienden de a uno, halo que respira— y tenencias-graficos.js —barras que crecen con degradé y resplandor—):
 // las cintas se dibujan de izquierda a derecha (en el celular, de arriba hacia abajo), los nodos se encienden, el beneficio neto respira, las partículas recién salen cuando la cinta
@@ -23,7 +23,7 @@
   const COLOR = { seg: '#2F80ED', ing: '#3BA4FF', bru: '#22D3EE', cos: '#5C7491', otr: '#7DD3FC', otrn: '#5C7491', ai: '#38C6F0', gop: '#5C7491', net: '#1DB954', tax: '#5C7491' };
   const COSTO = new Set(['cos', 'gop', 'tax', 'otrn']);          // lo que se va: cintas más tenues, color gris
   const ORD = [['seg'], ['ing'], ['bru', 'cos', 'otr'], ['ai', 'gop', 'otrn'], ['net', 'tax']];   // orden dentro de cada columna (fila en vertical)
-  const COLS = ['QUIÉN LE PAGA', 'LO QUE COBRA', 'EL SERVICIO', 'LA OPERACIÓN', 'LO QUE QUEDA'];
+  const COLS = ['Quién le paga', 'Lo que cobra', 'El servicio', 'La operación', 'Lo que queda'];
   const K = 3.2, C0 = 48, NW = 12, GP = 10;                       // escritorio: px por punto de ingresos, borde superior, ancho de nodo, hueco entre nodos
   const VT_MAX = 640;                                            // por debajo de este ancho, versión vertical
 
@@ -145,7 +145,7 @@
     defs += '</defs>';
     const ps = 'paint-order:stroke;stroke:#03070D;stroke-width:4px;stroke-linejoin:round';
     COLS.forEach((t, i) => {
-      if (i === 2 && r.banco) t = 'OTROS RESULTADOS';
+      if (i === 2 && r.banco) t = 'Otros resultados';
       if (i >= 2 && !Object.values(N).some(o => o.col === i)) return;
       if (vt) tx += `<text class="rda-skh2" x="${W - 2}" y="${f2(i ? G.mains(i) - 7 : 14)}" text-anchor="end">${t}</text>`;
       else tx += `<text class="rda-skh2" x="${f2(i ? G.mains(i) : G.mains(0) + nw)}" y="20" text-anchor="${i ? 'start' : 'end'}">${t}</text><line x1="${f2(G.mains(i))}" x2="${f2(G.mains(i) + nw)}" y1="28" y2="28" stroke="${i === 4 ? '#1DB954' : '#2F80ED'}" stroke-width="2"/>`;

@@ -113,10 +113,10 @@ test.describe('ficha v3 · Valuación A (V3)', () => {
     }
     await expect(p.locator('.rda-av small', { hasText: '*' })).toHaveCount(0);               // KAEL cotiza hace más de 5 años
     await expect(p.locator('[data-nota-corta]')).toHaveCount(0);
-    // el P/E de 12 meses tiene fuente: nada de FUENTE PENDIENTE
+    // el P/E de 12 meses tiene fuente: nada de Fuente pendiente
     await expect(p.locator('.rda-src2')).toContainText('Fuente: precio de cierre de cada día + resultados de cada trimestre');
-    await expect(p.locator('.rda-src2')).not.toContainText('FUENTE PENDIENTE');
-    await expect(p.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(0);
+    await expect(p.locator('.rda-src2')).not.toContainText('Fuente pendiente');
+    await expect(p.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(0);
     expect(errores).toEqual([]);
   });
 
@@ -199,7 +199,7 @@ test.describe('ficha v3 · Valuación A (V3)', () => {
     await elegirMult(page, p, 'pef');
     const F = series.pef; expect(F.now).toBeGreaterThan(0);
     await expect(p.locator('.rda-hoy > b')).toHaveText(FM('pef', F.now));
-    await expect(p.locator('.rda-src2 .rda-tag')).toHaveText('FUENTE PENDIENTE');
+    await expect(p.locator('.rda-src2 .rda-tag')).toHaveText('Fuente pendiente');
     await expect(p.locator('.rda-src2')).toContainText('historia diaria del P/E adelantado');
     const S3 = VAL.stats(F, '3A', hoy);
     if (!S3.vacio) await expect(p.locator('.rda-av[data-av="3A"] .rda-v')).toHaveText(FM('pef', S3.mean));
@@ -210,13 +210,13 @@ test.describe('ficha v3 · Valuación A (V3)', () => {
     await expect(p.locator('.rda-hoy > b')).toHaveText(FM('peg', G.now));
     await expect(p.locator('.rda-hoy')).toContainText('veces el P/E adelantado por cada punto de crecimiento esperado');
     await expect(p.locator('.rda-av[data-vacio]')).toHaveCount(3);
-    await expect(p.locator('.rda-av .rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(3);
+    await expect(p.locator('.rda-av .rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(3);
     await expect(p.locator('.rda-av[data-av="5A"]')).toContainText('la historia del PEG necesita consenso histórico');
     await expect(p.locator('.rda-src2')).toContainText('historia del PEG');
     await expect(p.locator('.rda-hoy .rda-tag[data-zona="sin"]')).toBeVisible();              // sin banda no hay zona inventada
     // vuelve a un múltiplo con fuente: sin PEND
     await elegirMult(page, p, 'ps');
-    await expect(p.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(0);
+    await expect(p.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(0);
   });
 
   test('si hoy el múltiplo no tiene número (ganancia de 12 meses negativa) se dice con palabras, no se muestra un número viejo', async ({ cmPage: page }) => {
@@ -437,7 +437,7 @@ test.describe('ficha v3 · Valuación B «Su historia» (V4)', () => {
     await elegirMult(page, p, 'peg');
     await expect(h.locator('[data-hch] svg')).toHaveCount(0);                                  // el PEG no tiene historia
     await expect(h.locator('.rda-nt', { hasText: 'la historia del PEG necesita consenso histórico' })).toBeVisible();
-    await expect(h.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(h.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
   });
 
   test('tooltip: al pasar el mouse muestra fecha, múltiplo, precio y zona del día; sin salirse del gráfico', async ({ cmPage: page }) => {
@@ -647,8 +647,8 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     await expect(s.locator('.rda-ruler')).toHaveCount(1);
     await expect(s.locator('.rda-ruler .rda-iq')).toHaveCount(1);                          // cuartil 1 a 3 iluminado
     await expect(s.locator('.rda-ruler .rda-mk')).toHaveCount(3);                          // mediana, su promedio 5A y hoy
-    await expect(s.locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('HOY ' + FM('pe', r.now));
-    await expect(s.locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('MEDIANA ' + FM('pe', r.med));
+    await expect(s.locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('Hoy ' + FM('pe', r.now));
+    await expect(s.locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('Mediana ' + FM('pe', r.med));
     await expect(s.locator('.rda-ruler .rda-mk.rda-lo').nth(1).locator('span')).toHaveText('SU PROM. 5A ' + FM('pe', r.prom5));
     await expect(s.locator('.rda-ruler .rda-rd')).toHaveCount(3);                          // HALO, AXPO, PYRA
     // 3 datos
@@ -661,15 +661,15 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     // fuente: de dónde sale cada lado de la comparación
     await expect(s.locator('.rda-src2')).toContainText(RIVALES_FUENTE);
     await expect(s.locator('.rda-src2')).toContainText('cálculo diario');
-    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(0);
+    await expect(s.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(0);
     expect(errores).toEqual([]);
   });
 
-  test('sector sin aprobar o sin lista → FUENTE PENDIENTE con «Falta la lista de comparables del sector» (y sin regla ni números inventados)', async ({ cmPage: page }) => {
+  test('sector sin aprobar o sin lista → Fuente pendiente con «Falta la lista de comparables del sector» (y sin regla ni números inventados)', async ({ cmPage: page }) => {
     await abrirV5(page, 'ORBX');                                                           // sector «mkt»: aprobado null
     expect(D.manual().sectores.mkt.aprobado).toBeNull();
     let s = sec(page);
-    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(s.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
     await expect(s).toContainText('Falta la lista de comparables del sector');
     await expect(s.locator('.rda-ruler:not(.rda-ghost)')).toHaveCount(0);
     await expect(s.locator('.rda-s3')).toHaveCount(0);
@@ -678,7 +678,7 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     s = sec(page);
     await expect(s).toContainText('Falta la lista de comparables del sector');
     await expect(s).toContainText('todavía no tiene un sector asignado');
-    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(s.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
     // y los otros dos paneles siguen andando
     await expect(yld(page)).toBeVisible(); await expect(riv(page)).toBeVisible();
   });
@@ -690,10 +690,10 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     expect(m.med).toBeNull(); expect(m.n).toBeLessThan(5);
     const s = sec(page);
     await expect(s).toContainText(`hay ${m.n} con dato; hacen falta 5`);
-    await expect(s.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(s.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
     await expect(s.locator('.rda-ruler:not(.rda-ghost)')).toHaveCount(0);
     await expect(s.locator('.rda-s3')).toHaveCount(0);
-    await expect(s).not.toContainText('MEDIANA');
+    await expect(s).not.toContainText('Mediana');
   });
 
   test('miembros caídos (stale_since) y excluidos se dicen con su fecha; el P/E adelantado compara Yahoo contra Yahoo y lo rotula', async ({ cmPage: page }) => {
@@ -708,7 +708,7 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     await elegirMult(page, p, 'pef');
     const r = v5('KAEL', 'pef').sec;
     expect(r.fuente.vsMed).toBe('yahoo');
-    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('HOY ' + FM('pef', r.now));
+    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-me span')).toHaveText('Hoy ' + FM('pef', r.now));
     await expect(sec(page).locator('.rda-src2')).toContainText('Stock Analysis');          // su promedio de 5 años de esa misma fuente
     await expect(sec(page).locator('.rda-src2')).toContainText('Yahoo Finance');
   });
@@ -774,10 +774,10 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     await expect(riv(page).locator('[data-stale]')).toContainText('al ' + fechaCorta(stale));
   });
 
-  test('sin archivo de competidores o sin lista de rivales → FUENTE PENDIENTE, nada inventado', async ({ cmPage: page }) => {
+  test('sin archivo de competidores o sin lista de rivales → Fuente pendiente, nada inventado', async ({ cmPage: page }) => {
     await abrirV5(page, 'KAEL', { archivos: { 'pares-mercado.json': undefined } });
     const r = riv(page);
-    await expect(r.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(r.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
     await expect(r).toContainText('Todavía no llegaron los datos de mercado de los competidores');
     await expect(r.locator('.rda-rvl')).toHaveCount(0);
     await expect(sec(page)).toBeVisible();
@@ -831,12 +831,12 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     await expect(y.locator('.rda-av[data-y="ey"] .rda-v')).toHaveText(nf(rend.ey.v) + '%');
   });
 
-  test('sin tasa a 10 años: el rendimiento de las ganancias se muestra y el bono queda FUENTE PENDIENTE (no se inventa uno)', async ({ cmPage: page }) => {
+  test('sin tasa a 10 años: el rendimiento de las ganancias se muestra y el bono queda Fuente pendiente (no se inventa uno)', async ({ cmPage: page }) => {
     await abrirV5(page, 'KAEL', { archivos: { 'tasa-10a.json': undefined } });
     const y = yld(page), { series } = v5('KAEL', 'pe');
     await expect(y.locator('.rda-av[data-y="ey"] .rda-v')).toHaveText(nf(series.ey.now) + '%');
     await expect(y.locator('.rda-av[data-y="ey"] .rda-d')).toContainText('sin bono para comparar');
-    await expect(y.locator('.rda-tag', { hasText: 'FUENTE PENDIENTE' })).toHaveCount(1);
+    await expect(y.locator('.rda-tag', { hasText: 'Fuente pendiente' })).toHaveCount(1);
     await expect(y.locator('.rda-mmw .rda-bn')).toHaveCount(0);
   });
 
@@ -845,7 +845,7 @@ test.describe('ficha v3 · Valuación C «sector, competencia y rendimiento» (V
     await elegirMult(page, p, 'ey');
     const { sec: r, riv: filas } = v5('KAEL', 'ey');
     await expect(sec(page).locator('.rda-hl')).toContainText('Rinde');
-    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('MEDIANA ' + FM('ey', r.med));
+    await expect(sec(page).locator('.rda-ruler .rda-mk.rda-lo').first().locator('span')).toHaveText('Mediana ' + FM('ey', r.med));
     await expect(sec(page).locator('.rda-s3 > div').nth(2).locator(':scope > i')).toContainText('1 = el que más rinde');
     await expect(riv(page).locator('.rda-rvl > div').first().locator('b')).toHaveText(FM('ey', filas[0].v));
     for (let i = 1; i < filas.length; i++) if (filas[i].v != null && filas[i - 1].v != null) expect(filas[i - 1].v).toBeGreaterThanOrEqual(filas[i].v);
