@@ -4413,12 +4413,44 @@ function _prevBudgetKey(mk) {
   const ks = Object.keys(S.budgets || {}).filter(k => k < mk).sort();
   return ks.length ? ks[ks.length - 1] : null;
 }
-// Copia los límites tal como quedaron (ids nuevos). No copia estacionales.
-function _copyBudgetLimits(src) {
-  return {
-    fixed:    ((src && src.fixed)    || []).map(it => ({ id: uid(), name: it.name, category: it.category, unit: it.unit, v1: it.v1, v2: it.v2, v3: it.v3 })),
-    reserved: ((src && src.reserved) || []).map(it => ({ id: uid(), name: it.name, category: it.category, amount: it.amount })),
+// Copia los límites tal como quedaron en el mes `mk`. No copia estacionales. El id sale del mes destino y de la línea de origen
+// (nunca al azar): dos equipos que arman el mismo mes crean la MISMA línea y al combinar queda una sola. budget-id-fijo
+const _budgetRaiz = id => String(id).replace(/^(\d{4}-\d{2}:)+/, '');
+function _copyBudgetLimits(src, mk) {
+  const copiar = (lista, datos) => {
+    const usados = new Set();
+    return (lista || []).map(it => {
+      const fijo = mk + ':' + _budgetRaiz(it.id);
+      let id = fijo;
+      for (let n = 2; usados.has(id); n++) id = fijo + '~' + n;
+      usados.add(id);
+      return { id, ...datos(it) };
+    });
   };
+  return {
+    fixed:    copiar(src && src.fixed,    it => ({ name: it.name, category: it.category, unit: it.unit, v1: it.v1, v2: it.v2, v3: it.v3 })),
+    reserved: copiar(src && src.reserved, it => ({ name: it.name, category: it.category, amount: it.amount })),
+  };
+}
+// Transición: un equipo con la versión anterior (ids al azar) y otro con esta arman el mismo mes y al combinar quedan las dos copias.
+// Solo en un mes armado por la app y sin editar: la de id al azar igual a una de id fijo sobra (una por cada fija).
+function _budgetSacarCopiasViejas(mk) {
+  const b = S.budgets[mk];
+  if (!b || b.touched || b.auto === undefined) return false;
+  const fija = it => String(it.id).startsWith(mk + ':');
+  const firma = it => JSON.stringify([it.name, it.category, it.unit, it.v1, it.v2, it.v3, it.amount]);
+  let changed = false;
+  ['fixed', 'reserved'].forEach(k => {
+    const lineas = b[k] || [], libres = lineas.filter(fija).map(firma);
+    const quedan = lineas.filter(it => {
+      const i = fija(it) ? -1 : libres.indexOf(firma(it));
+      if (i < 0) return true;
+      libres.splice(i, 1);
+      return false;
+    });
+    if (quedan.length !== lineas.length) { b[k] = quedan; changed = true; }
+  });
+  return changed;
 }
 function _limitsKey(b) {
   return JSON.stringify([
@@ -4440,13 +4472,13 @@ function _calPrevMonthKey(mk) {
 }
 
 // Crea el presupuesto del mes `mk` si no existe, copiando el último mes previo existente
-// (con ids nuevos) y marcándolo como armado por la app. Devuelve true si lo creó.
+// (con ids fijos, ver _copyBudgetLimits) y marcándolo como armado por la app. Devuelve true si lo creó.
 // Edge: sin mes previo → vacío.
 function ensureBudgetMonth(mk) {
   if (!S.budgets) S.budgets = {};
   if (S.budgets[mk]) return false;
   const pk = _prevBudgetKey(mk);
-  const b = pk ? _copyBudgetLimits(S.budgets[pk]) : _emptyBudget();
+  const b = pk ? _copyBudgetLimits(S.budgets[pk], mk) : _emptyBudget();
   b.auto = true;
   S.budgets[mk] = b;
   return true;
@@ -4460,11 +4492,12 @@ function ensureBudgetMonth(mk) {
 function _rollBudgets(curMk) {
   let changed = false;
   Object.keys(S.budgets).sort().forEach(mk => {
+    if (_budgetSacarCopiasViejas(mk)) changed = true;
     if (mk > curMk) return;
     const b = S.budgets[mk];
     if (!_budgetAutoOf(b)) return;
     const pk = _prevBudgetKey(mk);
-    if (pk) { Object.assign(b, _copyBudgetLimits(S.budgets[pk])); b.base = pk; b.seasonal = []; }
+    if (pk) { Object.assign(b, _copyBudgetLimits(S.budgets[pk], mk)); b.base = pk; b.seasonal = []; }
     b.auto = false; b.touched = false;
     changed = true;
   });
@@ -4510,7 +4543,7 @@ function budgetPendingResolve(action) {
     picked.forEach(mk => {
       const b = S.budgets[mk], pk = _prevBudgetKey(mk);
       undo.push({ mk, snap: JSON.parse(JSON.stringify(b)) });
-      Object.assign(b, _copyBudgetLimits(S.budgets[pk]));
+      Object.assign(b, _copyBudgetLimits(S.budgets[pk], mk));
       b.base = pk; b.auto = false; b.touched = false;
     });
     _budgetUndo = undo;
@@ -4549,7 +4582,15 @@ function _syncSeasonalLines(curMk) {
     const mNum = +mk.slice(5, 7);
     const lines = Array.isArray(b.seasonal) ? b.seasonal : [];
     const skip = Array.isArray(b.skipSeasonal) ? b.skipSeasonal : [];
-    const keep = lines.filter(l => { const s = byId.get(l.seasonalId); return s && s.month === mNum; });
+    // Una línea por estacional (dos equipos pueden haberla creado): queda la ajustada a mano y, si no, la de id fijo.
+    const idFijo = sid => mk + ':est:' + sid;
+    const rango = l => (l.adjusted ? 2 : 0) + (l.id === idFijo(l.seasonalId) ? 1 : 0);
+    const porEst = new Map();
+    lines.forEach(l => {
+      const s = byId.get(l.seasonalId), o = porEst.get(l.seasonalId);
+      if (s && s.month === mNum && (!o || rango(l) > rango(o))) porEst.set(l.seasonalId, l);
+    });
+    const keep = [...porEst.values()];
     let dirty = keep.length !== lines.length;
     keep.forEach(l => {
       const s = byId.get(l.seasonalId);
@@ -4559,7 +4600,7 @@ function _syncSeasonalLines(curMk) {
     });
     seas.forEach(s => {
       if (s.month === mNum && !skip.includes(s.id) && !keep.some(l => l.seasonalId === s.id)) {
-        keep.push({ id: uid(), seasonalId: s.id, name: s.name, category: s.category, amount: s.amount });
+        keep.push({ id: idFijo(s.id), seasonalId: s.id, name: s.name, category: s.category, amount: s.amount });
         dirty = true;
       }
     });
@@ -6612,7 +6653,7 @@ function _cmcPorCat(mk) {
 function _cmcTopesMes(nuevoMes) {
   let b = S.budgets && S.budgets[nuevoMes];
   const existe = !!b;
-  if (!b) { const pk = _prevBudgetKey(nuevoMes); b = pk ? _copyBudgetLimits(S.budgets[pk]) : _emptyBudget(); }
+  if (!b) { const pk = _prevBudgetKey(nuevoMes); b = pk ? _copyBudgetLimits(S.budgets[pk], nuevoMes) : _emptyBudget(); }
   const topes = {};
   (b.fixed || []).forEach(it => { if (it.category) topes[it.category] = (topes[it.category] || 0) + _budgetItemTotal(it); });
   (b.reserved || []).forEach(it => { if (it.category) topes[it.category] = (topes[it.category] || 0) + (+it.amount || 0); });

@@ -1485,6 +1485,13 @@
       "desc": "Recuperar desde el aviso del vigilante exige tener en mano lo que hay en el servidor: con un equipo atrasado el merge tomaba lo repuesto como la misma baja y lo volvía a sacar.",
       "file": "vigia-panel.js",
       "marker": "await conTope(_syncOnFocus())"
+    },
+    {
+      "id": "budget-id-fijo",
+      "fecha": "2026-12-24",
+      "desc": "Dos equipos que armaban el mismo mes o año de presupuesto creaban líneas con id al azar y al combinar quedaban dobles (topes duplicados). El id sale del mes destino y la línea de origen.",
+      "file": "finanzas.js",
+      "marker": "budget-id-fijo"
     }
   ]
 }
