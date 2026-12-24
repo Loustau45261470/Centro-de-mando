@@ -1335,8 +1335,16 @@ function _mergeTexto(base, local, cloud, ruta) {
   }
   if (!_combinoBien(b, l, c, out)) {   // ante la duda, las dos enteras; si la nota ya tenía dos versiones, solo se suma lo que se agregó acá (no se duplica en cada vuelta)
     doble = true;
-    const hay = new Map(); c.forEach(v => hay.set(v, (hay.get(v) || 0) + 1));
-    const mias = !b.some(v => v.trim() === RN_OTRA_VERSION) ? null : l.filter(v => { const n = hay.get(v) || 0; if (n) hay.set(v, n - 1); return v.trim() && !n && !b.includes(v); });
+    let mias = null;
+    if (b.some(v => v.trim() === RN_OTRA_VERSION)) {
+      const de = new Map(_lineasIguales(b, l).map(p => [p[1], p[0]])), van = new Set();
+      l.forEach((v, k) => {
+        if (!v.trim() || (de.has(k) && b[de.get(k)] === v)) return;            // ya estaba igual
+        van.add(k);
+        for (let q = k - 1, n = sangria(v).length; q >= 0 && n > 0; q--) if (l[q].trim() && sangria(l[q]).length < n) { van.add(q); n = sangria(l[q]).length; }   // con el título del que cuelga
+      });
+      mias = l.filter((v, k) => van.has(k));
+    }
     out.splice(0, out.length, ...(mias ? [...c, '', RN_OTRA_VERSION, ...mias] : [...l, '', RN_OTRA_VERSION, ...c]));
   }
   if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }

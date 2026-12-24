@@ -435,6 +435,8 @@ test('combinar textos por posición: renglones repetidos, plegables y tildes no 
     ['descanso\ncorrer', 'correr\ncorrer', 'correr\nnadar', 'correr\ncorrer\nnadar'],
     ['>> P\n  h1', '>> P\n  h1\n  h2', '>> P\n  h1\n    nieto', '>> P\n  h1\n    nieto\n  h2'],
     ['a', '', '>> T\na\n  n35', '>> T\na\n  n35'],
+    // la nota ya tenía dos versiones: lo agregado acá se suma entero aunque haya un renglón igual más arriba
+    [`Lunes\n[] correr\n${MARCA}\nvieja`, `Lunes\n[] correr\n${MARCA}\nvieja\nMartes\n[] correr`, `Lunes\n${MARCA}\nvieja`, `Lunes\n${MARCA}\nvieja\n\n${MARCA}\nMartes\n[] correr`],
   ];
   const r = await page.evaluate(cs => cs.map(([b, l, c]) => _mergeStates({ notas: [{ id: 1, texto: b }] }, { notas: [{ id: 1, texto: l }] }, { notas: [{ id: 1, texto: c }] }).notas[0].texto), casos);
   expect(r).toEqual(casos.map(c => c[3]));
