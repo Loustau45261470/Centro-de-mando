@@ -1454,6 +1454,68 @@ function _mergeStates(base, local, cloud) {
     if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones', 8000);
   }
 }
+// ── Saldos al combinar dos equipos (T4) ──
+// accounts[].balance como valor suelto quedaba corrido: con movimientos en los dos equipos sobrevivía el saldo de uno solo, y si
+// el registro se combinaba distinto que el saldo (mismo id en los dos, borrado acá y editado allá) no le correspondía.
+// saldo = efectos de los REGISTROS que quedaron + resto (saldo inicial, ajustes a mano, lo no modelado). En centavos.
+// Los efectos son los de finanzas.js, cuotas.js, reparto-gastos.js y jarvis-*.js: un registro nuevo que mueva saldo se suma acá.
+function _saldosEfectos(st, anios) {
+  const suma = new Map(), mal = new Set();   // mal: cuentas con un monto ilegible, no se recalculan
+  const mover = (id, monto, signo) => {
+    if (!id) return;
+    if (typeof monto !== 'number' || !isFinite(monto)) mal.add(id);
+    else suma.set(id, (suma.get(id) || 0) + signo * Math.round(monto * 100));
+  };
+  const cada = (lista, fn) => { if (Array.isArray(lista)) lista.forEach(x => { if (x) fn(x); }); };
+  cada(st.transactions, t => {
+    // pendiente, gasto de una compra con tarjeta o parte de un reparto: no mueven saldo. Años archivados: quedan en el resto.
+    if (t.pending || t.cardChargeId || t.repartoId || anios.has(String(t.date).slice(0, 4))) return;
+    if (t.type === 'income') mover(t.accountId, t.amount, 1);
+    else if (t.type === 'expense') mover(t.accountId, t.amount, -1);
+    else if (t.type === 'cover') { mover(t.accountId, t.amount, -1); mover(t.cover && t.cover.accountId, t.amount, 1); }
+  });
+  cada(st.moves, m => { mover(m.from, m.amount, -1); mover(m.to, m.amount, 1); });
+  cada(st.cardPayments, p => { if (!p.anulado) mover(p.accountId, p.amount, -1); });   // el reintegro a la tarjeta no tiene cuenta
+  cada(st.repartos, r => mover(r.accountId, r.amount, -1));
+  cada(st.cardCharges, c => {
+    if (c.mode === 'advance') mover(c.toAccountId, c.amount, 1);
+    if (c.cover) mover(c.cover.accountId, c.amount, 1);   // lo que te deben
+  });
+  cada(st.coverCollections, c => cada(c.applied, x => { mover(c.accountId, x.amount, -1); mover(c.toAccountId, x.amount, 1); }));
+  return { suma, mal };
+}
+// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados. No muta las entradas; si el saldo ya es
+// el que corresponde, `out` queda tal cual (sin conflicto, idéntico).
+function _saldosCombinar(base, local, cloud, out) {
+  if (!local || !cloud || !Array.isArray(out.accounts)) return out;
+  const anios = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
+  const ef = [base, local, cloud, out].map(s => _saldosEfectos(s, anios));
+  const porId = [base, local, cloud].map(s => new Map((Array.isArray(s.accounts) ? s.accounts : []).filter(Boolean).map(a => [a.id, a])));
+  let cuentas = null;
+  out.accounts.forEach((m, i) => {
+    if (!m) return;
+    const [b, l, c] = porId.map(x => x.get(m.id));
+    if (!b || !l || !c) return;
+    let cambio = null;
+    if ([b, l, c].some(a => a.carteraGen || /^cartera:/.test(String(a.fuente || '')))) {
+      // Cartera fija el saldo entero: si la tocaron los dos, gana la lectura más nueva, sin sumar.
+      const gl = Date.parse(l.carteraGen) || 0, gc = Date.parse(c.carteraGen) || 0, g = gl > gc ? l : c;
+      const tocada = a => a.balance !== b.balance || a.carteraGen !== b.carteraGen;
+      if (gl !== gc && tocada(l) && tocada(c) && (m.balance !== g.balance || m.carteraGen !== g.carteraGen)) cambio = { balance: g.balance, carteraGen: g.carteraGen };
+    } else {
+      if (ef.some(e => e.mal.has(m.id)) || ![b, l, c, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
+      const [rb, rl, rc] = [b, l, c].map((a, j) => Math.round(a.balance * 100) - (ef[j].suma.get(m.id) || 0));
+      // Resto: el del lado que lo cambió; si los dos lo cambiaron distinto, las dos diferencias.
+      const saldo = (rl === rc || rc === rb ? rl : rl === rb ? rc : rc + rl - rb) + (ef[3].suma.get(m.id) || 0);
+      if (saldo !== Math.round(m.balance * 100)) cambio = { balance: saldo / 100 };
+    }
+    if (!cambio) return;
+    cuentas = cuentas || out.accounts.slice();
+    cuentas[i] = Object.assign({}, m, cambio);
+  });
+  if (cuentas) out.accounts = cuentas;
+  return out;
+}
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   const out = { ...(cloud || {}) };
@@ -1468,7 +1530,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
-  return out;
+  return _saldosCombinar(base, local, cloud, out);   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en
