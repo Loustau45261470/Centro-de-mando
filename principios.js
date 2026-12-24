@@ -428,6 +428,7 @@ function _prHabLabel(ref) { const h = _prHabitos().find(x => x.ref === ref); ret
 const _prEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let _prV = { sub: 'principios', q: '', fSec: '', fTipo: '', fHor: '', imp: null, edit: null, delCat: null, renCat: null, sel: null };   // sel = id de un principio puntual (destino del aviso)
 let _prDraft = null;   // borrador del formulario abierto
+let _prBase = null;    // el principio como se abrió para editar (sync-textos)
 
 function _prRoot() { return document.getElementById('principios-root'); }
 function _prSelect(id, opts, val, extra) {
@@ -733,10 +734,11 @@ const Principios = {
   nuevoPrincipio() { _prDraft = { tipo: 'principio', enunciado: '', porque: '', seccion: _prV.fSec || 'Vida', haz: '', noHagas: '', fuente: '', habitosIds: [] }; _prV.edit = { kind: 'principio', id: null }; prRender(); },
   editarPrincipio(id) {
     const p = _prData().principios.find(x => x.id === id); if (!p) return;
+    _prBase = rnBase(null, p, id);
     _prDraft = Object.assign({}, p, { habitosIds: (p.habitosIds || []).slice() }); _prV.sub = 'principios'; _prV.edit = { kind: 'principio', id }; prRender();
   },
   guardarPrincipio() {
-    const d = _prData(), p = _prDraft;
+    const d = _prData();
     const enun = _prVal('prf-enun').trim();
     if (!enun) { _prToast('Escribí el enunciado'); return; }
     const nd = prNormalizarDisparo(_prLeerDisparo());
@@ -745,12 +747,11 @@ const Principios = {
       id: _prV.edit.id || _prUid(), disparo: nd.disparo, tipo: _prVal('prf-tipo') === 'anti' ? 'anti' : 'principio', enunciado: enun, porque: _prVal('prf-porque').trim(),
       seccion: _prVal('prf-sec'), haz: _prVal('prf-haz').trim(), noHagas: _prVal('prf-nohagas').trim(), fuente: _prVal('prf-fuente').trim(), habitosIds: _prVals('hab'),
     };
-    if (p && p.origen) nuevo.origen = p.origen;
-    if (p && p.aprendizajeId) nuevo.aprendizajeId = p.aprendizajeId;
-    if (p && p.silenciadoHasta) nuevo.silenciadoHasta = p.silenciadoHasta;
-    if (p && p.silenciadoHastaTs) nuevo.silenciadoHastaTs = p.silenciadoHastaTs;
     const i = d.principios.findIndex(x => x.id === nuevo.id);
-    if (i >= 0) d.principios[i] = nuevo; else d.principios.push(nuevo);
+    // Al editar se combina con el registro actual; el recordatorio se compara ya normalizado (datos viejos: d.hora).
+    const norm = x => x && Object.assign({}, x, { disparo: prNormalizarDisparo(x.disparo).disparo || x.disparo });
+    const reg = _prBase && _prBase.id === nuevo.id ? rnCombinar(norm(_prBase), nuevo, norm(d.principios[i]), ['enunciado', 'porque', 'haz', 'noHagas']) : nuevo;
+    if (i >= 0) d.principios[i] = reg; else d.principios.push(reg);
     _prV.edit = null; _prDraft = null; _prSave(); prRender(); _prToast('Guardado');
   },
   borrarPrincipio(id) {

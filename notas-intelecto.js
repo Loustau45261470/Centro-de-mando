@@ -34,6 +34,7 @@ let _ntSearch = '';
 let _ntSort = 'desc';      // 'desc' = más reciente primero | 'asc'
 let _ntEditing = null;     // id de nota en edición, 'new', o null
 let _ntTagFilter = null;   // null = todas | etiqueta seleccionada dentro de la categoría
+let _ntBase = null;        // la nota como la mostró el formulario
 
 // ── Datos (persistidos en S.notas, sync Firestore) ───────────────────────
 function _ntAll() { return (typeof S !== 'undefined' && Array.isArray(S.notas)) ? S.notas : []; }
@@ -176,7 +177,7 @@ function _ntRenderNoteCard(n, i) {
         ${_ntFieldRow('next', 'Mejoraría', n.mejorarProxima)}
         ${n.suceso ? `<div class="nt-suceso">${_ntEsc(n.suceso)}</div>` : ''}
       </div>`
-    : (n.texto ? rnRender(n.texto, { texto: n.texto, onSave: (nuevo) => _ntUpdateTexto(n.id, nuevo) }) : '');
+    : (n.texto ? rnRender(n.texto, { texto: n.texto, onSave: (nuevo) => _ntUpdateTexto(n.id, nuevo), actual: () => (_ntAll().find(x => x.id === n.id) || {}).texto, redibujar: notasRender }) : '');
   const delay = typeof i === 'number' ? `style="--d:${Math.min(i, 8) * 55}ms"` : '';
   return `<div class="nt-note" ${delay}>
     <span class="nt-note-edge"></span>
@@ -201,7 +202,7 @@ function _ntFieldRow(kind, label, val) {
 
 // ── Formulario alta/edición ──────────────────────────────────────────────
 function _ntRenderForm() {
-  const editing = _ntEditing !== 'new' ? _ntAll().find(n => n.id === _ntEditing) : null;
+  const editing = _ntEditing !== 'new' ? (_ntBase = rnBase(_ntBase, _ntAll().find(n => n.id === _ntEditing), _ntEditing)) : null;
   const cat = editing ? editing.categoria : _ntFormCat;
   const meta = NOTAS_CATS[cat];
   const v = editing || {};
@@ -263,7 +264,7 @@ let _ntFormCat = 'reflexiones';
 
 function notasOpenCat(cat) { _ntView = cat; _ntSearch = ''; _ntTagFilter = null; _ntEditing = null; notasRender(); }
 function notasNew(cat) { _ntFormCat = cat; _ntEditing = 'new'; notasRender(); }
-function notasEdit(id) { _ntEditing = id; notasRender(); }
+function notasEdit(id) { _ntEditing = id; _ntBase = null; notasRender(); }
 function _ntCancelForm() { _ntEditing = null; notasRender(); }
 function _ntOnSearch(val) { _ntSearch = val; const l = document.querySelector('.nt-list'); if (l) l.innerHTML = _ntCatListHTML(_ntView); }
 function _ntToggleSort() { _ntSort = _ntSort === 'desc' ? 'asc' : 'desc'; notasRender(); }
@@ -287,7 +288,7 @@ function _ntUpdateTexto(id, nuevoTexto) {
 }
 
 function _ntSaveForm() {
-  const editing = _ntEditing !== 'new' ? _ntAll().find(n => n.id === _ntEditing) : null;
+  const editing = _ntEditing !== 'new' ? (_ntAll().find(n => n.id === _ntEditing) || _ntBase) : null;
   const cat = editing ? editing.categoria : _ntFormCat;
   const base = {
     titulo: _ntVal('nt-f-titulo'),
@@ -299,10 +300,8 @@ function _ntSaveForm() {
     : { texto: _ntVal('nt-f-texto') };
 
   const all = _ntAll().slice();
-  if (editing) {
-    const i = all.findIndex(n => n.id === editing.id);
-    if (i >= 0) all[i] = { ...all[i], ...base, ...extra };
-  } else {
+  const largos = ['texto', 'suceso', 'hiceBien', 'hiceMal', 'aprendi', 'mejorarProxima'];
+  if (!rnGuardarEn(all, _ntEditing, _ntBase, { ...base, ...extra }, largos)) {
     all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...base, ...extra });
   }
   _ntPersist(all);

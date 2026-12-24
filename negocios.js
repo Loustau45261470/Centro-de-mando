@@ -206,9 +206,9 @@ function _ngList() {
     <div class="nt-list ng-sueltas">${sueltasHtml || '<div class="nt-empty">No tenés ideas sueltas.</div>'}</div>`;
 }
 
-function _ngRich(texto, interactive, onSave) {
+function _ngRich(texto, interactive, onSave, actual) {
   if (typeof rnRender !== 'function') return `<div class="nt-note-text">${_ngEsc(texto)}</div>`;
-  return rnRender(texto || '', interactive ? { interactive: true, texto, onSave } : { interactive: false });
+  return rnRender(texto || '', interactive ? { interactive: true, texto, onSave, actual, redibujar: _ngRender } : { interactive: false });
 }
 
 // ── Dentro de un negocio ───────────────────────────────────────────────────
@@ -240,19 +240,22 @@ function _ngNotasPane(n, cat) {
           <button class="nt-ico nt-del" data-act="nota-borrar" data-id="${_ngEsc(x.id)}" title="Borrar" aria-label="Borrar nota">${_NG_IC.del}</button>
         </div></div>
       <div class="nt-note-meta"><span class="nt-note-date">${_ngEsc(_ngFmtDate(x.fecha))}</span></div>
-      ${x.texto ? `<div class="ng-note-body">${_ngRich(x.texto, true, t => _ngNotaTexto(n.id, x.id, t))}</div>` : ''}
+      ${x.texto ? `<div class="ng-note-body">${_ngRich(x.texto, true, t => _ngNotaTexto(n.id, x.id, t), () => (_ngNota(n.id, x.id) || {}).texto)}</div>` : ''}
     </div>`).join('');
   return `<div class="ng-panebar"><button class="nt-btn nt-add" data-act="nota-nueva"><span class="nt-add-plus">+</span> Nueva nota</button></div>
     <div class="nt-list">${cards}</div>
     ${notas.length ? '' : `<div class="nt-empty">Todavía no hay notas en ${_ngEsc((NG_TABS.find(t => t[0] === cat) || [, cat])[1])}. Creá la primera.</div>`}`;
 }
+function _ngNota(negId, notaId) {
+  const n = _ngData().items.find(x => x.id === negId);
+  return n && (n.notas || []).find(y => y.id === notaId);
+}
 function _ngNotaTexto(negId, notaId, texto) {
-  const n = _ngData().items.find(x => x.id === negId); if (!n) return;
-  const x = (n.notas || []).find(y => y.id === notaId); if (!x) return;
+  const x = _ngNota(negId, notaId); if (!x) return;
   x.texto = texto; _ngSave();
 }
 function _ngNotaForm(n, cat) {
-  const ed = _ngV.nota.id !== 'new' ? (n.notas || []).find(x => x.id === _ngV.nota.id) : null;
+  const ed = _ngV.nota.id !== 'new' ? (_ngV.nota.base = rnBase(_ngV.nota.base, (n.notas || []).find(x => x.id === _ngV.nota.id), _ngV.nota.id)) : null;
   const v = ed || {};
   return `<div class="nt-form ng-form">
       <label class="nt-flbl" for="ng-n-titulo">Título</label>
@@ -323,7 +326,7 @@ function _ngMovRow(m) {
     </div>`;
 }
 function _ngMovForm(n) {
-  const ed = _ngV.mov.id !== 'new' ? (n.eco || []).find(m => m.id === _ngV.mov.id) : null;
+  const ed = _ngV.mov.id !== 'new' ? (_ngV.mov.base = rnBase(_ngV.mov.base, (n.eco || []).find(m => m.id === _ngV.mov.id), _ngV.mov.id)) : null;
   const hoy = _ngToday();
   const v = ed || { tipo: 'venta', fecha: hoy.slice(0, 7) === _ngV.mes ? hoy : _ngV.mes + '-01', moneda: 'ARS' };
   const cred = v.tipo === 'credito_favor' || v.tipo === 'credito_contra';
@@ -502,9 +505,7 @@ function _ngAct(a, el) {
       const titulo = _ngVal('ng-n-titulo'), ta = document.getElementById('ng-n-texto'), texto = ta ? ta.value.trim() : '';
       if (!titulo && !texto) { _ngToast('Escribí un título o un texto'); _ngFocus('ng-n-titulo'); return; }
       if (!n.notas) n.notas = [];
-      const ed = _ngV.nota.id !== 'new' ? n.notas.find(x => x.id === _ngV.nota.id) : null;
-      if (ed) { ed.titulo = titulo; ed.texto = texto; }
-      else n.notas.push({ id: _ngUid(), cat: _ngV.nota.cat, titulo, texto, fecha: _ngToday(), creado: Date.now() });
+      if (!rnGuardarEn(n.notas, _ngV.nota.id, _ngV.nota.base, { titulo, texto }, ['texto'])) n.notas.push({ id: _ngUid(), cat: _ngV.nota.cat, titulo, texto, fecha: _ngToday(), creado: Date.now() });
       _ngSave(); _ngV.nota = null; _ngRender(); break;
     }
     case 'nota-borrar':
@@ -524,12 +525,11 @@ function _ngAct(a, el) {
       const tipo = _ngVal('ng-m-tipo'), cred = tipo === 'credito_favor' || tipo === 'credito_contra';
       const data = { fecha, tipo, concepto: _ngVal('ng-m-concepto'), monto, moneda: _ngVal('ng-m-moneda') === 'USD' ? 'USD' : 'ARS', contraparte: _ngVal('ng-m-contra'), vence: cred ? _ngVal('ng-m-vence') : '' };
       if (!n.eco) n.eco = [];
-      const ed = _ngV.mov.id !== 'new' ? n.eco.find(m => m.id === _ngV.mov.id) : null;
-      if (ed) {
-        Object.assign(ed, data);
-        if (!cred) { ed.saldado = false; ed.fechaSaldado = ''; }
+      const reg = rnGuardarEn(n.eco, _ngV.mov.id, _ngV.mov.base, data);
+      if (reg) {
+        if (!_ngEsCredito(reg)) { reg.saldado = false; reg.fechaSaldado = ''; reg.vence = ''; }
       } else n.eco.push(Object.assign({ id: _ngUid(), saldado: false, fechaSaldado: '', creado: Date.now() }, data));
-      _ngV.mes = fecha.slice(0, 7);   // salta al mes del movimiento: así se ve lo que se acaba de cargar
+      _ngV.mes = (reg || data).fecha.slice(0, 7);   // salta al mes del movimiento: así se ve lo que se acaba de cargar
       _ngSave(); _ngV.mov = null; _ngRender(); break;
     }
     case 'mov-borrar':

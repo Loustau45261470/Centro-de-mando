@@ -1506,6 +1506,13 @@
       "desc": "La meta del mes y el objetivo trimestral nuevos tomaban el mayor id + 1: las altas de dos equipos sin sincronizar chocaban y quedaba una sola.",
       "file": "objetivos.js",
       "marker": "obj-id-unico"
+    },
+    {
+      "id": "sync-textos",
+      "fecha": "2026-12-24",
+      "desc": "Un texto viejo abierto en un equipo pisaba el nuevo llegado de otro: la casilla escribía el texto del momento del dibujo y Guardar escribía el registro como se había abierto.",
+      "file": "rich-notes.js",
+      "marker": "sync-textos"
     }
   ]
 }

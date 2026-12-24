@@ -115,9 +115,9 @@ function _lbStars(pt) {
   pt = Math.max(0, Math.min(5, Number(pt) || 0));
   return `<span class="lb-stars" role="img" aria-label="${pt ? pt + ' de 5' : 'Sin puntaje'}">${'★'.repeat(pt)}<i>${'★'.repeat(5 - pt)}</i></span>`;
 }
-function _lbRich(texto, interactive, onSave) {
+function _lbRich(texto, interactive, onSave, actual) {
   if (typeof rnRender !== 'function') return `<div class="nt-note-text">${_lbEsc(texto)}</div>`;
-  return rnRender(texto || '', interactive ? { interactive: true, texto, onSave } : { interactive: false });
+  return rnRender(texto || '', interactive ? { interactive: true, texto, onSave, actual, redibujar: _lbRender } : { interactive: false });
 }
 function _lbCatsUsadas(items) {
   const m = new Map();
@@ -224,7 +224,7 @@ function _lbList() {
 function _lbPropias() { return (typeof S !== 'undefined' && S && Array.isArray(S.frasesPropias)) ? S.frasesPropias : []; }
 function _lbSueltas() {
   const todas = _lbPropias().slice().sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0));
-  const ed = _lbV.fp && _lbV.fp.id ? todas.find(x => x.id === _lbV.fp.id) : null;
+  const ed = _lbV.fp && _lbV.fp.id ? (_lbV.fp.base = rnBase(_lbV.fp.base, todas.find(x => x.id === _lbV.fp.id), _lbV.fp.id)) : null;
   const rows = todas.map(f => ed && ed.id === f.id ? `<div class="nt-form lb-form lb-formcard">
       <label class="nt-flbl" for="lb-fp-texto">Frase</label>
       <textarea class="nt-input nt-ta" id="lb-fp-texto" rows="4" maxlength="800">${_lbEsc(f.texto)}</textarea>
@@ -298,20 +298,23 @@ function _lbNotasPane(l, cat) {
           <button class="nt-ico nt-del" data-act="nota-borrar" data-id="${_lbEsc(x.id)}" title="Borrar" aria-label="Borrar nota">${_LB_IC.del}</button>
         </div></div>
       <div class="nt-note-meta"><span class="nt-note-date">${_lbEsc(_lbFmt(x.fecha))}</span></div>
-      ${x.texto ? `<div class="lb-note-body">${_lbRich(x.texto, true, t => _lbNotaTexto(l.id, x.id, t))}</div>` : ''}
+      ${x.texto ? `<div class="lb-note-body">${_lbRich(x.texto, true, t => _lbNotaTexto(l.id, x.id, t), () => (_lbNota(l.id, x.id) || {}).texto)}</div>` : ''}
     </div>`).join('');
   const label = (LB_TABS.find(t => t[0] === cat) || [, cat])[1];
   return `<div class="lb-panebar"><button class="nt-btn nt-add" data-act="nota-nueva"><span class="nt-add-plus">+</span> Nueva nota</button></div>
     <div class="nt-list">${cards}</div>
     ${notas.length ? '' : `<div class="nt-empty">Todavía no hay notas en «${_lbEsc(label)}». Creá la primera.</div>`}`;
 }
+function _lbNota(libroId, notaId) {
+  const l = _lbData().items.find(x => x.id === libroId);
+  return l && (l.notas || []).find(y => y.id === notaId);
+}
 function _lbNotaTexto(libroId, notaId, texto) {
-  const l = _lbData().items.find(x => x.id === libroId); if (!l) return;
-  const x = (l.notas || []).find(y => y.id === notaId); if (!x) return;
+  const x = _lbNota(libroId, notaId); if (!x) return;
   x.texto = texto; _lbSave();
 }
 function _lbNotaForm(l, cat) {
-  const ed = _lbV.nota.id !== 'new' ? (l.notas || []).find(x => x.id === _lbV.nota.id) : null;
+  const ed = _lbV.nota.id !== 'new' ? (_lbV.nota.base = rnBase(_lbV.nota.base, (l.notas || []).find(x => x.id === _lbV.nota.id), _lbV.nota.id)) : null;
   const v = ed || {};
   return `<div class="nt-form lb-form">
       <label class="nt-flbl" for="lb-n-titulo">Título</label>
@@ -349,7 +352,7 @@ function _lbFrasesPane(l) {
     ${frases.length ? '' : '<div class="nt-empty">Todavía no guardaste frases de este libro. Las favoritas pueden aparecer como frase del día en Conocimiento.</div>'}`;
 }
 function _lbFraseForm(l) {
-  const ed = _lbV.frase.id !== 'new' ? (l.frases || []).find(x => x.id === _lbV.frase.id) : null;
+  const ed = _lbV.frase.id !== 'new' ? (_lbV.frase.base = rnBase(_lbV.frase.base, (l.frases || []).find(x => x.id === _lbV.frase.id), _lbV.frase.id)) : null;
   const v = ed || {};
   return `<div class="nt-form lb-form lb-formcard">
       <label class="nt-flbl" for="lb-f-texto">Frase</label>
@@ -380,6 +383,7 @@ function _lbAplicarPane(l) {
   const items = (l.aplicar || []).slice().sort((a, b) => (a.ok ? 1 : 0) - (b.ok ? 1 : 0));
   const pend = items.filter(a => !a.ok).length;
   const rows = items.map(a => {
+    if (_lbV.aplEd === a.id) _lbV.aplBase = rnBase(null, a, a.id);
     if (_lbV.aplEd === a.id) return `<div class="lb-apl is-edit" data-id="${_lbEsc(a.id)}"><div class="lb-addrow"><input class="nt-input" id="lb-a-ed" type="text" maxlength="200" value="${_lbEsc(a.texto)}" aria-label="Texto" data-enter="apl-guardar" data-id="${_lbEsc(a.id)}"><button class="nt-btn nt-add" data-act="apl-guardar" data-id="${_lbEsc(a.id)}">Guardar</button><button class="nt-btn" data-act="apl-cancelar">Cancelar</button></div></div>`;
     const hab = _lbHabitoDe(a), tar = _lbTareaDe(a);
     const chips = [
@@ -517,9 +521,7 @@ function _lbAct(a, el) {
       const titulo = _lbVal('lb-n-titulo'), ta = document.getElementById('lb-n-texto'), texto = ta ? ta.value.trim() : '';
       if (!titulo && !texto) { _lbToast('Escribí un título o un texto'); _lbFocus('lb-n-titulo'); return; }
       if (!l.notas) l.notas = [];
-      const ed = _lbV.nota.id !== 'new' ? l.notas.find(x => x.id === _lbV.nota.id) : null;
-      if (ed) { ed.titulo = titulo; ed.texto = texto; }
-      else l.notas.push({ id: _lbUid(), cat: _lbV.nota.cat, titulo, texto, fecha: _lbToday() });
+      if (!rnGuardarEn(l.notas, _lbV.nota.id, _lbV.nota.base, { titulo, texto }, ['texto'])) l.notas.push({ id: _lbUid(), cat: _lbV.nota.cat, titulo, texto, fecha: _lbToday() });
       _lbSave(); _lbV.nota = null; _lbRender(); break;
     }
     case 'nota-borrar':
@@ -534,9 +536,9 @@ function _lbAct(a, el) {
       const ta = document.getElementById('lb-f-texto'), texto = ta ? ta.value.trim() : '', pag = _lbVal('lb-f-pag');
       if (!texto) { _lbToast('Escribí la frase'); _lbFocus('lb-f-texto'); return; }
       if (!l.frases) l.frases = [];
-      const ed = _lbV.frase.id !== 'new' ? l.frases.find(x => x.id === _lbV.frase.id) : null;
       const secs = _lbLeerSecs('lb-f-secs');
-      if (ed) { ed.texto = texto; if (pag) ed.pag = pag; else delete ed.pag; if (secs.length) ed.secciones = secs; else delete ed.secciones; }
+      const reg = rnGuardarEn(l.frases, _lbV.frase.id, _lbV.frase.base, { texto, pag, secciones: secs }, ['texto']);
+      if (reg) { if (!reg.pag) delete reg.pag; if (!(reg.secciones || []).length) delete reg.secciones; }
       else { const f = { id: _lbUid(), texto }; if (pag) f.pag = pag; if (secs.length) f.secciones = secs; l.frases.push(f); }
       _lbSave(); _lbV.frase = null; _lbRender(); break;
     }
@@ -559,11 +561,13 @@ function _lbAct(a, el) {
     case 'fp-editar': _lbV.fp = { id: el.dataset.id }; _lbRender(); _lbFocus('lb-fp-texto'); break;
     case 'fp-cancelar': _lbV.fp = null; _lbRender(); break;
     case 'fp-guardar': {
-      const f = _lbV.fp && _lbPropias().find(x => x.id === _lbV.fp.id); if (!f) return;
+      if (!_lbV.fp) return;
       const ta = document.getElementById('lb-fp-texto'), texto = ta ? ta.value.trim() : '', autor = _lbVal('lb-fp-autor');
       if (!texto) { _lbToast('Escribí la frase'); _lbFocus('lb-fp-texto'); return; }
-      f.texto = texto; if (autor) f.autor = autor; else delete f.autor;
-      const secs = _lbLeerSecs('lb-fp-secs'); if (secs.length) f.secciones = secs; else delete f.secciones;
+      if (!Array.isArray(S.frasesPropias)) S.frasesPropias = [];
+      const reg = rnGuardarEn(S.frasesPropias, _lbV.fp.id, _lbV.fp.base, { texto, autor, secciones: _lbLeerSecs('lb-fp-secs') }, ['texto']);
+      if (!reg) return;
+      if (!reg.autor) delete reg.autor; if (!(reg.secciones || []).length) delete reg.secciones;
       _lbSave(); _lbV.fp = null; _lbRender(); break;
     }
     case 'fp-fav': {
@@ -589,9 +593,10 @@ function _lbAct(a, el) {
     case 'apl-editar': _lbV.aplEd = el.dataset.id; _lbV.conv = null; _lbRender(); _lbFocus('lb-a-ed'); break;
     case 'apl-cancelar': _lbV.aplEd = null; _lbRender(); break;
     case 'apl-guardar': {
-      const it = l && (l.aplicar || []).find(x => x.id === el.dataset.id), txt = _lbVal('lb-a-ed'); if (!it) return;
+      const txt = _lbVal('lb-a-ed'); if (!l) return;
       if (!txt) { _lbToast('El texto no puede quedar vacío'); _lbFocus('lb-a-ed'); return; }
-      it.texto = txt; _lbSave(); _lbV.aplEd = null; _lbRender(); break;
+      if (!rnGuardarEn(l.aplicar || (l.aplicar = []), el.dataset.id, _lbV.aplBase, { texto: txt })) return;
+      _lbSave(); _lbV.aplEd = null; _lbRender(); break;
     }
     case 'apl-borrar':
       if (!l || !confirm('¿Seguro que querés borrar este ítem? Si ya creaste un hábito o una tarea, esos no se borran.')) return;

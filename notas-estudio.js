@@ -23,6 +23,7 @@ let _esAnio = null;         // filtro de año en la lista de materias (null = to
 let _esSearch = '';         // búsqueda de páginas dentro de una materia
 let _esSort = 'desc';       // orden de páginas por fecha
 let _esPagMateria = null;   // materiaId destino al crear una página nueva
+let _esBase = null, _esBaseMat = null;   // la página y su materia como las mostró el formulario
 
 // ── Datos ──────────────────────────────────────────────────────────────
 function _esMaterias() { return (typeof S !== 'undefined' && Array.isArray(S.estudioMaterias)) ? S.estudioMaterias : []; }
@@ -204,7 +205,7 @@ function _esPageCard(p, i) {
       </div>
     </div>
     <div class="nt-note-meta"><span class="nt-note-date">${_esEsc(_esFmtDate(p.fecha))}</span></div>
-    ${p.texto ? rnRender(p.texto, { texto: p.texto, onSave: (nuevo) => _esUpdateTexto(p.id, nuevo) }) : ''}
+    ${p.texto ? rnRender(p.texto, { texto: p.texto, onSave: (nuevo) => _esUpdateTexto(p.id, nuevo), actual: () => (_esPaginas().find(x => x.id === p.id) || {}).texto, redibujar: notasRender }) : ''}
   </div>`;
 }
 // Actualiza el texto de una página (usado por los checkboxes interactivos de rich-notes) y refresca la vista.
@@ -244,10 +245,12 @@ function _esMateriaForm() {
 
 // ── Formulario de página ─────────────────────────────────────────────────
 function _esPageForm() {
-  const editing = _esEditing !== 'pag-new' ? _esPaginas().find(p => p.id === _esEditing.slice(4)) : null;
+  const id = _esEditing.slice(4);
+  const editing = _esEditing !== 'pag-new' ? (_esBase = rnBase(_esBase, _esPaginas().find(p => p.id === id), id)) : null;
   const v = editing || {};
   const mid = editing ? editing.materiaId : _esPagMateria;
-  const m = _esMateria(mid);
+  _esBaseMat = rnBase(_esBaseMat, _esMateria(mid), mid);
+  const m = _esMateria(mid) || _esBaseMat;
   return `<div class="nt-cat nt-cat-anim" style="--nt-accent:${ESTUDIO_ACCENT}">
     <div class="nt-cat-bar">
       <span class="nt-cat-chip">${ESTUDIO_FOLDER}</span>
@@ -320,19 +323,23 @@ function estudioDeleteMateria(id) {
 }
 
 function estudioNewPage(mid) { _esPagMateria = mid; _esEditing = 'pag-new'; notasRender(); }
-function estudioEditPage(id) { _esEditing = 'pag-' + id; notasRender(); }
+function estudioEditPage(id) { _esEditing = 'pag-' + id; _esBase = null; notasRender(); }
 function estudioCancelPage() {
   const editing = _esEditing !== 'pag-new' ? _esPaginas().find(p => p.id === _esEditing.slice(4)) : null;
   const mid = editing ? editing.materiaId : _esPagMateria;
   _esEditing = null; _esView = mid && _esMateria(mid) ? mid : 'materias'; notasRender();
 }
 function estudioSavePage() {
-  const editing = _esEditing !== 'pag-new' ? _esPaginas().find(p => p.id === _esEditing.slice(4)) : null;
+  const id = _esEditing !== 'pag-new' ? _esEditing.slice(4) : null;
+  const editing = id ? (_esPaginas().find(p => p.id === id) || _esBase) : null;
   const mid = editing ? editing.materiaId : _esPagMateria;
-  const data = { titulo: _esVal('es-f-first'), texto: _esVal('es-f-texto'), fecha: _esToday() };
+  // La materia también pudo borrarse en el otro equipo: vuelve con la página, que nunca queda suelta.
+  if (!_esMateria(mid) && _esBaseMat && _esBaseMat.id === mid) _esPersistM([..._esMaterias(), _esBaseMat]);
+  const data = { titulo: _esVal('es-f-first'), texto: _esVal('es-f-texto') };
   const all = _esPaginas().slice();
-  if (editing) { const i = all.findIndex(p => p.id === editing.id); if (i >= 0) all[i] = { ...all[i], ...data, fecha: editing.fecha || data.fecha }; }
-  else { all.push({ id: _esUid(), materiaId: mid, ...data }); }
+  const reg = id && rnGuardarEn(all, id, _esBase, data, ['texto']);
+  if (reg) { if (!reg.fecha) reg.fecha = _esToday(); }
+  else { all.push({ id: _esUid(), materiaId: mid, ...data, fecha: _esToday() }); }
   _esPersistP(all);
   _esEditing = null; _esView = mid && _esMateria(mid) ? mid : 'materias'; notasRender();
 }

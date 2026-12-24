@@ -24,6 +24,7 @@ const SN_CATS = {
 const SN_CAT_KEYS = ['lesiones', 'nutricion', 'ejecucion', 'pensamientos'];
 
 let _snView = null, _snSearch = '', _snSort = 'desc', _snEditing = null, _snTagFilter = null, _snFormCat = 'lesiones';
+let _snBase = null;   // la nota como la mostró el formulario
 
 function _snAll() { return (typeof S !== 'undefined' && Array.isArray(S.notasSalud)) ? S.notasSalud : []; }
 function _snPersist(arr) { if (typeof S === 'undefined') return; S.notasSalud = arr; if (typeof saveState === 'function') saveState(); }
@@ -120,7 +121,7 @@ function _snNoteCard(n, i) {
       ${n.tag ? `<button class="nt-note-tag" data-sntag="${_snEsc(n.tag)}" title="Filtrar por ${_snEsc(n.tag)}"><span class="nt-note-tag-dot"></span>${_snEsc(n.tag)}</button>` : ''}
       <span class="nt-note-date">${_snEsc(_snFmtDate(n.fecha))}</span>
     </div>
-    ${n.texto ? rnRender(n.texto, { texto: n.texto, onSave: (nuevo) => _snUpdateTexto(n.id, nuevo) }) : ''}
+    ${n.texto ? rnRender(n.texto, { texto: n.texto, onSave: (nuevo) => _snUpdateTexto(n.id, nuevo), actual: () => (_snAll().find(x => x.id === n.id) || {}).texto, redibujar: _snRender }) : ''}
   </div>`;
 }
 // Actualiza el texto de una nota (usado por los checkboxes interactivos de rich-notes) y refresca la vista.
@@ -134,7 +135,7 @@ function _snUpdateTexto(id, nuevoTexto) {
 }
 
 function _snForm() {
-  const editing = _snEditing !== 'new' ? _snAll().find(n => n.id === _snEditing) : null;
+  const editing = _snEditing !== 'new' ? (_snBase = rnBase(_snBase, _snAll().find(n => n.id === _snEditing), _snEditing)) : null;
   const cat = editing ? editing.categoria : _snFormCat;
   const meta = SN_CATS[cat]; const v = editing || {};
   return `<div class="nt-cat nt-cat-anim" style="--nt-accent:${meta.accent}">
@@ -175,19 +176,18 @@ function _snTogglePreview() {
 function saludNotasHome() { _snView = null; _snSearch = ''; _snEditing = null; _snTagFilter = null; _snRender(); }
 function saludNotasOpenCat(cat) { _snView = cat; _snSearch = ''; _snTagFilter = null; _snEditing = null; _snRender(); }
 function saludNotasNew(cat) { _snFormCat = cat; _snEditing = 'new'; _snRender(); }
-function saludNotasEdit(id) { _snEditing = id; _snRender(); }
+function saludNotasEdit(id) { _snEditing = id; _snBase = null; _snRender(); }
 function _snCancel() { _snEditing = null; _snRender(); }
 function _snToggleSort() { _snSort = _snSort === 'desc' ? 'asc' : 'desc'; _snRender(); }
 function _snSetTagFilter(t) { const v = (t || '').trim(); _snTagFilter = (v && v !== _snTagFilter) ? v : null; _snRender(); }
 function _snOnSearch(val) { _snSearch = val; const l = document.querySelector('#ov-salud-notas .nt-list'); if (l) l.innerHTML = _snFiltered(_snView).map((n, i) => _snNoteCard(n, i)).join(''); }
 function _snVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
 function _snSave() {
-  const editing = _snEditing !== 'new' ? _snAll().find(n => n.id === _snEditing) : null;
+  const editing = _snEditing !== 'new' ? (_snAll().find(n => n.id === _snEditing) || _snBase) : null;
   const cat = editing ? editing.categoria : _snFormCat;
   const data = { titulo: _snVal('sn-f-titulo'), tag: _snVal('sn-f-tag'), fecha: _snVal('sn-f-fecha') || _snToday(), texto: _snVal('sn-f-texto') };
   const all = _snAll().slice();
-  if (editing) { const i = all.findIndex(n => n.id === editing.id); if (i >= 0) all[i] = { ...all[i], ...data }; }
-  else { all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...data }); }
+  if (!rnGuardarEn(all, _snEditing, _snBase, data, ['texto'])) { all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...data }); }
   _snPersist(all); _snView = cat; _snEditing = null; _snRender();
 }
 function saludNotasDelete(id) {
