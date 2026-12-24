@@ -3729,6 +3729,13 @@ function _pfCredit(fund, mk, manual, amountOverride) {
   S.transactions.unshift(txn);
   _pfLog(fund.id)[mk] = { credited:amount, met:true, txnId:txn.id, manual: !!manual };
 }
+// El gasto de un fondo pasó a otra cuenta: su id acompaña (ver _pfCredit). Con reintegro no: el reintegro apunta a ese id.
+function _pfIdPorCuenta(txn) {
+  const m = /^(pf_.+_\d{4}-\d{2}_)/.exec(String(txn.id)), id = m && m[1] + (txn.accountId || '');
+  if (!m || id === txn.id || txn.refund || S.transactions.some(t => t.id === id)) return;
+  Object.values(S.purchaseFundLog || {}).forEach(l => Object.values(l || {}).forEach(e => { if (e && e.txnId === txn.id) e.txnId = id; }));
+  txn.id = id;
+}
 function _pfMarkNotMet(fund, mk) { _pfLog(fund.id)[mk] = { credited:0, met:false }; }
 
 // Catch-up: evalúa y acredita todos los meses YA CERRADOS que no tengan registro.
@@ -6434,6 +6441,7 @@ function saveEditTxn() {
   txn.category = document.getElementById('editTxnCategory').value;
   txn.accountId= newAccountId;
   if (txn.type !== 'expense') delete txn.verdict; // el veredicto solo existe para gastos
+  _pfIdPorCuenta(txn);
 
   // Cambio de mes destino: si difiere del mes actual del movimiento Y es un gasto, se refecha
   // al día 1 del nuevo mes y queda "pending" — el próximo render (applyPendingScheduledExpenses)

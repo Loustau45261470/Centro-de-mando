@@ -1555,6 +1555,13 @@
       "desc": "T23: al cambiar de mes, los dos equipos acreditaban el mismo fondo con ids al azar y quedaban dos gastos. El id es fijo por fondo y mes. Prueba: tests/sync-fondos-mes.spec.js.",
       "file": "finanzas.js",
       "marker": "`pf_${fund.id}_${mk}_`"
+    },
+    {
+      "id": "fondo-id-acompana-cuenta",
+      "fecha": "2026-12-24",
+      "desc": "Al pasar a otra cuenta el gasto de un fondo, su id acompaña a la cuenta: si el otro equipo acredita sin verlo, no queda un débito sin gasto ni un gasto sin débito.",
+      "file": "finanzas.js",
+      "marker": "_pfIdPorCuenta(txn);"
     }
   ]
 }
