@@ -243,6 +243,12 @@ let _gmSaveTid = null, _gmSaveSeq = 0, _gmEnVuelo = false, _gmFallos = 0;
 const _GM_PEND = '_gmPending';   // D2-4: hay cambios propios del modo juego sin confirmar en la nube
 const _GM_BASE = '_gmBase';      // T6: último estado leído o guardado con éxito en la nube (ancestro de la comparación a tres vías)
 let _gmBase = null;
+// Escrituras sin confirmar [{ enviado, escrito }]: la nube puede haberlas guardado aunque acá haya llegado un error. Si lo que se lee
+// de la nube es una de ellas, el ancestro es lo que se envió; con la base vieja, deshacer una marca después del error la revivía.
+const _GM_INTENTOS = '_gmIntentos';
+let _gmIntentos = [];
+function _gmIntentosSet(l) { _gmIntentos = l.slice(-3); try { localStorage.setItem(_GM_INTENTOS, JSON.stringify(_gmIntentos)); } catch (e) {} }
+function _gmAncestro(json) { const i = _gmIntentos.find(x => x.escrito === json); return _gmParse(i ? i.enviado : _gmBase); }
 function _gmParse(json) { try { return json ? gmMergeDefault(JSON.parse(json)) : null; } catch (e) { return null; } }
 // La copia local y su ancestro se guardan siempre juntos: con una base más nueva que la copia, lo ajeno parecería borrado acá.
 function _gmGuardarLocal(base) {
@@ -277,15 +283,17 @@ async function _gmSubir() {
   try {
     await Promise.race([_db.runTransaction(async tx => {
       const doc = _GM_DOC(), snap = await tx.get(doc);
-      const nube = snap.exists && snap.data() ? _gmParse(snap.data().state) : null;
+      const leido = snap.exists && snap.data() ? snap.data().state : null, nube = _gmParse(leido);
       enviado = JSON.stringify(GM);
-      escrito = nube ? JSON.stringify(_gmRecalcEn(gmCombinar(JSON.parse(enviado), nube, _gmParse(_gmBase)))) : enviado;
+      escrito = nube ? JSON.stringify(_gmRecalcEn(gmCombinar(JSON.parse(enviado), nube, _gmAncestro(leido)))) : enviado;
+      _gmIntentosSet(_gmIntentos.concat({ enviado, escrito }));
       tx.set(doc, { state: escrito, _savedAt: Date.now() }, { merge: true });
     }), new Promise((_, no) => setTimeout(() => no(new Error('sin respuesta')), 30000))]);
     _gmFallos = 0;
     const antes = _gmFirma(GM);
     GM = _gmRecalcEn(gmCombinar(GM, JSON.parse(escrito), JSON.parse(enviado)));   // lo tocado mientras viajaba gana sobre lo escrito
     _gmGuardarLocal(escrito);
+    _gmIntentosSet([]);
     if (mio === _gmSaveSeq) { try { localStorage.removeItem(_GM_PEND); } catch (e) {} }   // solo la última escritura limpia la marca
     const panel = document.getElementById('tab-game');
     if (panel && panel.classList.contains('active') && antes !== _gmFirma(GM)) gmRenderAll();
@@ -334,22 +342,22 @@ function gmCombinar(local, nube, base) {
   return out;
 }
 async function gmLoad() {
-  let leido;
-  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); _gmBase = localStorage.getItem(_GM_BASE); } catch (e) {}
+  let leido, deCache = false;
+  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); _gmBase = localStorage.getItem(_GM_BASE); _gmIntentos = JSON.parse(localStorage.getItem(_GM_INTENTOS) || '[]'); } catch (e) {}
   try {
     if (typeof _db !== 'undefined' && _db) {
       const snap = await _GM_DOC().get();
       if (snap.exists && snap.data() && snap.data().state) {
         const loc = GM, nube = JSON.parse(snap.data().state);
         let pend = false; try { pend = !!localStorage.getItem(_GM_PEND); } catch (e) {}
-        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube), _gmParse(_gmBase)) : nube;   // D2-4
-        leido = snap.data().state;
+        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube), _gmAncestro(snap.data().state)) : nube;   // D2-4
+        leido = snap.data().state; deCache = !!(snap.metadata && snap.metadata.fromCache);
       }
     }
   } catch (e) { console.warn('[modo juego] no se pudo leer la nube:', e); }
   if (!GM) GM = gmDefault();
   GM = gmMergeDefault(GM);
-  if (leido) _gmGuardarLocal(leido);
+  if (leido) { _gmGuardarLocal(leido); if (!deCache) _gmIntentosSet([]); }
 }
 
 // ── Fechas / rachas ──────────────────────────────────────────────────────

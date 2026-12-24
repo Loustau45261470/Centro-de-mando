@@ -61,6 +61,32 @@ test.describe('Modo juego entre dos equipos', () => {
     await expect(casilla(p, 'mision')).not.toBeChecked();
   });
 
+  for (const reabrir of [false, true]) {
+    test('la nube guardó pero acá llegó un error: lo que se cambia después manda' + (reabrir ? ' (también al reabrir)' : ''), async ({ cmPage: p }) => {
+      await abrir(p);
+      const d = await hoy(p);
+      const conError = async key => {   // se escribe de verdad, pero la confirmación se pierde
+        await p.evaluate(() => { const tx = _db.runTransaction.bind(_db); window.__cortes = 0;
+          _db.runTransaction = fn => { _db.runTransaction = tx; return tx(fn).then(() => { window.__cortes = 1; throw new Error('unavailable'); }); }; });
+        await marcar(p, key);
+        await p.waitForFunction(() => window.__cortes === 1, null, { timeout: 10000 });
+      };
+      await otroEquipoMarca(p, { reflexion: true });
+      await conError('mision');                      // marcada: llegó a la nube
+      expect((await nube(p)).espiritu_vinculos_log[d].mision).toBe(true);
+      await marcar(p, 'mision');                    // y se quita antes del reintento
+      if (reabrir) { await p.evaluate(async () => { clearTimeout(_gmSaveTid); GM = null; await gmLoad(); gmRunEngine(); gmSave(); }); }
+      await sinPendiente(p);
+      expect((await nube(p)).espiritu_vinculos_log[d]).toMatchObject({ mision: false, reflexion: true });
+      await conError('mision');                      // al revés: marcada y confirmada a medias, quitada y vuelta a poner
+      await marcar(p, 'mision');
+      await marcar(p, 'mision');
+      await sinPendiente(p);
+      expect((await nube(p)).espiritu_vinculos_log[d]).toMatchObject({ mision: true, reflexion: true });
+      expect(await p.evaluate(() => GM.espiritu_vinculos_log[getActiveDate()].mision)).toBe(true);
+    });
+  }
+
   test('sin señal: queda pendiente y visible, se reintenta, y la quitada no revive al recargar el modo juego', async ({ cmPage: p, consoleErrors }) => {
     await abrir(p);
     const d = await hoy(p);
