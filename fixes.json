@@ -918,7 +918,7 @@
       "fecha": "2026-12-14",
       "desc": "Entreno con señal mala: un guardado confirmaba tarde y el siguiente leía del servidor una versión propia anterior; el merge 3 vías tomaba lo del ancestro más nuevo como borrado (sesión finalizada desaparecía, series volvían atrás). Ahora esa lectura no se mergea y la transacción reintenta con la versión real.",
       "file": "app.js",
-      "marker": "const _leidaYaSuperada = !!(cloudData && cloudData._wid !== _widActual"
+      "marker": "const _leidaYaSuperada = !!(!opts.cloud && cloudData && cloudData._wid !== _widActual"
     },
     {
       "id": "rutina-finalizar-idempotente",
@@ -974,14 +974,14 @@
       "fecha": "2026-12-14",
       "desc": "Rama merge3way de _fbDoSave: ahora fija _lastSyncedState = nube combinada (y su copia en localStorage). Sin eso, si la transaccion abortaba (cm-stale) o fallaba, el reintento mergeaba contra el ancestro viejo y lo que la nube deshizo despues (item borrado, tilde/verdict quitado) revivia como cambio local.",
       "file": "app.js",
-      "marker": "_lastSyncedState = cloudObj;   // ancestro-tras-merge3way"
+      "marker": "_lastSyncedState = JSON.parse(cloudRaw);   // ancestro-tras-merge3way"
     },
     {
       "id": "sync-a2-ancestro-tras-rescue",
       "fecha": "2026-12-14",
       "desc": "Rama rescue-unconfirmed de _fbDoSave: ahora fija _lastSyncedState = nube leida (y su copia en localStorage). Sin eso, si la escritura del rescate fallaba, el siguiente guardado tenia sesion confirmada sin ancestro, _cloudDiverged daba false y se subia lo local sin merge pisando lo de otro dispositivo.",
       "file": "app.js",
-      "marker": "_lastSyncedState = cloudObj;   // ancestro-tras-rescue"
+      "marker": "_lastSyncedState = JSON.parse(cloudRaw);   // ancestro-tras-rescue"
     },
     {
       "id": "sync-a3-guardado-sin-regla-de-reloj",

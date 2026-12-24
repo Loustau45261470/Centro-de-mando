@@ -2056,10 +2056,10 @@ function _startFirestoreSync() {
       return;
     }
     if (snap.data()._wid && snap.data()._wid === _widActual) return;   // ya es la versión que tenemos
-    // cache-no-pisa-servidor: ya se sabe qué versión hay acá y ahora llega algo de la caché del navegador, o anterior a lo que tenemos. Puede ser una
+    // cache-no-pisa-servidor: ya se sabe qué versión hay acá y ahora llega algo de la caché del navegador. Puede ser una
     // versión de otro equipo que quedó bajada y nunca se mostró: aplicarla deshacía lo propio (24/12/2026). Se pregunta al servidor y manda su respuesta.
-    if (_lastSyncedSavedAt !== null && ((snap.metadata && snap.metadata.fromCache) || (snap.data()._savedAt ?? 0) < _lastSyncedSavedAt)) {
-      _syncEv('snapshot-a-confirmar', { savedAt: snap.data()._savedAt, lastSynced: _lastSyncedSavedAt, cache: !!(snap.metadata && snap.metadata.fromCache) });
+    if (_lastSyncedSavedAt !== null && snap.metadata && snap.metadata.fromCache) {
+      _syncEv('snapshot-a-confirmar', { savedAt: snap.data()._savedAt, lastSynced: _lastSyncedSavedAt });
       _syncOnFocus(); return;
     }
     const _seq = ++_snapApplySeq;
