@@ -430,6 +430,10 @@ test('combinar textos por posición: renglones repetidos, plegables y tildes no 
     ['[] a\n[] b', '[x] a\n[] b', '[] a\n[] b\n[] c', '[x] a\n[] b\n[] c'],
     ['Lunes', 'Lunes\nMartes\n[] correr', 'Lunes\nMartes\n[] nadar', 'Lunes\nMartes\n[] correr\n[] nadar'],
     ['x', 'x1', 'x\nn', 'x1\nn'],
+    // si no se puede unir sin perder o correr un renglón, quedan las dos versiones enteras
+    ['[] c\nf', 'f\n[] c', '[] c\n[] c', `f\n[] c\n\n${MARCA}\n[] c\n[] c`],
+    ['descanso\ncorrer', 'correr\ncorrer', 'correr\nnadar', 'correr\ncorrer\nnadar'],
+    ['>> P\n  h1', '>> P\n  h1\n  h2', '>> P\n  h1\n    nieto', `>> P\n  h1\n  h2\n\n${MARCA}\n>> P\n  h1\n    nieto`],
   ];
   const r = await page.evaluate(cs => cs.map(([b, l, c]) => _mergeStates({ notas: [{ id: 1, texto: b }] }, { notas: [{ id: 1, texto: l }] }, { notas: [{ id: 1, texto: c }] }).notas[0].texto), casos);
   expect(r).toEqual(casos.map(c => c[3]));

@@ -1266,6 +1266,19 @@ function _lineasIguales(b, x) {
   for (let i = 0, j = 0; i < n && j < m;) { if (kb[i] === kx[j]) r.push([i++, j++]); else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
   return r;
 }
+// Control final: todo renglón que un equipo agregó sigue estando, la misma cantidad de veces y colgando del mismo plegable.
+function _combinoBien(b, l, c, out) {
+  const cuenta = t => { const m = new Map(); t.forEach(v => { if (v.trim()) { const k = _claveLinea(v); m.set(k, (m.get(k) || 0) + 1); } }); return m; };
+  const padres = t => { const pila = [], m = new Map();   // «renglón con sangría» → de quién cuelga
+    t.forEach(v => { if (!v.trim() || v.trim() === RN_OTRA_VERSION) return; const s = /^\s*/.exec(v)[0].length;
+      while (pila.length && pila[pila.length - 1][0] >= s) pila.pop();
+      const k = _claveLinea(v); if (s) { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(pila.length ? pila[pila.length - 1][1] : ''); }
+      pila.push([s, k]); });
+    return m; };
+  const nB = cuenta(b), nO = cuenta(out), pB = padres(b), pO = padres(out);
+  return [l, c].every(x => [...cuenta(x)].every(([k, n]) => n <= (nB.get(k) || 0) || (nO.get(k) || 0) >= n)
+    && [...padres(x)].every(([k, ps]) => [...ps].every(p => (pB.has(k) && pB.get(k).has(p)) || (p && !nO.has(p)) || !nO.has(k) || pO.get(k).has(p))));
+}
 // Devuelve el texto combinado, o undefined si no es un texto de los de arriba o no hay ancestro (ahí sigue ganando la nube).
 // Se decide por la posición de cada línea, nunca por si «ya hay una igual»: dos secciones pueden repetir el mismo renglón.
 function _mergeTexto(base, local, cloud, ruta) {
@@ -1281,7 +1294,7 @@ function _mergeTexto(base, local, cloud, ruta) {
   const porLinea = (tb, tl, tc) => tb.length === tl.length && tb.length === tc.length && tb.every((v, k) => tl[k] === v || tc[k] === v || tl[k] === tc[k])
     ? tb.map((v, k) => (tl[k] === v ? tc[k] : tl[k])) : null;
   const todo = porLinea(b, l, c);                                               // cada equipo tocó otras líneas (tildes de una lista)
-  if (todo) return todo.join('\n');
+  if (todo && _combinoBien(b, l, c, todo)) return todo.join('\n');
   const sangria = v => (/^\s*/.exec(v || '')[0]);
   const cabeza = t => { const k = t.findIndex(v => v.trim() && !sangria(v)); return k < 0 ? t.length : k; };   // renglones que siguen dentro del plegable de arriba
   const alrededor = (t, tb) => { for (let k = 0; tb.length && k + tb.length <= t.length; k++) if (ig(t.slice(k, k + tb.length), tb)) return k; return -1; };
@@ -1310,6 +1323,7 @@ function _mergeTexto(base, local, cloud, ruta) {
       ib = pb + 1; il = pl + 1; ic = pc + 1;
     });
   }
+  if (!_combinoBien(b, l, c, out)) { doble = true; out.splice(0, out.length, ...l, '', RN_OTRA_VERSION, ...c); }   // ante la duda, las dos enteras
   if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
   return out.join('\n');
 }
