@@ -276,14 +276,6 @@
       "marker": "cond.type === 'habito' || cond.type === 'diario'"
     },
     {
-      "id": "correlaciones-cache-sin-invalidacion-por-datos",
-      "fecha": "2026-09-11",
-      "desc": "La tarjeta Relaciones cacheaba por {ventana, dia activo} y nunca se invalidaba: quedaba congelada con el primer render de la sesion (vacio, porque al bootear no hay datos cruzados) y mostraba 'faltan N dias' toda la sesion aunque se cargaran datos. Se agrego una firma de datos barata (conteos + muestreo de los valores de hoy). Cubierto por tests/correlaciones.spec.js.",
-      "file": "correlaciones.js",
-      "obsoleto": "2026-12-21",
-      "obsoletoMotivo": "El commit bf973e2 quito Relaciones de todo el Centro y borro correlaciones.js. El archivo ausente NO es una reversion: es codigo eliminado a proposito. No re-investigar."
-    },
-    {
       "id": "pwa-sw-update-unhandled-rejection",
       "fecha": "2026-09-12",
       "desc": "_pwaInit() llamaba _swReg.update() sin await ni .catch(): si ese fetch de sw.js fallaba (red inestable, hiccup de GitHub Pages), la promesa rechazada escapaba del try/catch de register() y quedaba como unhandledrejection, apareciendo en el log de errores.js como tipo 'promise' con 'Script .../sw.js load failed'. El register() de arriba SI esta protegido; el update() no. No quitar el .catch() de esa linea.",
