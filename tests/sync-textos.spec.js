@@ -226,6 +226,40 @@ test('formulario: negocios (nota y movimiento) no pisa lo ajeno', async ({ cmPag
   expect(consoleErrors).toEqual([]);
 });
 
+test('formulario: el objetivo de Principios no pisa lo ajeno', async ({ cmPage: page, consoleErrors }) => {
+  await sembrar(page, PRINCIPIO);
+  await sembrar(page, () => { S.principios.objetivos = [{ id: 'o1', texto: 'viejo', horizonte: 'mensual', seccion: 'Vida', categoriaId: '', estado: 'pendiente', fecha: '', padreKey: '', principiosIds: [], habitosIds: [], origen: { rep: 'r1' } }]; });
+  await page.evaluate(() => { Principios.abrir(); Principios.editarObjetivo('o1'); });
+  await otroEquipo(page, (x) => { Object.assign(x.principios.objetivos[0], { texto: 'TEXTO DEL OTRO', estado: 'cumplido', cumplidoEl: '2026-12-20' }); });
+  await page.fill('#pro-fecha', '2026-12-31');
+  await page.evaluate(() => Principios.guardarObjetivo());
+  expect(await leer(page, 'S.principios.objetivos')).toEqual([expect.objectContaining({ id: 'o1', texto: 'TEXTO DEL OTRO', estado: 'cumplido', cumplidoEl: '2026-12-20', fecha: '2026-12-31', origen: { rep: 'r1' } })]);
+
+  // Borrado allá mientras se edita: vuelve con su id. Y volver a «pendiente» saca la fecha de cumplido.
+  await page.evaluate(() => Principios.editarObjetivo('o1'));
+  await otroEquipo(page, (x) => { x.principios.objetivos = []; });
+  await page.selectOption('#pro-est', 'pendiente');
+  await page.evaluate(() => Principios.guardarObjetivo());
+  const o = await leer(page, 'S.principios.objetivos');
+  expect(o).toHaveLength(1);
+  expect(o[0]).toMatchObject({ id: 'o1', texto: 'TEXTO DEL OTRO', estado: 'pendiente', origen: { rep: 'r1' } });
+  expect(o[0].cumplidoEl).toBeUndefined();
+  expect(consoleErrors).toEqual([]);
+});
+
+test('formulario: la materia de estudio no pisa lo ajeno', async ({ cmPage: page, consoleErrors }) => {
+  await sembrar(page, ESTUDIO);
+  await page.evaluate(() => { notasOpen(); estudioOpenHome(); estudioEditMateria('m1'); });
+  await otroEquipo(page, (x) => { x.estudioMaterias[0].anio = '2027'; });
+  await page.evaluate(() => estudioSaveMateria());
+  expect(await leer(page, 'S.estudioMaterias')).toEqual([expect.objectContaining({ id: 'm1', nombre: 'Materia de ejemplo', anio: '2027' })]);
+  await page.evaluate(() => estudioEditMateria('m1'));
+  await page.fill('#es-f-anio', '2028');
+  await page.evaluate(() => estudioSaveMateria());
+  expect(await leer(page, 'S.estudioMaterias[0].anio')).toBe('2028');
+  expect(consoleErrors).toEqual([]);
+});
+
 // ── C) Borrado en el otro equipo mientras se editaba ─────────────────────
 test('registro borrado mientras se edita: vuelve con el mismo id y su categoría', async ({ cmPage: page, consoleErrors }) => {
   await sembrar(page, SALUD); await abrirSalud(page);

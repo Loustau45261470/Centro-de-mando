@@ -220,7 +220,8 @@ function _esUpdateTexto(id, nuevoTexto) {
 
 // ── Formulario de materia ────────────────────────────────────────────────
 function _esMateriaForm() {
-  const editing = _esEditing !== 'mat-new' ? _esMateria(_esEditing.slice(4)) : null;
+  const mid = _esEditing.slice(4);
+  const editing = _esEditing !== 'mat-new' ? (_esBaseMat = rnBase(_esBaseMat, _esMateria(mid), mid)) : null;
   const v = editing || {};
   return `<div class="nt-cat nt-cat-anim" style="--nt-accent:${ESTUDIO_ACCENT}">
     <div class="nt-cat-bar">
@@ -286,18 +287,21 @@ function estudioOnSearch(val) {
 }
 
 function estudioNewMateria() { _esEditing = 'mat-new'; notasRender(); }
-function estudioEditMateria(id) { _esEditing = 'mat-' + id; notasRender(); }
+function estudioEditMateria(id) { _esBaseMat = null; _esEditing = 'mat-' + id; notasRender(); }
 function estudioCancel() { _esEditing = null; _esView = 'materias'; notasRender(); }
 function estudioSaveMateria() {
-  const editing = _esEditing !== 'mat-new' ? _esMateria(_esEditing.slice(4)) : null;
+  const id = _esEditing !== 'mat-new' ? _esEditing.slice(4) : null;
+  const editing = id ? (_esBaseMat && _esBaseMat.id === id ? _esBaseMat : _esMateria(id)) : null, ahora = id && _esMateria(id);
   const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(_esVal('es-f-first')) : null;
   // La materia se elige de la carrera. Una carpeta vieja sin materia reconocida puede guardarse sin elegir (se conserva su texto).
   if (!mat && (!editing || _esSid(editing) || !(editing.nombre || '').trim())) { if (typeof showToast === 'function') showToast('Elegí la materia'); return; }
   const data = { anio: _esVal('es-f-anio') };
-  if (mat) { data.nombre = mat.name; data.subjectId = mat.id; }
+  // El vínculo va entero (nombre + materia): si no lo toqué y el otro equipo lo cambió, queda el suyo.
+  const vinculo = mat && !(ahora && String(mat.id) === String(_esSid(editing)) && _esSid(ahora) !== _esSid(editing)) ? { nombre: mat.name, subjectId: mat.id } : {};
   const all = _esMaterias().slice();
-  if (editing) { const i = all.findIndex(m => m.id === editing.id); if (i >= 0) all[i] = { ...all[i], ...data }; }
-  else { all.push({ id: _esUid(), ...data }); }
+  const reg = id && rnGuardarEn(all, id, editing, data);
+  if (reg) Object.assign(reg, vinculo);
+  else { all.push({ id: _esUid(), ...data, ...vinculo }); }
   _esPersistM(all);
   _esEditing = null; _esView = 'materias'; notasRender();
 }
