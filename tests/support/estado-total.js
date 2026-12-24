@@ -251,14 +251,19 @@
     if (rol) return null;
     return { sec: 'patrimonio', k: 'punto', p: ['nwHistory'], v: { date: uno(DIAS), value: N(rnd) } };
   }
-  // En la verdad no hay dos puntos del mismo día.
-  function aplicarVerdad(v, op, mudados) {
-    let o = op;
-    if (op.p && mudados) for (const [de, a] of mudados) { const t = texto(op.p); if (chocan(t, de) && t.startsWith(de)) { o = Object.assign({}, op, { p: a.concat(op.p.slice(a.length)) }); break; } }
-    if (o.k === 'multi') { o.ops.forEach(x => aplicarVerdad(v, x, mudados)); return true; }
-    const ok = aplicar(v, o);
-    if (ok && o.k === 'mv' && mudados) mudados.set(texto(o.p), o.a.concat(o.p[o.p.length - 1]));
-    return ok;
+  // En la verdad un registro que otro equipo mudó (tarea de día, proyecto de carpeta) se busca donde esté ahora, por su id.
+  function dondeEsta(v, p) {
+    if (!p || (p[0] !== 'goals' && p[0] !== 'proyectos')) return p;
+    const i = p[0] === 'goals' ? 2 : 4, x = p[i];
+    if (!x || leer(v, p.slice(0, i + 1)) !== undefined) return p;
+    if (p[0] === 'goals') { const d = Object.keys(v.goals || {}).find(d => v.goals[d].some(g => g.id === x.id)); return d ? ['goals', d].concat(p.slice(i)) : p; }
+    for (const sec of Object.keys(v.proyectos || {})) for (const c of v.proyectos[sec]) if ((c.children || []).some(n => n.id === x.id)) return ['proyectos', sec, { id: c.id }, 'children'].concat(p.slice(i));
+    return p;
+  }
+  function aplicarVerdad(v, op) {
+    if (op.k === 'multi') { op.ops.forEach(x => aplicarVerdad(v, x)); return true; }
+    if (op.k === 'add') return aplicar(v, op);
+    return aplicar(v, Object.assign({}, op, { p: dondeEsta(v, op.p) }));
   }
 
   // ── Comparación ──────────────────────────────────────────────────────────
@@ -313,7 +318,7 @@
   function correr(eventos, base, grabar) {
     const nube = { s: clon(base), ver: 0, visto: new Set() };
     const eq = [0, 1].map(() => ({ s: clon(base), anc: clon(base), visto: new Set(), propio: null }));
-    const verdad = clon(base), mudados = new Map(), cambios = [];
+    const verdad = clon(base), cambios = [];
     const unir = (a, b) => b.forEach(x => a.add(x));
     const sync = (d, perdido) => {
       const e = eq[d];
@@ -332,7 +337,7 @@
       const e = eq[ev.d], ll = llaves(ev.op);
       if (cambios.some(c => !e.visto.has(c.n) && c.ll.some(a => ll.some(b => chocan(a, b))))) return false;
       if (!aplicar(e.s, ev.op)) return false;
-      aplicarVerdad(verdad, ev.op, mudados);
+      aplicarVerdad(verdad, ev.op);
       const n = cambios.length; cambios.push({ n, ll }); e.visto.add(n);
       return true;
     };
