@@ -588,6 +588,11 @@ function selectMonthView(tabName, view) {
 }
 
 // ── Metas mensuales POR SECCIÓN ──────────────────────────────
+// Id de una meta del mes u objetivo trimestral: numérico (como los de siempre) y único entre equipos. Con «mayor + 1» dos altas
+// sin sincronizar recibían el mismo número y al combinar quedaba una sola. obj-id-unico
+let _ultIdObj = 0;
+const _idObj = () => (_ultIdObj = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), _ultIdObj + 1));
+
 // Forma: S.monthlyGoals = { <sec>: { 'YYYY-MM': [{ id, text, done }] } }
 const _MG_SECTIONS = Object.keys(QOBJ_TAB_CATS); // vida, finanzas, salud, conocimiento, ia
 function _migrateMonthlyGoals() {
@@ -696,7 +701,7 @@ function saveNewMonthlyGoal() {
     if (link) goals[_mgoalEditIdx].link = link; else delete goals[_mgoalEditIdx].link;
     _cxAplicarModal(goals[_mgoalEditIdx]);
   } else {
-    const nextId = goals.length ? Math.max(...goals.map(g => g.id)) + 1 : 1;
+    const nextId = _idObj();
     const nueva = link ? { id: nextId, text, done: false, link, creado: getActiveDate() } : { id: nextId, text, done: false, creado: getActiveDate() };   // creado: desde ahí cuenta (ALTA-1)
     _cxAplicarModal(nueva);
     goals.push(nueva);
@@ -1023,7 +1028,7 @@ function saveNewQObj() {
   const text = document.getElementById('qobj-input-text').value.trim();
   if (!text) return;
   const period = S.quarterlyObjectives.periods.find(p=>p.id===_qobjAddPeriod);
-  const nextId = period.objectives.length ? Math.max(...period.objectives.map(o=>o.id)) + 1 : 1;
+  const nextId = _idObj();
   const cat = _qobjAddCat || (period.flat ? null : document.getElementById('qobj-input-cat').value);
   const link = qobjReadLinkFromPicker('qobj-add', _qobjAddTab);
   const aid = _qobjAnnualSel['qobj-add'];
@@ -1059,7 +1064,7 @@ function saveEditQObj() {
 function deleteQObj(periodId, objId) {
   const period = S.quarterlyObjectives.periods.find(p=>p.id===periodId);
   const borrado = period.objectives.find(o => o.id === objId);
-  if (borrado) _cxLimpiarQobjId(period, borrado);   // los ids de trimestrales se reutilizan (max+1): las mensuales que aportaban a este no pueden quedar apuntando al próximo
+  if (borrado) _cxLimpiarQobjId(period, borrado);   // las mensuales que aportaban a este no pueden quedar apuntando a un objetivo que ya no existe
   period.objectives = period.objectives.filter(o=>o.id!==objId);
   if (S.principios && S.principios.extras) delete S.principios.extras['q:'+periodId+':'+objId];
   saveState(); renderQuarterlyObjectives();

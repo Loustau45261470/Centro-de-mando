@@ -636,8 +636,7 @@
         case 'add_quarterly': {
           const p = _activePeriod();
           if (!p) return { ok: false, msg: 'No quarter set up yet, sir.' };
-          const nid = p.objectives.length ? Math.max(...p.objectives.map(o => +o.id || 0)) + 1 : 1;
-          const nq = { id: nid, text: a.text || '', done: false, category: a.category || null };
+          const nq = { id: _idObj(), text: a.text || '', done: false, category: a.category || null };
           p.objectives.push(nq);
           saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives();
           _logAudit(a, action, `Agregó objetivo trimestral: ${nq.text}`, { type: 'delete_created', kind: 'quarterly', periodId: p.id, id: nq.id });
@@ -662,7 +661,7 @@
           const m = _mgSection(sec);
           if (!m[mk]) m[mk] = [];
           const g = m[mk];
-          const ng = { id: g.length ? Math.max(...g.map(x => +x.id || 0)) + 1 : 1, text: a.text || '', done: false };
+          const ng = { id: _idObj(), text: a.text || '', done: false };
           g.push(ng);
           saveState();
           if (typeof renderQObjForTab === 'function') renderQObjForTab(sec);

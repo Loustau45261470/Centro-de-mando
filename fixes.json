@@ -1499,6 +1499,13 @@
       "desc": "Proyectos guardaba una copia del árbol: tras combinar con otro equipo, el siguiente tilde o título borraba lo que el otro había agregado.",
       "file": "workspace.js",
       "marker": "proy-arbol-vivo"
+    },
+    {
+      "id": "obj-id-unico",
+      "fecha": "2026-12-24",
+      "desc": "La meta del mes y el objetivo trimestral nuevos tomaban el mayor id + 1: las altas de dos equipos sin sincronizar chocaban y quedaba una sola.",
+      "file": "objetivos.js",
+      "marker": "obj-id-unico"
     }
   ]
 }
