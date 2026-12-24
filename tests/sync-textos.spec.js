@@ -363,21 +363,38 @@ test('sin señal en los dos: los dos textos quedan, tildes distintas se suman y 
       reintento2: m(nota('uno'), nota(doble), nota('uno\nNUBE')),
       tildes: m(nota('[] a\n[] b\n[] c'), nota('[x] a\n[] b\n[] c'), nota('[] a\n[] b\n[x] c')),
       vaciada: [m(nota('uno'), nota(''), nota('uno dos')), m(nota('uno'), nota('uno dos'), nota(''))],
+      misma: m(nota('a\nb\nc'), nota('a\nB1\nc'), nota('a\nB2\nc\nd')),
+      borrada: m(nota('a\nb\nc'), nota('a\nc'), nota('a\nb\nc\nd')),
+      corta: m(nota('x'), nota('x\nNo'), nota('x\nNo obstante')),
+      sinBase: _mergeStates(null, nota('VIEJO'), nota('NUEVO')).notas[0].texto,
+      rondas: (() => {   // dos equipos agregan una línea por ronda, siempre sin verse: la nota no se repite
+        let A = nota('base'), B = nota('base'), nube = nota('base'), bA = nube, bB = nube;
+        for (let i = 0; i < 6; i++) {
+          A = nota(A.notas[0].texto + '\nA' + i); B = nota(B.notas[0].texto + '\nB' + i);
+          nube = A = _mergeStates(bA, A, nube); bA = nube; nube = B = _mergeStates(bB, B, nube); bB = nube;
+        }
+        return nube.notas[0].texto.split('\n');
+      })(),
       titulo: _mergeStates(nota('x'), nota('x', { titulo: 'L' }), nota('x', { titulo: 'N' })).notas[0].titulo,
       calificacion: _mergeStates({ finales: [{ id: 'f', nota: '4' }] }, { finales: [{ id: 'f', nota: '8' }] }, { finales: [{ id: 'f', nota: '9' }] }).finales[0].nota,
       reporte: _mergeStates({ r: { estancamientos: { Salud: '' } } }, { r: { estancamientos: { Salud: 'acá' } } }, { r: { estancamientos: { Salud: 'allá' } } }).r.estancamientos.Salud,
       sinAncestro: _rescueLocal(nota('uno NUBE'), nota('uno VIEJA')).notas[0].texto,
     };
   });
-  expect(r.doble).toBe(`uno\nLOCAL\n\n${MARCA}\nuno\nNUBE`);
-  expect(r.ev).toEqual(['notas.i1.texto dos']);
+  expect(r.doble).toBe('uno\nLOCAL\nNUBE');
+  expect(r.ev).toEqual([]);
   expect(r.reintento).toBe(r.doble);
   expect(r.reintento2).toBe(r.doble);
   expect(r.tildes).toBe('[x] a\n[] b\n[x] c');
   expect(r.vaciada).toEqual(['uno dos', 'uno dos']);
+  expect(r.misma).toBe(`a\nB1\n${MARCA}\nB2\nc\nd`);
+  expect(r.borrada).toBe('a\nc\nd');
+  expect(r.corta).toBe('x\nNo\nNo obstante');
+  expect(r.sinBase).toBe('NUEVO');
+  expect(r.rondas.slice().sort()).toEqual(['base', ...[0, 1, 2, 3, 4, 5].flatMap(i => ['A' + i, 'B' + i])].sort());
   expect(r.titulo).toBe('N');
   expect(r.calificacion).toBe('9');
-  expect(r.reporte).toBe(`acá\n\n${MARCA}\nallá`);
+  expect(r.reporte).toBe('acá\nallá');
   expect(r.sinAncestro).toBe('uno NUBE');       // sin saber qué cambió cada uno, una copia vieja no ensucia la nota
   expect(consoleErrors).toEqual([]);
 });
@@ -391,7 +408,7 @@ test('guardado real: la nota cambió en la nube y acá sin subir → quedan las 
     S.notas[0].texto = 'PROPIO entero'; saveState();     // cambio de acá todavía sin subir
     await _DOC().set({ state: JSON.stringify(x), stateZ: null, _wid: 'otro-equipo', _savedAt: Date.now() + 5, _dev: 'PC' });
   });
-  const esperado = `PROPIO entero\n\n${MARCA}\nAJENO entero`;
+  const esperado = `PROPIO entero\n${MARCA}\nAJENO entero`;
   await expect.poll(() => leer(page, 'S.notas[0].texto'), { timeout: 20000 }).toBe(esperado);
   await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress && !localStorage.getItem('_pendingCloudSave'), null, { timeout: 20000 });
   await page.evaluate(() => { S.notas[0].tag = 'otro'; saveState(); });   // otro guardado: no vuelve a duplicar

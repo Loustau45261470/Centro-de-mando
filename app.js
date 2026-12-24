@@ -1253,20 +1253,53 @@ const _esObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const _idsUnicos = a => Array.isArray(a) && a.length > 0 && a.every(x => _esObj(x) && x.id != null) && new Set(a.map(x => String(x.id))).size === a.length;
 // _confColl: solo visibilidad. _mergeStates lo arma para juntar las rutas donde el mismo dato cambió distinto en los dos lados (gana la nube, como siempre).
 let _confColl = null;
-// T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, no se descarta ninguno.
+// T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, se combinan
+// línea por línea y no se descarta ninguno. «text» queda afuera: es el título de tareas y metas.
 const RN_OTRA_VERSION = '— Versión del otro equipo —';
-const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|(estancamientos|deterioro)\.[^.]+)$/;
-// Devuelve el texto combinado, o undefined si no es un texto de los de arriba (ahí sigue ganando la nube).
+const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|aprendizaje|error|propuesta|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|respuesta|lmi|proposito|(estancamientos|deterioro)\.[^.]+)$/;
+// Pares [línea de base, línea de x] que no cambiaron, en orden.
+function _lineasIguales(b, x) {
+  const n = b.length, m = x.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), r = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = b[i] === x[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) { if (b[i] === x[j]) r.push([i++, j++]); else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
+  return r;
+}
+// Devuelve el texto combinado, o undefined si no es un texto de los de arriba o no hay ancestro (ahí sigue ganando la nube).
 function _mergeTexto(base, local, cloud, ruta) {
-  if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta)) return undefined;
-  if (/(^|\.)nota$/.test(ruta) && !(/\s/.test(local) && /\s/.test(cloud))) return undefined;   // «nota» también es una calificación
-  if (cloud.includes(local)) return cloud;    // incluye la propia escritura que llegó aunque acá diera error
-  if (local.includes(cloud)) return local;
-  const b = String(base == null ? '' : base).split('\n'), l = local.split('\n'), c = cloud.split('\n');
-  if (b.length === l.length && b.length === c.length && b.every((x, i) => l[i] === x || c[i] === x || l[i] === c[i]))
-    return b.map((x, i) => (l[i] === x ? c[i] : l[i])).join('\n');   // cada equipo tocó otras líneas (tildes de una lista)
-  if (_confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
-  return `${local}\n\n${RN_OTRA_VERSION}\n${cloud}`;
+  if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta) || (_confColl && _confColl.sinBase)) return undefined;
+  if (/(^|\.)nota$/.test(ruta) && (/^finales\b/.test(ruta) || !/[a-záéíóúñ]{2}/i.test(local + ' ' + cloud))) return undefined;   // «nota» también es una calificación
+  const L = s => (s === '' ? [] : s.split('\n'));
+  const b = L(String(base == null ? '' : base)), l = L(local), c = L(cloud), out = [];
+  let doble = false;
+  // Lo que agregó un lado ya está en el otro (una escritura que llegó aunque acá diera error): vale el que lo contiene.
+  const nuevas = (de, en) => { const n = de.filter(v => v.trim() && !b.includes(v)); return n.length > 0 && n.every(v => en.includes(v)); };
+  if (nuevas(l, c)) return cloud;
+  if (nuevas(c, l)) return local;
+  const tramo = (tb, tl, tc) => {
+    const ig = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
+    const falta = (de, en) => de.filter(v => v.trim() && !en.includes(v));   // líneas de un lado que el otro no tiene
+    if (ig(tl, tb) || ig(tl, tc)) return out.push(...tc);
+    if (ig(tc, tb)) return out.push(...tl);
+    if (tb.length && tb.length === tl.length && tb.length === tc.length && tb.every((v, k) => tl[k] === v || tc[k] === v || tl[k] === tc[k]))
+      return out.push(...tb.map((v, k) => (tl[k] === v ? tc[k] : tl[k])));      // cada equipo tocó otras líneas (tildes de una lista)
+    if (!falta(tl, tc).length) return out.push(...tc);                          // incluye la propia escritura que llegó aunque acá diera error
+    if (!falta(tc, tl).length) return out.push(...tl);
+    if (!falta(tb, []).length) return out.push(...tl, ...tc.filter(v => !v.trim() || !tl.includes(v)));   // los dos agregaron en el mismo lugar
+    doble = true;
+    out.push(...tl, RN_OTRA_VERSION, ...tc);                                    // la misma línea reescrita distinto: quedan las dos
+  };
+  if (b.length * Math.max(l.length, c.length) > 4e6) { doble = true; out.push(...l, '', RN_OTRA_VERSION, ...c); }
+  else {
+    const mc = new Map(_lineasIguales(b, c)); let ib = 0, il = 0, ic = 0;
+    _lineasIguales(b, l).filter(p => mc.has(p[0])).concat([[b.length, l.length]]).forEach(([pb, pl]) => {
+      const pc = pb === b.length ? c.length : mc.get(pb);
+      tramo(b.slice(ib, pb), l.slice(il, pl), c.slice(ic, pc));
+      if (pb < b.length) out.push(b[pb]);
+      ib = pb + 1; il = pl + 1; ic = pc + 1;
+    });
+  }
+  if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
+  return out.join('\n');
 }
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
@@ -1341,12 +1374,13 @@ function _mergeSesion(b, l, c) {
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
+  confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
   try { return _mergeStatesIn(base, local, cloud); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
     if (confs.length > 10) _syncEv('conflicto', { clave: '(+' + (confs.length - 10) + ' más)' });
-    if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones, una debajo de la otra', 8000);
+    if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones', 8000);
   }
 }
 function _mergeStatesIn(base, local, cloud) {
