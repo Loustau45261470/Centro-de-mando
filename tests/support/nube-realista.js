@@ -2,6 +2,7 @@
 // Simulador de nube realista para las pruebas de sync: servidor, caché del SDK, listener y señal que sobreviven a las recargas. Datos inventados.
 const fx = require('./fixtures');
 // Servidor (__srv), cache del SDK (__cac) y señal (__red: ''=si, 'no') viven en sessionStorage: sobreviven recargas.
+// __perdido: la transacción escribe pero da error (llega a la nube y la confirmación no).
 // __miente: get() entrega la cache con fromCache=false. __sordo: el listener no recibe del servidor ni refresca la cache.
 function init() {
   const SS = sessionStorage, fb = window.firebase, orig = fb.firestore, H = 'lifedash_v2', cbs = [];
@@ -27,7 +28,7 @@ function init() {
       return r; } }); };
     db.runTransaction = async fn => { if (!red() || SS.getItem('__txno')) throw off(); let w = null, h = 0;
       const res = await fn({ get: async r => { if (r.__H) { h = 1; return snap(J('__srv'), false); } return r.get(); }, set: (r, d, o) => { w = [r, d, o]; } });
-      if (w) { if (w[0].__H) { if (!red()) throw off(); SS.setItem('__srv', JSON.stringify(ap(J('__srv'), w[1], w[2] && w[2].merge))); setTimeout(emitir, 40); } else await w[0].set(w[1], w[2]); } return res; };
+      if (w) { if (w[0].__H) { if (!red()) throw off(); SS.setItem('__srv', JSON.stringify(ap(J('__srv'), w[1], w[2] && w[2].merge))); if (SS.getItem('__perdido')) throw off(); setTimeout(emitir, 40); } else await w[0].set(w[1], w[2]); } return res; };
     return db;
   };
   Object.assign(env, orig); fb.firestore = env;
@@ -37,7 +38,7 @@ const abrir = async (p, ms = 250) => { if (process.env.CIERRE) await p.addInitSc
 const quieto = async p => { await p.waitForTimeout(2800); await idle(p); await p.waitForTimeout(200); await idle(p); };
 const P = (id, m) => ({ id, key: 'm' + id, cardId: 'vis', date: '2026-12-05', amount: m, accountId: 'acc-main', kind: 'manual' });
 const ed = (p, c, a) => p.evaluate(([c, a]) => { new Function('st', 'a', 'P', c)(S, a, (id, m) => ({ id, key: 'm' + id, cardId: 'vis', date: '2026-12-05', amount: m, accountId: 'acc-main', kind: 'manual' })); saveState(); }, [c, a]);
-const pc = (p, c, a) => p.evaluate(async ([c, a]) => { const d = JSON.parse(sessionStorage.getItem('__srv')), st = JSON.parse(await _docStateRaw(d)); new Function('st', 'a', 'P', c)(st, a, (id, m) => ({ id, key: 'm' + id, cardId: 'vis', date: '2026-12-05', amount: m, accountId: 'acc-main', kind: 'manual' })); const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC' }); }, [c, a]);
+const pc = (p, c, a) => p.evaluate(async ([c, a]) => { const d = JSON.parse(sessionStorage.getItem('__srv')), st = JSON.parse(await _docStateRaw(d)); new Function('st', 'a', 'P', c)(st, a, (id, m) => ({ id, key: 'm' + id, cardId: 'vis', date: '2026-12-05', amount: m, accountId: 'acc-main', kind: 'manual' })); const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(d).slice(-(typeof _LINAJE_MAX === 'undefined' ? 40 : _LINAJE_MAX)) : [] }); }, [c, a]);   // _prev: como guarda la app en el otro equipo
 const pag = o => (o && o.cardPayments || []).map(x => x.id + ':' + x.amount).sort().join();
 const nube = async p => pag(await p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv'))))));
 const ve = async p => pag(await p.evaluate(() => JSON.parse(JSON.stringify(S))));

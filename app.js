@@ -702,9 +702,30 @@ function _anotarWidPropio(w, sa) {
   _widsPropios.set(w, sa);
   try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
 }
+// confirmacion-perdida: una escritura propia llegó a la nube, su confirmación no, y otro equipo ya guardó ENCIMA. La versión que se lee no es
+// propia, pero viene de ella: el documento lleva en `_prev` las versiones de las que salió. Si ahí está lo último que se envió, ese es el
+// ancestro (lo local lo contiene y la nube también); con el de antes, lo que se editaba o borraba después del error se revertía (24/12/2026).
+// Se guarda junto con la copia local (no por ventana): sirve también después de cerrar la app. Solo comprimido; si no entra, se sigue sin él.
+// Es una lista: un guardado de cierre se calcula con la caché, puede no llegar nunca y no tiene que tapar al anterior, que sí llegó.
+const _ENV_K = '_sinConfirmar', _LINAJE_MAX = 500;
+let _sinConfirmar = (() => { try { const l = JSON.parse(localStorage.getItem(_ENV_K) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } })();   // [{ w, z }], el más nuevo al final; { w, raw } solo en memoria
+function _linaje(d) { return d ? (Array.isArray(d._prev) ? d._prev : []).concat(d._wid || []) : []; }
+function _enviadosPoner(l) {
+  _sinConfirmar = l.length > 3 ? [l[0], ...l.slice(-2)] : l;
+  try { const g = _sinConfirmar.filter(e => e.z).map(e => ({ w: e.w, z: e.z })); if (g.length) localStorage.setItem(_ENV_K, JSON.stringify(g)); else localStorage.removeItem(_ENV_K); }
+  catch (err) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} }
+}
+// Texto del último envío del que sale la versión `d`; null si no sale de ninguno.
+function _ancestroEnviado(d) {
+  if (!_sinConfirmar.length) return null;
+  const l = _linaje(d), e = _sinConfirmar.filter(x => l.includes(x.w)).pop();
+  if (!e) return null;
+  try { const r = e.raw || new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(e.z))); JSON.parse(r); return r; } catch (err) { return null; }
+}
 // propia-ya-no-contenida: S se reemplazó por una versión de otro equipo → ya no contiene las escrituras propias sin confirmar. Si después
 // aparecen en la nube se tratan como de otro equipo (se aplican o combinan); darlas por contenidas revivía borrados (24/12/2026).
 function _propiasOlvidarSinConfirmar(saConfirmado) {
+  _enviadosPoner([]);
   let n = 0;
   _widsPropios.forEach((sa, w) => { if (w !== _widActual && !_widsVistos.has(w) && (saConfirmado == null || sa > saConfirmado)) { _widsPropios.delete(w); n++; } });
   if (n) try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
@@ -723,6 +744,7 @@ function _versionPropia(d) {
 function _lsGuardar(clave, str) {
   try { localStorage.setItem(clave, str); if (clave === 'lifedash_v2') window._lsEstadoFallo = false; return true; }
   catch (e) {
+    if (localStorage.getItem(_ENV_K)) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} return _lsGuardar(clave, str); }   // primero se suelta lo prescindible
     if (clave === 'lifedash_v2') window._lsEstadoFallo = true;
     try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e2) {}
     _syncEv('ls-lleno', { clave, err: String((e && e.name) || e).slice(0, 40) });
@@ -1432,6 +1454,74 @@ function _mergeStates(base, local, cloud) {
     if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones', 8000);
   }
 }
+// ── Saldos al combinar dos equipos (T4) ──
+// accounts[].balance como valor suelto quedaba corrido: con movimientos en los dos equipos sobrevivía el saldo de uno solo, y si
+// el registro se combinaba distinto que el saldo (mismo id en los dos, borrado acá y editado allá) no le correspondía.
+// saldo = efectos de los REGISTROS que quedaron + resto (saldo inicial, ajustes a mano, lo no modelado). En centavos.
+// Los efectos son los de finanzas.js, cuotas.js, reparto-gastos.js y jarvis-*.js: un registro nuevo que mueva saldo se suma acá.
+function _saldosEfectos(st, anios) {
+  const suma = new Map(), mal = new Set();   // mal: cuentas con un monto ilegible, no se recalculan
+  const mover = (id, monto, signo) => {
+    if (!id) return;
+    if (typeof monto !== 'number' || !isFinite(monto)) mal.add(id);
+    else suma.set(id, (suma.get(id) || 0) + signo * Math.round(monto * 100));
+  };
+  const cada = (lista, fn) => { if (Array.isArray(lista)) lista.forEach(x => { if (x) fn(x); }); };
+  cada(st.transactions, t => {
+    // pendiente, gasto de una compra con tarjeta o parte de un reparto: no mueven saldo. Años archivados: quedan en el resto.
+    if (t.pending || t.cardChargeId || t.repartoId || anios.has(String(t.date).slice(0, 4))) return;
+    if (t.type === 'income') mover(t.accountId, t.amount, 1);
+    else if (t.type === 'expense') mover(t.accountId, t.amount, -1);
+    else if (t.type === 'cover') { mover(t.accountId, t.amount, -1); mover(t.cover && t.cover.accountId, t.amount, 1); }
+  });
+  cada(st.moves, m => { mover(m.from, m.amount, -1); mover(m.to, m.amount, 1); });
+  cada(st.cardPayments, p => { if (!p.anulado) mover(p.accountId, p.amount, -1); });   // el reintegro a la tarjeta no tiene cuenta
+  cada(st.repartos, r => mover(r.accountId, r.amount, -1));
+  cada(st.cardCharges, c => {
+    if (c.mode === 'advance') mover(c.toAccountId, c.amount, 1);
+    if (c.cover) mover(c.cover.accountId, c.amount, 1);   // lo que te deben
+  });
+  cada(st.coverCollections, c => cada(c.applied, x => { mover(c.accountId, x.amount, -1); mover(c.toAccountId, x.amount, 1); }));
+  return { suma, mal };
+}
+// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados. No muta las entradas; si el saldo ya es
+// el que corresponde, `out` queda tal cual (sin conflicto, idéntico).
+function _saldosCombinar(base, local, cloud, out) {
+  if (!local || !cloud || !Array.isArray(out.accounts)) return out;
+  const anios = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
+  const ef = [base, local, cloud, out].map(s => _saldosEfectos(s, anios));
+  const porId = [base, local, cloud].map(s => new Map((Array.isArray(s.accounts) ? s.accounts : []).filter(Boolean).map(a => [a.id, a])));
+  let cuentas = null;
+  out.accounts.forEach((m, i) => {
+    if (!m) return;
+    const [b, l, c] = porId.map(x => x.get(m.id));
+    if (!b || !l || !c) return;
+    let cambio = null;
+    if ([b, l, c].some(a => a.carteraGen || /^cartera:/.test(String(a.fuente || '')))) {
+      // Cartera fija el saldo entero: si la tocaron los dos, gana la lectura más nueva, sin sumar.
+      const gl = Date.parse(l.carteraGen) || 0, gc = Date.parse(c.carteraGen) || 0, g = gl > gc ? l : c;
+      const tocada = a => a.balance !== b.balance || a.carteraGen !== b.carteraGen;
+      if (gl !== gc && tocada(l) && tocada(c) && (m.balance !== g.balance || m.carteraGen !== g.carteraGen)) cambio = { balance: g.balance, carteraGen: g.carteraGen };
+    } else {
+      if (ef.some(e => e.mal.has(m.id)) || ![b, l, c, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
+      const [rb, rl, rc] = [b, l, c].map((a, j) => Math.round(a.balance * 100) - (ef[j].suma.get(m.id) || 0));
+      // ajusteTs = última vez que se fijó el saldo a mano (saveEditAccount). Corregido en los dos equipos: las dos correcciones
+      // dicen cuánto hay, sumarlas duplicaría → vale el resto de la más nueva (empate: la nube).
+      const nueva = a => !!a.ajusteTs && a.ajusteTs !== b.ajusteTs, nl = nueva(l), nc = nueva(c);
+      const corregida = nl && (!nc || l.ajusteTs > c.ajusteTs) ? l : nc ? c : null;
+      // Si no, el resto es el del lado que lo cambió; si los dos lo cambiaron distinto (algo sin modelar), las dos diferencias.
+      const resto = nl && nc ? (corregida === l ? rl : rc) : rl === rc || rc === rb ? rl : rl === rb ? rc : rc + rl - rb;
+      const saldo = resto + (ef[3].suma.get(m.id) || 0);
+      if (saldo !== Math.round(m.balance * 100)) cambio = { balance: saldo / 100 };
+      if (corregida && m.ajusteTs !== corregida.ajusteTs) cambio = Object.assign({}, cambio, { ajusteTs: corregida.ajusteTs });
+    }
+    if (!cambio) return;
+    cuentas = cuentas || out.accounts.slice();
+    cuentas[i] = Object.assign({}, m, cambio);
+  });
+  if (cuentas) out.accounts = cuentas;
+  return out;
+}
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   const out = { ...(cloud || {}) };
@@ -1446,7 +1536,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
-  return out;
+  return _saldosCombinar(base, local, cloud, out);   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en
@@ -1459,6 +1549,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   if (p && Date.now() - p.t < 120000) {   // solo una foto reciente (de ESTA restauración)
     S = _conArchivo(JSON.parse(p.s)); _lastSyncedState = p.base; _lastSyncedSavedAt = p.sa;   // p.s es el diario
     _bajasRetomar();
+    _enviadosPoner(p.env || []);
     _lsGuardar('lifedash_v2', p.s);
     if (p.baseStr != null) _lsBase(p.baseStr, p.meta ? { _wid: p.meta.w, _savedAt: p.meta.sa } : null); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
     try { if (p.pend) localStorage.setItem('_pendingCloudSave', p.pend); else localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
@@ -1468,6 +1559,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   }
   if (!_lastSyncedState) { try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {} return; }   // sin versión confirmada: queda como antes
   S = _conArchivo(JSON.parse(JSON.stringify(_lastSyncedState)));
+  _enviadosPoner([]);
   _bajasRetomar();
   _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
   try { localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
@@ -1534,6 +1626,8 @@ const _fbDoSave = async (opts = {}) => {
       // La nube trae una escritura PROPIA cuya confirmación no llegó (señal mala): es el ancestro correcto y lo local ya
       // la contiene → se adopta como confirmada y no hay merge (antes, el merge con el ancestro anterior reabría la sesión).
       if (sessionConfirmed && cloudData && cloudRaw && !cloudFromCache && _versionPropia(cloudData) === 'nueva') _adoptarPropia(cloudData, cloudRaw);
+      const _enviado = cloudRaw ? _ancestroEnviado(cloudData) : null;   // confirmacion-perdida
+      if (_enviado) { if (sessionConfirmed) _lastSyncedState = JSON.parse(_enviado); _syncEv('confirmacion-perdida', { savedAt: _baseSavedAt }); }
 
       // ── Detección de divergencia con la nube (anti-pisada) ──────────────────
       // Disparador por CONTENIDO (no por _savedAt, que puede faltar en el doc):
@@ -1617,7 +1711,7 @@ const _fbDoSave = async (opts = {}) => {
           // Ancestro de este dispositivo (último estado sincronizado). Lo local mucho más chico que el ancestro = todavía no
           // cargó (guardado temprano al arrancar con S vacío), no "borró todo": no se toman bajas, solo se rescata lo que tenga
           // (verificación ciega 22/11: borraba la nube).
-          let base = null; try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
+          let base = null; try { base = JSON.parse(_enviado || _lsLeerBase() || 'null'); } catch (e) {}
           const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
           if (cloudM > localM + 3) {
             // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
@@ -1656,6 +1750,12 @@ const _fbDoSave = async (opts = {}) => {
             _reRenderAll();
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
+      }
+
+      // Ya combinada: desde acá el ancestro es la nube leída, y esos envíos no vuelven a usarse. Lo que no figura en lo que leyó la transacción no llegó.
+      if (_sinConfirmar.length && !_leidaYaSuperada) {
+        if (opts.cloud) _enviadosPoner([]);
+        else if (_enviado) { const l = _linaje(cloudData); _enviadosPoner(_sinConfirmar.slice(1 + _sinConfirmar.reduce((u, x, i) => l.includes(x.w) ? i : u, -1))); }
       }
 
       // ── Red de bajas: lo que la nube tiene y acá nadie borró no se saca de la nube (se devuelve y sube todo lo demás).
@@ -1784,11 +1884,14 @@ const _fbDoSave = async (opts = {}) => {
       const wid = Math.random().toString(36).slice(2);
       _lastWriteId = wid;
       const savedAt = Date.now();
-      if (cloudData) _widVisto(cloudData._wid);   // reemplazada-queda-vista: lo que se guarda ya parte de esa versión; si la caché la vuelve a entregar, no se aplica
+      // linaje-queda-visto: también las versiones de las que salió. La del otro equipo que llegó con un guardado en espera se ignoraba sin anotarla;
+      // si quedaba en la caché, el guardado de cierre la tomaba por nueva, combinaba con ella y el último cambio se perdía (T28, 24/12/2026).
+      _linaje(cloudData).slice(-100).forEach(w => { if (!_widsVistos.has(w)) _widVisto(w); });   // reemplazada-queda-vista: lo que se guarda ya parte de esa versión; si la caché la vuelve a entregar, no se aplica
       _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
+        _enviadosPoner([]);
         _lastSyncedSavedAt = savedAt;
         _marcarWid(wid);
         _lastSyncedState = JSON.parse(_stateStr);
@@ -1801,11 +1904,12 @@ const _fbDoSave = async (opts = {}) => {
       localStorage.setItem('_pendingCloudSave', '1');
       try {
         // stateZ+fmt 2 (y `state` borrado) o `state` (y stateZ/fmt borrados): con merge:true el campo del otro formato quedaría.
-        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
+        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _prev: _linaje(cloudData).slice(-_LINAJE_MAX), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
         // «Forzado» (restaurar, forzarGuardado) solo saltea los controles de tamaño/achique/merge (la intención de pisar): la escritura va SIEMPRE por
         // la transacción, nunca con set() directo (sin red un set() queda en la cola de IndexedDB y sale horas después con un _savedAt viejo).
+        _enviadosPoner(_sinConfirmar.concat({ w: wid, z: _z, raw: _stateStr }));
         const _setP = _db.runTransaction(async tx => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
@@ -1813,6 +1917,7 @@ const _fbDoSave = async (opts = {}) => {
           // superada-nunca-escribe: si esa lectura «superada» resulta ser lo que el servidor tiene, el equivocado era este equipo. No se pisa:
           // se aborta igual y el reintento combina con lo que se leyó acá, dentro de la transacción.
           if ((_leidaYaSuperada && !_forzado) || srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
+            _enviadosPoner(_sinConfirmar.filter(x => x.w !== wid));   // esta no se escribió
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
             throw err;
@@ -2089,7 +2194,7 @@ function _diferirRedibujo() {
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   // Restaurar = aplicar con _forceSaveOnce puesto: foto de antes, por si el guardado forzado no se puede escribir (_deshacerForzado).
-  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
+  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), env: _sinConfirmar, pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
@@ -2252,7 +2357,7 @@ async function _leerServidor() {
 }
 
 async function loadState() {
-  let _loadSrc = '?', _loadErr = null, _cargaPropia = false;
+  let _loadSrc = '?', _loadErr = null, _cargaPropia = false, _enviado = null;
   try {
     const snap = await _leerServidor();
     if (snap.exists) _vigiaCorte(snap.data());
@@ -2260,6 +2365,7 @@ async function loadState() {
       const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
       S = JSON.parse(_rawCarga);
       _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
+      _enviado = _ancestroEnviado(snap.data());   // confirmacion-perdida
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
       _loadSrc = (_lecturaDelServidor && !(snap.metadata && snap.metadata.fromCache)) ? 'cloud' : 'cloud-cache';
       if (_loadSrc === 'cloud') _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
@@ -2300,6 +2406,7 @@ async function loadState() {
         // La versión de la nube la escribió este equipo (su confirmación no llegó antes de cerrar/recargar): lo local la
         // contiene y es más nuevo → ese es el ancestro. Con el ancestro viejo, el merge deshacía lo hecho después.
         if (_cargaPropia) base = JSON.parse(JSON.stringify(S));
+        else if (_enviado) base = JSON.parse(_enviado);
         // Copia local mucho más chica que lo último sincronizado (o que la nube) = restos de un arranque, no ediciones:
         // se descarta. Mergearla como si fueran bajas vació la nube el 22/11/2026 08:13.
         const _refLen = Math.max(base ? JSON.stringify(base).length : 0, JSON.stringify(S).length);
@@ -2337,6 +2444,7 @@ async function loadState() {
   if (_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))) {
     _lsBase(JSON.stringify(_lastSyncedState), { _wid: _widActual, _savedAt: _lastSyncedSavedAt });
   }
+  if (_loadSrc === 'cloud') _enviadosPoner([]);   // ya combinada con la nube leída, que es el ancestro nuevo
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
   _bajasRetomar();   // acá y no al final: lo que quiten las migraciones de abajo se anota como baja en su saveState
   // ── Diag de carga (de dónde vino el estado inicial). diagLoad() en consola.
@@ -5428,7 +5536,10 @@ function saveEditAccount() {
   const name = document.getElementById('editAccName').value.trim();
   if (name) acc.name = name;
   acc.type     =  document.getElementById('editAccType').value;
-  if (newBalance !== null) acc.balance = newBalance;
+  if (newBalance !== null) {
+    if (cents(newBalance) !== cents(+acc.balance || 0)) acc.ajusteTs = Date.now();   // fijado a mano: al combinar equipos no se suma con otra corrección (_saldosCombinar)
+    acc.balance = newBalance;
+  }
   acc.currency =  document.getElementById('editAccCurrency').value;
   acc.icon     =  document.getElementById('editAccIcon').value || '🏦';
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-account');
