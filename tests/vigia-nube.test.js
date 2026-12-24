@@ -61,7 +61,7 @@ function mundo() {
     finally { Object.assign(console, orig); }
   };
   m.memoria = () => JSON.parse(zlib.gunzipSync(Buffer.from(docs.get('vigia_estado').z, 'base64')).toString('utf8'));
-  m.perdidos = () => (docs.get('vigia_perdidos') || {}).items || {};
+  m.perdidos = () => Object.fromEntries(Object.entries((docs.get('vigia_perdidos') || {}).items || {}).map(([k, v]) => [k, Object.assign({}, v, { r: v.r === null ? null : JSON.parse(v.r) })]));   // la copia viaja como texto
   m.resolver = (k) => delete docs.get('vigia_perdidos').items[k];   // lo que hace la app: saca solo esa entrada
   m.nube(estado());
   return m;
@@ -240,23 +240,32 @@ const CASOS = {
     assert.strictEqual(m.avisos.length, 2);
     assert.deepStrictEqual(Object.keys(m.perdidos()).sort(), [K, 'cursada|cur-1'].sort());
   },
-  'acotado a los últimos 100; el aviso cuenta todo': async () => {
+  'pérdida grande: entran todos los registros con su copia': async () => {
     const m = mundo();
-    const st = estado(); st.transactions = Array.from({ length: 130 }, (_, i) => ({ id: 'mov-' + i, name: 'n' + i, amount: i }));
+    const st = estado(); st.transactions = Array.from({ length: 1200 }, (_, i) => ({ id: 'mov-' + i, name: 'n' + i, amount: i }));
     m.nube(st); await m.correr();
     m.nube(estado()); m.nube(Object.assign(estado(), { transactions: [] })); await m.correr(); await m.correr();
-    assert.strictEqual(Object.keys(m.perdidos()).length, 100);
-    assert.match(m.avisos[0].body, /130 movimientos/);
+    assert.strictEqual(Object.values(m.perdidos()).filter((x) => x.r).length, 1200);
+    assert.match(m.avisos[0].body, /1\.?200 movimientos/);
   },
-  'registro que Firestore no aceptaría (lista dentro de lista) o enorme: va sin copia, con etiqueta': async () => {
+  'copias que no entran en el documento: van con etiqueta y ninguna se pierde de la lista': async () => {
+    const m = mundo();
+    const st = estado(); st.transactions = Array.from({ length: 90 }, (_, i) => ({ id: 'mov-' + i, name: 'n' + i, x: 'ñ'.repeat(5000) }));
+    m.nube(st); await m.correr();
+    m.nube(Object.assign(estado(), { transactions: [] })); await m.correr(); await m.correr();
+    const p = Object.values(m.perdidos());
+    assert.strictEqual(p.length, 90);
+    assert.ok(p.some((x) => x.r) && p.some((x) => x.r === null && x.l));
+    assert.ok(Buffer.byteLength(JSON.stringify(m.docs.get('vigia_perdidos'))) < 1000000);
+  },
+  'registro con lista dentro de lista (Firestore no la acepta suelta) o enorme: va entero, como texto': async () => {
     const m = mundo();
     const st = estado(); st.orders = [{ id: 'o1', name: 'Anidado', x: [[1, 2]] }, { id: 'o2', name: 'Enorme', x: 'a'.repeat(9000) }, { id: 'o3', name: 'Normal', x: [{ y: [1] }] }];
     m.nube(st); await m.correr();
     m.nube(estado()); await m.correr(); await m.correr();
     const p = m.perdidos();
-    assert.strictEqual(p['orders|o1'].r, null); assert.strictEqual(p['orders|o1'].l, 'Anidado');
-    assert.strictEqual(p['orders|o2'].r, null);
-    assert.deepStrictEqual(p['orders|o3'].r, st.orders[2]);
+    st.orders.forEach((o) => assert.deepStrictEqual(p['orders|' + o.id].r, o));
+    assert.strictEqual(typeof m.docs.get('vigia_perdidos').items['orders|o1'].r, 'string');
   },
   'memoria de v697 (id → etiqueta): sin avisos falsos, pasa a registros completos aunque la nube no cambie': async () => {
     const m = mundo(); await m.correr();

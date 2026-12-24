@@ -16,8 +16,8 @@ const CMRedBajas = require('./red-bajas.js');
 const ESPERA_MS = 4 * 60000;   // entre que algo falta y el aviso: tiempo para que suba el libro
 const TOPE_Z = 600000;         // bien lejos del 1 MiB por documento
 const AVISADOS_MAX = 100;      // lo último que se avisó, para saber después qué fue
-const PERDIDOS_MAX = 100;
-const REGISTRO_MAX = 5000;     // caracteres por registro en vigia_perdidos: 100 como mucho, lejos del 1 MiB
+const PERDIDOS_MAX = 2000;     // más que todo lo vigilado (~850): una pérdida grande entra entera en el panel
+const COPIAS_MAX = 700000;     // bytes de copias en vigia_perdidos (tope de Firestore: 1 MiB); lo que no entra va solo con etiqueta
 
 const leerGz = z => JSON.parse(zlib.gunzipSync(Buffer.from(z, 'base64')).toString('utf8'));
 const gz = o => zlib.gzipSync(Buffer.from(JSON.stringify(o), 'utf8')).toString('base64');
@@ -37,9 +37,8 @@ function etiqueta(x) {
 }
 const etiquetaDe = v => (typeof v === 'string' ? v : etiqueta(v));
 
-// Firestore rechaza listas dentro de listas: un registro así (o enorme) va sin copia, para no trabar el aviso.
-const anidada = v => !!v && typeof v === 'object' && Object.values(v).some(x => (Array.isArray(v) && Array.isArray(x)) || anidada(x));
-const copiaDe = v => (v && typeof v === 'object' && !anidada(v) && JSON.stringify(v).length <= REGISTRO_MAX ? v : null);
+// Como texto: Firestore rechaza listas dentro de listas y limita la cantidad de campos por documento.
+const copiaDe = v => (v && typeof v === 'object' ? JSON.stringify(v) : null);
 
 // Anota lo que falta ANTES de avisar y devuelve las claves cuyo aviso todavía no salió. `marcas` recuerda, por episodio
 // (hora en que empezó a faltar), que ya se anotó (así no vuelve lo que la app ya resolvió) y que ya se avisó (así el push
@@ -59,6 +58,11 @@ async function anotarPerdidos(db, ref, maduros, previos, sos) {
       } else if (!marcas[k].av && items[k]) porAvisar.push(k);
     });
     const ultimos = Object.entries(items).sort((a, b) => b[1].at - a[1].at).slice(0, PERDIDOS_MAX);
+    let bytes = 0;
+    ultimos.forEach(e => {
+      const n = e[1].r ? Buffer.byteLength(e[1].r) : 0;
+      if (bytes + n > COPIAS_MAX) e[1] = Object.assign({}, e[1], { r: null }); else bytes += n;
+    });
     tx.set(ref, { items: Object.fromEntries(ultimos), marcas });
   });
   return porAvisar;
