@@ -2,6 +2,7 @@
 // Simulador de nube realista para las pruebas de sync: servidor, caché del SDK, listener y señal que sobreviven a las recargas. Datos inventados.
 const fx = require('./fixtures');
 // Servidor (__srv), cache del SDK (__cac) y señal (__red: ''=si, 'no') viven en sessionStorage: sobreviven recargas.
+// __perdido: la transacción escribe pero da error (llega a la nube y la confirmación no).
 // __miente: get() entrega la cache con fromCache=false. __sordo: el listener no recibe del servidor ni refresca la cache.
 function init() {
   const SS = sessionStorage, fb = window.firebase, orig = fb.firestore, H = 'lifedash_v2', cbs = [];
@@ -27,7 +28,7 @@ function init() {
       return r; } }); };
     db.runTransaction = async fn => { if (!red() || SS.getItem('__txno')) throw off(); let w = null, h = 0;
       const res = await fn({ get: async r => { if (r.__H) { h = 1; return snap(J('__srv'), false); } return r.get(); }, set: (r, d, o) => { w = [r, d, o]; } });
-      if (w) { if (w[0].__H) { if (!red()) throw off(); SS.setItem('__srv', JSON.stringify(ap(J('__srv'), w[1], w[2] && w[2].merge))); setTimeout(emitir, 40); } else await w[0].set(w[1], w[2]); } return res; };
+      if (w) { if (w[0].__H) { if (!red()) throw off(); SS.setItem('__srv', JSON.stringify(ap(J('__srv'), w[1], w[2] && w[2].merge))); if (SS.getItem('__perdido')) throw off(); setTimeout(emitir, 40); } else await w[0].set(w[1], w[2]); } return res; };
     return db;
   };
   Object.assign(env, orig); fb.firestore = env;
