@@ -2104,10 +2104,19 @@ function cierreAnualDescartar(sec) {
   const y = _cieEstado(year, true), previo = y.secciones && y.secciones[sec] ? _cieCopia(y.secciones[sec]) : null;
   const e = _cieSecEst(year, sec, true);
   e.descartado = true; e.fase = _cieFase(year); saveState(); renderCierreAnual(sec);
+  const puesto = _cieCopia(e);
   if (window.CMUndo) CMUndo.registrar({
     descripcion: 'Cierre del año descartado',
-    deshacer: () => { const x = _cieEstado(year, true); if (!x.secciones) x.secciones = {}; if (previo) x.secciones[sec] = previo; else delete x.secciones[sec]; saveState(); renderCierreAnual(sec); }
+    deshacer: () => { const hecho = _cieDeshacerSec(year, sec, previo, puesto); saveState(); renderCierreAnual(sec); return hecho; }
   });
+}
+// Vuelve la sección a `previo` solo si sigue decidida como la dejó la acción; si el otro equipo decidió otra cosa, queda lo suyo.
+function _cieDeshacerSec(year, sec, previo, puesto) {
+  const x = _cieEstado(year, true); if (!x.secciones || typeof x.secciones !== 'object') x.secciones = {};
+  const cur = x.secciones[sec];
+  if (!cur || cur.confirmadoAt !== puesto.confirmadoAt || cur.descartado !== puesto.descartado) return false;   // cierre-deshacer-decidido-por-otro
+  if (previo) x.secciones[sec] = previo; else delete x.secciones[sec];
+  return true;
 }
 function cierreAnualConfirmar(sec) {
   const year = cierreAnualVentana(); if (!year) return;
@@ -2143,15 +2152,16 @@ function cierreAnualConfirmar(sec) {
   e.paso = fase === 'dic' ? 1 : 3; e.confirmadoAt = new Date().toISOString(); e.creadas = base + nuevas.length; e.fase = fase; e.descartado = false;   // paso 1 tras diciembre: enero vuelve a empezar desde el balance
   delete _cieDraft[sec];
   saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
+  const puesto = _cieCopia(e);
   if (window.CMUndo) CMUndo.registrar({
     descripcion: `Cierre del año: ${nuevas.length} ${nuevas.length === 1 ? 'meta creada' : 'metas creadas'}`,
     deshacer: () => {
-      const l = _annList(y1), ids = new Set(nuevas.map(g => g.id));
+      const l = _annList(y1), ids = new Set(nuevas.map(g => g.id)), habia = l.length;
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
-      const x = _cieEstado(year, true); if (!x.secciones || typeof x.secciones !== 'object') x.secciones = {};
-      if (previo) x.secciones[sec] = previo; else delete x.secciones[sec];
+      const sacadas = l.length < habia, vuelta = _cieDeshacerSec(year, sec, previo, puesto);
       delete _cieDraft[sec];
       saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
+      return sacadas || vuelta;
     }
   });
 }

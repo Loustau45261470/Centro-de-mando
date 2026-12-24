@@ -3493,7 +3493,12 @@ function deleteWish(id) {
   S.wishlist=S.wishlist.filter(w=>w.id!==id); saveState(); renderWishlist();
   if (window.CMUndo && wish) CMUndo.registrar({
     descripcion: 'Objetivo eliminado',
-    deshacer: () => { S.wishlist.splice(idx, 0, wish); renderWishlist(); }
+    deshacer: () => {
+      const lista = S.wishlist || (S.wishlist = []), volvio = lista.some(w => w.id === id);
+      if (!volvio) lista.splice(idx, 0, wish);
+      renderWishlist();
+      return !volvio;
+    }
   });
 }
 
@@ -6470,21 +6475,36 @@ function deleteTransaction(id) {
   }
   S.transactions = S.transactions.filter(t=>t.id!==id);
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-txn');
+  // Cómo dejó el borrado cada saldo que tocó (para saber, al deshacer, si alguien trajo otro).
+  const saldos = {};
+  [txn, ...removedRefunds].forEach(t => { const a = t && S.accounts.find(x => x.id === t.accountId); if (a) saldos[a.id] = _ccRound(a.balance); });
   if (window.CMUndo && txn) CMUndo.registrar({
     descripcion: 'Movimiento eliminado',
     deshacer: () => {
-      S.transactions.splice(idx, 0, txn);
-      if (!txn.pending && txn.accountId) {
-        const acc = S.accounts.find(a=>a.id===txn.accountId);
-        if (acc) acc.balance += txn.type==='income' ? txn.amount : -txn.amount;
-      }
+      // Todo se busca de nuevo: S puede haber sido reemplazado por un cambio del otro equipo.
+      const txs = S.transactions || (S.transactions = []);
+      const intactas = new Set((S.accounts || []).filter(a => _ccRound(a.balance) === saldos[a.id]).map(a => a.id));
+      let hecho = false;
+      // Si el movimiento ya volvió (el otro equipo lo editó) no se duplica, y su saldo se aplica solo si la cuenta quedó tal como
+      // la dejó el borrado: si cambió, ya es un saldo que lo cuenta (borrar-deshacer-ya-volvio).
+      const reponer = (orig, meter, redondear) => {
+        let t = txs.find(x => x.id === orig.id);
+        if (t && !intactas.has(t.accountId)) return;
+        if (!t) { t = orig; meter(t); hecho = true; }
+        const acc = !t.pending && t.accountId && S.accounts.find(a => a.id === t.accountId);
+        if (!acc) return;
+        const nuevo = acc.balance + (t.type === 'income' ? t.amount : -t.amount);
+        acc.balance = redondear ? _ccRound(nuevo) : nuevo;
+        hecho = true;
+      };
+      reponer(txn, t => txs.splice(idx, 0, t));
       removedRefunds.forEach(r => {
-        S.transactions.unshift(r);
-        const acc = S.accounts.find(a => a.id === r.accountId);
-        if (acc) acc.balance = _ccRound(acc.balance + r.amount);
-        if (r._pay) { if (!Array.isArray(S.cardPayments)) S.cardPayments = []; S.cardPayments.push(r._pay); }
+        reponer(r, t => txs.unshift(t), true);
+        if (r._pay && !(S.cardPayments || []).some(p => p.id === r._pay.id)) { if (!Array.isArray(S.cardPayments)) S.cardPayments = []; S.cardPayments.push(r._pay); hecho = true; }
       });
-      snapshotNW(); renderFinanzasTab();
+      if (hecho) snapshotNW();
+      renderFinanzasTab();
+      return hecho;
     }
   });
   else showToast('Movimiento eliminado');

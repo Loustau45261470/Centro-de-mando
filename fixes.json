@@ -1555,6 +1555,13 @@
       "desc": "T23: al cambiar de mes, los dos equipos acreditaban el mismo fondo con ids al azar y quedaban dos gastos. El id es fijo por fondo y mes. Prueba: tests/sync-fondos-mes.spec.js.",
       "file": "finanzas.js",
       "marker": "`pf_${fund.id}_${mk}`"
+    },
+    {
+      "id": "deshacer-repuesto-doble",
+      "fecha": "2026-12-24",
+      "desc": "T24: si lo borrado ya había vuelto por el otro equipo, Deshacer lo reponía otra vez y movía el saldo de nuevo (movimientos y reintegros, deseos, hábitos, alta por voz, repartos, cierre del año). Ahora se busca por id en S; el saldo de un movimiento o reparto que volvió solo se aplica si la cuenta quedó tal como la dejó el borrado. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "finanzas.js",
+      "marker": "borrar-deshacer-ya-volvio"
     }
   ]
 }

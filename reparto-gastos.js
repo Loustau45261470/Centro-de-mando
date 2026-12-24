@@ -165,15 +165,23 @@ function _repRemove(id) {
   S.repartos.splice(idx, 1);
   const acc = (S.accounts || []).find(a => a.id === rep.accountId);
   if (acc) acc.balance = _ccRound(acc.balance + rep.amount);
-  return { rep, idx, parts, hadAcc: !!acc };
+  return { rep, idx, parts, hadAcc: !!acc, saldo: acc && acc.balance };
 }
 
 function _repRestore(snap) {
   if (!Array.isArray(S.repartos)) S.repartos = [];
-  S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
-  snap.parts.forEach(({ t, i }) => S.transactions.splice(Math.min(i, S.transactions.length), 0, t));
   const acc = (S.accounts || []).find(a => a.id === snap.rep.accountId);
+  const ya = S.repartos.find(r => r && r.id === snap.rep.id);
+  if (ya) {   // ya volvió (el otro equipo lo editó): no se duplica; las partes salen de su definición actual (reparto-deshacer-ya-volvio)
+    let hecho = materializeRepartos();
+    // El saldo, solo si quedó tal como lo dejó el borrado: si cambió, ya es uno que cuenta el reparto.
+    if (acc && snap.hadAcc && ya.accountId === acc.id && _ccRound(acc.balance) === _ccRound(snap.saldo)) { acc.balance = _ccRound(acc.balance - ya.amount); hecho = true; }
+    return hecho;
+  }
+  S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
+  snap.parts.forEach(({ t, i }) => { if (!S.transactions.some(x => x && x.id === t.id)) S.transactions.splice(Math.min(i, S.transactions.length), 0, t); });
   if (acc && snap.hadAcc) acc.balance = _ccRound(acc.balance - snap.rep.amount);
+  return true;
 }
 
 function _repDone() { snapshotNW(); saveState(); renderFinanzasTab(); }
@@ -185,7 +193,7 @@ function deleteReparto(id) {
   const snap = _repRemove(id);
   closeModal('modal-reparto');
   _repDone();
-  if (window.CMUndo && snap) CMUndo.registrar({ descripcion: 'Reparto borrado', deshacer: () => { _repRestore(snap); _repDone(); } });
+  if (window.CMUndo && snap) CMUndo.registrar({ descripcion: 'Reparto borrado', deshacer: () => { const hecho = _repRestore(snap); _repDone(); return hecho; } });
   else showToast('Reparto borrado');
 }
 

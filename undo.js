@@ -61,7 +61,8 @@
     clearTimeout(hideTimer);
     box.classList.remove('show');
     try {
-      accion.deshacer();
+      // false = no quedaba nada por revertir (p. ej. el otro equipo ya lo había repuesto o borrado).
+      if (accion.deshacer() === false) { if (typeof showToast === 'function') showToast('No quedaba nada por deshacer', 3000); return; }
       if (typeof saveState === 'function') saveState();
       if (typeof showToast === 'function') showToast('Deshecho: ' + accion.descripcion, 2500);
     } catch (e) {

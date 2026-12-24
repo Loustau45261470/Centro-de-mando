@@ -1283,9 +1283,12 @@ function deleteHabit(id) {
   if (window.CMUndo && habit) CMUndo.registrar({
     descripcion: 'Hábito eliminado',
     deshacer: () => {
-      S.habitTrackers[section].splice(idx, 0, habit);
-      if (wasActive) _habitActiveId[section] = id;
+      const todos = S.habitTrackers || (S.habitTrackers = {}), lista = todos[section] || (todos[section] = []);
+      const volvio = lista.some(h => h.id === id) || !!habitArchivado(id, section);   // lo editó o archivó el otro equipo: no se duplica
+      if (!volvio) lista.splice(idx, 0, habit);
+      if (wasActive && lista.some(h => h.id === id)) _habitActiveId[section] = id;
       renderHabitsCard(section);
+      return !volvio;
     }
   });
 }

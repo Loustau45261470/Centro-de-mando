@@ -1,0 +1,181 @@
+// «Deshacer» cuando entra un cambio del otro equipo entre la acción y el toque: S se reemplaza entero (y lo borrado puede
+// haber vuelto por la combinación). El deshacer busca todo de nuevo por id y revierte solo lo que hizo la acción.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+// T.remoto(base, cambioDelOtro, guardoPrimero): S queda como después de combinar con el otro equipo, con _mergeStates de verdad.
+async function preparar(page) {
+  await page.clock.setFixedTime(new Date(2026, 11, 20, 12, 0));
+  await page.evaluate(() => {
+    const clon = (o) => JSON.parse(JSON.stringify(o));
+    const toasts = [];
+    window.saveState = () => {}; window.confirm = () => true; window.showToast = (m) => toasts.push(String(m));
+    const remoto = (base, cambio, guardoPrimero) => {
+      const otro = clon(base); cambio(otro);
+      S = clon(guardoPrimero ? _mergeStates(base, clon(S), otro) : _mergeStates(base, otro, clon(S)));
+    };
+    const plata = () => {
+      const hoy = getActiveDate();
+      S.accounts = [{ id: 'c1', name: 'Caja', balance: 900, currency: 'ARS' }, { id: 'c2', name: 'Banco', balance: 500, currency: 'ARS' }];
+      S.transactions = [{ id: 't1', date: hoy, name: 'Súper', type: 'expense', amount: 100, currency: 'ARS', accountId: 'c1', category: '' }];
+      S.cardPayments = []; S.repartos = [];
+      return clon(S);
+    };
+    window.T = { clon, toasts, remoto, plata, deshacer: () => CMUndo.deshacerUltimo(),
+      saldo: (id) => S.accounts.find((a) => a.id === (id || 'c1')).balance,
+      ultimo: () => toasts[toasts.length - 1] };
+  });
+}
+test.beforeEach(async ({ cmPage }) => { await preparar(cmPage); });
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+// ── T24: plata ──
+test('movimiento borrado sin cambios remotos: vuelve igual, en su lugar y con su saldo', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    T.plata(); S.transactions.push({ id: 't0', date: getActiveDate(), name: 'Otro', type: 'expense', amount: 1, currency: 'ARS', accountId: 'c2', category: '' });
+    const antes = JSON.stringify([S.transactions, S.accounts]);
+    deleteTransaction('t1'); T.deshacer();
+    return { igual: JSON.stringify([S.transactions, S.accounts]) === antes, toast: T.ultimo() };
+  });
+  expect(r).toEqual({ igual: true, toast: 'Deshecho: Movimiento eliminado' });
+});
+
+for (const primero of [true, false]) {
+  const quien = primero ? 'el otro guardó primero' : 'este equipo guardó primero';
+  test(`movimiento borrado que volvió con otro nombre (${quien}): no se duplica y el saldo lo cuenta una vez`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate((primero) => {
+      const base = T.plata(); deleteTransaction('t1');
+      T.remoto(base, (o) => { o.transactions[0].name = 'Súper chino'; }, primero);
+      T.deshacer();
+      return [S.transactions.map((t) => t.name), T.saldo()];
+    }, primero);
+    expect(r).toEqual([['Súper chino'], 900]);
+  });
+  test(`movimiento borrado que volvió con otro monto (${quien}): el saldo queda con el monto nuevo`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate((primero) => {
+      const base = T.plata(); deleteTransaction('t1');
+      T.remoto(base, (o) => { o.transactions[0].amount = 150; o.accounts[0].balance = 850; }, primero);
+      T.deshacer();
+      return [S.transactions.map((t) => t.amount), T.saldo()];
+    }, primero);
+    expect(r).toEqual([[150], 850]);
+  });
+  test(`movimiento borrado que volvió en otra cuenta (${quien}): no se toca ningún saldo de más`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate((primero) => {
+      const base = T.plata(); deleteTransaction('t1');
+      T.remoto(base, (o) => { o.transactions[0].accountId = 'c2'; o.accounts[0].balance = 1000; o.accounts[1].balance = 400; }, primero);
+      T.deshacer();
+      return [S.transactions.length, T.saldo('c1'), T.saldo('c2'), T.ultimo()];
+    }, primero);
+    expect(r).toEqual([1, 1000, 400, 'No quedaba nada por deshacer']);
+  });
+}
+
+test('movimiento con reintegros (a cuenta y a tarjeta): lo que volvió no se duplica y lo que falta se repone', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const caso = (cambio) => {
+      T.plata(); const hoy = getActiveDate();
+      S.accounts[0].balance = 930;
+      S.transactions.push({ id: 'rf1', date: hoy, name: 'Reintegro', type: 'income', amount: 30, currency: 'ARS', accountId: 'c1', category: '', refundOf: 't1' },
+        { id: 'rf2', date: hoy, name: 'Reintegro tarjeta', type: 'income', amount: 20, currency: 'ARS', accountId: '', category: '', refundOf: 't1', refundCardId: 'k1' });
+      S.cardPayments = [{ id: 'p1', key: 'refund:t1', cardId: 'k1', date: hoy, amount: 20, kind: 'refund', refundOf: 't1' }];
+      const base = T.clon(S); deleteTransaction('t1');
+      T.remoto(base, cambio, false); T.deshacer();
+      return [S.transactions.map((t) => t.id).sort(), S.cardPayments.length, T.saldo()];
+    };
+    return {
+      todoVolvio: caso((o) => { o.transactions.forEach((t) => { t.name += ' !'; }); o.cardPayments[0].note = 'x'; }),
+      soloElGasto: caso((o) => { o.transactions[0].name = 'Súper chino'; }),
+    };
+  });
+  expect(r.todoVolvio).toEqual([['rf1', 'rf2', 't1'], 1, 930]);
+  expect(r.soloElGasto).toEqual([['rf1', 'rf2', 't1'], 1, 930]);
+});
+
+test('movimiento borrado y el otro equipo cargó otro gasto: se repone el borrado y el nuevo queda', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const base = T.plata(); deleteTransaction('t1');
+    T.remoto(T.clon(S), (o) => { o.transactions.unshift({ id: 't9', date: getActiveDate(), name: 'Nafta', type: 'expense', amount: 10, currency: 'ARS', accountId: 'c1', category: '' }); o.accounts[0].balance = 990; }, true);
+    T.deshacer();
+    return [S.transactions.map((t) => t.id).sort(), T.saldo()];
+  });
+  expect(r).toEqual([['t1', 't9'], 890]);
+});
+
+test('deseo borrado que volvió: no se duplica', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    S.wishlist = [{ id: 'w1', name: 'Bici', amount: 1, currency: 'ARS', priority: 'normal' }];
+    const base = T.clon(S); deleteWish('w1');
+    T.remoto(base, (o) => { o.wishlist[0].name = 'Bici de ruta'; }, true);
+    T.deshacer();
+    const volvio = [S.wishlist.map((w) => w.name), T.ultimo()];
+    deleteWish('w1'); S = T.clon(S); delete S.wishlist; T.deshacer();
+    return { volvio, sinLista: S.wishlist.map((w) => w.id) };
+  });
+  expect(r).toEqual({ volvio: [['Bici de ruta'], 'No quedaba nada por deshacer'], sinLista: ['w1'] });
+});
+
+test('hábito borrado que volvió (o que el otro equipo archivó): no se duplica', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const borrar = () => {
+      S.habitTrackers.vida = [{ id: 'h1', name: 'Leer', days: {} }]; S.habitosArchivados = {};
+      const base = T.clon(S); document.getElementById('habitSection').value = 'vida'; deleteHabit('h1'); return base;
+    };
+    T.remoto(borrar(), (o) => { o.habitTrackers.vida[0].name = 'Leer 20'; }, true); T.deshacer();
+    const volvio = [S.habitTrackers.vida.map((h) => h.name), T.ultimo()];
+    T.remoto(borrar(), (o) => { o.habitosArchivados = { vida: [o.habitTrackers.vida.pop()] }; }, true); T.deshacer();
+    return { volvio, archivado: [S.habitTrackers.vida.length, S.habitosArchivados.vida.length] };
+  });
+  expect(r).toEqual({ volvio: [['Leer 20'], 'No quedaba nada por deshacer'], archivado: [0, 1] });
+});
+
+test('alta por voz que el otro equipo ya borró: no se devuelve el saldo dos veces; si la editó, se devuelve su monto', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const alta = () => { T.plata(); JARVIS_AGENT.exec('add_transaction', { tipo: 'gasto', monto: 100, descripcion: 'Voz', cuenta: 'Caja', confirm: true }); return T.clon(S); };
+    T.remoto(alta(), (o) => { o.transactions.shift(); o.accounts[0].balance = 900; }, true); T.deshacer();
+    const borrada = [S.transactions.map((t) => t.id), T.saldo(), T.ultimo()];
+    T.remoto(alta(), (o) => { o.transactions[0].amount = 150; o.accounts[0].balance = 750; }, true); T.deshacer();
+    return { borrada, editada: [S.transactions.map((t) => t.id), T.saldo()] };
+  });
+  expect(r).toEqual({ borrada: [['t1'], 900, 'No quedaba nada por deshacer'], editada: [['t1'], 900] });
+});
+
+test('reparto borrado que volvió: no se duplica ni se vuelve a debitar; sin cambios remotos, igual que antes', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const armar = () => { T.plata(); _repCreate({ id: 'r1', date: getActiveDate(), name: 'Seguro', amount: 300, accountId: 'c1', category: '', desde: '2026-12', meses: 3 }); return T.clon(S); };
+    const foto = () => [S.repartos.map((x) => x.name), S.transactions.map((t) => t.id), T.saldo()];
+    let base = armar(); const antes = foto();
+    deleteReparto('r1'); T.deshacer();
+    const solo = JSON.stringify(foto()) === JSON.stringify(antes);
+    const volvio = [true, false].map((primero) => {
+      base = armar(); deleteReparto('r1');
+      T.remoto(base, (o) => { o.repartos[0].name = 'Seguro auto'; }, primero); T.deshacer();
+      return foto();
+    });
+    return { solo, volvio };
+  });
+  const esperado = [['Seguro auto'], ['rp:r1:2026-12', 't1'], 600];
+  expect(r).toEqual({ solo: true, volvio: [esperado, esperado] });
+});
+
+test('cierre del año: deshacer «descartar» o «confirmar» no borra lo que confirmó el otro equipo', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const sec = () => ((S.annualClosings || {})[2026] || {}).secciones;
+    S.annualClosings = {}; cierreAnualDescartar('vida'); T.deshacer();
+    const solo = JSON.stringify(sec());
+    cierreAnualDescartar('vida');
+    S = T.clon(S); Object.assign(sec().vida, { descartado: false, confirmadoAt: 'del-otro', creadas: 2, fase: 'dic' });
+    T.deshacer();
+    const descartar = [sec().vida.confirmadoAt, sec().vida.creadas, sec().vida.fase, T.ultimo()];
+    S.annualClosings = {}; S.annualGoals = {};
+    _cieBorrador('2026', 'vida'); _cieDraft.vida.sug = {};
+    const real = window._cieModelo;
+    window._cieModelo = () => (window._cieModelo = real, { y1: 2027, drags: [], sugs: [{ on: true, key: 'k', title: 'Sugerida', area: 'vida' }] });
+    cierreAnualConfirmar('vida');
+    S = T.clon(S); Object.assign(sec().vida, { confirmadoAt: 'del-otro', creadas: 5 });
+    T.deshacer();
+    return { solo, descartar, confirmar: [S.annualGoals[2027].length, sec().vida.confirmadoAt, sec().vida.creadas] };
+  });
+  expect(r).toEqual({ solo: '{}', descartar: ['del-otro', 2, 'dic', 'No quedaba nada por deshacer'], confirmar: [0, 'del-otro', 5] });
+});
+
