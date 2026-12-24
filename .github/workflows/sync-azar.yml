@@ -1,0 +1,39 @@
+name: Buscador de errores de sync
+
+# Simula dos equipos editando al azar, con cortes de señal, cierres y lecturas viejas (datos inventados, sin IA y sin tocar la nube real).
+# Cada noche usa semillas nuevas. Si algo se pierde o revive, la corrida falla y GitHub avisa por correo; la semilla queda en el registro:
+#   MIENTE=1 SEM=<semilla> npx playwright test tests/sync-azar.spec.js --project=chromium-desktop     (con CIERRE=1 si la parte lo dice)
+on:
+  schedule:
+    - cron: '20 7 * * *'   # 04:20 de Argentina
+  push:
+    branches:
+      - 'sync-**'
+  workflow_dispatch:
+
+jobs:
+  azar:
+    name: azar ${{ matrix.parte }} (cierre real=${{ matrix.cierre }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+        cierre: ['', '1']
+    env:
+      TZ: America/Argentina/Buenos_Aires
+      CIERRE: ${{ matrix.cierre }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Secuencias al azar con semillas nuevas
+        run: |
+          export SEM=$(node -e "console.log(Array.from({length:20},()=>1+Math.floor(Math.random()*2147480000)).join())")
+          echo "semillas: $SEM · CIERRE=$CIERRE"
+          npx playwright test tests/sync-azar.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list
