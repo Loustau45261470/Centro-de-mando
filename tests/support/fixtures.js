@@ -116,6 +116,10 @@ const test = base.test.extend({
     // Transitorio: mientras index.html no enlace finanzas-vara.css se inyecta, para que las pruebas vean el diseño real de Finanzas.
     if (!(await page.evaluate(() => !!document.querySelector('link[href*="finanzas-vara.css"]')))) await page.addStyleTag({ path: path.join(__dirname, '..', '..', 'finanzas-vara.css') });
 
+    // Muchas pruebas de pantallas vacían S a mano, sin saveState. Si justo había un guardado en espera, la red de bajas (red-bajas.js) veía
+    // faltar registros que nadie borró y los reponía. En la app todo borrado pasa por saveState en el mismo paso: acá se imita eso anotando la
+    // baja antes de la red. Las pruebas de sync (sync-*) usan la red tal cual.
+    if (!path.basename(testInfo.file).startsWith('sync-')) await page.evaluate(() => { const red = window._redDeBajas; if (red) window._redDeBajas = function () { _bajasAnotar(); return red.apply(this, arguments); }; });
     await use(page);
   },
 });
