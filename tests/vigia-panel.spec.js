@@ -207,6 +207,20 @@ test.describe('lógica', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('pérdida grande: «Recuperar todo» trae los 150 registros', async ({ cmPage: p, consoleErrors }) => {
+    await preparar(p);
+    const items = {};
+    for (let i = 0; i < 150; i++) items['transactions|g' + i] = { r: JSON.stringify({ id: 'g' + i, name: 'Gasto ' + i, date: '2026-12-01', amount: i }), l: 'x', at: 1 };
+    await anotar(p, items);
+    await abrirPanel(p);
+    await expect(tarjetas(p)).toHaveCount(150);
+    await panel(p).locator('.vp-todo').click();
+    await expect(tarjetas(p)).toHaveCount(0);
+    await quieto(p);
+    expect(await p.evaluate(() => S.transactions.filter(t => /^g\d+$/.test(t.id)).length)).toBe(150);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('lo que ya reapareció se saca solo; un equipo atrasado no lo da por recuperado', async ({ cmPage: p, consoleErrors }) => {
     await preparar(p);
     await anotar(p, { [KP]: entrada(P2) });

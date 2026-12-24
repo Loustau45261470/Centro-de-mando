@@ -20,7 +20,13 @@ window.CMVigiaPanel = (() => {
 
   async function leer() {
     const d = await conTope(ref().get({ source: 'server' }).catch(() => ref().get()));
-    return Object.assign({}, d.exists && d.data() && d.data().items);
+    const items = Object.assign({}, d.exists && d.data() && d.data().items);
+    Object.keys(items).forEach(k => {   // la copia viaja como texto
+      if (typeof items[k].r !== 'string') return;
+      let r = null; try { r = JSON.parse(items[k].r); } catch (e) {}
+      items[k] = Object.assign({}, items[k], { r });
+    });
+    return items;
   }
 
   // Saca del documento las entradas resueltas (nunca reescribe el documento: el servidor puede estar sumando otras).
