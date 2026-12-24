@@ -116,6 +116,7 @@
 .ne-abajo { left: 8px !important; right: 8px; width: auto; }
 .ne-abajo.ne-bub, .ne-abajo.ne-ttools { justify-content: space-between; overflow-x: auto; }
 @media (max-width: 600px), (pointer: coarse) {
+  .ne-form { padding-bottom: 96px; }
   .ne-b { min-width: 40px; height: 40px; }
   .ne-ttools .ne-b { min-width: 0; padding: 0 6px; font-size: 12.5px; }
   .ne-op, .ne-modo { min-height: 40px; }

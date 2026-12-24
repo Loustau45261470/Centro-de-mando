@@ -69,6 +69,7 @@ function neMontar(ta) {
       <p class="ne-pista">${movil() ? 'Seleccioná texto para darle formato · tocá <kbd>+</kbd> para insertar' : 'Seleccioná texto para darle formato · escribí <kbd>/</kbd> para insertar'}</p>
       <div class="ne-hoja" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto de la nota, con formato. Barra de formato: Alt+F10." spellcheck="true"></div></div>`;
   ta.parentNode.insertBefore(caja, ta);
+  ta.parentNode.classList.add('ne-form');   // en celular deja lugar para que «Guardar» suba por encima de las barras
   const $ = s => caja.querySelector(s);
   const hoja = $('.ne-hoja'), marco = $('.ne-marco'), aviso = $('.ne-aviso'), modo = $('.ne-modo'), estado = $('.ne-estado');
   const alAbrir = ta.value;
