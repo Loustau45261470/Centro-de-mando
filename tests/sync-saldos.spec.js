@@ -35,6 +35,7 @@ function ayudas() {
     return [_mergeStates(clon(b), clon(x), clon(y)), _mergeStates(clon(b), clon(y), clon(x))].map(H.saldos);
   };
   H.clon = clon;
+  H.corregir = (s, id, valor, ts) => { const a = s.accounts.find(x => x.id === id); a.balance = valor; a.ajusteTs = ts; };   // como saveEditAccount
   window.H = H;
 }
 const correr = async (p, fn) => { await p.evaluate(ayudas); await p.evaluate(() => { window._syncEv = () => {}; window.showToast = () => {}; }); return p.evaluate(fn); };
@@ -95,7 +96,7 @@ test('gasto programado que se aplica en los dos', async ({ cmPage: p }) => {
   iguales(r, { a: 899, b: 1000, p: 1000 });
 });
 
-test('ajuste a mano: con movimiento en el otro, y el mismo en los dos', async ({ cmPage: p }) => {
+test('resto cambiado sin corrección marcada (cuentas sin ajusteTs): con movimiento, el mismo en los dos, o se suman', async ({ cmPage: p }) => {
   const r = await correr(p, () => [
     H.dos(null, s => H.s(s, 'a', 500), s => H.tx(s, 't1', 'a', 100)),
     H.dos(null, s => H.s(s, 'a', 500), s => H.s(s, 'a', 500)),
@@ -137,4 +138,59 @@ test('sin conflicto queda idéntico; datos raros no rompen; Cartera manda la má
     return { uno, raros, cartera: cartera.map(x => x.a) };
   });
   expect(r).toEqual({ uno: [true, true], raros: [2, 2, 2], cartera: [5000, 5000] });
+});
+
+test('corrección a mano en los dos equipos: gana la más nueva, no se suman', async ({ cmPage: p }) => {
+  const r = await correr(p, () => [
+    H.dos(null, s => H.corregir(s, 'a', 950, 1), s => H.corregir(s, 'a', 940, 2)),
+    H.dos(null, s => H.corregir(s, 'a', 950, 2), s => H.corregir(s, 'a', 940, 1)),
+    H.dos(null, s => { H.corregir(s, 'a', 950, 1); H.mover(s, 'm1', 'a', 'b', 1); }, s => { H.corregir(s, 'a', 940, 2); H.tx(s, 't2', 'a', 2); }),
+  ]);
+  iguales(r[0], { a: 940, b: 1000, p: 1000 });
+  iguales(r[1], { a: 950, b: 1000, p: 1000 });
+  iguales(r[2], { a: 937, b: 1001, p: 1000 });
+});
+
+test('corrección en un equipo y movimiento en el otro: quedan las dos cosas; sin corrección no se agrega el campo', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const b = H.base(), l = H.clon(b), c = H.clon(b);
+    H.corregir(l, 'a', 950, 1); H.tx(c, 't', 'a', 10);
+    const x = H.clon(b); H.tx(x, 'u', 'a', 5);
+    return { s: H.dos(null, s => H.corregir(s, 'a', 950, 1), s => H.tx(s, 't', 'a', 10)),
+      ts: [_mergeStates(H.clon(b), H.clon(l), H.clon(c)), _mergeStates(H.clon(b), H.clon(c), H.clon(l))].map(m => m.accounts[0].ajusteTs),
+      sin: _mergeStates(H.clon(b), H.clon(c), H.clon(x)).accounts.some(a => 'ajusteTs' in a) };
+  });
+  iguales(r.s, { a: 940, b: 1000, p: 1000 });
+  expect(r.ts).toEqual([1, 1]);
+  expect(r.sin).toBe(false);
+});
+
+test('movimientos de un año archivado en los dos equipos se suman', async ({ cmPage: p }) => {
+  const r = await correr(p, () => H.dos(s => { s._archivo = { anios: [2025] }; }, s => H.tx(s, 'x', 'a', 100, { date: '2025-05-01' }), s => H.tx(s, 'y', 'a', 30, { date: '2025-06-01' })));
+  iguales(r, { a: 870, b: 1000, p: 1000 });
+});
+
+test('correcciones en los dos y tres rondas más: no se corre', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    let nube = H.base();
+    const eq = [0, 1].map(() => ({ s: H.base(), anc: H.base() }));
+    const sync = e => { const m = _mergeStates(e.anc, H.clon(e.s), H.clon(nube)); nube = H.clon(m); e.s = H.clon(m); e.anc = H.clon(m); };
+    H.corregir(eq[0].s, 'a', 950, 1); H.corregir(eq[1].s, 'a', 940, 2);
+    sync(eq[0]); sync(eq[1]);
+    const fotos = [H.saldos(nube).a];
+    for (let v = 0; v < 3; v++) { H.tx(eq[0].s, 'x' + v, 'a', 1); H.tx(eq[1].s, 'y' + v, 'a', 2); sync(eq[0]); sync(eq[1]); sync(eq[0]); fotos.push(H.saldos(nube).a, H.saldos(eq[0].s).a); }
+    return fotos;
+  });
+  expect(r).toEqual([940, 937, 937, 934, 934, 931, 931]);
+});
+
+test('al corregir el saldo en la app se marca ajusteTs solo si cambió', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    window.showToast = () => {};
+    S.accounts.push({ id: 'aj', name: 'Prueba', type: 'bank', balance: 1000, currency: 'ARS', icon: 'x' });
+    const guardar = (saldo, nombre) => { openEditAccount('aj'); document.getElementById('editAccName').value = nombre; if (saldo !== null) document.getElementById('editAccBalance').value = saldo; saveEditAccount(); return S.accounts.find(a => a.id === 'aj'); };
+    const sin = 'ajusteTs' in guardar(null, 'Otra'), igual = 'ajusteTs' in guardar('1000', 'Otra'), t0 = Date.now(), a = guardar('950', 'Otra');
+    return { sin, igual, saldo: a.balance, marcado: a.ajusteTs >= t0 && a.ajusteTs <= Date.now() };
+  });
+  expect(r).toEqual({ sin: false, igual: false, saldo: 950, marcado: true });
 });

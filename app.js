@@ -1505,9 +1505,15 @@ function _saldosCombinar(base, local, cloud, out) {
     } else {
       if (ef.some(e => e.mal.has(m.id)) || ![b, l, c, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
       const [rb, rl, rc] = [b, l, c].map((a, j) => Math.round(a.balance * 100) - (ef[j].suma.get(m.id) || 0));
-      // Resto: el del lado que lo cambió; si los dos lo cambiaron distinto, las dos diferencias.
-      const saldo = (rl === rc || rc === rb ? rl : rl === rb ? rc : rc + rl - rb) + (ef[3].suma.get(m.id) || 0);
+      // ajusteTs = última vez que se fijó el saldo a mano (saveEditAccount). Corregido en los dos equipos: las dos correcciones
+      // dicen cuánto hay, sumarlas duplicaría → vale el resto de la más nueva (empate: la nube).
+      const nueva = a => !!a.ajusteTs && a.ajusteTs !== b.ajusteTs, nl = nueva(l), nc = nueva(c);
+      const corregida = nl && (!nc || l.ajusteTs > c.ajusteTs) ? l : nc ? c : null;
+      // Si no, el resto es el del lado que lo cambió; si los dos lo cambiaron distinto (algo sin modelar), las dos diferencias.
+      const resto = nl && nc ? (corregida === l ? rl : rc) : rl === rc || rc === rb ? rl : rl === rb ? rc : rc + rl - rb;
+      const saldo = resto + (ef[3].suma.get(m.id) || 0);
       if (saldo !== Math.round(m.balance * 100)) cambio = { balance: saldo / 100 };
+      if (corregida && m.ajusteTs !== corregida.ajusteTs) cambio = Object.assign({}, cambio, { ajusteTs: corregida.ajusteTs });
     }
     if (!cambio) return;
     cuentas = cuentas || out.accounts.slice();
@@ -5497,7 +5503,10 @@ function saveEditAccount() {
   const name = document.getElementById('editAccName').value.trim();
   if (name) acc.name = name;
   acc.type     =  document.getElementById('editAccType').value;
-  if (newBalance !== null) acc.balance = newBalance;
+  if (newBalance !== null) {
+    if (cents(newBalance) !== cents(+acc.balance || 0)) acc.ajusteTs = Date.now();   // fijado a mano: al combinar equipos no se suma con otra corrección (_saldosCombinar)
+    acc.balance = newBalance;
+  }
   acc.currency =  document.getElementById('editAccCurrency').value;
   acc.icon     =  document.getElementById('editAccIcon').value || '🏦';
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-account');
