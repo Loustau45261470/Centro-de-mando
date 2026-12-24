@@ -1476,6 +1476,7 @@ const _fbDoSave = async (opts = {}) => {
             S = _conArchivo(toSave);
             _lsGuardar('lifedash_v2', JSON.stringify(toSave));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
+            _lsBase(cloudRaw);   // ancestro-tras-sin-confirmar: el ancestro en disco va siempre con la copia local recién escrita (cierre sin señal, 24/12)
             _reRenderAll();
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
@@ -2041,7 +2042,7 @@ async function loadState() {
       S = JSON.parse(_rawCarga);
       _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
-      _marcarWid(snap.data()._wid);
+      if (!(snap.metadata && snap.metadata.fromCache)) _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
       _lastSyncedState = JSON.parse(_rawCarga);
       _loadSrc = (snap.metadata && snap.metadata.fromCache) ? 'cloud-cache' : 'cloud';
     } else {
@@ -2057,6 +2058,15 @@ async function loadState() {
     console.error('[load] fallo la lectura de la nube:', e);
     // Un fallo de carga NUNCA debe parecer una instalación vacía legítima: avisar siempre.
     setTimeout(() => showToast('⚠️ No se pudo cargar desde la nube (' + _loadErr + ') — mostrando datos locales (pueden estar desactualizados). No uses forzarGuardado().', 15000), 1500);
+  }
+  // cache-no-pisa-local: sin señal, la caché de Firestore puede ser más vieja que la copia local. Tomarla como estado dejaba la copia
+  // local vieja con un ancestro más nuevo, y al volver la señal lo que faltaba se leía como borrado. Manda la copia local, que va
+  // siempre junto con su ancestro; sesión sin confirmar, como cuando falla la lectura (el primer guardado con señal combina).
+  if (_loadSrc === 'cloud-cache') {
+    let _loc = null; try { _loc = JSON.parse(localStorage.getItem('lifedash_v2') || 'null'); } catch (e) {}
+    if (_loc && JSON.stringify(_loc).length >= JSON.stringify(S).length * 0.5) { S = _loc; _loadSrc = 'local-cache'; }
+    else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }   // sin copia local útil se usa la caché, y su ancestro no es el guardado: sin ancestro solo se suma
+    _lastSyncedSavedAt = null; _lastSyncedState = null;
   }
   // ── Cambios locales guardados sin conexión (write a la nube pendiente): mergearlos, no descartarlos.
   // Sin esto, la carga cloud-first pisa el localStorage y se pierden las ediciones offline.

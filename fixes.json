@@ -1402,6 +1402,20 @@
       "desc": "loadState movía el ancestro (_lastSyncedStateStr) a la nube nueva sin guardar la copia local; si la app se cerraba antes del saveState de 2,5 s, el arranque siguiente leía lo que faltaba en la copia vieja como borrado y la nube perdió un pago de tarjeta, compras y una cuenta (23/12). Ahora el ancestro solo se mueve si la copia local se guarda en el mismo paso. Prueba: tests/sync-ancestro-sin-guardar.spec.js.",
       "file": "app.js",
       "marker": "_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))"
+    },
+    {
+      "id": "sync-cache-no-pisa-local",
+      "fecha": "2026-12-24",
+      "desc": "Arranque sin señal con la caché de Firestore más vieja que la copia local: S pasaba a ser la caché y el ancestro guardado seguía siendo el más nuevo; tras una edición, al volver la señal se borraban de la nube los registros que la caché no tenía. Ahora manda la copia local (que va con su ancestro). Prueba: tests/sync-ancestro-sin-guardar.spec.js, caso 3.",
+      "file": "app.js",
+      "marker": "cache-no-pisa-local"
+    },
+    {
+      "id": "sync-ancestro-sin-confirmar",
+      "fecha": "2026-12-24",
+      "desc": "La rama merge-sin-confirmar de _fbSave guardaba la copia local combinada sin actualizar el ancestro en disco: al cerrar la app sin señal combinaba con la caché vieja y, al volver la señal, borraba de la nube lo que la caché no tenía. Prueba: tests/sync-ancestro-sin-guardar.spec.js, caso 3.",
+      "file": "app.js",
+      "marker": "ancestro-tras-sin-confirmar"
     }
   ]
 }

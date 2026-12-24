@@ -43,7 +43,7 @@ window.CMSyncDiag = (() => {
   };
   const FUENTE = {
     cloud: 'desde la nube', 'cloud-cache': 'desde la memoria del dispositivo (la nube no respondió)',
-    'local-noDoc': 'desde este dispositivo (la nube no tenía documento)', 'local-error': 'desde este dispositivo (falló la nube)',
+    'local-cache': 'desde este dispositivo (sin señal)', 'local-noDoc': 'desde este dispositivo (la nube no tenía documento)', 'local-error': 'desde este dispositivo (falló la nube)',
   };
   const RESULTADO_SYNC = {
     aplicado: 'Trajo los cambios de la nube y los aplicó',

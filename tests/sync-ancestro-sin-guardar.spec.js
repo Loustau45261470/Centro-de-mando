@@ -39,7 +39,20 @@ function nubePersistente() {
     };
     return db;
   };
-  const f = function () { return envolver(orig.apply(this, arguments)); };
+  // __cmCache: sin señal. La lectura del servidor falla y get() entrega la caché del equipo (caso 3).
+  const sinSenal = (db) => {
+    const cache = sessionStorage.getItem('__cmCache'); if (!cache) return db;
+    const oc = db.collection;
+    db.collection = (nombre) => {
+      const c = oc(nombre); if (nombre !== 'appdata') return c;
+      const od = c.doc;
+      c.doc = (id) => { const r = od(id); if (id === 'lifedash_v2') r.get = () => Promise.resolve({ exists: true, data: () => JSON.parse(cache), metadata: { fromCache: true } }); return r; };
+      return c;
+    };
+    db.runTransaction = () => Promise.reject(Object.assign(new Error('offline'), { code: 'unavailable' }));
+    return db;
+  };
+  const f = function () { return sinSenal(envolver(orig.apply(this, arguments))); };
   Object.assign(f, orig);   // FieldPath / FieldValue
   fb.firestore = f;
   try { const d = sessionStorage.getItem(K); if (d) orig().collection('appdata').doc('lifedash_v2').set(JSON.parse(d)); } catch (e) {}
@@ -149,4 +162,35 @@ test('arranque sin pendiente: la copia local queda al día junto con el ancestro
   expect(n.pagos).toContain('pago-2-pc');
   expect(n.compras).toContain('compra-pc');
   expect(n.cuentas).toContain('cuenta-pc');
+});
+
+// Caso 3: arranque SIN SEÑAL con la caché de Firestore más vieja que la copia local. Antes S pasaba a ser la caché; tras una edición la copia
+// local quedaba sin el pago p-3 y con un ancestro que sí lo tenía → al volver la señal se borraba de la nube.
+for (const conLocal of [true, false]) test(`sin señal con caché vieja y después con señal: no se borra nada (${conLocal ? 'con' : 'sin'} copia local)`, async ({ cmPage }) => {
+  await idle(cmPage);
+  await cmPage.evaluate(([K, conLocal]) => {
+    const clone = (o) => JSON.parse(JSON.stringify(o));
+    const pago = (id, amount) => ({ id, key: 'manual:' + id, cardId: 'vis', date: '2026-12-05', amount, accountId: 'acc-main', kind: 'manual' });
+    const O = clone(S);
+    O.cards = [{ id: 'vis', name: 'Visa', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'acc-main' }];
+    O.cardPayments = [pago('p-1', 100), pago('p-3', 300)]; O.cardCharges = []; O.cardDues = [];
+    const C = clone(O); C.cardPayments = [pago('p-1', 100)];          // la caché: anterior a p-3
+    const N = clone(O); N.cardPayments.push(pago('p-pc', 20));       // la nube: otro equipo sumó un pago
+    if (conLocal) S = clone(O);
+    localStorage.setItem('lifedash_v2', conLocal ? JSON.stringify(O) : '{}');
+    localStorage.setItem('_lastSyncedStateStr', JSON.stringify(O));
+    localStorage.removeItem('_pendingCloudSave');
+    sessionStorage.setItem(K, JSON.stringify({ state: JSON.stringify(N), _savedAt: 2000, _wid: 'pc', _dev: 'PC' }));
+    sessionStorage.setItem('__cmCache', JSON.stringify({ state: JSON.stringify(C), _savedAt: 1000, _wid: 'viejo', _dev: 'PC' }));
+  }, [NUBE_K, conLocal]);
+  await cmPage.addInitScript(nubePersistente);
+  const cargado = () => cmPage.waitForFunction(() => typeof _estadoCargado !== 'undefined' && _estadoCargado === true, null, { timeout: 20000, polling: 20 });
+  await cmPage.reload(); await cargado();
+  await cmPage.evaluate(() => { S.notas = [...(S.notas || []), { id: 'n-sin-senal', categoria: 'x', titulo: 'x', texto: 'x', fecha: '2026-12-22' }]; saveState(); sessionStorage.removeItem('__cmCache'); });
+  await cmPage.reload(); await waitForBoot(cmPage); await completeLoginOverlay(cmPage);
+  await expect.poll(() => cmPage.evaluate(async () => (await _DOC().get()).data()._savedAt), { timeout: 20000 }).not.toBe(2000);
+  await idle(cmPage);
+  const n = ids(await cmPage.evaluate(async () => JSON.parse(await _docStateRaw((await _DOC().get()).data()))));
+  expect(n.notas, 'lo escrito sin señal llega a la nube').toContain('n-sin-senal');
+  expect(n.pagos.slice().sort()).toEqual(['p-1', 'p-3', 'p-pc']);
 });
