@@ -1562,6 +1562,13 @@
       "desc": "T24: si lo borrado ya había vuelto por el otro equipo, Deshacer lo reponía otra vez y movía el saldo de nuevo (movimientos y reintegros, deseos, hábitos, alta por voz, repartos, cierre del año). Ahora se busca por id en S; el saldo de un movimiento o reparto que volvió solo se aplica si la cuenta quedó tal como la dejó el borrado. Prueba: tests/sync-deshacer.spec.js.",
       "file": "finanzas.js",
       "marker": "borrar-deshacer-ya-volvio"
+    },
+    {
+      "id": "deshacer-habitos-bloque-viejo",
+      "fecha": "2026-12-24",
+      "desc": "T19: deshacer «Completar mes» / «Marcar hoy» escribía sobre el hábito de antes de que entrara un cambio remoto: decía «Deshecho» y no deshacía. Ahora busca cada hábito por id. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "habitos.js",
+      "marker": "bloque-deshacer-por-id"
     }
   ]
 }

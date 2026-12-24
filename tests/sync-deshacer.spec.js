@@ -179,3 +179,21 @@ test('cierre del año: deshacer «descartar» o «confirmar» no borra lo que co
   expect(r).toEqual({ solo: '{}', descartar: ['del-otro', 2, 'dic', 'No quedaba nada por deshacer'], confirmar: [0, 'del-otro', 5] });
 });
 
+
+// ── T19: hábitos en bloque ──
+for (const [nombre, hacer] of [['Completar mes', 'habitFillMonth'], ['Marcar hoy', 'habitMarkAllToday']]) {
+  test(`deshacer «${nombre}» después de un cambio remoto quita las marcas y deja lo demás`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate((hacer) => {
+      S.habitTrackers.vida = [{ id: 'h1', name: 'Leer', days: {} }];
+      _habitActiveId.vida = 'h1'; habitCalState.vida = { year: 2026, month: 11 };
+      window[hacer]('vida', HABIT_DAY_OPTS[0].st);
+      S = T.clon(S); S.habitTrackers.vida[0].days['2026-11-30'] = 'otro';
+      T.deshacer();
+      const uno = [T.clon(S.habitTrackers.vida[0].days), T.ultimo().split(':')[0]];
+      window[hacer]('vida', HABIT_DAY_OPTS[0].st);
+      S = T.clon(S); S.habitTrackers.vida = []; T.deshacer();
+      return { uno, sinHabito: T.ultimo() };
+    }, hacer);
+    expect(r).toEqual({ uno: [{ '2026-11-30': 'otro' }, 'Deshecho'], sinHabito: 'No quedaba nada por deshacer' });
+  });
+}

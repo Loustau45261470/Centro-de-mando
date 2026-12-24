@@ -1041,9 +1041,16 @@ function _habitBulkApply(section, items, estado, descripcion) {
     if (typeof renderDayPlanner === 'function') renderDayPlanner();
   };
   repintar();
+  const marcas = items.map(({ habit, ds }) => ({ id: habit.id, ds }));
   const deshacer = () => {
+    // Cada hábito se busca de nuevo por id (un cambio del otro equipo reemplaza S entero: bloque-deshacer-por-id).
     // Solo revierte lo que sigue igual a lo que se puso (no pisa ediciones posteriores).
-    items.forEach(({ habit, ds }) => { if (habit.days && habit.days[ds] === estado) delete habit.days[ds]; });
+    let n = 0;
+    marcas.forEach(({ id, ds }) => {
+      const h = _getHabits(section).find(x => x.id === id) || habitArchivado(id, section);
+      if (h && h.days && h.days[ds] === estado) { delete h.days[ds]; n++; }
+    });
+    if (!n) return false;
     repintar();
   };
   if (window.CMUndo) CMUndo.registrar({ descripcion, deshacer });
