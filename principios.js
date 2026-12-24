@@ -766,6 +766,8 @@ const Principios = {
   nuevoObjetivo() { _prDraft = { origen: 'propio', nuevo: true, key: '', texto: '', horizonte: _prV.fHor || 'mensual', seccion: _prV.fSec || '', categoriaId: '', estado: 'pendiente', fecha: '', padreKey: '', principiosIds: [], habitosIds: [] }; _prV.edit = { kind: 'objetivo' }; prRender(); },
   editarObjetivo(key) {
     const o = _prVista().find(x => x.key === key); if (!o) return;
+    const d = _prData(), crudo = o.origen === 'propio' ? d.objetivos.find(x => x.id === key) : d.extras[key];
+    _prBase = { id: key, reg: crudo && JSON.parse(JSON.stringify(crudo)), visto: JSON.parse(JSON.stringify(o)) };
     _prDraft = Object.assign({}, o, { nuevo: false, principiosIds: o.principiosIds.slice(), habitosIds: o.habitosIds.slice() }); _prV.sub = 'objetivos'; _prV.edit = { kind: 'objetivo' }; prRender();
   },
   cambioHorizonte() { _prLeerBorradorObjetivo(); if (_prDraft.padreKey) { const v = _prVista().find(x => x.key === _prDraft.padreKey); if (!v || PR_RANGO[v.horizonte] <= PR_RANGO[_prDraft.horizonte]) _prDraft.padreKey = ''; } prRender(); },
@@ -773,15 +775,25 @@ const Principios = {
   guardarObjetivo() {
     _prLeerBorradorObjetivo();
     const d = _prData(), o = _prDraft;
+    // Campo por campo contra el registro actual: lo que no toqué queda como lo dejó el otro equipo.
+    const b = !o.nuevo && _prBase && _prBase.id === o.key ? _prBase : null;
+    const unir = (mio, actual) => {
+      const x = b ? rnCombinar(b.reg, mio, actual, ['texto'], b.visto) : mio;
+      if (x.categoriaId && !d.categorias.some(c => c.id === x.categoriaId && c.seccion === x.seccion)) x.categoriaId = '';   // sección y categoría van juntas
+      return x;
+    };
     if (o.origen === 'propio') {
       if (!o.texto.trim()) { _prToast('Escribí el objetivo'); return; }
-      const reg = { id: o.key || _prUid(), texto: o.texto.trim(), horizonte: o.horizonte, seccion: o.seccion, categoriaId: o.categoriaId, estado: o.estado, fecha: o.fecha, padreKey: o.padreKey, principiosIds: o.principiosIds, habitosIds: o.habitosIds };
+      let reg = { id: o.key || _prUid(), texto: o.texto.trim(), horizonte: o.horizonte, seccion: o.seccion, categoriaId: o.categoriaId, estado: o.estado, fecha: o.fecha, padreKey: o.padreKey, principiosIds: o.principiosIds, habitosIds: o.habitosIds };
       const i = d.objetivos.findIndex(x => x.id === reg.id);
-      if (reg.estado === 'cumplido') { const prev = i >= 0 ? d.objetivos[i] : null; if (prev && prev.estado === 'cumplido') { if (prev.cumplidoEl) reg.cumplidoEl = prev.cumplidoEl; } else reg.cumplidoEl = _prHoyLocal(); }
-      if (i >= 0 && d.objetivos[i].origen) reg.origen = d.objetivos[i].origen;   // creado desde un Reporte: conserva de dónde vino (no se duplica la conversión)
+      reg = unir(reg, d.objetivos[i]);
+      const prev = i >= 0 ? d.objetivos[i] : (b && b.reg);
+      delete reg.cumplidoEl;
+      if (reg.estado === 'cumplido') { if (prev && prev.estado === 'cumplido') { if (prev.cumplidoEl) reg.cumplidoEl = prev.cumplidoEl; } else reg.cumplidoEl = _prHoyLocal(); }
+      if (prev && prev.origen) reg.origen = prev.origen;   // creado desde un Reporte: conserva de dónde vino (no se duplica la conversión)
       if (i >= 0) d.objetivos[i] = reg; else d.objetivos.push(reg);
     } else {
-      d.extras[o.key] = { seccion: o.seccion, categoriaId: o.categoriaId, padreKey: o.padreKey, principiosIds: o.principiosIds, habitosIds: o.habitosIds };
+      d.extras[o.key] = unir({ seccion: o.seccion, categoriaId: o.categoriaId, padreKey: o.padreKey, principiosIds: o.principiosIds, habitosIds: o.habitosIds }, d.extras[o.key]);
     }
     _prV.edit = null; _prDraft = null; _prSave(); prRender(); _prToast('Guardado');
   },
@@ -800,9 +812,10 @@ const Principios = {
     d.categorias.push({ id: 'c-' + prSlug(sec) + '-' + prSlug(n) + '-' + _prUid(), seccion: sec, nombre: n });
     _prSave(); prRender();
   },
-  renombrarCategoria(id) { _prV.renCat = id; _prV.delCat = null; prRender(); const e = document.getElementById('pr-ren'); if (e) e.focus(); },
+  renombrarCategoria(id) { _prV.renCat = id; _prV.renDe = (_prData().categorias.find(x => x.id === id) || {}).nombre; _prV.delCat = null; prRender(); const e = document.getElementById('pr-ren'); if (e) e.focus(); },
   guardarRenombre(id) {
     const n = _prVal('pr-ren').trim(); if (!n) return;
+    if (n === _prV.renDe) { _prV.renCat = null; prRender(); return; }   // sin cambios míos: queda el nombre actual, aunque lo haya cambiado el otro equipo
     const d = _prData(), c = d.categorias.find(x => x.id === id); if (!c) return;
     if (d.categorias.some(x => x.id !== id && x.seccion === c.seccion && x.nombre.toLowerCase() === n.toLowerCase())) { _prToast('Ya existe en ' + c.seccion); return; }
     c.nombre = n; _prV.renCat = null; _prSave(); prRender();
