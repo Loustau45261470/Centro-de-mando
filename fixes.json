@@ -1478,6 +1478,13 @@
       "desc": "Vigilante de la nube: cada equipo sube su libro de bajas aparte; sin este enganche todo borrado legítimo dispararía el aviso.",
       "file": "app.js",
       "marker": "CMVigiaBajas.subir"
+    },
+    {
+      "id": "vigia-panel-al-dia",
+      "fecha": "2026-12-24",
+      "desc": "Recuperar desde el aviso del vigilante exige tener en mano lo que hay en el servidor: con un equipo atrasado el merge tomaba lo repuesto como la misma baja y lo volvía a sacar.",
+      "file": "vigia-panel.js",
+      "marker": "await conTope(_syncOnFocus())"
     }
   ]
 }

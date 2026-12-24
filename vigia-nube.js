@@ -3,7 +3,10 @@
 // VIGILANTE DE LA NUBE (lo llama push-reminders.js en cada corrida del cron). Sin IA.
 //
 // «Avisar si de la nube desaparece un registro de plata o cursada que nadie borró a propósito», con la app cerrada.
-// Memoria: appdata/vigia_estado = { v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados } }.
+// Memoria: appdata/vigia_estado = { f: 2, v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados } }.
+//   ids = 'clave|id' → registro completo (las memorias viejas, o una demasiado grande, traen solo la etiqueta).
+// Lo que falta queda en appdata/vigia_perdidos = { items: { 'clave|id': { r, l, at } }, marcas }, que lee vigia-panel.js
+// para recuperarlo. Lo escribe solo este archivo; la app únicamente saca de `items` lo resuelto.
 // Borrado a propósito = figura en el libro de algún equipo (appdata/vigia_bajas_*, lo sube vigia-bajas.js).
 // El repo y los logs de Actions son PÚBLICOS: acá solo se imprimen cantidades.
 // ════════════════════════════════════════════════════════════════════════
@@ -13,7 +16,8 @@ const CMRedBajas = require('./red-bajas.js');
 const ESPERA_MS = 4 * 60000;   // entre que algo falta y el aviso: tiempo para que suba el libro
 const TOPE_Z = 600000;         // bien lejos del 1 MiB por documento
 const AVISADOS_MAX = 100;      // lo último que se avisó, para saber después qué fue
-const AL_FINAL = 'Si no lo borraste vos, no cargues nada y avisale a Claude.';
+const PERDIDOS_MAX = 100;
+const REGISTRO_MAX = 5000;     // caracteres por registro en vigia_perdidos: 100 como mucho, lejos del 1 MiB
 
 const leerGz = z => JSON.parse(zlib.gunzipSync(Buffer.from(z, 'base64')).toString('utf8'));
 const gz = o => zlib.gzipSync(Buffer.from(JSON.stringify(o), 'utf8')).toString('base64');
@@ -30,6 +34,45 @@ function leerEstado(data) {
 function etiqueta(x) {
   const nombre = [x.name, x.title, x.titulo, x.desc, x.concept, x.nombre].find(v => typeof v === 'string' && v);
   return [nombre, x.date || x.fecha, x.amount].filter(v => v != null && v !== '').join(' · ').slice(0, 60);
+}
+const etiquetaDe = v => (typeof v === 'string' ? v : etiqueta(v));
+
+// Firestore rechaza listas dentro de listas: un registro así (o enorme) va sin copia, para no trabar el aviso.
+const anidada = v => !!v && typeof v === 'object' && Object.values(v).some(x => (Array.isArray(v) && Array.isArray(x)) || anidada(x));
+const copiaDe = v => (v && typeof v === 'object' && !anidada(v) && JSON.stringify(v).length <= REGISTRO_MAX ? v : null);
+
+// Anota lo que falta ANTES de avisar y devuelve las claves cuyo aviso todavía no salió. `marcas` recuerda, por episodio
+// (hora en que empezó a faltar), que ya se anotó (así no vuelve lo que la app ya resolvió) y que ya se avisó (así el push
+// no se repite aunque después falle guardar la memoria).
+async function anotarPerdidos(db, ref, maduros, previos, sos) {
+  let porAvisar;
+  await db.runTransaction(async tx => {
+    const d = (await tx.get(ref)).data() || {};
+    const items = Object.assign({}, d.items), marcas = {};
+    Object.keys(sos).forEach(k => { const m = d.marcas && d.marcas[k]; if (m && m.t === sos[k]) marcas[k] = m; });
+    porAvisar = [];
+    maduros.forEach(k => {
+      if (!marcas[k]) {
+        items[k] = { r: copiaDe(previos[k]), l: etiquetaDe(previos[k]), at: sos[k] };
+        marcas[k] = { t: sos[k] };
+        porAvisar.push(k);
+      } else if (!marcas[k].av && items[k]) porAvisar.push(k);
+    });
+    const ultimos = Object.entries(items).sort((a, b) => b[1].at - a[1].at).slice(0, PERDIDOS_MAX);
+    tx.set(ref, { items: Object.fromEntries(ultimos), marcas });
+  });
+  return porAvisar;
+}
+
+async function marcarAvisados(db, ref, claves) {
+  try {
+    await db.runTransaction(async tx => {
+      const d = (await tx.get(ref)).data() || {};
+      const marcas = Object.assign({}, d.marcas);
+      claves.forEach(k => { if (marcas[k]) marcas[k] = { t: marcas[k].t, av: true }; });
+      tx.set(ref, { items: d.items || {}, marcas });
+    });
+  } catch (e) { console.log('::warning::[vigia] no pude marcar el aviso como enviado'); }
 }
 
 // Documentos de appdata cuyo id empieza con `pre`.
@@ -58,13 +101,13 @@ async function sinExplicar(col, faltan) {
   return faltan.filter(k => !explicados.has(k));
 }
 
-// `data` = documento lifedash_v2 ya leído; `enviar(title, body, tag)` → true si llegó a algún dispositivo.
+// `data` = documento lifedash_v2 ya leído; `enviar(title, body, tag, url)` → true si llegó a algún dispositivo.
 async function vigilar({ data, db, now, enviar }) {
   const col = db.collection('appdata'), ref = col.doc('vigia_estado');
   const m = (await ref.get()).data() || {};
   const d = data || {};
   const v = [d._wid, d._savedAt, String(d.state || d.stateZ || '').length].join('|');
-  if (m.v === v && !m.n && !m.roto) return;   // nada cambió ni hay nada pendiente
+  if (m.f === 2 && m.v === v && !m.n && !m.roto) return;   // nada cambió ni hay nada pendiente (sin f: pasar a registros completos)
 
   let mem = null;
   if (m.z) { try { mem = leerGz(m.z); } catch (e) { console.log('::warning::[vigia] memoria ilegible, se arma de nuevo'); } }
@@ -73,7 +116,8 @@ async function vigilar({ data, db, now, enviar }) {
   if (!estado) {   // la memoria NO se pisa con vacío; se avisa una sola vez
     console.log('::warning::[vigia] la nube está ilegible o vacía');
     if (!mem || m.roto || !Object.keys(mem.ids).length) return;
-    if (await enviar('No se puede leer lo guardado del Centro', 'La copia de la nube aparece vacía o dañada. ' + AL_FINAL, 'vigia-' + now)) {
+    const texto = 'La copia de la nube aparece vacía o dañada. No cargues nada: abrí el Centro en el equipo que tenga tus datos y entrá a «Historial y restaurar».';
+    if (await enviar('No se puede leer lo guardado del Centro', texto, 'vigia-' + now)) {
       await ref.set(Object.assign({}, m, { roto: true }));
     }
     return;
@@ -81,7 +125,7 @@ async function vigilar({ data, db, now, enviar }) {
 
   const actuales = CMRedBajas.ids(estado);
   const ids = {};
-  actuales.forEach((x, k) => { ids[k] = etiqueta(x); });
+  actuales.forEach((x, k) => { ids[k] = x; });
   const previos = (mem && mem.ids) || {};
   let faltan = Object.keys(previos).filter(k => !actuales.has(k));
   if (faltan.length) faltan = await sinExplicar(col, faltan);
@@ -91,16 +135,25 @@ async function vigilar({ data, db, now, enviar }) {
   faltan.forEach(k => { ids[k] = previos[k]; sos[k] = (mem.sos && mem.sos[k]) || now; });
   const maduros = faltan.filter(k => now - sos[k] >= ESPERA_MS);
   let avisadosAhora = 0;
-  if (maduros.length && await enviar('Desapareció algo del Centro', 'Falta en la nube: ' + CMRedBajas.resumen(maduros) + '. ' + AL_FINAL, 'vigia-' + now)) {
-    maduros.forEach(k => { avisados.unshift({ k, l: ids[k], at: now }); delete ids[k]; delete sos[k]; });
-    avisadosAhora = maduros.length;
+  if (maduros.length) {
+    const perdidos = col.doc('vigia_perdidos');
+    const porAvisar = await anotarPerdidos(db, perdidos, maduros, previos, sos);
+    const salio = porAvisar.length > 0 && await enviar('Desapareció algo del Centro',
+      'Falta en la nube: ' + CMRedBajas.resumen(porAvisar) + '. Tocá para recuperarlo.', 'vigia-' + now, '#recuperar');
+    if (salio) await marcarAvisados(db, perdidos, porAvisar);
+    if (salio || !porAvisar.length) {
+      maduros.forEach(k => { avisados.unshift({ k, l: etiquetaDe(ids[k]), at: now }); delete ids[k]; delete sos[k]; });
+      avisadosAhora = porAvisar.length;
+    }
   }
 
   const memoria = { ids, sos, avisados: avisados.slice(0, AVISADOS_MAX) };
   let z = gz(memoria);
+  // Demasiado grande: etiquetas en vez de registros (lo que está faltando conserva su copia) y, si no alcanza, nada.
+  if (z.length > TOPE_Z) { Object.keys(ids).forEach(k => { if (!sos[k]) ids[k] = etiquetaDe(ids[k]); }); z = gz(memoria); }
   if (z.length > TOPE_Z) { Object.keys(ids).forEach(k => { ids[k] = ''; }); z = gz(memoria); }
-  await ref.set({ v, n: Object.keys(sos).length, z, at: now });
+  await ref.set({ f: 2, v, n: Object.keys(sos).length, z, at: now });
   if (faltan.length) console.log(`[vigia] ${faltan.length} sin explicación, ${avisadosAhora} avisados`);
 }
 
-module.exports = { vigilar, ESPERA_MS };
+module.exports = { vigilar, ESPERA_MS, TOPE_Z };

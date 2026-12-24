@@ -113,11 +113,11 @@ function podarNotificados(items, notified, marcadas, migradas, now) {
 }
 
 // Aviso suelto (fuera de la agenda) a todos los dispositivos. true = llegó a alguno.
-async function avisarTodos(wp, data, title, body, tag) {
+async function avisarTodos(wp, data, title, body, tag, url) {
   const targets = juntarTargets(data || {}), vapid = data && data.vapidKeys;
   if (!targets.length || !vapid) return false;
   wp.setVapidDetails(VAPID_SUBJECT, vapid.pubKey, vapid.sigKey);
-  return (await sendTodas(wp, targets, title, body, tag, true, undefined, true)).ok;
+  return (await sendTodas(wp, targets, title, body, tag, true, url, true)).ok;
 }
 
 // Una corrida completa. `deps` = { ref, db, webpush, FieldValue, now } (inyectable para tests). Devuelve el exit code.
@@ -127,7 +127,7 @@ async function run(deps) {
   // Vigilante de la nube (vigia-nube.js): va después y aparte; si falla, los recordatorios y el exit code no cambian.
   try {
     await require('./vigia-nube.js').vigilar({ data, db: deps.db, now: deps.now || Date.now(),
-      enviar: (title, body, tag) => avisarTodos(deps.webpush, data, title, body, tag) });
+      enviar: (title, body, tag, url) => avisarTodos(deps.webpush, data, title, body, tag, url) });
   } catch (e) { console.log(`::warning::El vigilante de la nube falló (${(e && (e.code || e.name)) || 'Error'}).`); }
   return code;
 }

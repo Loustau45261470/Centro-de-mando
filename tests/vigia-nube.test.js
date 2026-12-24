@@ -4,6 +4,7 @@
 const assert = require('assert');
 const zlib = require('zlib');
 const { run } = require('../push-reminders.js');
+const { TOPE_Z } = require('../vigia-nube.js');
 
 const MIN = 60000, T0 = Date.UTC(2026, 11, 24, 12);
 const copia = (o) => JSON.parse(JSON.stringify(o));
@@ -23,10 +24,10 @@ function estado() {
 
 function mundo() {
   const docs = new Map(), lecturas = [], escrituras = [], avisos = [], logs = [];
-  const m = { docs, lecturas, escrituras, avisos, logs, envio: true, ahora: T0, rota: null, ver: 0 };
+  const m = { docs, lecturas, escrituras, avisos, logs, envio: true, ahora: T0, rota: null, rotaSet: null, ver: 0, alEnviar: null };
   const docRef = (id) => ({
     get: async () => { lecturas.push(id); if (m.rota && m.rota.test(id)) throw new Error('boom ' + SECRETOS[0]); return { data: () => (docs.has(id) ? copia(docs.get(id)) : undefined) }; },
-    set: async (d) => { escrituras.push(id); docs.set(id, copia(d)); },
+    set: async (d) => { if (m.rotaSet && m.rotaSet.test(id)) throw new Error('boom set ' + SECRETOS[0]); escrituras.push(id); docs.set(id, copia(d)); },
     update: async (d) => { docs.set(id, Object.assign({}, docs.get(id), copia(d))); },
   });
   const consulta = (filtros) => ({
@@ -34,10 +35,13 @@ function mundo() {
     get: async () => ({ docs: [...docs.keys()].filter((id) => filtros.every(([op, v]) => (op === '>=' ? id >= v : id < v)))
       .map((id) => { lecturas.push(id); return { id, data: () => copia(docs.get(id)) }; }) }),
   });
-  const db = { collection: () => Object.assign(consulta([]), { doc: docRef }) };
+  const db = {
+    collection: () => Object.assign(consulta([]), { doc: docRef }),
+    runTransaction: async (fn) => { const w = []; await fn({ get: (r) => r.get(), set: (r, d) => w.push([r, d]) }); for (const [r, d] of w) await r.set(d); },
+  };
   const webpush = {
     setVapidDetails() {},
-    sendNotification: async (_s, p) => { if (!m.envio) { const e = new Error('mock 500'); e.statusCode = 500; throw e; } avisos.push(JSON.parse(p)); },
+    sendNotification: async (_s, p) => { if (m.alEnviar) m.alEnviar(); if (!m.envio) { const e = new Error('mock 500'); e.statusCode = 500; throw e; } avisos.push(JSON.parse(p)); },
   };
 
   // La app guarda: estado (texto o comprimido) con un _wid nuevo.
@@ -57,6 +61,8 @@ function mundo() {
     finally { Object.assign(console, orig); }
   };
   m.memoria = () => JSON.parse(zlib.gunzipSync(Buffer.from(docs.get('vigia_estado').z, 'base64')).toString('utf8'));
+  m.perdidos = () => (docs.get('vigia_perdidos') || {}).items || {};
+  m.resolver = (k) => delete docs.get('vigia_perdidos').items[k];   // lo que hace la app: saca solo esa entrada
   m.nube(estado());
   return m;
 }
@@ -71,7 +77,9 @@ const CASOS = {
     assert.strictEqual(await m.correr(), 0);
     assert.strictEqual(m.avisos.length, 0);
     assert.strictEqual(Object.keys(m.memoria().ids).length, 5);
-    assert.match(m.memoria().ids[K], /2026-01-05 · 987654/);
+    assert.deepStrictEqual(m.memoria().ids[K], estado().cardPayments[1], 'la memoria guarda el registro completo');
+    assert.strictEqual(m.docs.get('vigia_estado').f, 2);
+    assert.ok(!m.docs.has('vigia_perdidos'));
     await m.correr();
     assert.deepStrictEqual(m.lecturas, ['lifedash_v2', 'vigia_estado']);
     assert.deepStrictEqual(m.escrituras, []);
@@ -95,7 +103,12 @@ const CASOS = {
     await m.correr(3);
     assert.strictEqual(m.avisos.length, 1);
     assert.strictEqual(m.avisos[0].title, 'Desapareció algo del Centro');
-    assert.strictEqual(m.avisos[0].body, 'Falta en la nube: 1 pago de tarjeta, 1 ítem de cursada. Si no lo borraste vos, no cargues nada y avisale a Claude.');
+    assert.strictEqual(m.avisos[0].body, 'Falta en la nube: 1 pago de tarjeta, 1 ítem de cursada. Tocá para recuperarlo.');
+    assert.strictEqual(m.avisos[0].url, '#recuperar');
+    assert.deepStrictEqual(m.perdidos()[K].r, estado().cardPayments[1]);
+    assert.deepStrictEqual(m.perdidos()['cursada|cur-1'].r, estado().cursada[0]);
+    assert.match(m.perdidos()[K].l, /2026-01-05 · 987654/);
+    assert.ok(m.perdidos()[K].at > T0);
     assert.deepStrictEqual(m.memoria().avisados.map((a) => a.k).sort(), [K, 'cursada|cur-1'].sort());
     await m.correr(); m.nube(st); await m.correr();
     assert.strictEqual(m.avisos.length, 1);
@@ -144,6 +157,8 @@ const CASOS = {
       assert.strictEqual(await m.correr(), 0);
       m.nube(malo); await m.correr();
       assert.deepStrictEqual(m.avisos.map((a) => a.title), ['No se puede leer lo guardado del Centro'], malo);
+      assert.match(m.avisos[0].body, /en el equipo que tenga tus datos.*Historial y restaurar/);
+      assert.ok(!/claude/i.test(m.avisos[0].body) && !m.avisos[0].url);
       assert.strictEqual(m.docs.get('vigia_estado').z, z);
       m.nube(sinPago()); await m.correr(); await m.correr();
       assert.strictEqual(m.avisos.length, 2);
@@ -169,8 +184,109 @@ const CASOS = {
     m.nube(sinPago()); await m.correr();
     m.envio = false; assert.strictEqual(await m.correr(), 0);
     assert.ok(K in m.memoria().sos);
+    assert.deepStrictEqual(m.perdidos()[K].r, estado().cardPayments[1], 'aunque el push falle, el panel ya lo tiene');
     m.envio = true; await m.correr(); await m.correr();
     assert.strictEqual(m.avisos.length, 1);
+  },
+  'vigia_perdidos se escribe ANTES de mandar el push': async () => {
+    const m = mundo(); await m.correr();
+    let habia = null;
+    m.alEnviar = () => { habia = Object.keys(m.perdidos()); };
+    m.nube(sinPago()); await m.correr(); await m.correr();
+    assert.deepStrictEqual(habia, [K]);
+  },
+  'no se pudo escribir vigia_perdidos: no avisa todavía y lo reintenta': async () => {
+    const m = mundo(); await m.correr();
+    m.nube(sinPago()); await m.correr();
+    m.rotaSet = /^vigia_perdidos/; assert.strictEqual(await m.correr(), 0);
+    assert.strictEqual(m.avisos.length, 0);
+    assert.ok(K in m.memoria().sos);
+    m.rotaSet = null; await m.correr();
+    assert.strictEqual(m.avisos.length, 1);
+    assert.ok(K in m.perdidos());
+  },
+  'falla guardar la memoria después del push: no se repite, ni aunque la app ya lo haya resuelto': async () => {
+    for (const resuelto of [false, true]) {
+      const m = mundo(); await m.correr();
+      m.nube(sinPago()); await m.correr();
+      m.rotaSet = /^vigia_estado$/;
+      await m.correr(); await m.correr();
+      if (resuelto) m.resolver(K);
+      await m.correr();
+      assert.strictEqual(m.avisos.length, 1, 'resuelto=' + resuelto);
+      assert.strictEqual(K in m.perdidos(), !resuelto);
+      m.rotaSet = null; await m.correr();
+      assert.strictEqual(m.avisos.length, 1);
+      assert.deepStrictEqual(m.memoria().sos, {});
+    }
+  },
+  'resuelto en la app mientras el push fallaba: no vuelve a la lista ni se avisa': async () => {
+    const m = mundo(); await m.correr();
+    m.envio = false;
+    m.nube(sinPago()); await m.correr(); await m.correr();
+    m.resolver(K);
+    await m.correr();
+    m.envio = true; await m.correr();
+    assert.strictEqual(m.avisos.length, 0);
+    assert.deepStrictEqual(m.perdidos(), {});
+    assert.deepStrictEqual(m.memoria().sos, {});
+  },
+  'el mismo registro se pierde otra vez: avisa de nuevo; lo ya pendiente de otros no se toca': async () => {
+    const m = mundo(); await m.correr();
+    m.nube(sinPago()); await m.correr(); await m.correr();
+    const st = sinPago(); st.cursada = [];
+    m.nube(estado()); m.resolver(K); await m.correr();
+    m.nube(st); await m.correr(); await m.correr();
+    assert.strictEqual(m.avisos.length, 2);
+    assert.deepStrictEqual(Object.keys(m.perdidos()).sort(), [K, 'cursada|cur-1'].sort());
+  },
+  'acotado a los últimos 100; el aviso cuenta todo': async () => {
+    const m = mundo();
+    const st = estado(); st.transactions = Array.from({ length: 130 }, (_, i) => ({ id: 'mov-' + i, name: 'n' + i, amount: i }));
+    m.nube(st); await m.correr();
+    m.nube(estado()); m.nube(Object.assign(estado(), { transactions: [] })); await m.correr(); await m.correr();
+    assert.strictEqual(Object.keys(m.perdidos()).length, 100);
+    assert.match(m.avisos[0].body, /130 movimientos/);
+  },
+  'registro que Firestore no aceptaría (lista dentro de lista) o enorme: va sin copia, con etiqueta': async () => {
+    const m = mundo();
+    const st = estado(); st.orders = [{ id: 'o1', name: 'Anidado', x: [[1, 2]] }, { id: 'o2', name: 'Enorme', x: 'a'.repeat(9000) }, { id: 'o3', name: 'Normal', x: [{ y: [1] }] }];
+    m.nube(st); await m.correr();
+    m.nube(estado()); await m.correr(); await m.correr();
+    const p = m.perdidos();
+    assert.strictEqual(p['orders|o1'].r, null); assert.strictEqual(p['orders|o1'].l, 'Anidado');
+    assert.strictEqual(p['orders|o2'].r, null);
+    assert.deepStrictEqual(p['orders|o3'].r, st.orders[2]);
+  },
+  'memoria de v697 (id → etiqueta): sin avisos falsos, pasa a registros completos aunque la nube no cambie': async () => {
+    const m = mundo(); await m.correr();
+    const vieja = () => {
+      const ids = {}; Object.keys(m.memoria().ids).forEach((k) => { ids[k] = 'etiqueta ' + k; });
+      const d = m.docs.get('vigia_estado');
+      m.docs.set('vigia_estado', { v: d.v, n: 0, z: gz({ ids, sos: {}, avisados: [] }), at: d.at });
+    };
+    vieja();
+    await m.correr(); await m.correr();
+    assert.strictEqual(m.avisos.length, 0);
+    assert.strictEqual(m.docs.get('vigia_estado').f, 2);
+    assert.deepStrictEqual(m.memoria().ids[K], estado().cardPayments[1]);
+    // Algo que falta justo al migrar: se avisa una vez, sin copia y con la etiqueta vieja.
+    vieja();
+    m.nube(sinPago()); await m.correr(); await m.correr(); await m.correr();
+    assert.strictEqual(m.avisos.length, 1);
+    assert.deepStrictEqual({ r: m.perdidos()[K].r, l: m.perdidos()[K].l }, { r: null, l: 'etiqueta ' + K });
+  },
+  'memoria demasiado grande: degrada a etiquetas, y lo que está faltando conserva su copia': async () => {
+    const m = mundo();
+    const azar = require('crypto');
+    const st = estado(); st.transactions = Array.from({ length: 260 }, (_, i) => ({ id: 'mov-' + i, name: 'n' + i, nota: azar.randomBytes(2200).toString('base64') }));
+    const chico = estado(); chico.transactions = st.transactions.slice(0, 10);
+    m.nube(chico); await m.correr();
+    const perdida = copia(st); perdida.cardPayments.pop();
+    m.nube(perdida); await m.correr();
+    assert.ok(m.docs.get('vigia_estado').z.length <= TOPE_Z);
+    assert.strictEqual(typeof m.memoria().ids['transactions|mov-0'], 'string');
+    assert.deepStrictEqual(m.memoria().ids[K], estado().cardPayments[1]);
   },
   'el vigilante explota: los recordatorios salen igual y el exit code no cambia': async () => {
     const m = mundo();
