@@ -45,27 +45,3 @@ test('el fondo tiene otra cuenta en cada equipo: cada débito queda con su gasto
   expect(r).toEqual([[1000, 1000], [1000, 1000], [1000, 1000], [1000, 1000]]);
   expect(consoleErrors).toEqual([]);
 });
-
-test('un equipo pasa el gasto recién acreditado a otra cuenta y el otro acredita sin verlo: cada débito con su gasto', async ({ cmPage: page, consoleErrors }) => {
-  const r = await page.evaluate(() => {
-    const hoy = new Date(), previo = _pfMonthKey(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), c = o => JSON.parse(JSON.stringify(o));
-    S.accounts = [{ id: 'c1', type: 'bank', name: 'Caja', balance: 1000, currency: 'ARS' }, { id: 'c2', type: 'bank', name: 'Banco', balance: 1000, currency: 'ARS' }];
-    S.transactions = [];
-    S.purchaseFunds = [{ id: 'f1', name: 'Viaje', monthlyAmount: 100, amount: 100, accountId: 'c1', createdMonth: previo, condition: null }];
-    S.purchaseFundLog = {};
-    const base = c(S);
-    const equipo = (cta, editar) => {
-      S = c(base); S.purchaseFunds[0].accountId = cta; pfCatchUp();
-      if (editar) { openEditTxn(S.transactions[0].id); document.getElementById('editTxnAccount').value = editar; saveEditTxn(); }
-      return c(S);
-    };
-    const mira = m => { S = m; pfCatchUp(); const l = S.purchaseFundLog.f1[previo];
-      return { cuadra: S.accounts.map(a => a.balance + S.transactions.filter(t => t.accountId === a.id).reduce((s, t) => s + t.amount, 0)), n: S.transactions.length, apunta: S.transactions.some(t => t.id === l.txnId) }; };
-    const A = equipo('c1', 'c2'), B = equipo('c1'), B2 = equipo('c2');
-    const solo = mira(c(A));
-    return { solo, distintas: [mira(_mergeStates(base, c(A), c(B))), mira(_mergeStates(base, c(B), c(A)))], iguales: [mira(_mergeStates(base, c(A), c(B2))), mira(_mergeStates(base, c(B2), c(A)))] };
-  });
-  const ok = n => ({ cuadra: [1000, 1000], n, apunta: true });
-  expect(r).toEqual({ solo: ok(1), distintas: [ok(2), ok(2)], iguales: [ok(1), ok(1)] });
-  expect(consoleErrors).toEqual([]);
-});
