@@ -433,8 +433,13 @@ test('combinar textos por posición: renglones repetidos, plegables y tildes no 
     // si no se puede unir sin perder o correr un renglón, quedan las dos versiones enteras
     ['[] c\nf', 'f\n[] c', '[] c\n[] c', `f\n[] c\n\n${MARCA}\n[] c\n[] c`],
     ['descanso\ncorrer', 'correr\ncorrer', 'correr\nnadar', 'correr\ncorrer\nnadar'],
-    ['>> P\n  h1', '>> P\n  h1\n  h2', '>> P\n  h1\n    nieto', `>> P\n  h1\n  h2\n\n${MARCA}\n>> P\n  h1\n    nieto`],
+    ['>> P\n  h1', '>> P\n  h1\n  h2', '>> P\n  h1\n    nieto', '>> P\n  h1\n    nieto\n  h2'],
+    ['a', '', '>> T\na\n  n35', '>> T\na\n  n35'],
   ];
   const r = await page.evaluate(cs => cs.map(([b, l, c]) => _mergeStates({ notas: [{ id: 1, texto: b }] }, { notas: [{ id: 1, texto: l }] }, { notas: [{ id: 1, texto: c }] }).notas[0].texto), casos);
   expect(r).toEqual(casos.map(c => c[3]));
+  // seis vueltas seguidas agregando dentro y al lado del mismo plegable: crece solo lo agregado
+  const largo = await page.evaluate(() => { const n = x => ({ notas: [{ id: 1, texto: x }] }), v = e => e.notas[0].texto; let t = '>> P\n  h1';
+    for (let i = 0; i < 6; i++) t = v(_mergeStates(n(t), n(t.replace('  h1', '  h1\n  h2' + i)), n(t.replace('  h1', '  h1\n    nieto' + i)))); return t.split('\n').length; });
+  expect(largo).toBe(14);
 });

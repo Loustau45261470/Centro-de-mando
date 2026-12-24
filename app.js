@@ -1277,7 +1277,8 @@ function _combinoBien(b, l, c, out) {
     return m; };
   const nB = cuenta(b), nO = cuenta(out), pB = padres(b), pO = padres(out);
   return [l, c].every(x => [...cuenta(x)].every(([k, n]) => n <= (nB.get(k) || 0) || (nO.get(k) || 0) >= n)
-    && [...padres(x)].every(([k, ps]) => [...ps].every(p => (pB.has(k) && pB.get(k).has(p)) || (p && !nO.has(p)) || !nO.has(k) || pO.get(k).has(p))));
+    && [...padres(x)].every(([k, ps]) => [...ps].every(p => (pB.has(k) && pB.get(k).has(p)) || !nO.has(k) || pO.get(k).has(p)
+      || (p && !nO.has(p) && [...pO.get(k)].some(q => !q || !cuenta(x).has(q))))));   // el de arriba lo reescribió el otro equipo
 }
 // Devuelve el texto combinado, o undefined si no es un texto de los de arriba o no hay ancestro (ahí sigue ganando la nube).
 // Se decide por la posición de cada línea, nunca por si «ya hay una igual»: dos secciones pueden repetir el mismo renglón.
@@ -1288,6 +1289,8 @@ function _mergeTexto(base, local, cloud, ruta) {
   const b = L(String(base == null ? '' : base)), l = L(local), c = L(cloud), out = [];
   const ig = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
   const dentro = (p, q) => { let k = 0; for (const v of q) if (k < p.length && p[k] === v) k++; return k === p.length; };   // p está entero y en orden en q
+  if (!local.trim()) return cloud;   // uno la vació y el otro la editó: queda lo editado
+  if (!cloud.trim()) return local;
   // Una escritura que llegó aunque acá diera error: lo de un lado ya está entero en el otro.
   if (dentro(l, c) && !dentro(l, b)) return cloud;
   if (dentro(c, l) && !dentro(c, b)) return local;
@@ -1296,7 +1299,14 @@ function _mergeTexto(base, local, cloud, ruta) {
   const todo = porLinea(b, l, c);                                               // cada equipo tocó otras líneas (tildes de una lista)
   if (todo && _combinoBien(b, l, c, todo)) return todo.join('\n');
   const sangria = v => (/^\s*/.exec(v || '')[0]);
-  const cabeza = t => { const k = t.findIndex(v => v.trim() && !sangria(v)); return k < 0 ? t.length : k; };   // renglones que siguen dentro del plegable de arriba
+  // Los dos agregaron en el mismo lugar: primero lo que tiene más sangría, así cada renglón sigue debajo de quien estaba.
+  const juntar = (p, q) => {
+    const r = [], nivel = t => sangria(t.find(v => v.trim())).length;
+    const sacar = (t, min) => { let k = 0; while (k < t.length && (!t[k].trim() || sangria(t[k]).length >= min)) k++; r.push(...t.splice(0, k)); };
+    p = p.slice(); q = q.slice();
+    while (p.length && q.length) { const a = nivel(p), z = nivel(q); if (z > a) sacar(q, a + 1); else sacar(p, a > z ? z + 1 : a); }
+    return r.concat(p, q);
+  };
   const alrededor = (t, tb) => { for (let k = 0; tb.length && k + tb.length <= t.length; k++) if (ig(t.slice(k, k + tb.length), tb)) return k; return -1; };
   let doble = false;
   const tramo = (tb, tl, tc) => {
@@ -1308,7 +1318,7 @@ function _mergeTexto(base, local, cloud, ruta) {
     k = 0; while (k < tl.length && k < tc.length && tl[k] === tc[k]) out.push(tl[k++]);                              // lo mismo escrito en los dos
     tl = tl.slice(k); tc = tc.slice(k);
     if (!tl.length || !tc.length) return out.push(...tl, ...tc);
-    if (!tb.length) { const p = cabeza(tl), q = cabeza(tc); return out.push(...tl.slice(0, p), ...tc.slice(0, q), ...tl.slice(p), ...tc.slice(q)); }   // los dos agregaron en el mismo lugar
+    if (!tb.length) return out.push(...juntar(tl, tc));
     doble = true;                                                               // la misma línea reescrita distinto: quedan las dos
     const m = v => (v || '').trim() === RN_OTRA_VERSION;
     out.push(...tl, ...(m(tc[0]) || m(tl[0]) ? [] : [sangria(tc.find(v => v.trim())) + RN_OTRA_VERSION]), ...tc);
@@ -1323,7 +1333,12 @@ function _mergeTexto(base, local, cloud, ruta) {
       ib = pb + 1; il = pl + 1; ic = pc + 1;
     });
   }
-  if (!_combinoBien(b, l, c, out)) { doble = true; out.splice(0, out.length, ...l, '', RN_OTRA_VERSION, ...c); }   // ante la duda, las dos enteras
+  if (!_combinoBien(b, l, c, out)) {   // ante la duda, las dos enteras; si la nota ya tenía dos versiones, solo se suma lo que se agregó acá (no se duplica en cada vuelta)
+    doble = true;
+    const hay = new Map(); c.forEach(v => hay.set(v, (hay.get(v) || 0) + 1));
+    const mias = !b.some(v => v.trim() === RN_OTRA_VERSION) ? null : l.filter(v => { const n = hay.get(v) || 0; if (n) hay.set(v, n - 1); return v.trim() && !n && !b.includes(v); });
+    out.splice(0, out.length, ...(mias ? [...c, '', RN_OTRA_VERSION, ...mias] : [...l, '', RN_OTRA_VERSION, ...c]));
+  }
   if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
   return out.join('\n');
 }
