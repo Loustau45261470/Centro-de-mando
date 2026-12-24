@@ -419,3 +419,18 @@ test('guardado real: la nota cambió en la nube y acá sin subir → quedan las 
   await page.waitForFunction(() => typeof S !== 'undefined' && S.notas && S.notas.length, null, { timeout: 20000 });
   expect(await leer(page, 'S.notas[0].texto')).toBe(esperado);
 });
+
+test('combinar textos por posición: renglones repetidos, plegables y tildes no se pierden ni se desordenan', async ({ cmPage: page }) => {
+  const casos = [   // [antes, acá, nube, resultado]
+    ['Plan', 'Plan\nGym\n[] press', 'Plan\nCasa\n[] press', 'Plan\nGym\n[] press\nCasa\n[] press'],
+    ['# D', '# D\n>> Pecho\n  series 4', '# D\n>> Pierna\n  series 4', '# D\n>> Pecho\n  series 4\n>> Pierna\n  series 4'],
+    ['>> P\n  a', '>> P\n  a\nsuelto', '>> P\n  a\n  elongar', '>> P\n  a\n  elongar\nsuelto'],
+    ['>> P\n  a\n  z', '>> P\n  a1\n  z', '>> P\n  a2\n  z', `>> P\n  a1\n  ${MARCA}\n  a2\n  z`],
+    ['[] a\n[] a', '[x] a\n[] a', '[] a\n[x] a', '[x] a\n[x] a'],
+    ['[] a\n[] b', '[x] a\n[] b', '[] a\n[] b\n[] c', '[x] a\n[] b\n[] c'],
+    ['Lunes', 'Lunes\nMartes\n[] correr', 'Lunes\nMartes\n[] nadar', 'Lunes\nMartes\n[] correr\n[] nadar'],
+    ['x', 'x1', 'x\nn', 'x1\nn'],
+  ];
+  const r = await page.evaluate(cs => cs.map(([b, l, c]) => _mergeStates({ notas: [{ id: 1, texto: b }] }, { notas: [{ id: 1, texto: l }] }, { notas: [{ id: 1, texto: c }] }).notas[0].texto), casos);
+  expect(r).toEqual(casos.map(c => c[3]));
+});

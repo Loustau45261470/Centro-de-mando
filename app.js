@@ -1257,36 +1257,48 @@ let _confColl = null;
 // línea por línea y no se descarta ninguno. «text» queda afuera: es el título de tareas y metas.
 const RN_OTRA_VERSION = '— Versión del otro equipo —';
 const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|aprendizaje|error|propuesta|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|respuesta|lmi|proposito|(estancamientos|deterioro)\.[^.]+)$/;
-// Pares [línea de base, línea de x] que no cambiaron, en orden.
+// Una casilla es la misma línea esté tildada o no.
+const _claveLinea = v => v.replace(/^(\s*(?:[-*]\s+)?)\[[ xX]?\]/, '$1[]');
+// Pares [línea de base, línea de x] que siguen siendo la misma, en orden.
 function _lineasIguales(b, x) {
-  const n = b.length, m = x.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), r = [];
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = b[i] === x[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
-  for (let i = 0, j = 0; i < n && j < m;) { if (b[i] === x[j]) r.push([i++, j++]); else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
+  const kb = b.map(_claveLinea), kx = x.map(_claveLinea), n = b.length, m = x.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), r = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = kb[i] === kx[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) { if (kb[i] === kx[j]) r.push([i++, j++]); else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
   return r;
 }
 // Devuelve el texto combinado, o undefined si no es un texto de los de arriba o no hay ancestro (ahí sigue ganando la nube).
+// Se decide por la posición de cada línea, nunca por si «ya hay una igual»: dos secciones pueden repetir el mismo renglón.
 function _mergeTexto(base, local, cloud, ruta) {
   if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta) || (_confColl && _confColl.sinBase)) return undefined;
   if (/(^|\.)nota$/.test(ruta) && (/^finales\b/.test(ruta) || !/[a-záéíóúñ]{2}/i.test(local + ' ' + cloud))) return undefined;   // «nota» también es una calificación
-  const L = s => (s === '' ? [] : s.split('\n'));
+  const L = s => (s === '' ? [] : s.replace(/\r\n/g, '\n').split('\n'));
   const b = L(String(base == null ? '' : base)), l = L(local), c = L(cloud), out = [];
+  const ig = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
+  const dentro = (p, q) => { let k = 0; for (const v of q) if (k < p.length && p[k] === v) k++; return k === p.length; };   // p está entero y en orden en q
+  // Una escritura que llegó aunque acá diera error: lo de un lado ya está entero en el otro.
+  if (dentro(l, c) && !dentro(l, b)) return cloud;
+  if (dentro(c, l) && !dentro(c, b)) return local;
+  const porLinea = (tb, tl, tc) => tb.length === tl.length && tb.length === tc.length && tb.every((v, k) => tl[k] === v || tc[k] === v || tl[k] === tc[k])
+    ? tb.map((v, k) => (tl[k] === v ? tc[k] : tl[k])) : null;
+  const todo = porLinea(b, l, c);                                               // cada equipo tocó otras líneas (tildes de una lista)
+  if (todo) return todo.join('\n');
+  const sangria = v => (/^\s*/.exec(v || '')[0]);
+  const cabeza = t => { const k = t.findIndex(v => v.trim() && !sangria(v)); return k < 0 ? t.length : k; };   // renglones que siguen dentro del plegable de arriba
+  const alrededor = (t, tb) => { for (let k = 0; tb.length && k + tb.length <= t.length; k++) if (ig(t.slice(k, k + tb.length), tb)) return k; return -1; };
   let doble = false;
-  // Lo que agregó un lado ya está en el otro (una escritura que llegó aunque acá diera error): vale el que lo contiene.
-  const nuevas = (de, en) => { const n = de.filter(v => v.trim() && !b.includes(v)); return n.length > 0 && n.every(v => en.includes(v)); };
-  if (nuevas(l, c)) return cloud;
-  if (nuevas(c, l)) return local;
   const tramo = (tb, tl, tc) => {
-    const ig = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
-    const falta = (de, en) => de.filter(v => v.trim() && !en.includes(v));   // líneas de un lado que el otro no tiene
-    if (ig(tl, tb) || ig(tl, tc)) return out.push(...tc);
+    if (ig(tl, tb)) return out.push(...tc);
     if (ig(tc, tb)) return out.push(...tl);
-    if (tb.length && tb.length === tl.length && tb.length === tc.length && tb.every((v, k) => tl[k] === v || tc[k] === v || tl[k] === tc[k]))
-      return out.push(...tb.map((v, k) => (tl[k] === v ? tc[k] : tl[k])));      // cada equipo tocó otras líneas (tildes de una lista)
-    if (!falta(tl, tc).length) return out.push(...tc);                          // incluye la propia escritura que llegó aunque acá diera error
-    if (!falta(tc, tl).length) return out.push(...tl);
-    if (!falta(tb, []).length) return out.push(...tl, ...tc.filter(v => !v.trim() || !tl.includes(v)));   // los dos agregaron en el mismo lugar
-    doble = true;
-    out.push(...tl, RN_OTRA_VERSION, ...tc);                                    // la misma línea reescrita distinto: quedan las dos
+    const r = porLinea(tb, tl, tc); if (r) return out.push(...r);
+    let k = alrededor(tc, tb); if (k >= 0) return out.push(...tc.slice(0, k), ...tl, ...tc.slice(k + tb.length));   // la nube solo agregó alrededor
+    k = alrededor(tl, tb); if (k >= 0) return out.push(...tl.slice(0, k), ...tc, ...tl.slice(k + tb.length));
+    k = 0; while (k < tl.length && k < tc.length && tl[k] === tc[k]) out.push(tl[k++]);                              // lo mismo escrito en los dos
+    tl = tl.slice(k); tc = tc.slice(k);
+    if (!tl.length || !tc.length) return out.push(...tl, ...tc);
+    if (!tb.length) { const p = cabeza(tl), q = cabeza(tc); return out.push(...tl.slice(0, p), ...tc.slice(0, q), ...tl.slice(p), ...tc.slice(q)); }   // los dos agregaron en el mismo lugar
+    doble = true;                                                               // la misma línea reescrita distinto: quedan las dos
+    const m = v => (v || '').trim() === RN_OTRA_VERSION;
+    out.push(...tl, ...(m(tc[0]) || m(tl[0]) ? [] : [sangria(tc.find(v => v.trim())) + RN_OTRA_VERSION]), ...tc);
   };
   if (b.length * Math.max(l.length, c.length) > 4e6) { doble = true; out.push(...l, '', RN_OTRA_VERSION, ...c); }
   else {
@@ -1294,7 +1306,7 @@ function _mergeTexto(base, local, cloud, ruta) {
     _lineasIguales(b, l).filter(p => mc.has(p[0])).concat([[b.length, l.length]]).forEach(([pb, pl]) => {
       const pc = pb === b.length ? c.length : mc.get(pb);
       tramo(b.slice(ib, pb), l.slice(il, pl), c.slice(ic, pc));
-      if (pb < b.length) out.push(b[pb]);
+      if (pb < b.length) out.push(l[pl] === b[pb] ? c[pc] : l[pl]);             // la tilde: la del que la cambió
       ib = pb + 1; il = pl + 1; ic = pc + 1;
     });
   }
