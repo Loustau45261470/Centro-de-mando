@@ -794,6 +794,7 @@ function _bajasAnotar() {
     _idsPrev = ahora;
     if (!r.cambio) return;
     try { localStorage.setItem(_BAJAS_K, JSON.stringify(r.bajas)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = r.bajas; }
+    window.CMVigiaBajas && CMVigiaBajas.subir();   // vigilante de la nube (vigia-bajas.js): sube el libro aparte, sin esperar
   } catch (e) { _redError('anotar', e); }
 }
 // null = no hay nada que reponer (o la red falló: queda registrado y el guardado sigue como siempre).

@@ -1479,6 +1479,13 @@
       "desc": "Lo de otro equipo que ya estaba en la caché aparece solo al volver la señal.",
       "file": "app.js",
       "marker": "reconfirmar-al-volver"
+    },
+    {
+      "id": "vigia-nube",
+      "fecha": "2026-12-24",
+      "desc": "Vigilante de la nube: cada equipo sube su libro de bajas aparte; sin este enganche todo borrado legítimo dispararía el aviso.",
+      "file": "app.js",
+      "marker": "CMVigiaBajas.subir"
     }
   ]
 }

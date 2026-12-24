@@ -112,12 +112,29 @@ function podarNotificados(items, notified, marcadas, migradas, now) {
   return out;
 }
 
+// Aviso suelto (fuera de la agenda) a todos los dispositivos. true = llegó a alguno.
+async function avisarTodos(wp, data, title, body, tag) {
+  const targets = juntarTargets(data || {}), vapid = data && data.vapidKeys;
+  if (!targets.length || !vapid) return false;
+  wp.setVapidDetails(VAPID_SUBJECT, vapid.pubKey, vapid.sigKey);
+  return (await sendTodas(wp, targets, title, body, tag, true, undefined, true)).ok;
+}
+
 // Una corrida completa. `deps` = { ref, db, webpush, FieldValue, now } (inyectable para tests). Devuelve el exit code.
 async function run(deps) {
+  const data = (await deps.ref.get()).data();
+  const code = await recordatorios(deps, data);
+  // Vigilante de la nube (vigia-nube.js): va después y aparte; si falla, los recordatorios y el exit code no cambian.
+  try {
+    await require('./vigia-nube.js').vigilar({ data, db: deps.db, now: deps.now || Date.now(),
+      enviar: (title, body, tag) => avisarTodos(deps.webpush, data, title, body, tag) });
+  } catch (e) { console.log(`::warning::El vigilante de la nube falló (${(e && (e.code || e.name)) || 'Error'}).`); }
+  return code;
+}
+
+async function recordatorios(deps, data) {
   const { ref, db, FieldValue: FV } = deps;
   const wp = deps.webpush;
-  const snap = await ref.get();
-  const data = snap.data();
   if (!data) { console.log('[push] sin datos'); return 0; }
 
   const targets = juntarTargets(data);
@@ -133,7 +150,7 @@ async function run(deps) {
   // `state` (texto, formato viejo) o `stateZ` (base64 de gzip del mismo JSON, fmt 2). Si están los dos manda `state`: lo escribió una versión
   // vieja de la app DESPUÉS del último guardado comprimido (el comprimido siempre borra `state`); misma regla que _docStateRaw en app.js.
   try { state = (data.stateZ && !data.state) ? JSON.parse(require('zlib').gunzipSync(Buffer.from(data.stateZ, 'base64')).toString('utf8')) : (data.state ? JSON.parse(data.state) : {}); }
-  catch (e) { console.error('[push] state ilegible:', e.message); return 0; }
+  catch (e) { console.error('[push] state ilegible:', e.name); return 0; }
 
   wp.setVapidDetails(VAPID_SUBJECT, vapid.pubKey, vapid.sigKey);
 
