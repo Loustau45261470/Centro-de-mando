@@ -1492,6 +1492,13 @@
       "desc": "Dos equipos que armaban el mismo mes o año de presupuesto creaban líneas con id al azar y al combinar quedaban dobles (topes duplicados). El id sale del mes destino y la línea de origen.",
       "file": "finanzas.js",
       "marker": "budget-id-fijo"
+    },
+    {
+      "id": "proy-arbol-vivo",
+      "fecha": "2026-12-24",
+      "desc": "Proyectos guardaba una copia del árbol: tras combinar con otro equipo, el siguiente tilde o título borraba lo que el otro había agregado.",
+      "file": "workspace.js",
+      "marker": "proy-arbol-vivo"
     }
   ]
 }

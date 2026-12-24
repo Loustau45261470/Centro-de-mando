@@ -19,6 +19,7 @@ const PO_ACCENT = '#38BDF8';
 
 let _poTab = 'conocimiento';
 let _poPath = [];   // ids desde la raíz hasta el nodo actual
+let _poShown = null; // id del nodo dibujado (null = raíz)
 
 // ── Datos ────────────────────────────────────────────────────────────────
 function _poTree() { return (window.Proyectos && window.Proyectos.get(_poTab)) || []; }
@@ -37,6 +38,13 @@ function _poResolve() {
     node = found; list = node.children || [];
   }
   return { node, children: node ? (node.children || []) : _poTree() };
+}
+// El nodo en pantalla, buscado de nuevo. undefined = ya no existe (borrado en otro equipo): _poResolve cae al padre y ahí no se escribe.
+function _poActual() {
+  const { node } = _poResolve();
+  if ((node ? node.id : null) === _poShown) return node;
+  if (typeof showToast === 'function') showToast('Ese ítem ya no existe');
+  return undefined;
 }
 function _poCount(n) {
   const ch = n.children || [];
@@ -74,6 +82,7 @@ function _poRender() {
   const ov = document.getElementById('proy-overlay'); if (!ov) return;
   const body = ov.querySelector('.cm-ov-body'); if (!body) return;
   const { node, children } = _poResolve();
+  _poShown = node ? node.id : null;
   const ordered = (window.Proyectos && window.Proyectos.sort) ? window.Proyectos.sort(children) : children;
   body.innerHTML = node ? _poRenderNode(node, ordered) : _poRenderRoot(ordered);
 }
@@ -176,7 +185,7 @@ function _poTaskRow(n) {
       ${has ? `<span class="po-task-sub">${has} item${has > 1 ? 's' : ''}</span>` : ''}
     </button>
     <span class="po-task-chev">${PO_ICONS.chev}</span>
-    <button class="po-check" onclick="poToggleDone('${n.id}')" aria-label="Completar">${n.done ? PO_ICONS.task : ''}</button>
+    <button class="po-check" onclick="poToggleDone('${n.id}',${!n.done})" aria-label="Completar">${n.done ? PO_ICONS.task : ''}</button>
   </div>`;
 }
 function _poEmpty(txt) { return `<div class="po-empty">${txt}</div>`; }
@@ -187,34 +196,34 @@ function poBack() { _poPath = _poPath.slice(0, -1); _poRender(); }
 function poGoto(i) { _poPath = i < 0 ? [] : _poPath.slice(0, i + 1); _poRender(); }
 
 function poAddChild(isFolder) {
-  const { node } = _poResolve();
+  const node = _poActual(); if (node === undefined) { _poRender(); return; }
   const n = window.Proyectos.newNode(isFolder ? 'Nueva carpeta' : 'Nueva tarea', isFolder);
   if (node) { if (!node.children) node.children = []; node.children.push(n); }
   else { _poTree().push(n); }
   _poSave(); _poRender();
 }
-function poToggleDone(id) {
+function poToggleDone(id, val) {
   const { children } = _poResolve();
-  const n = children.find(c => c.id === id); if (!n) return;
-  n.done = !n.done; if (n.done) n.progress = 100;
+  const n = children.find(c => c.id === id); if (!n) { _poRender(); return; }
+  n.done = val === undefined ? !n.done : val; if (n.done) n.progress = 100;
   _poSave(); _poRender();
   if (typeof renderGoals === 'function') try { renderGoals(); } catch (e) {}
 }
 function poSaveTitle(val) {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) return;
   node.label = (val || '').trim(); _poSave();
 }
 function poSaveDetails(val) {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) return;
   node.description = (val || '').trim(); _poSave();
 }
 function poSavePriority(val) {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) return;
   node.priority = val || ''; _poSave();
   if (typeof renderReminders === 'function') try { renderReminders(_poTab); } catch (e) {}
 }
 function poSaveDue(val) {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) return;
   node.dueDate = val || ''; _poSave();
   if (typeof renderReminders === 'function') try { renderReminders(_poTab); } catch (e) {}
   if (typeof renderGoals === 'function') try { renderGoals(); } catch (e) {}
@@ -222,12 +231,12 @@ function poSaveDue(val) {
 // Mueve la carpeta/tarea abierta a otro lugar del árbol (mismo modal que el listado
 // de la pestaña). Al terminar se vuelve un nivel: la ruta actual ya no existe acá.
 function poMoveCurrent() {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) { _poRender(); return; }
   if (!window.Proyectos || !window.Proyectos.openMove) { if (typeof showToast === 'function') showToast('Mover no disponible'); return; }
   window.Proyectos.openMove(_poTab, node.id, () => poBack());
 }
 function poDelCurrent() {
-  const { node } = _poResolve(); if (!node) return;
+  const node = _poActual(); if (!node) { _poRender(); return; }
   if (!confirm(`¿Eliminar "${node.label}" y todo su contenido?`)) return;
   const id = node.id;
   poBack();

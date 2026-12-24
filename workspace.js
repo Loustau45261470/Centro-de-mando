@@ -47,8 +47,16 @@
     }
   }
 
+  // trees[tab] es SIEMPRE el árbol de S.proyectos, nunca una copia aparte: la combinación con otro equipo reemplaza S y lo que se
+  // guardaba desde la copia vieja borraba lo que el otro había agregado. proy-arbol-vivo
   const trees = {};
-  TABS.forEach(t => { trees[t] = loadTree(t); });
+  TABS.forEach(tab => {
+    let local = null;   // solo mientras S no tenga este árbol
+    Object.defineProperty(trees, tab, {
+      get: () => (typeof S !== 'undefined' && S.proyectos?.[tab] != null) ? S.proyectos[tab] : (local || (local = loadTree(tab))),
+      set: v => { local = v; if (typeof S !== 'undefined') (S.proyectos || (S.proyectos = {}))[tab] = v; },
+    });
+  });
 
   // ── Orden automático (capa de vista: ordena una copia, no reescribe lo guardado) ──
   // Grupos, de arriba hacia abajo: 0) pendientes vencidas o que vencen hoy,
@@ -153,21 +161,26 @@
     toggleBtn.className = 'proy-toggle-btn' + (node.open ? ' open' : '');
     toggleBtn.innerHTML = `<svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`;
     toggleBtn.onclick = e => { e.stopPropagation(); toggleChildren(tab, node); };
+    // El nodo dibujado puede ser de antes de una combinación: antes de modificarlo se busca de nuevo por id.
+    // Si ya no existe (borrado en otro equipo) no se recrea: se redibuja.
+    const conVivo = fn => { const n = findById(trees[tab] || [], node.id); if (n) fn(n); else renderProyectos(tab); };
 
     const checkEl = document.createElement('div');
     checkEl.className = 'proy-check' + (node.done ? ' done' : '');
     checkEl.title = node.done ? 'Marcar como pendiente' : 'Marcar como completado';
     checkEl.onclick = e => {
       e.stopPropagation();
-      node.done = !node.done;
-      if (node.done) { node.advances = node.advances || []; node.advances.push(getActiveDate()); }
-      checkEl.classList.toggle('done', node.done);
-      checkEl.title = node.done ? 'Marcar como pendiente' : 'Marcar como completado';
-      labelEl.classList.toggle('done', node.done);
-      if (node.done && window.JARVIS) JARVIS.onTaskDone();
-      saveTree(tab, trees[tab]);
-      renderProyectos(tab); // reubica el nodo según el orden automático
-      if (typeof renderReminders === 'function') renderReminders(tab);
+      conVivo(n => {
+        n.done = !node.done;   // lo contrario de lo que se ve en pantalla
+        if (n.done) { n.advances = n.advances || []; n.advances.push(getActiveDate()); }
+        checkEl.classList.toggle('done', n.done);
+        checkEl.title = n.done ? 'Marcar como pendiente' : 'Marcar como completado';
+        labelEl.classList.toggle('done', n.done);
+        if (n.done && window.JARVIS) JARVIS.onTaskDone();
+        saveTree(tab, trees[tab]);
+        renderProyectos(tab); // reubica el nodo según el orden automático
+        if (typeof renderReminders === 'function') renderReminders(tab);
+      });
     };
 
     const iconEl = document.createElement('span');
@@ -180,7 +193,13 @@
     labelEl.spellcheck = false;
     labelEl.textContent = node.label;
     labelEl.onclick = e => e.stopPropagation();
-    labelEl.onblur = () => { node.label = labelEl.textContent.trim() || node.label; labelEl.textContent = node.label; saveTree(tab, trees[tab]); };
+    let visto = node.label;
+    labelEl.onblur = () => {
+      const n = findById(trees[tab] || [], node.id); if (!n) return;
+      const txt = labelEl.textContent.trim();
+      if (!txt || txt === visto) { labelEl.textContent = n.label; return; }   // sin cambios: no pisa el nombre que haya ahora
+      n.label = visto = txt; labelEl.textContent = txt; saveTree(tab, trees[tab]);
+    };
     labelEl.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); labelEl.blur(); } };
 
     const countEl = document.createElement('span');
@@ -210,13 +229,13 @@
     actionsEl.className = 'proy-node-actions';
 
     const detailBtn = makeBtn(`<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`, 'Detalles');
-    detailBtn.onclick = e => { e.stopPropagation(); openDetailModal(tab, node); };
+    detailBtn.onclick = e => { e.stopPropagation(); conVivo(n => openDetailModal(tab, n)); };
 
     const addFolderBtn = makeBtn(`<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>`, 'Subcarpeta');
-    addFolderBtn.onclick = e => { e.stopPropagation(); addChildNode(tab, node, true); };
+    addFolderBtn.onclick = e => { e.stopPropagation(); conVivo(n => addChildNode(tab, n, true)); };
 
     const addItemBtn = makeBtn(`<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`, 'Agregar tarea');
-    addItemBtn.onclick = e => { e.stopPropagation(); addChildNode(tab, node, false); };
+    addItemBtn.onclick = e => { e.stopPropagation(); conVivo(n => addChildNode(tab, n, false)); };
 
     const iconBtn = makeBtn(`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`, 'Cambiar ícono');
     iconBtn.onclick = e => { e.stopPropagation(); pickIcon(tab, node, iconEl); };
@@ -276,9 +295,11 @@
     confirmBtn.innerHTML = `<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
     const doAdd = () => {
       const val = input.value.trim(); if (!val) return;
-      if (!node.children) node.children = [];
-      node.children.push({ id: uid(), label: val, icon: '📄', open: false, description: '', notes: '', detailOpen: false, done: false, priority: '', dueDate: '', children: [] });
-      node.open = true;
+      const n = findById(trees[tab] || [], node.id);
+      if (!n) { if (typeof showToast === 'function') showToast('Ese proyecto ya no existe: copiá el texto antes de salir'); return; }
+      if (!n.children) n.children = [];
+      n.children.push({ id: uid(), label: val, icon: '📄', open: false, description: '', notes: '', detailOpen: false, done: false, priority: '', dueDate: '', children: [] });
+      n.open = true;
       saveTree(tab, trees[tab]); renderProyectos(tab); input.value = '';
     };
     confirmBtn.onclick = doAdd;
@@ -295,7 +316,8 @@
   function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>'); }
 
   function toggleChildren(tab, node) {
-    node.open = !node.open;
+    const n = findById(trees[tab] || [], node.id); if (!n) return renderProyectos(tab);
+    node.open = n.open = !node.open;
     saveTree(tab, trees[tab]);
     const c = document.querySelector(`[data-children-for="${node.id}"]`);
     const t = document.querySelector(`[data-id="${node.id}"] > .proy-node-header .proy-toggle-btn`);
@@ -347,7 +369,7 @@
       b.style.cssText = 'background:none;border:none;cursor:pointer;font-size:18px;padding:5px;border-radius:6px;transition:background .1s';
       b.onmouseover = () => b.style.background = 'rgba(255,255,255,.1)';
       b.onmouseout = () => b.style.background = 'none';
-      b.onclick = () => { node.icon = ic; iconEl.textContent = ic; saveTree(tab, trees[tab]); document.body.removeChild(p); };
+      b.onclick = () => { const n = findById(trees[tab] || [], node.id); if (n) { n.icon = ic; iconEl.textContent = ic; saveTree(tab, trees[tab]); } document.body.removeChild(p); };
       p.appendChild(b);
     });
     document.body.appendChild(p);
@@ -371,6 +393,10 @@
   // El avance solo se escribe si se tocó un botón: así un 35% viejo no se pisa al editar un texto.
   let _pdProgTouched = false;
   const _pdSave = () => window.proyDetailSave();
+  // Lo que mostraba el formulario: solo se escriben los campos tocados (el resto puede haber cambiado en otro equipo).
+  let _pdVisto = {};
+  const _PD = { label: 'proyDetailLabel', description: 'proyDetailDesc', notes: 'proyDetailNotes', priority: 'proyDetailPriority', dueDate: 'proyDetailDue' };
+  const _pdLeer = () => Object.fromEntries(Object.entries(_PD).map(([k, id]) => [k, document.getElementById(id).value.trim()]));
   function _pdQueue() { clearTimeout(_pdTimer); _pdTimer = setTimeout(_pdSave, 500); }
 
   (function _pdWire() {
@@ -399,6 +425,7 @@
     document.getElementById('proyDetailNotes').value    = node.notes || '';
     document.getElementById('proyDetailPriority').value = node.priority || '';
     document.getElementById('proyDetailDue').value      = node.dueDate || '';
+    _pdVisto = _pdLeer();
     // Un avance viejo cargado con la barra (ej. 35%) se muestra en el escalón de 25 más cercano.
     const _dp = node.done ? 100 : (+node.progress || 0);
     _pdSetProg(Math.round(_dp / 25) * 25);
@@ -423,16 +450,18 @@
     const tab   = document.getElementById('proyDetailTab').value;
     const id    = document.getElementById('proyDetailId').value;
     const node = findById(trees[tab] || [], id);
-    if (!node) return;
+    if (!node) { document.getElementById('proyDetailStatus').textContent = 'Este ítem ya no existe: copiá lo escrito antes de cerrar'; return; }
+    const form = _pdLeer(), toco = k => form[k] !== _pdVisto[k];
     // Sin título no se pisa el anterior; el resto se guarda igual.
-    const label = document.getElementById('proyDetailLabel').value.trim();
-    if (label) node.label = label;
-    node.description = document.getElementById('proyDetailDesc').value.trim();
-    node.notes       = document.getElementById('proyDetailNotes').value.trim();
-    const newPriority = document.getElementById('proyDetailPriority').value;
-    if (newPriority === '1' && node.priority !== '1' && window.JARVIS) JARVIS.onPrioritySet();
-    node.priority    = newPriority;
-    node.dueDate     = document.getElementById('proyDetailDue').value;
+    if (toco('label') && form.label) node.label = form.label;
+    if (toco('description')) node.description = form.description;
+    if (toco('notes')) node.notes = form.notes;
+    if (toco('priority')) {
+      if (form.priority === '1' && node.priority !== '1' && window.JARVIS) JARVIS.onPrioritySet();
+      node.priority = form.priority;
+    }
+    if (toco('dueDate')) node.dueDate = form.dueDate;
+    _pdVisto = form;
     let _justDone = false;
     if (_pdProgTouched) {
       const _newP = _pdProg();
@@ -608,22 +637,9 @@
     openDetail: (tab, id) => { const n = findById(trees[tab] || [], id); if (n) openDetailModal(tab, n); },
   };
 
-  // Recarga trees desde S.proyectos (llamado tras loadState o sync remoto)
+  // Redibuja el árbol de la pestaña activa (llamado tras loadState o sync remoto; trees ya lee S).
   window._reloadProyectosFromState = function() {
-    // [DIAG proyectos-borrado] detecta si un re-render por sync pierde nodos del árbol activo.
-    const _countNodes = t => (t || []).reduce((a, x) => a + 1 + _countNodes(x.children || []), 0);
-    const _activeTab = document.querySelector('.tab-panel.active')?.id?.replace('tab-', '') || 'vida';
-    const _beforeN = _countNodes(trees[_activeTab]);
-    TABS.forEach(tab => {
-      if (typeof S !== 'undefined' && S.proyectos?.[tab] != null) {
-        trees[tab] = S.proyectos[tab];
-      }
-    });
-    const _afterN = _countNodes(trees[_activeTab]);
-    if (_afterN < _beforeN && typeof showToast === 'function') {
-      showToast(`⚠️ [diag] Sync recargó Proyectos y perdió nodos: ${_beforeN}→${_afterN}`, 8000);
-    }
-    renderProyectos(_activeTab);
+    renderProyectos(document.querySelector('.tab-panel.active')?.id?.replace('tab-', '') || 'vida');
   };
 
   // ── API para comandos de voz (JARVIS EARS) ──

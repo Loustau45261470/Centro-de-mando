@@ -1937,6 +1937,7 @@ window.listarArchivos = async function () {
 // ── Re-render current tab after remote sync ───────────────
 function _reRenderAll() {
   _tabRenderVer++;   // las demás secciones se re-renderizan al volver a entrar (switchTab)
+  if (_campoEditableConFoco()) { _diferirRedibujo(); return; }   // combinar no rehace el HTML debajo de lo que se está escribiendo
   updateDayProgress();
   buildTickerAlerts();
   renderGoals();
