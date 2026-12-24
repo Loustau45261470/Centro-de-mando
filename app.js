@@ -702,9 +702,28 @@ function _anotarWidPropio(w, sa) {
   _widsPropios.set(w, sa);
   try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
 }
+// confirmacion-perdida: una escritura propia llegó a la nube, su confirmación no, y otro equipo ya guardó ENCIMA. La versión que se lee no es
+// propia, pero viene de ella: el documento lleva en `_prev` las versiones de las que salió. Si ahí está lo último que se envió, ese es el
+// ancestro (lo local lo contiene y la nube también); con el de antes, lo que se editaba o borraba después del error se revertía (24/12/2026).
+// Se guarda junto con la copia local (no por ventana): sirve también después de cerrar la app. Solo comprimido; si no entra, se sigue sin él.
+const _ENV_K = '_sinConfirmar';
+let _sinConfirmar = (() => { try { return JSON.parse(localStorage.getItem(_ENV_K) || 'null'); } catch (e) { return null; } })();   // { w, z } o { w, raw } (solo en memoria)
+function _linaje(d) { return d ? (Array.isArray(d._prev) ? d._prev : []).concat(d._wid || []) : []; }
+function _enviadoAnotar(e) {   // null = nada sin confirmar
+  _sinConfirmar = e;
+  try { if (e && e.z) localStorage.setItem(_ENV_K, JSON.stringify({ w: e.w, z: e.z })); else localStorage.removeItem(_ENV_K); }
+  catch (err) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} }
+}
+// Texto de lo último enviado si la versión `d` sale de ahí; null si no (o si ya no hay nada sin confirmar).
+function _ancestroEnviado(d) {
+  const e = _sinConfirmar;
+  if (!e || !_linaje(d).includes(e.w)) return null;
+  try { const r = e.raw || new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(e.z))); JSON.parse(r); return r; } catch (err) { return null; }
+}
 // propia-ya-no-contenida: S se reemplazó por una versión de otro equipo → ya no contiene las escrituras propias sin confirmar. Si después
 // aparecen en la nube se tratan como de otro equipo (se aplican o combinan); darlas por contenidas revivía borrados (24/12/2026).
 function _propiasOlvidarSinConfirmar(saConfirmado) {
+  _enviadoAnotar(null);
   let n = 0;
   _widsPropios.forEach((sa, w) => { if (w !== _widActual && !_widsVistos.has(w) && (saConfirmado == null || sa > saConfirmado)) { _widsPropios.delete(w); n++; } });
   if (n) try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
@@ -723,6 +742,7 @@ function _versionPropia(d) {
 function _lsGuardar(clave, str) {
   try { localStorage.setItem(clave, str); if (clave === 'lifedash_v2') window._lsEstadoFallo = false; return true; }
   catch (e) {
+    if (_sinConfirmar && localStorage.getItem(_ENV_K)) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} return _lsGuardar(clave, str); }   // primero se suelta lo prescindible
     if (clave === 'lifedash_v2') window._lsEstadoFallo = true;
     try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e2) {}
     _syncEv('ls-lleno', { clave, err: String((e && e.name) || e).slice(0, 40) });
@@ -1534,6 +1554,8 @@ const _fbDoSave = async (opts = {}) => {
       // La nube trae una escritura PROPIA cuya confirmación no llegó (señal mala): es el ancestro correcto y lo local ya
       // la contiene → se adopta como confirmada y no hay merge (antes, el merge con el ancestro anterior reabría la sesión).
       if (sessionConfirmed && cloudData && cloudRaw && !cloudFromCache && _versionPropia(cloudData) === 'nueva') _adoptarPropia(cloudData, cloudRaw);
+      const _enviado = cloudRaw ? _ancestroEnviado(cloudData) : null;   // confirmacion-perdida
+      if (_enviado) { if (sessionConfirmed) _lastSyncedState = JSON.parse(_enviado); _syncEv('confirmacion-perdida', { savedAt: _baseSavedAt }); }
 
       // ── Detección de divergencia con la nube (anti-pisada) ──────────────────
       // Disparador por CONTENIDO (no por _savedAt, que puede faltar en el doc):
@@ -1617,7 +1639,7 @@ const _fbDoSave = async (opts = {}) => {
           // Ancestro de este dispositivo (último estado sincronizado). Lo local mucho más chico que el ancestro = todavía no
           // cargó (guardado temprano al arrancar con S vacío), no "borró todo": no se toman bajas, solo se rescata lo que tenga
           // (verificación ciega 22/11: borraba la nube).
-          let base = null; try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
+          let base = null; try { base = JSON.parse(_enviado || _lsLeerBase() || 'null'); } catch (e) {}
           const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
           if (cloudM > localM + 3) {
             // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
@@ -1657,6 +1679,8 @@ const _fbDoSave = async (opts = {}) => {
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
       }
+
+      if (_enviado && !_leidaYaSuperada) _enviadoAnotar(null);   // ya combinada: desde acá el ancestro es la nube leída
 
       // ── Red de bajas: lo que la nube tiene y acá nadie borró no se saca de la nube (se devuelve y sube todo lo demás).
       // Los forzados (volver a una versión, «Aceptar» del achique) quedan afuera. Con una lectura vieja no se toca nada: la
@@ -1789,6 +1813,7 @@ const _fbDoSave = async (opts = {}) => {
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
+        if (_sinConfirmar && _sinConfirmar.w === wid) _enviadoAnotar(null);
         _lastSyncedSavedAt = savedAt;
         _marcarWid(wid);
         _lastSyncedState = JSON.parse(_stateStr);
@@ -1801,11 +1826,13 @@ const _fbDoSave = async (opts = {}) => {
       localStorage.setItem('_pendingCloudSave', '1');
       try {
         // stateZ+fmt 2 (y `state` borrado) o `state` (y stateZ/fmt borrados): con merge:true el campo del otro formato quedaría.
-        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
+        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _prev: _linaje(cloudData).slice(-40), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
         // «Forzado» (restaurar, forzarGuardado) solo saltea los controles de tamaño/achique/merge (la intención de pisar): la escritura va SIEMPRE por
         // la transacción, nunca con set() directo (sin red un set() queda en la cola de IndexedDB y sale horas después con un _savedAt viejo).
+        const _antes = _sinConfirmar;
+        _enviadoAnotar({ w: wid, z: _z, raw: _stateStr });
         const _setP = _db.runTransaction(async tx => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
@@ -1813,6 +1840,7 @@ const _fbDoSave = async (opts = {}) => {
           // superada-nunca-escribe: si esa lectura «superada» resulta ser lo que el servidor tiene, el equivocado era este equipo. No se pisa:
           // se aborta igual y el reintento combina con lo que se leyó acá, dentro de la transacción.
           if ((_leidaYaSuperada && !_forzado) || srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
+            if (_sinConfirmar && _sinConfirmar.w === wid) _enviadoAnotar(_antes);   // esta no se escribió: sigue valiendo la anterior
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
             throw err;
@@ -2252,7 +2280,7 @@ async function _leerServidor() {
 }
 
 async function loadState() {
-  let _loadSrc = '?', _loadErr = null, _cargaPropia = false;
+  let _loadSrc = '?', _loadErr = null, _cargaPropia = false, _enviado = null;
   try {
     const snap = await _leerServidor();
     if (snap.exists) _vigiaCorte(snap.data());
@@ -2260,6 +2288,7 @@ async function loadState() {
       const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
       S = JSON.parse(_rawCarga);
       _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
+      _enviado = _ancestroEnviado(snap.data());   // confirmacion-perdida
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
       _loadSrc = (_lecturaDelServidor && !(snap.metadata && snap.metadata.fromCache)) ? 'cloud' : 'cloud-cache';
       if (_loadSrc === 'cloud') _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
@@ -2300,6 +2329,7 @@ async function loadState() {
         // La versión de la nube la escribió este equipo (su confirmación no llegó antes de cerrar/recargar): lo local la
         // contiene y es más nuevo → ese es el ancestro. Con el ancestro viejo, el merge deshacía lo hecho después.
         if (_cargaPropia) base = JSON.parse(JSON.stringify(S));
+        else if (_enviado) base = JSON.parse(_enviado);
         // Copia local mucho más chica que lo último sincronizado (o que la nube) = restos de un arranque, no ediciones:
         // se descarta. Mergearla como si fueran bajas vació la nube el 22/11/2026 08:13.
         const _refLen = Math.max(base ? JSON.stringify(base).length : 0, JSON.stringify(S).length);
@@ -2337,6 +2367,7 @@ async function loadState() {
   if (_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))) {
     _lsBase(JSON.stringify(_lastSyncedState), { _wid: _widActual, _savedAt: _lastSyncedSavedAt });
   }
+  if (_loadSrc === 'cloud' && _enviado) _enviadoAnotar(null);   // ya combinada con la nube leída, que es el ancestro nuevo
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
   _bajasRetomar();   // acá y no al final: lo que quiten las migraciones de abajo se anota como baja en su saveState
   // ── Diag de carga (de dónde vino el estado inicial). diagLoad() en consola.
