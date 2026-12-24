@@ -6481,14 +6481,15 @@ function deleteTransaction(id) {
     descripcion: 'Movimiento eliminado',
     deshacer: () => {
       // Todo se busca de nuevo: S puede haber sido reemplazado por un cambio del otro equipo.
-      // El registro se repone solo si falta (nunca doble); el saldo que movió el borrado se revierte SIEMPRE, haya vuelto o no
-      // el registro (borrar-deshacer-ya-volvio). Qué saldo queda al combinar los dos equipos se resuelve en la combinación.
+      // Cada registro se repone solo si falta (nunca doble) y su saldo va junto: el que ya volvió no toca plata, porque al
+      // combinar los equipos el saldo ya lo cuenta (_saldosCombinar) (borrar-deshacer-ya-volvio).
       const txs = S.transactions || (S.transactions = []);
       let hecho = false;
       const suyos = [txn, ...removedRefunds].map(orig => {
         const i = txs.findIndex(x => x.id === orig.id);
         if (i > -1) return txs.splice(i, 1)[0];
         hecho = true;
+        _txnSaldo(orig, 1);
         return orig;
       });
       // Cada uno vuelve a su lugar: detrás del vecino anterior que siga en la lista; si no queda ninguno, delante del siguiente.
@@ -6499,13 +6500,7 @@ function deleteTransaction(id) {
         for (let j = k + 1; j < orden.length && pos < 0; j++) pos = txs.findIndex(x => x.id === orden[j]);
         txs.splice(Math.max(pos, 0), 0, t);
       });
-      if (!txn.pending && txn.accountId) {
-        const acc = S.accounts.find(a=>a.id===txn.accountId);
-        if (acc) { acc.balance += txn.type==='income' ? txn.amount : -txn.amount; hecho = true; }
-      }
       removedRefunds.forEach(r => {
-        const acc = S.accounts.find(a => a.id === r.accountId);
-        if (acc) { acc.balance = _ccRound(acc.balance + r.amount); hecho = true; }
         if (r._pay && !(S.cardPayments || []).some(p => p.id === r._pay.id)) { if (!Array.isArray(S.cardPayments)) S.cardPayments = []; S.cardPayments.push(r._pay); hecho = true; }
       });
       snapshotNW(); renderFinanzasTab();
@@ -6515,6 +6510,13 @@ function deleteTransaction(id) {
   else showToast('Movimiento eliminado');
 }
 
+// Al reponer (+1) o quitar (-1) UN movimiento, su saldo va junto: la misma cuenta que hace _saldosCombinar (saldo = registros + resto).
+function _txnSaldo(t, signo) {
+  _saldosEfectos({ transactions: [t] }, new Set()).suma.forEach((cents, id) => {
+    const acc = (S.accounts || []).find(a => a.id === id);
+    if (acc) acc.balance = _ccRound(acc.balance + signo * cents / 100);
+  });
+}
 // Un movimiento mueve el saldo de su cuenta por el mismo número: tiene que estar en la moneda de la cuenta. null si está bien.
 function _txnCurrencyErr(accountId, currency) {
   const acc = accountId && (S.accounts || []).find(a => a.id === accountId);

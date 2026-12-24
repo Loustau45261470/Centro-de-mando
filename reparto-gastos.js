@@ -170,17 +170,13 @@ function _repRemove(id) {
 
 function _repRestore(snap) {
   if (!Array.isArray(S.repartos)) S.repartos = [];
-  let hecho = false;
-  if (S.repartos.some(r => r && r.id === snap.rep.id)) {   // ya volvió (el otro equipo lo editó): no se duplica; las partes salen de su definición actual (reparto-deshacer-ya-volvio)
-    hecho = materializeRepartos();
-  } else {
-    S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
-    snap.parts.forEach(({ t, i }) => { if (!S.transactions.some(x => x && x.id === t.id)) S.transactions.splice(Math.min(i, S.transactions.length), 0, t); });
-    hecho = true;
-  }
+  // Ya volvió (el otro equipo lo editó): no se duplica ni se toca el saldo, que ya lo cuenta; las partes salen de su definición actual.
+  if (S.repartos.some(r => r && r.id === snap.rep.id)) return materializeRepartos();   // reparto-deshacer-ya-volvio
+  S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
+  snap.parts.forEach(({ t, i }) => { if (!S.transactions.some(x => x && x.id === t.id)) S.transactions.splice(Math.min(i, S.transactions.length), 0, t); });
   const acc = (S.accounts || []).find(a => a.id === snap.rep.accountId);
-  if (acc && snap.hadAcc) { acc.balance = _ccRound(acc.balance - snap.rep.amount); hecho = true; }   // el saldo se revierte siempre
-  return hecho;
+  if (acc && snap.hadAcc) acc.balance = _ccRound(acc.balance - snap.rep.amount);
+  return true;
 }
 
 function _repDone() { snapshotNW(); saveState(); renderFinanzasTab(); }
