@@ -112,6 +112,7 @@
 .ne-fab svg { width: 21px; height: 21px; }
 .ne-fab::after { content: ''; position: absolute; inset: -5px; border-radius: 17px; border: 1.5px solid var(--ne-c); opacity: 0; animation: ne-onda 2.6s ease-out infinite; }
 
+.ne-voz { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* celular: anclado abajo y botones de 40 px */
 .ne-abajo { left: 8px !important; right: 8px; width: auto; }
 .ne-abajo.ne-bub, .ne-abajo.ne-ttools { justify-content: space-between; overflow-x: auto; }

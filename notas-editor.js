@@ -88,7 +88,7 @@ function neMontar(ta) {
     <div class="ne-pop" role="menu" data-pop="estilo">${[['p', 'Texto'], ['h1', 'Título 1'], ['h2', 'Título 2'], ['h3', 'Título 3'], ['lista', 'Lista'], ['numerada', 'Lista numerada'], ['todo', 'Tareas'], ['cita', 'Cita']].map(([k, n]) => op('data-ne-blk', k, n)).join('')}</div>
     <div class="ne-pop ne-colores" role="menu" data-pop="color">${NE_COLORES_UI.map(([k, h, n]) => op('data-ne-col', k, `<span style="background:${h};color:${h}"></span>${n}`)).join('')}</div>
     <div class="ne-pop" role="menu" data-pop="letra">${op('data-ne-font', '', 'Geist <small>la de siempre</small>')}${op('data-ne-font', 'lectura', '<span class="rn-f-lectura">Newsreader</span> <small>lectura</small>')}${op('data-ne-font', 'cita', '<span class="rn-f-cita">Instrument</span> <small>cita</small>')}</div>
-    <div class="ne-slash" role="listbox" aria-label="Insertar"></div>
+    <div class="ne-slash" role="listbox" aria-label="Insertar"></div><span class="ne-voz" aria-live="polite"></span>
     <div class="ne-ttools" role="toolbar" aria-label="Filas y columnas">${[['fila', '+ Fila'], ['col', '+ Columna'], ['-fila', '− Fila'], ['-col', '− Columna']].map(([k, n]) => bot('data-ne-tabla', k, n, n, 'ne-ancho')).join('')}</div>
     <button type="button" class="ne-fab" aria-label="Insertar bloque">${_neSvg('<path d="M10 4v12M4 10h12"/>')}</button>`;
   document.body.appendChild(capa);
@@ -544,8 +544,11 @@ function neMontar(ta) {
       ? menu.lista.map((b, i) => `<button type="button" class="ne-it${i === menu.sel ? ' sel' : ''}" role="option" data-ne-ins="${b[0]}" aria-selected="${i === menu.sel}"><span class="ne-ic">${_neSvg(b[3])}</span><span>${b[1]}<small>${b[2]}</small></span></button>`).join('')
       : '<div class="ne-nada">Nada con ese nombre. Esc para cerrar.</div>');
     slash.classList.add('on');
+    anunciar();
     bub.classList.remove('on'); tt.classList.remove('on'); fab.classList.remove('on');
   }
+  // El foco sigue en la hoja: el lector de pantalla se entera por acá de la opción marcada.
+  function anunciar() { const b = menu.lista[menu.sel]; enCapa('.ne-voz').textContent = b ? `${b[1]}, ${menu.sel + 1} de ${menu.lista.length}` : 'Nada con ese nombre'; }
   function abrirMenu(nodo, pos) { menu = { nodo, pos, sel: 0, lista: [] }; pintarMenu(''); ubicar(slash, cajaCaret()); }
   function seguirMenu(e) {
     const r = rango(); if (!r || !r.collapsed) return cerrarMenu();
@@ -602,6 +605,7 @@ function neMontar(ta) {
         const n = menu.lista.length || 1;
         menu.sel = (menu.sel + (k === 'ArrowDown' ? 1 : n - 1)) % n;
         slash.querySelectorAll('.ne-it').forEach((b, i) => { b.classList.toggle('sel', i === menu.sel); b.setAttribute('aria-selected', String(i === menu.sel)); if (i === menu.sel) b.scrollIntoView({ block: 'nearest' }); });
+        anunciar();
         return;
       }
       if ((k === 'Enter' || k === 'Tab') && menu.lista[menu.sel]) { e.preventDefault(); elegir(menu.lista[menu.sel][0]); return; }

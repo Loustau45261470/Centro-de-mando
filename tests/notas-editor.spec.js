@@ -170,6 +170,7 @@ test('menú: flechas, filtro, Escape cierra solo el menú', async ({ cmPage: pag
   await expect(m.locator('.ne-it')).toHaveCount(12);
   await tecla(page, 'ArrowDown');
   await expect(m.locator('.ne-it').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.ne-voz')).toHaveText('Título 2, 2 de 12');
   await tipear(page, 'tab');
   await expect(m.locator('.ne-it').first()).toContainText('Tabla');
   await tecla(page, 'Escape');
@@ -299,6 +300,25 @@ test('cambio del otro equipo con el editor abierto: al guardar quedan las dos ve
   await page.locator(HOJA + ' p').click(); await tecla(page, 'End'); await tipear(page, ' y aca');
   await guardar(page);
   expect(await guardado(page)).toBe(`original y aca\n\n${MARCA}\nDE ALLA`);
+});
+
+test('la página de estudio se borra en el otro equipo mientras se escribe en el editor: vuelve con su materia', async ({ cmPage: page }) => {
+  await page.evaluate(() => {
+    S.estudioMaterias = [{ id: 'm1', nombre: 'Materia de ejemplo', anio: '2026' }];
+    S.estudioPaginas = [{ id: 'g1', materiaId: 'm1', titulo: 'Clase 1', fecha: '2026-12-01', texto: 'viejo' }];
+    notasOpen(); estudioOpenHome(); estudioOpenMateria('m1'); estudioEditPage('g1');
+  });
+  await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 20000 });
+  await page.evaluate(async () => {
+    const x = JSON.parse(JSON.stringify(S)); x.estudioPaginas = []; x.estudioMaterias = [];
+    const raw = JSON.stringify(x), at = Date.now();
+    await _DOC().set({ state: raw, _wid: 'otro-equipo', _savedAt: at, _dev: 'PC' });
+    _applyRemoteState(raw, at);
+  });
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'Control+a'); await tipear(page, 'sigo escribiendo');
+  await page.locator('#notas-overlay .nt-form-acts .nt-add').click();
+  expect(await page.evaluate(() => S.estudioPaginas)).toEqual([{ id: 'g1', materiaId: 'm1', titulo: 'Clase 1', fecha: '2026-12-01', texto: 'sigo escribiendo' }]);
+  expect(await page.evaluate(() => S.estudioMaterias)).toEqual([{ id: 'm1', nombre: 'Materia de ejemplo', anio: '2026' }]);
 });
 
 test('nada de lo escrito se pierde aunque se borre y escriba a lo bruto', async ({ cmPage: page, consoleErrors }) => {
