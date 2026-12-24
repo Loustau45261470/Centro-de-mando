@@ -2090,7 +2090,11 @@ async function loadState() {
   // Archivo por año: hasta acá todo (nube, copia local, pendientes) se comparó en forma diario. Recién ahora vuelven los años
   // archivados a memoria (los que ya estén en caché; el resto llega con cargarTodos → 'cm-anual-cargado').
   S = _conArchivo(S);
-  if (_loadSrc === 'cloud') {
+  // ancestro-junto-al-local: el ancestro pasa a ser la nube SOLO si la copia local queda guardada en el mismo paso (lo combinado,
+  // o lo leído). Si la app se cerraba antes del guardado de 2,5 s quedaba local vieja + ancestro nuevo, y en el arranque siguiente
+  // lo que faltaba en la copia vieja se leía como borrado (23/12: pago de tarjeta, compras, cuenta). Sin copia local al día, el
+  // ancestro viejo sigue siendo el correcto.
+  if (_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))) {
     _lsBase(JSON.stringify(_lastSyncedState));
   }
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar

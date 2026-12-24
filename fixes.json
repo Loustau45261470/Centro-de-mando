@@ -1395,6 +1395,13 @@
       "desc": "Campos con decimales que no son plata (incremento de ejercicio, horas de sueño de un hábito/objetivo/aviso, veces por semana, cantidad de comida, nota de materia y de final, horas de pantalla): de type=number a texto con inputmode=decimal y lector único parseDecimal (coma o punto = decimal), porque Chrome en inglés descarta la coma en un type=number.",
       "file": "app.js",
       "marker": "function parseDecimal(raw)"
+    },
+    {
+      "id": "sync-ancestro-junto-al-local",
+      "fecha": "2026-12-23",
+      "desc": "loadState movía el ancestro (_lastSyncedStateStr) a la nube nueva sin guardar la copia local; si la app se cerraba antes del saveState de 2,5 s, el arranque siguiente leía lo que faltaba en la copia vieja como borrado y la nube perdió un pago de tarjeta, compras y una cuenta (23/12). Ahora el ancestro solo se mueve si la copia local se guarda en el mismo paso. Prueba: tests/sync-ancestro-sin-guardar.spec.js.",
+      "file": "app.js",
+      "marker": "_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))"
     }
   ]
 }
