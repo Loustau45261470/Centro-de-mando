@@ -117,7 +117,10 @@ test('C confirmación perdida: restaurar una versión sin señal se deshace y no
 
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──
 const DERIVADAS = ['nwHistory', 'accountHistory', '_espacioHist', 'achievementLog', 'streak'];   // las calcula la app sola
-const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); return o; };
+// advances (workspace.js, setDone) repite la fecha si se tilda, destilda y tilda el mismo día aun con un solo equipo, y combinar la deja una vez.
+// Quien la usa cuenta por mes sin repetir (gamemode.js): se compara como conjunto. Una fecha que falte o sobre se sigue viendo.
+const sinRepetidas = n => { if (Array.isArray(n)) n.forEach(sinRepetidas); else if (n && typeof n === 'object') { if (Array.isArray(n.advances)) n.advances = [...new Set(n.advances)]; Object.values(n).forEach(sinRepetidas); } };
+const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); sinRepetidas(o.proyectos); return o; };
 const leerS = p => p.evaluate(() => JSON.parse(JSON.stringify(S)));
 const leerNube = p => p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv')))));
 const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); }, st);
