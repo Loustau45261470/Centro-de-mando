@@ -348,3 +348,57 @@ test('un solo equipo: editar, vaciar un campo, dar de alta y tildar funciona igu
   expect((await toasts(page)).join(' ')).not.toContain('otro equipo');
   expect(consoleErrors).toEqual([]);
 });
+
+// ── C) La misma nota editada en los dos equipos sin señal (combinación con la nube) ──
+test('sin señal en los dos: los dos textos quedan, tildes distintas se suman y lo que no es texto sigue igual', async ({ cmPage: page, consoleErrors }) => {
+  const r = await page.evaluate(() => {
+    const nota = (texto, mas) => ({ notas: [Object.assign({ id: 'i1', titulo: 'T', texto }, mas)] });
+    const m = (b, l, n) => _mergeStates(b, l, n).notas[0].texto;
+    localStorage.setItem('_syncEvents', '[]');
+    const doble = m(nota('uno'), nota('uno\nLOCAL'), nota('uno\nNUBE'));
+    const ev = JSON.parse(localStorage.getItem('_syncEvents')).filter(e => e.tipo === 'conflicto').map(e => e.clave + (e.dos ? ' dos' : ''));
+    return {
+      doble, ev,
+      reintento: m(nota('uno'), nota('uno\nLOCAL'), nota(doble)),            // la escritura llegó pero acá dio error: no se vuelve a duplicar
+      reintento2: m(nota('uno'), nota(doble), nota('uno\nNUBE')),
+      tildes: m(nota('[] a\n[] b\n[] c'), nota('[x] a\n[] b\n[] c'), nota('[] a\n[] b\n[x] c')),
+      vaciada: [m(nota('uno'), nota(''), nota('uno dos')), m(nota('uno'), nota('uno dos'), nota(''))],
+      titulo: _mergeStates(nota('x'), nota('x', { titulo: 'L' }), nota('x', { titulo: 'N' })).notas[0].titulo,
+      calificacion: _mergeStates({ finales: [{ id: 'f', nota: '4' }] }, { finales: [{ id: 'f', nota: '8' }] }, { finales: [{ id: 'f', nota: '9' }] }).finales[0].nota,
+      reporte: _mergeStates({ r: { estancamientos: { Salud: '' } } }, { r: { estancamientos: { Salud: 'acá' } } }, { r: { estancamientos: { Salud: 'allá' } } }).r.estancamientos.Salud,
+      sinAncestro: _rescueLocal(nota('uno NUBE'), nota('uno VIEJA')).notas[0].texto,
+    };
+  });
+  expect(r.doble).toBe(`uno\nLOCAL\n\n${MARCA}\nuno\nNUBE`);
+  expect(r.ev).toEqual(['notas.i1.texto dos']);
+  expect(r.reintento).toBe(r.doble);
+  expect(r.reintento2).toBe(r.doble);
+  expect(r.tildes).toBe('[x] a\n[] b\n[x] c');
+  expect(r.vaciada).toEqual(['uno dos', 'uno dos']);
+  expect(r.titulo).toBe('N');
+  expect(r.calificacion).toBe('9');
+  expect(r.reporte).toBe(`acá\n\n${MARCA}\nallá`);
+  expect(r.sinAncestro).toBe('uno NUBE');       // sin saber qué cambió cada uno, una copia vieja no ensucia la nota
+  expect(consoleErrors).toEqual([]);
+});
+
+test('guardado real: la nota cambió en la nube y acá sin subir → quedan las dos versiones en los dos lados y avisa una vez', async ({ cmPage: page }) => {
+  await sembrar(page, IDEAS);
+  await page.evaluate(() => saveState());
+  await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress && !localStorage.getItem('_pendingCloudSave'), null, { timeout: 20000 });
+  await page.evaluate(async () => {
+    const x = JSON.parse(JSON.stringify(S)); x.notas[0].texto = 'AJENO entero';
+    S.notas[0].texto = 'PROPIO entero'; saveState();     // cambio de acá todavía sin subir
+    await _DOC().set({ state: JSON.stringify(x), stateZ: null, _wid: 'otro-equipo', _savedAt: Date.now() + 5, _dev: 'PC' });
+  });
+  const esperado = `PROPIO entero\n\n${MARCA}\nAJENO entero`;
+  await expect.poll(() => leer(page, 'S.notas[0].texto'), { timeout: 20000 }).toBe(esperado);
+  await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress && !localStorage.getItem('_pendingCloudSave'), null, { timeout: 20000 });
+  await page.evaluate(() => { S.notas[0].tag = 'otro'; saveState(); });   // otro guardado: no vuelve a duplicar
+  await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress && !localStorage.getItem('_pendingCloudSave'), null, { timeout: 20000 });
+  expect(await leer(page, 'S.notas[0].texto')).toBe(esperado);
+  expect((await toasts(page)).filter(t => /otro equipo/.test(t)).length).toBeLessThanOrEqual(1);
+  await page.reload();
+  await page.waitForFunction(() => typeof S !== 'undefined' && S.notas && S.notas.length, null, { timeout: 20000 });
+  expect(await leer(page, 'S.notas[0].texto')).toBe(esperado);
+});

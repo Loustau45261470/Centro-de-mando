@@ -1246,13 +1246,28 @@ function _eq(a, b) {
 // - Objetos → clave por clave. Listas de objetos con id único → ítem por ítem: altas de cualquiera de los dos,
 //   bajas de cualquiera de los dos (salvo que el otro lo haya editado: la edición gana al borrado) y edición
 //   campo por campo. Otras listas → como conjunto (altas y bajas de cada lado).
-// - Mismo dato primitivo cambiado distinto en los dos lados → gana la nube (más reciente).
+// - Mismo dato primitivo cambiado distinto en los dos lados → gana la nube (más reciente). Un texto largo conserva los dos (_mergeTexto).
 // Sondeo 22/11/2026 (merge a nivel de clave top-level): en edición offline del iPhone + PC se perdían altas y
 // ediciones locales y volvían cosas borradas. Cubierto por tests/sync-merge-profundo.spec.js.
 const _esObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const _idsUnicos = a => Array.isArray(a) && a.length > 0 && a.every(x => _esObj(x) && x.id != null) && new Set(a.map(x => String(x.id))).size === a.length;
 // _confColl: solo visibilidad. _mergeStates lo arma para juntar las rutas donde el mismo dato cambió distinto en los dos lados (gana la nube, como siempre).
 let _confColl = null;
+// T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, no se descarta ninguno.
+const RN_OTRA_VERSION = '— Versión del otro equipo —';
+const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|(estancamientos|deterioro)\.[^.]+)$/;
+// Devuelve el texto combinado, o undefined si no es un texto de los de arriba (ahí sigue ganando la nube).
+function _mergeTexto(base, local, cloud, ruta) {
+  if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta)) return undefined;
+  if (/(^|\.)nota$/.test(ruta) && !(/\s/.test(local) && /\s/.test(cloud))) return undefined;   // «nota» también es una calificación
+  if (cloud.includes(local)) return cloud;    // incluye la propia escritura que llegó aunque acá diera error
+  if (local.includes(cloud)) return local;
+  const b = String(base == null ? '' : base).split('\n'), l = local.split('\n'), c = cloud.split('\n');
+  if (b.length === l.length && b.length === c.length && b.every((x, i) => l[i] === x || c[i] === x || l[i] === c[i]))
+    return b.map((x, i) => (l[i] === x ? c[i] : l[i])).join('\n');   // cada equipo tocó otras líneas (tildes de una lista)
+  if (_confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
+  return `${local}\n\n${RN_OTRA_VERSION}\n${cloud}`;
+}
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
   if (_eq(local, base)) return cloud;
@@ -1297,6 +1312,8 @@ function _merge3(base, local, cloud, ruta) {
     local.forEach(l => { if (!sB.has(s(l)) && !sC.has(s(l))) res.push(l); });   // + altas locales
     return res;
   }
+  const texto = ruta === undefined ? undefined : _mergeTexto(base, local, cloud, ruta);   // sin ancestro (rescate) no se sabe quién cambió: gana la nube
+  if (texto !== undefined) return texto;
   if (_confColl && ruta !== undefined) _confColl.push(ruta);   // D2-3 conflicto visible: mismo dato cambiado distinto en los dos lados, gana la nube
   return cloud;
 }
@@ -1327,8 +1344,9 @@ function _mergeStates(base, local, cloud) {
   try { return _mergeStatesIn(base, local, cloud); }
   finally {
     _confColl = _prev;
-    confs.slice(0, 10).forEach(c => _syncEv('conflicto', { clave: String(c).slice(0, 80) }));   // solo registro: quién gana no cambia
+    confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
     if (confs.length > 10) _syncEv('conflicto', { clave: '(+' + (confs.length - 10) + ' más)' });
+    if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones, una debajo de la otra', 8000);
   }
 }
 function _mergeStatesIn(base, local, cloud) {

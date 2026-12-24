@@ -1541,6 +1541,13 @@
       "desc": "T6: el Modo juego ya no escribe appdata/playerstate entero a ciegas. gmSave sube por transacción (leer, combinar por la hora en que se tocó cada casilla (GM.tocado: gana la más nueva), recalcular lo derivado, escribir): lo marcado en cualquier equipo queda y lo quitado no revive. Si falla, queda pendiente, se reintenta y se ve en Diagnóstico. Prueba: tests/sync-modo-juego.spec.js.",
       "file": "gamemode.js",
       "marker": "T6: nunca se escribe a ciegas"
+    },
+    {
+      "id": "textos-dos-equipos",
+      "fecha": "2026-12-24",
+      "desc": "T5-C: el mismo texto editado en los dos equipos sin señal se quedaba con el de la nube y el otro se perdía sin aviso. Ahora se combinan por línea (tildes) o quedan las dos versiones con la marca. Solo campos de texto (_RUTA_TEXTO) y con ancestro. Prueba: tests/sync-textos.spec.js.",
+      "file": "app.js",
+      "marker": "function _mergeTexto("
     }
   ]
 }

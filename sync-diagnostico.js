@@ -94,7 +94,7 @@ window.CMSyncDiag = (() => {
         return 'Aplicó cambios recibidos' + dev + ' [' + (e.src || '?') + ']: ' + secs(e.kRecibe, 4) +
           (e.kPisadas && e.kPisadas.length ? ' · PISÓ cambios locales sin subir en: ' + secs(e.kPisadas, 4) : '') +
           (e.items ? ' · datos ' + e.items.antes + ' → ' + e.items.despues : '');
-      case 'conflicto': { const ps = String(e.clave || '?').split('.'); return 'Choque: ' + [sec(ps[0])].concat(ps.slice(1)).join('.') + ' cambió en los dos equipos; quedó lo de la nube'; }
+      case 'conflicto': { const ps = String(e.clave || '?').split('.'); return 'Choque: ' + [sec(ps[0])].concat(ps.slice(1)).join('.') + ' cambió en los dos equipos; ' + (e.dos ? 'quedaron las dos versiones' : 'quedó lo de la nube'); }
       case 'apply-error': return 'Falló al aplicar cambios recibidos: ' + (e.msg || '?');
       case 'bajas-frenadas': {
         let que = ''; try { que = window.CMRedBajas.resumen(e.claves); } catch (err) {}

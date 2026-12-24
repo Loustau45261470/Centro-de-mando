@@ -182,8 +182,7 @@ function rnToggleCheckLine(el, lineIndex) {
   if (cambio && entry.redibujar) entry.redibujar();
 }
 
-// ── Guardar un formulario sin pisar lo que llegó del otro equipo (sync-textos) ──
-const RN_OTRA_VERSION = '— Versión del otro equipo —';
+// ── Guardar un formulario sin pisar lo que llegó del otro equipo (sync-textos) ──  La marca RN_OTRA_VERSION está en app.js.
 const _rnVal = v => v == null || (Array.isArray(v) && !v.length) ? ''
   : Array.isArray(v) ? JSON.stringify(v.map(String).sort())
   : typeof v === 'object' ? JSON.stringify(v) : String(v).replace(/\r\n/g, '\n').trim();
