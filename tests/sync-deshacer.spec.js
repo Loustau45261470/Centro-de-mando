@@ -197,3 +197,16 @@ for (const [nombre, hacer] of [['Completar mes', 'habitFillMonth'], ['Marcar hoy
     expect(r).toEqual({ uno: [{ '2026-11-30': 'otro' }, 'Deshecho'], sinHabito: 'No quedaba nada por deshacer' });
   });
 }
+
+// ── T21: meta del año ──
+test('meta del año borrada: al deshacer vuelven los trimestrales enlazados, sin pisar un enlace nuevo', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    S.annualGoals = { 2026: [{ id: 'a1', text: 'Meta', area: 'vida', done: false, milestones: [] }] };
+    S.quarterlyObjectives = { activePeriod: 'p', periods: [{ id: 'p', label: 'T4', flat: true, objectives: [{ id: 1, text: 'uno', annualId: 'a1' }, { id: 2, text: 'dos', annualId: 'a1' }] }] };
+    deleteAnnualGoal('a1');
+    S = T.clon(S); S.quarterlyObjectives.periods[0].objectives[1].annualId = 'a2';
+    T.deshacer();
+    return [S.annualGoals[2026].map((g) => g.id), S.quarterlyObjectives.periods[0].objectives.map((o) => o.annualId)];
+  });
+  expect(r).toEqual([['a1'], ['a1', 'a2']]);
+});

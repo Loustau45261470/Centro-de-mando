@@ -2288,10 +2288,13 @@ function deleteAnnualGoal(id) {
   if (window.CMUndo) CMUndo.registrar({
     descripcion: 'Meta del año borrada',
     deshacer: () => {
-      const l = _annList(f.year);
-      if (!l.some(x => x.id === id)) l.splice(Math.min(idx, l.length), 0, f.goal);
-      cuelgan.forEach(([pid, oid]) => { const per = pers.find(p => p.id === pid); const o = per && per.objectives.find(x => x.id === oid); if (o) o.annualId = id; });
+      const l = _annList(f.year); let hecho = false;
+      if (!l.some(x => x.id === id)) { l.splice(Math.min(idx, l.length), 0, f.goal); hecho = true; }
+      // Los trimestrales se buscan en S de nuevo (un cambio del otro equipo lo reemplaza: meta-deshacer-reenlaza); uno ya enlazado a otra meta queda así.
+      const ahora = (S.quarterlyObjectives && S.quarterlyObjectives.periods) || [];
+      cuelgan.forEach(([pid, oid]) => { const per = ahora.find(p => p.id === pid); const o = per && (per.objectives || []).find(x => x.id === oid); if (o && !o.annualId) { o.annualId = id; hecho = true; } });
       saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
+      return hecho;
     }
   });
 }
