@@ -126,7 +126,7 @@ function _esMateriasView() {
     const preview = pags.slice(0, 3).map(p => `<div class="nt-prev-item">
         <span class="nt-prev-dot"></span>
         <span class="nt-prev-title">${_esEsc(p.titulo || '(sin título)')}</span>
-        ${p.texto ? `<span class="nt-prev-snip">${_esEsc(p.texto.slice(0, 80))}</span>` : ''}
+        ${p.texto ? `<span class="nt-prev-snip">${_esEsc(rnPlano(p.texto).slice(0, 80))}</span>` : ''}
       </div>`).join('');
     return `<div class="nt-rect es-card" style="--nt-accent:${ESTUDIO_ACCENT};--d:${i * 80}ms" onclick="estudioOpenMateria('${m.id}')">
       <span class="nt-rect-glow"></span>

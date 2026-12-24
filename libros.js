@@ -149,7 +149,7 @@ function _lbCards() {
   }).join('')}</div>`;
 }
 // Resultados del buscador: título/autor/categoría y el contenido de cada pestaña. Muestra el libro y dónde apareció.
-function _lbPlano(s) { return String(s == null ? '' : s).replace(/[`*#>]/g, '').replace(/\[[ xX]?\]/g, '').replace(/\s+/g, ' ').trim(); }
+function _lbPlano(s) { return rnPlano(s).replace(/[`*#>]/g, '').replace(/\[[ xX]?\]/g, '').replace(/\s+/g, ' ').trim(); }
 function _lbSnippet(plain, nq) {
   const i = _lbNorm(plain).indexOf(nq); if (i < 0) return null;
   const a = Math.max(0, i - 40), b = Math.min(plain.length, i + nq.length + 70);

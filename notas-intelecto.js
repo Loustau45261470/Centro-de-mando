@@ -113,7 +113,7 @@ function _ntRenderHome() {
       return `<div class="nt-prev-item">
         <span class="nt-prev-dot"></span>
         <span class="nt-prev-title">${_ntEsc(n.titulo || '(sin título)')}</span>
-        ${t ? `<span class="nt-prev-snip">${_ntEsc(t.slice(0, 80))}</span>` : ''}
+        ${t ? `<span class="nt-prev-snip">${_ntEsc(rnPlano(t).slice(0, 80))}</span>` : ''}
       </div>`;
     }).join('');
     return `<button class="nt-rect" style="--nt-accent:${meta.accent};--d:${i * 90}ms" onclick="notasOpenCat('${cat}')">
