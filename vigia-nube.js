@@ -2,8 +2,9 @@
 // ════════════════════════════════════════════════════════════════════════
 // VIGILANTE DE LA NUBE (lo llama push-reminders.js en cada corrida del cron). Sin IA.
 //
-// «Avisar si de la nube desaparece un registro de plata o cursada que nadie borró a propósito», con la app cerrada.
-// Memoria: appdata/vigia_estado = { f: 2, v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados } }.
+// «Avisar si de la nube desaparece un registro (lo que cubre red-bajas.js) que nadie borró a propósito», con la app cerrada.
+// Memoria: appdata/vigia_estado = { f: 2, v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados, en } }.
+//   en = 'clave|id' → 'raíz.sección' de recordatorios y hábitos (su clave no la lleva); viaja también en vigia_perdidos.
 //   ids = 'clave|id' → registro completo (las memorias viejas, o una demasiado grande, traen solo la etiqueta).
 // Lo que falta queda en appdata/vigia_perdidos = { items: { 'clave|id': { r, l, at } }, marcas }, que lee vigia-panel.js
 // para recuperarlo. Lo escribe solo este archivo; la app únicamente saca de `items` lo resuelto.
@@ -16,8 +17,9 @@ const CMRedBajas = require('./red-bajas.js');
 const ESPERA_MS = 4 * 60000;   // entre que algo falta y el aviso: tiempo para que suba el libro
 const TOPE_Z = 600000;         // bien lejos del 1 MiB por documento
 const AVISADOS_MAX = 100;      // lo último que se avisó, para saber después qué fue
-const PERDIDOS_MAX = 2000;     // más que todo lo vigilado (~850): una pérdida grande entra entera en el panel
-const COPIAS_MAX = 700000;     // bytes de copias en vigia_perdidos (tope de Firestore: 1 MiB); lo que no entra va solo con etiqueta
+const PERDIDOS_MAX = 2000;     // una pérdida grande entra entera en el panel; si hay más, primero plata y cursada
+const COPIAS_MAX = 700000;     // bytes de copias en vigia_perdidos; lo que no entra va solo con etiqueta
+const DOC_MAX = 940000;        // copias + etiquetas + claves (tope de Firestore: 1 MiB)
 
 const leerGz = z => JSON.parse(zlib.gunzipSync(Buffer.from(z, 'base64')).toString('utf8'));
 const gz = o => zlib.gzipSync(Buffer.from(JSON.stringify(o), 'utf8')).toString('base64');
@@ -32,8 +34,7 @@ function leerEstado(data) {
 
 // Etiqueta corta de un registro (queda solo en la nube privada).
 function etiqueta(x) {
-  const nombre = [x.name, x.title, x.titulo, x.desc, x.concept, x.nombre].find(v => typeof v === 'string' && v);
-  return [nombre, x.date || x.fecha, x.amount].filter(v => v != null && v !== '').join(' · ').slice(0, 60);
+  return [CMRedBajas.titulo(x), x.date || x.fecha, x.amount].filter(v => v != null && v !== '').join(' · ').slice(0, 60);
 }
 const etiquetaDe = v => (typeof v === 'string' ? v : etiqueta(v));
 
@@ -43,7 +44,7 @@ const copiaDe = v => (v && typeof v === 'object' ? JSON.stringify(v) : null);
 // Anota lo que falta ANTES de avisar y devuelve las claves cuyo aviso todavía no salió. `marcas` recuerda, por episodio
 // (hora en que empezó a faltar), que ya se anotó (así no vuelve lo que la app ya resolvió) y que ya se avisó (así el push
 // no se repite aunque después falle guardar la memoria).
-async function anotarPerdidos(db, ref, maduros, previos, sos) {
+async function anotarPerdidos(db, ref, maduros, previos, sos, en) {
   let porAvisar;
   await db.runTransaction(async tx => {
     const d = (await tx.get(ref)).data() || {};
@@ -52,16 +53,21 @@ async function anotarPerdidos(db, ref, maduros, previos, sos) {
     porAvisar = [];
     maduros.forEach(k => {
       if (!marcas[k]) {
-        items[k] = { r: copiaDe(previos[k]), l: etiquetaDe(previos[k]), at: sos[k] };
+        items[k] = Object.assign({ r: copiaDe(previos[k]), l: etiquetaDe(previos[k]), at: sos[k] }, en[k] ? { en: en[k] } : {});
         marcas[k] = { t: sos[k] };
         porAvisar.push(k);
       } else if (!marcas[k].av && items[k]) porAvisar.push(k);
     });
-    const ultimos = Object.entries(items).sort((a, b) => b[1].at - a[1].at).slice(0, PERDIDOS_MAX);
+    // Plata y cursada primero: ni el límite de entradas ni el de copias las deja afuera por culpa de las notas.
+    const ultimos = Object.entries(items)
+      .sort((a, b) => (CMRedBajas.esPrincipal(b[0]) - CMRedBajas.esPrincipal(a[0])) || b[1].at - a[1].at).slice(0, PERDIDOS_MAX);
+    const fijo = ultimos.reduce((n, [k, v]) => n + 2 * Buffer.byteLength(k) + Buffer.byteLength(v.l || '') + 100, 0)
+      + Object.keys(marcas).reduce((n, k) => n + Buffer.byteLength(k) + 40, 0);
+    const lugar = Math.min(COPIAS_MAX, DOC_MAX - fijo);
     let bytes = 0;
     ultimos.forEach(e => {
       const n = e[1].r ? Buffer.byteLength(e[1].r) : 0;
-      if (bytes + n > COPIAS_MAX) e[1] = Object.assign({}, e[1], { r: null }); else bytes += n;
+      if (bytes + n > lugar) e[1] = Object.assign({}, e[1], { r: null }); else bytes += n;
     });
     tx.set(ref, { items: Object.fromEntries(ultimos), marcas });
   });
@@ -136,24 +142,35 @@ async function vigilar({ data, db, now, enviar }) {
 
   // Lo que falta sin explicación sigue en la memoria como sospechoso; lo que reapareció o se explicó sale solo.
   const sos = {}, avisados = (mem && mem.avisados) || [];
-  faltan.forEach(k => { ids[k] = previos[k]; sos[k] = (mem.sos && mem.sos[k]) || now; });
+  const en = CMRedBajas.rutas(estado), enPrevio = (mem && mem.en) || {};
+  faltan.forEach(k => { ids[k] = previos[k]; sos[k] = (mem.sos && mem.sos[k]) || now; if (enPrevio[k]) en[k] = enPrevio[k]; });
   const maduros = faltan.filter(k => now - sos[k] >= ESPERA_MS);
   let avisadosAhora = 0;
   if (maduros.length) {
     const perdidos = col.doc('vigia_perdidos');
-    const porAvisar = await anotarPerdidos(db, perdidos, maduros, previos, sos);
+    const porAvisar = await anotarPerdidos(db, perdidos, maduros, previos, sos, enPrevio);
     const salio = porAvisar.length > 0 && await enviar('Desapareció algo del Centro',
       'Falta en la nube: ' + CMRedBajas.resumen(porAvisar) + '. Tocá para recuperarlo.', 'vigia-' + now, '#recuperar');
     if (salio) await marcarAvisados(db, perdidos, porAvisar);
     if (salio || !porAvisar.length) {
-      maduros.forEach(k => { avisados.unshift({ k, l: etiquetaDe(ids[k]), at: now }); delete ids[k]; delete sos[k]; });
+      maduros.forEach(k => { avisados.unshift({ k, l: etiquetaDe(ids[k]), at: now }); delete ids[k]; delete sos[k]; delete en[k]; });
       avisadosAhora = porAvisar.length;
     }
   }
 
-  const memoria = { ids, sos, avisados: avisados.slice(0, AVISADOS_MAX) };
+  const memoria = { ids, sos, avisados: avisados.slice(0, AVISADOS_MAX), en };
   let z = gz(memoria);
-  // Demasiado grande: etiquetas en vez de registros (lo que está faltando conserva su copia) y, si no alcanza, nada.
+  // Demasiado grande: primero pierden la copia las listas que no son de plata ni cursada, las que más ocupan comprimidas
+  // antes y de a tandas (solo lo necesario); las que están faltando, al final. La plata nunca paga el lugar de las notas.
+  const achicar = (claves, a) => { claves.forEach(k => { ids[k] = a(ids[k]); }); z = gz(memoria); };
+  const otras = Object.keys(ids).filter(k => !CMRedBajas.esPrincipal(k));
+  for (const faltando of [false, true]) {
+    const resto = z.length > TOPE_Z ? otras.filter(k => !!sos[k] === faltando && typeof ids[k] === 'object')
+      .map(k => [k, zlib.gzipSync(JSON.stringify(ids[k])).length]).sort((a, b) => b[1] - a[1]).map(e => e[0]) : [];
+    while (z.length > TOPE_Z && resto.length) achicar(resto.splice(0, Math.ceil(resto.length / 8)), etiquetaDe);
+  }
+  if (z.length > TOPE_Z) achicar(otras, () => '');
+  // Plata y cursada solas no entran: etiquetas en vez de registros (lo que está faltando conserva su copia) y, si no, nada.
   if (z.length > TOPE_Z) { Object.keys(ids).forEach(k => { if (!sos[k]) ids[k] = etiquetaDe(ids[k]); }); z = gz(memoria); }
   if (z.length > TOPE_Z) { Object.keys(ids).forEach(k => { ids[k] = ''; }); z = gz(memoria); }
   await ref.set({ f: 2, v, n: Object.keys(sos).length, z, at: now });

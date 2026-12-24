@@ -1513,6 +1513,13 @@
       "desc": "Un texto viejo abierto en un equipo pisaba el nuevo llegado de otro: la casilla escribía el texto del momento del dibujo y Guardar escribía el registro como se había abierto.",
       "file": "rich-notes.js",
       "marker": "sync-textos"
+    },
+    {
+      "id": "red-bajas-ampliada",
+      "fecha": "2026-12-24",
+      "desc": "La red de bajas, el vigilante y el panel cubren notas, estudio, recordatorios, habitos y otras listas simples. Recordatorios y habitos (vivos y archivados) usan una clave sin seccion: mover o archivar no es borrar. Plata y cursada no pierden la copia por las listas nuevas. Prueba: tests/red-bajas-ampliada.spec.js.",
+      "file": "red-bajas.js",
+      "marker": "const ALIAS = { habitosArchivados: 'habitTrackers' };"
     }
   ]
 }

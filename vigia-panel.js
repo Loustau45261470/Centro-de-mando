@@ -69,7 +69,8 @@ window.CMVigiaPanel = (() => {
   function reponer(claves) {
     const nube = {}, faltan = [];
     claves.forEach(k => {
-      const i = k.indexOf('|'), clave = k.slice(0, i), [a, b] = clave.split('.');
+      // `en`: la lista de la que era, en recordatorios y hábitos (la clave no la lleva).
+      const i = k.indexOf('|'), clave = k.slice(0, i), [a, b] = (pendientes[k].en || clave).split('.');
       if (b) { nube[a] = nube[a] || {}; (nube[a][b] = nube[a][b] || []).push(pendientes[k].r); }
       else (nube[a] = nube[a] || []).push(pendientes[k].r);
       faltan.push({ k, clave, id: k.slice(i + 1) });
@@ -103,7 +104,7 @@ window.CMVigiaPanel = (() => {
       sacar(listas);
       if (listas.length < pedir.length) aviso = 'No pude guardar todo en este equipo: lo que falta sigue pendiente.';
       else if (n) {
-        aviso = (n === 1 ? 'Listo, lo recuperé.' : 'Listo, recuperé ' + n + '.') + ' Revisá el saldo de la cuenta relacionada: no lo toqué.';
+        aviso = (n === 1 ? 'Listo, lo recuperé.' : 'Listo, recuperé ' + n + '.') + (pedir.some(CMRedBajas.esPrincipal) ? ' Revisá el saldo de la cuenta relacionada: no lo toqué.' : '');
         showToast(aviso, 9000);
       } else aviso = resueltas.length ? 'Eso ya se resolvió en otro equipo.' : 'Eso ya estaba de vuelta.';
     } catch (e) {
@@ -129,7 +130,7 @@ window.CMVigiaPanel = (() => {
   function datos(k, it) {
     const t = CMRedBajas.resumen([k]).replace(/^1 /, ''), tipo = t.charAt(0).toUpperCase() + t.slice(1), r = it.r;
     if (!r) return { tipo, nombre: it.l || 'Sin detalle', fecha: '', monto: '', extra: '' };
-    const nombre = [r.name, r.title, r.titulo, r.label, r.desc, r.concept, r.nombre, r.simbolo, r.note].find(v => typeof v === 'string' && v) || '';
+    const nombre = CMRedBajas.titulo(r);
     const tarjeta = r.cardId ? nombreDe('cards', r.cardId).name : '';
     const traspaso = r.from && r.to ? [nombreDe('accounts', r.from).name, nombreDe('accounts', r.to).name].filter(Boolean).join(' → ') : '';
     const v = typeof r.amount === 'number' ? r.amount : typeof r.balance === 'number' ? r.balance : null;
@@ -137,7 +138,7 @@ window.CMVigiaPanel = (() => {
     return {
       tipo, nombre: nombre || tarjeta || traspaso || tipo,
       extra: nombre ? tarjeta || traspaso : '',
-      fecha: fecha(r.date || r.fecha || r.due),
+      fecha: fecha(r.date || r.fecha || r.due || r.datetime),
       monto: v === null ? '' : (typeof r.amount === 'number' ? '' : 'Saldo ') + fmtMoney(v, moneda, Number.isInteger(v) ? 0 : 2),
     };
   }
@@ -162,7 +163,8 @@ window.CMVigiaPanel = (() => {
     const todas = claves.filter(k => pendientes[k].r);
     ov.querySelector('.vp-body').innerHTML =
       (claves.length
-        ? '<p class="sdiag-intro">Esto estaba guardado en la nube y ya no está. Si no lo borraste vos, recuperalo. Los saldos no se cambian solos: después revisá el de la cuenta relacionada.</p>' +
+        ? '<p class="sdiag-intro">Esto estaba guardado en la nube y ya no está. Si no lo borraste vos, recuperalo.' +
+          (claves.some(CMRedBajas.esPrincipal) ? ' Los saldos no se cambian solos: después revisá el de la cuenta relacionada.' : '') + '</p>' +
           '<ul class="sdiag-list">' + claves.map(tarjeta).join('') + '</ul>'
         : '<p class="sdiag-intro">No queda nada pendiente.</p>') +
       '<div class="sdiag-actions vp-pie">' +

@@ -11,10 +11,18 @@
 // ════════════════════════════════════════════════════════════════════════
 
 const CMRedBajas = (() => {
-  // Listas protegidas: arrays de registros con `id` en la raíz del estado. `cursada` es una lista; si alguna vez fuera un
-  // objeto de listas, cada una se protege como `cursada.<nombre>`. Ítems sin id: se ignoran.
-  const COLECCIONES = ['cardPayments', 'cardCharges', 'cardDues', 'cards', 'accounts', 'accountTypes', 'transactions', 'moves',
+  // Listas protegidas: arrays de registros con `id` en la raíz del estado, o un objeto de listas { sección: [] }. `cursada`
+  // lleva la sección en la clave (`cursada.<nombre>`); en `reminders` y hábitos no: mover de sección o archivar no es borrar.
+  // Ítems sin id: se ignoran. Fuera a propósito: las listas con tope automático (capturas, jarvisMemory).
+  // PRINCIPALES (plata y cursada): el vigilante nunca les saca la copia para hacerle lugar a las demás.
+  const PRINCIPALES = ['cardPayments', 'cardCharges', 'cardDues', 'cards', 'accounts', 'accountTypes', 'transactions', 'moves',
     'subscriptions', 'orders', 'repartos', 'carteraTx', 'coverCollections', 'finObjectives', 'cursada'];
+  const COLECCIONES = PRINCIPALES.concat(['notas', 'notasSalud', 'estudioMaterias', 'estudioPaginas', 'goalRepeats', 'planRecurring',
+    'frasesPropias', 'registros', 'registroRespuestas', 'aprendizajes', 'wishlist', 'fichero', 'lawPlan', 'reminders', 'habitTrackers']);
+  // Los archivados comparten clave con los hábitos vivos (van después: con un id en los dos lados manda el vivo).
+  const ALIAS = { habitosArchivados: 'habitTrackers' };
+  const RAICES = COLECCIONES.concat(Object.keys(ALIAS));
+  const POR_SECCION = ['cursada', 'reminders', 'habitTrackers', 'habitosArchivados'];
   const NOMBRES = {
     cardPayments: ['pago de tarjeta', 'pagos de tarjeta'], cardCharges: ['compra con tarjeta', 'compras con tarjeta'],
     cardDues: ['vencimiento de tarjeta', 'vencimientos de tarjeta'], cards: ['tarjeta', 'tarjetas'], accounts: ['cuenta', 'cuentas'],
@@ -23,21 +31,52 @@ const CMRedBajas = (() => {
     orders: ['pedido', 'pedidos'], repartos: ['gasto repartido', 'gastos repartidos'], carteraTx: ['venta de cartera', 'ventas de cartera'],
     coverCollections: ['cobro de compra cubierta', 'cobros de compras cubiertas'],
     finObjectives: ['objetivo financiero', 'objetivos financieros'], cursada: ['ítem de cursada', 'ítems de cursada'],
+    notas: ['nota', 'notas'], notasSalud: ['nota de salud', 'notas de salud'], estudioMaterias: ['materia de estudio', 'materias de estudio'],
+    estudioPaginas: ['página de estudio', 'páginas de estudio'], goalRepeats: ['tarea que se repite', 'tareas que se repiten'],
+    planRecurring: ['actividad que se repite', 'actividades que se repiten'], frasesPropias: ['frase propia', 'frases propias'],
+    registros: ['formulario de Registros', 'formularios de Registros'], registroRespuestas: ['respuesta de Registros', 'respuestas de Registros'],
+    aprendizajes: ['aprendizaje', 'aprendizajes'], wishlist: ['objetivo de compra', 'objetivos de compra'],
+    fichero: ['persona del fichero', 'personas del fichero'], lawPlan: ['materia del plan', 'materias del plan'],
+    reminders: ['recordatorio', 'recordatorios'], habitTrackers: ['hábito', 'hábitos'],
   };
   const DIAS_LIBRO = 30;
 
   const esObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const conId = x => esObj(x) && x.id != null && x.id !== '';
 
+  // [clave, lista, [raíz, sección?]] de cada lista protegida.
   function listas(estado) {
     const out = [];
     if (!esObj(estado)) return out;
-    COLECCIONES.forEach(k => {
-      const v = estado[k];
-      if (Array.isArray(v)) out.push([k, v]);
-      else if (k === 'cursada' && esObj(v)) Object.keys(v).forEach(s => { if (Array.isArray(v[s])) out.push([k + '.' + s, v[s]]); });
+    RAICES.forEach(k => {
+      const v = estado[k], clave = ALIAS[k] || k;
+      if (Array.isArray(v)) out.push([clave, v, [k]]);
+      else if (POR_SECCION.includes(k) && esObj(v)) Object.keys(v).forEach(s => {
+        if (Array.isArray(v[s])) out.push([k === 'cursada' ? k + '.' + s : clave, v[s], [k, s]]);
+      });
     });
     return out;
+  }
+
+  // 'clave|id' → 'raíz.sección' de lo que no la lleva en la clave (recordatorios y hábitos): para reponerlo donde estaba.
+  function rutas(estado) {
+    const out = {};
+    listas(estado).forEach(([clave, lista, ruta]) => lista.forEach(x => {
+      if (!conId(x) || ruta.length < 2 || clave === ruta.join('.')) return;
+      const k = clave + '|' + x.id;
+      if (!out[k]) out[k] = ruta.join('.');
+    }));
+    return out;
+  }
+
+  const esPrincipal = k => PRINCIPALES.includes(String(k).split('|')[0].split('.')[0]);
+
+  // Nombre legible de un registro (panel y vigilante); en los textos largos, las primeras palabras. '' si no tiene.
+  function titulo(r) {
+    const x = r || {};
+    const t = [x.name, x.title, x.titulo, x.label, x.desc, x.concept, x.nombre && [x.nombre, x.apellido].filter(Boolean).join(' '), x.simbolo,
+      x.subject, x.text, x.texto, x.queHago, x.actividad, x.pensamiento, x.suceso, x.contexto, x.note].find(v => typeof v === 'string' && v.trim());
+    return t ? t.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
   }
 
   // Map 'clave|id' → registro. Ids repetidos: queda el primero.
@@ -74,17 +113,19 @@ const CMRedBajas = (() => {
     return out;
   }
 
-  const leer = (estado, clave) => { const p = clave.split('.'); return p.length === 1 ? estado[p[0]] : (esObj(estado[p[0]]) ? estado[p[0]][p[1]] : estado[p[0]]); };
-
-  // Copia de aGuardar con los faltantes devueltos a su lista (detrás del mismo vecino que tienen en la nube). No muta las entradas.
+  // Copia de aGuardar con los faltantes devueltos a la lista (y sección) donde están en la nube, detrás del mismo vecino.
+  // No muta las entradas.
   function reponer(aGuardar, nube, faltan) {
     if (!faltan || !faltan.length) return aGuardar;
     const out = Object.assign({}, aGuardar);
     const porClave = new Map();
     faltan.forEach(f => { if (!porClave.has(f.clave)) porClave.set(f.clave, new Set()); porClave.get(f.clave).add(f.id); });
-    porClave.forEach((pedidos, clave) => {
-      const de = leer(nube, clave), tiene = leer(out, clave), partes = clave.split('.');
-      if (!Array.isArray(de) || (tiene !== undefined && tiene !== null && !Array.isArray(tiene))) return;   // forma inesperada: no se pisa
+    listas(nube).forEach(([clave, de, [raiz, sec]]) => {
+      if (!porClave.has(clave)) return;
+      const pedidos = new Set(porClave.get(clave)), rama = out[raiz];
+      if (sec !== undefined && rama != null && !esObj(rama)) return;   // forma inesperada: no se pisa
+      const tiene = sec === undefined ? rama : rama && rama[sec];
+      if (tiene != null && !Array.isArray(tiene)) return;
       const res = tiene || [];
       const presentes = new Set(res.filter(conId).map(x => String(x.id)));
       const detras = new Map();   // id del vecino presente (null = al principio) → registros a insertar
@@ -97,14 +138,15 @@ const CMRedBajas = (() => {
         if (!detras.has(vecino)) detras.set(vecino, []);
         detras.get(vecino).push(JSON.parse(JSON.stringify(x)));
       });
+      if (!detras.size) return;
       const final = (detras.get(null) || []).slice();
       res.forEach(x => {
         final.push(x);
         const id = conId(x) ? String(x.id) : null;
         if (id !== null && detras.has(id)) { final.push(...detras.get(id)); detras.delete(id); }
       });
-      if (partes.length === 1) out[clave] = final;
-      else out[partes[0]] = Object.assign({}, out[partes[0]], { [partes[1]]: final });
+      if (sec === undefined) out[raiz] = final;
+      else out[raiz] = Object.assign({}, rama, { [sec]: final });
     });
     return out;
   }
@@ -116,7 +158,7 @@ const CMRedBajas = (() => {
     return [...n].map(([c, q]) => q + ' ' + (NOMBRES[c] ? NOMBRES[c][q === 1 ? 0 : 1] : c)).join(', ');
   }
 
-  return { COLECCIONES, DIAS_LIBRO, ids, anotar, faltantes, reponer, resumen };
+  return { COLECCIONES, DIAS_LIBRO, ids, rutas, esPrincipal, titulo, anotar, faltantes, reponer, resumen };
 })();
 
 if (typeof window !== 'undefined') window.CMRedBajas = CMRedBajas;
