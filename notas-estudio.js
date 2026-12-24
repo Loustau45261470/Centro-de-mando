@@ -54,7 +54,7 @@ function _esFilteredMaterias() {
 function _esFilteredPaginas(mid) {
   const q = _esSearch.trim().toLowerCase();
   let ps = _esPagsOf(mid);
-  if (q) ps = ps.filter(p => (`${p.titulo || ''} ${p.texto || ''}`).toLowerCase().includes(q));
+  if (q) ps = ps.filter(p => (`${p.titulo || ''} ${rnPlano(p.texto)}`).toLowerCase().includes(q));
   return ps.sort((a, b) => { const c = (a.fecha || '').localeCompare(b.fecha || ''); return _esSort === 'asc' ? c : -c; });
 }
 
@@ -96,6 +96,7 @@ function estudioRenderHTML() {
   return _esMateriasView();
 }
 function estudioAfterRender() {
+  neMontar(document.getElementById('es-f-texto'));
   const el = document.getElementById('es-f-first');
   if (el) el.focus();
 }

@@ -56,7 +56,7 @@ function _ntFilteredNotes(cat) {
   const q = _ntSearch.trim().toLowerCase();
   let notes = _ntByCat(cat);
   if (_ntTagFilter) notes = notes.filter(n => (n.tag || '').trim() === _ntTagFilter);
-  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${_ntText(n)}`).toLowerCase().includes(q));
+  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${rnPlano(_ntText(n))}`).toLowerCase().includes(q));
   return notes.sort((a, b) => {
     const cmp = (a.fecha || '').localeCompare(b.fecha || '');
     return _ntSort === 'asc' ? cmp : -cmp;
@@ -99,7 +99,7 @@ function notasRender() {
     if (typeof estudioAfterRender === 'function') estudioAfterRender();
     return;
   }
-  if (_ntEditing) { body.innerHTML = _ntRenderForm(); _ntFocusForm(); return; }
+  if (_ntEditing) { body.innerHTML = _ntRenderForm(); neMontar(document.getElementById('nt-f-texto')); _ntFocusForm(); return; }
   body.innerHTML = _ntView ? _ntRenderCat(_ntView) : _ntRenderHome();
 }
 

@@ -104,6 +104,8 @@ const SHELL = [
   BASE + 'jarvis-intel.js',
   BASE + 'rich-notes.js',
   BASE + 'notas-formato.js',
+  BASE + 'notas-editor.js',
+  BASE + 'notas-editor.css',
   BASE + 'notas-intelecto.js',
   BASE + 'notas-estudio.js',
   BASE + 'salud-notas.js',

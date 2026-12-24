@@ -1,0 +1,403 @@
+// Editor visible de notas (notas-editor.js): variante B de la maqueta. Teclado y mouse reales; textos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+const path = require('path');
+
+const HOJA = '#notas-overlay .ne-hoja';
+const MARCA = '— Versión del otro equipo —';
+const DEMO = `# Contratos: elementos esenciales
+Sin estos tres **no hay contrato**: *consentimiento*, __objeto__ y causa; la ley la {ambar:exige}.
+!idea Preguntarse siempre {celeste:quién consiente}.
+## Cuadro comparativo
+| Contrato | Forma | Se perfecciona |
+| Donación | Escritura pública | Con la aceptación |
+| Mutuo | Libre | Con la entrega |
+>> Consentimiento
+  Oferta dirigida a persona determinada.
+  >> Vicios del consentimiento
+    Error, dolo y violencia.
+::: columnas
+### A favor
+- Agiliza el tráfico
++++
+### En contra
+- {rojo:Riesgo} en bienes registrables
+:::
+!alerta {lectura:«El contrato es ley para las partes»}.
+---
+### Para repasar
+[x] Leer el capítulo
+[ ] Hacer el cuadro de vicios`;
+
+const valor = (page, id = 'nt-f-texto') => page.evaluate((id) => document.getElementById(id).value, id);
+const vale = (page, v, id) => expect.poll(() => valor(page, id)).toBe(v);
+async function nueva(page) {
+  await page.evaluate(() => { notasOpen(); notasOpenCat('ideas'); notasNew('ideas'); });
+  await page.locator(HOJA).click();
+}
+async function editar(page, texto, mas) {
+  await page.evaluate(([t, mas]) => {
+    S.notas = [{ id: 'i1', categoria: 'ideas', titulo: 'Idea', tag: '', fecha: '2026-12-01', texto: t, ...mas }];
+    notasOpen(); notasOpenCat('ideas'); notasEdit('i1');
+  }, [texto, mas || {}]);
+}
+const guardar = (page) => page.locator('#notas-overlay .nt-form-acts .nt-add').click();
+const guardado = (page) => page.evaluate(() => S.notas[0].texto);
+const tipear = (page, t) => page.keyboard.type(t);
+const tecla = (page, ...ks) => ks.reduce((p, k) => p.then(() => page.keyboard.press(k)), Promise.resolve());
+async function elegir(page, n) { for (let i = 0; i < n; i++) await page.keyboard.press('Shift+ArrowLeft'); }
+async function menu(page, nombre) {
+  await tipear(page, '/' + nombre);
+  await expect(page.locator('.ne-slash.on .ne-it').first()).toBeVisible();
+  await page.keyboard.press('Enter');
+}
+
+test('abrir y guardar sin tocar deja el texto byte a byte igual', async ({ cmPage: page, consoleErrors }) => {
+  const t = DEMO + '\n\n* otra viñeta  \n  - sangrada\n3. tres\n> cita\n>sin espacio';
+  await editar(page, t);
+  await expect(page.locator(HOJA)).toBeVisible();
+  await expect(page.locator('#nt-f-texto')).toBeHidden();
+  await page.locator(HOJA).click();
+  await tecla(page, 'ArrowDown', 'ArrowRight', 'Home', 'End', 'Shift+ArrowRight');
+  expect(await valor(page)).toBe(t);
+  await guardar(page);
+  expect(await guardado(page)).toBe(t);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('páginas de estudio: se monta, escribe y guarda', async ({ cmPage: page }) => {
+  await page.evaluate(() => {
+    S.estudioMaterias = [{ id: 'm1', nombre: 'Materia de ejemplo', anio: '2026' }];
+    S.estudioPaginas = [{ id: 'g1', materiaId: 'm1', titulo: 'Clase 1', fecha: '2026-12-01', texto: 'uno' }];
+    notasOpen(); estudioOpenHome(); estudioOpenMateria('m1'); estudioEditPage('g1');
+  });
+  await page.locator(HOJA + ' p').click();
+  await tecla(page, 'End', 'Enter');
+  await tipear(page, 'dos');
+  await vale(page, 'uno\ndos', 'es-f-texto');
+  await page.locator('#notas-overlay .nt-form-acts .nt-add').click();
+  expect(await page.evaluate(() => S.estudioPaginas[0].texto)).toBe('uno\ndos');
+});
+
+test('formato con teclado: Ctrl+B, Ctrl+I, Ctrl+U', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, 'uno dos tres');
+  await elegir(page, 4); await tecla(page, 'Control+b');
+  await vale(page, 'uno dos **tres**');
+  await tecla(page, 'Home'); await elegir(page, 0);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await tecla(page, 'Control+i');
+  await vale(page, '*uno* dos **tres**');
+  await tecla(page, 'Home', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await tecla(page, 'Control+u');
+  await vale(page, '*uno* __dos__ **tres**');
+});
+
+test('barra al seleccionar, con mouse: negrita, color, letra y estilo', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, 'palabra suelta');
+  await elegir(page, 6);
+  const bub = page.locator('.ne-bub.on');
+  await expect(bub).toBeVisible();
+  await bub.locator('[data-ne-cmd="bold"]').click();
+  await vale(page, 'palabra **suelta**');
+  await expect(bub.locator('[data-ne-cmd="bold"]')).toHaveAttribute('aria-pressed', 'true');
+  await bub.locator('[data-ne-pop="color"]').click();
+  await page.locator('.ne-pop.on [data-ne-col="ambar"]').click();
+  await expect.poll(() => valor(page)).toMatch(/^palabra (\{ambar:\*\*suelta\*\*\}|\*\*\{ambar:suelta\}\*\*)$/);
+  await bub.locator('[data-ne-pop="color"]').click();
+  await page.locator('.ne-pop.on [data-ne-col=""]').click();
+  await vale(page, 'palabra **suelta**');
+  await bub.locator('[data-ne-pop="letra"]').click();
+  await page.locator('.ne-pop.on [data-ne-font="lectura"]').click();
+  await expect.poll(() => valor(page)).toMatch(/^palabra (\{lectura:\*\*suelta\*\*\}|\*\*\{lectura:suelta\}\*\*)$/);
+  await bub.locator('[data-ne-pop="estilo"]').click();
+  await page.locator('.ne-pop.on [data-ne-blk="h2"]').click();
+  await expect.poll(() => valor(page)).toMatch(/^## palabra /);
+});
+
+test('formatos que la sintaxis no puede guardar juntos: se avisa y no se aplica', async ({ cmPage: page }) => {
+  await editar(page, '**uno dos tres**');
+  await page.locator(HOJA + ' p').click();
+  await tecla(page, 'Home', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await tecla(page, 'Control+i');
+  await expect(page.locator('#notas-overlay .ne-aviso')).toBeVisible();
+  expect(await valor(page)).toBe('**uno dos tres**');
+});
+
+const BLOQUES = [
+  ['Título 1', ['T'], '# T'], ['Título 2', ['T'], '## T'], ['Título 3', ['T'], '### T'],
+  ['Lista numerada', ['a', 'Enter', 'b'], '1. a\n2. b'],
+  ['Lista', ['a', 'Enter', 'b', 'Enter', 'Enter', 'fin'], '- a\n- b\nfin'],
+  ['Tareas', ['t', 'Enter', 'u', 'Enter', 'Enter', 'fin'], '[ ] t\n[ ] u\nfin'],
+  ['Tabla', ['A', 'Tab', 'B', 'Tab', 'C', 'Tab', '1'], '| A | B | C |\n| 1 |  |  |\n|  |  |  |'],
+  ['Cuadro destacado', ['ojo', 'Enter', 'sigue'], '!nota ojo\nsigue'],
+  ['Esquema plegable', ['T', 'Enter', 'cuerpo', 'Enter', 'Enter', 'fuera'], '>> T\n  cuerpo\nfuera'],
+  ['Dos columnas', ['izq', 'Enter', 'Enter', 'abajo'], '::: columnas\nizq\n+++\n:::\nabajo'],
+  ['Cita', ['c', 'Enter', 'd', 'Enter', 'Enter', 'fin'], '> c\n> d\nfin'],
+  ['Separador', ['x'], '---\nx'],
+];
+test('menú «/»: inserta cada bloque y Enter, Tab y salir con renglón vacío andan', async ({ cmPage: page, consoleErrors }) => {
+  test.setTimeout(90000);
+  for (const [nombre, pasos, esperado] of BLOQUES) {
+    await nueva(page);
+    await menu(page, nombre);
+    for (const p of pasos) if (p === 'Enter' || p === 'Tab') await page.keyboard.press(p); else await tipear(page, p);
+    await vale(page, esperado);
+    expect(await page.evaluate((t) => nfSeguro(t), esperado), esperado).toBe(true);
+    await page.locator('#notas-overlay .nt-x').click();
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('menú: flechas, filtro, Escape cierra solo el menú', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, '/');
+  const m = page.locator('.ne-slash.on');
+  await expect(m.locator('.ne-it')).toHaveCount(12);
+  await tecla(page, 'ArrowDown');
+  await expect(m.locator('.ne-it').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await tipear(page, 'tab');
+  await expect(m.locator('.ne-it').first()).toContainText('Tabla');
+  await tecla(page, 'Escape');
+  await expect(m).toHaveCount(0);
+  await expect(page.locator(HOJA)).toBeVisible();
+  await tipear(page, ' 1/2');
+  await expect(m).toHaveCount(0);
+  await vale(page, '/tab 1/2');
+});
+
+test('dentro de un plegable no se ofrecen listas, casillas ni títulos', async ({ cmPage: page }) => {
+  await editar(page, '>> T\n  cuerpo');
+  await page.locator(HOJA + ' .esq-b p').click();
+  await tecla(page, 'End');
+  await tipear(page, ' /');
+  await expect(page.locator('.ne-slash.on .ne-it')).toHaveCount(4);
+  await expect(page.locator('.ne-slash.on')).not.toContainText(/Título|Lista|Tareas|Cita|Separador/);
+  await tecla(page, 'Escape', 'Backspace', 'Backspace');
+  await elegir(page, 3);
+  await expect(page.locator('.ne-bub.on')).toBeVisible();
+  await expect(page.locator('.ne-bub [data-ne-pop="estilo"]')).toBeHidden();
+});
+
+test('Retroceso: listas, título, cuadro y celdas', async ({ cmPage: page }) => {
+  await editar(page, '- uno\n- dos\n# tres\n!nota cuatro\n| a | b |');
+  await page.locator(HOJA + ' li').nth(1).click(); await tecla(page, 'Home', 'Backspace');
+  await vale(page, '- uno\ndos\n# tres\n!nota cuatro\n| a | b |');
+  await tecla(page, 'Backspace');
+  await vale(page, '- unodos\n# tres\n!nota cuatro\n| a | b |');
+  await page.locator(HOJA + ' h1').click(); await tecla(page, 'Home', 'Backspace');
+  await vale(page, '- unodos\ntres\n!nota cuatro\n| a | b |');
+  await page.locator(HOJA + ' .co-b').click(); await tecla(page, 'Home', 'Backspace');
+  await vale(page, '- unodos\ntres\ncuatro\n| a | b |');
+  await page.locator(HOJA + ' th').nth(1).click(); await tecla(page, 'Home', 'Backspace');
+  await vale(page, '- unodos\ntres\ncuatro\n| a | b |');
+});
+
+test('casilla, tono del cuadro y plegable con mouse y teclado; tabla: filas y columnas', async ({ cmPage: page }) => {
+  await editar(page, '[] uno\n!nota dos\n| a | b |\n| 1 | 2 |');
+  const li = page.locator(HOJA + ' li');
+  const caja = await li.boundingBox();
+  await li.click({ position: { x: caja.width - 10, y: caja.height / 2 } });
+  await vale(page, '[x] uno\n!nota dos\n| a | b |\n| 1 | 2 |');
+  await li.click({ position: { x: 5, y: caja.height / 2 } }); await tecla(page, 'Control+Enter');
+  await vale(page, '[] uno\n!nota dos\n| a | b |\n| 1 | 2 |');
+  await page.locator(HOJA + ' .co-ic').click();
+  await vale(page, '[] uno\n!idea dos\n| a | b |\n| 1 | 2 |');
+  await page.locator(HOJA + ' .co-ic').press('Enter');
+  await vale(page, '[] uno\n!alerta dos\n| a | b |\n| 1 | 2 |');
+  await page.locator(HOJA + ' td').first().click();
+  const tt = page.locator('.ne-ttools.on');
+  await tt.locator('[data-ne-tabla="col"]').click();
+  await vale(page, '[] uno\n!alerta dos\n| a | Nueva | b |\n| 1 |  | 2 |');
+  await page.locator(HOJA + ' td').first().click();
+  await tt.locator('[data-ne-tabla="fila"]').click();
+  await tt.locator('[data-ne-tabla="-col"]').click();
+  await vale(page, '[] uno\n!alerta dos\n| Nueva | b |\n|  | 2 |\n|  |  |');
+});
+
+test('pegar desde Word o una web: solo queda el texto, nunca HTML ajeno', async ({ cmPage: page }) => {
+  await nueva(page);
+  await page.locator(HOJA).evaluate((h) => {
+    const d = new DataTransfer();
+    d.setData('text/html', '<style>p{color:red}</style><script>window.__x=1</script><p style="color:red" onclick="window.__x=1"><img src=x onerror="window.__x=1">Uno</p>');
+    d.setData('text/plain', 'Uno\u00a0<script>window.__x=1</script>\r\n- dos\r\ntres');
+    h.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await vale(page, 'Uno <script>window.__x=1</script>\n- dos\ntres');
+  expect(await page.evaluate(() => ({ x: window.__x || 0, ajenos: document.querySelectorAll('.ne-hoja :is(script, style, img, [style], [onclick])').length }))).toEqual({ x: 0, ajenos: 0 });
+});
+
+test('deshacer y rehacer (Ctrl+Z / Ctrl+Y), también bloques y formato', async ({ cmPage: page }) => {
+  await editar(page, 'base');
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'End', 'Enter');
+  await menu(page, 'Tabla');
+  await expect.poll(() => valor(page)).toContain('| Columna 1 |');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+z');
+  await vale(page, 'base');
+  await tecla(page, 'Control+y');
+  await expect.poll(() => valor(page)).not.toBe('base');
+});
+
+test('nota que el editor no puede conservar: cuadro simple y una línea que lo dice', async ({ cmPage: page }) => {
+  await editar(page, '|a|b|\n1. x\n1. y');
+  await expect(page.locator('#nt-f-texto')).toBeVisible();
+  await expect(page.locator(HOJA)).toBeHidden();
+  await expect(page.locator('#notas-overlay .ne-aviso')).toContainText('texto simple');
+  await page.locator('#notas-overlay .ne-modo').click();
+  await expect(page.locator('#nt-f-texto')).toBeVisible();
+  await guardar(page);
+  expect(await guardado(page)).toBe('|a|b|\n1. x\n1. y');
+});
+
+test('pasar a texto simple y volver sin perder lo escrito', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, 'hola');
+  const b = page.locator('#notas-overlay .ne-modo');
+  await b.click();
+  await expect(page.locator('#nt-f-texto')).toBeVisible();
+  await expect(page.locator('#nt-f-texto')).toHaveValue('hola');
+  await page.locator('#nt-f-texto').fill('hola\n**chau**');
+  await b.click();
+  await expect(page.locator(HOJA + ' strong')).toHaveText('chau');
+  expect(await valor(page)).toBe('hola\n**chau**');
+});
+
+test('guardar y reabrir: queda lo que se escribió', async ({ cmPage: page }) => {
+  await nueva(page);
+  await menu(page, 'Título 2'); await tipear(page, 'Plan'); await tecla(page, 'Enter');
+  await tipear(page, 'con '); await tecla(page, 'Control+b'); await tipear(page, 'fuerza');
+  await guardar(page);
+  expect(await page.evaluate(() => S.notas.at(-1).texto)).toBe('## Plan\ncon **fuerza**');
+  await page.evaluate(() => notasEdit(S.notas.at(-1).id));
+  await expect(page.locator(HOJA + ' h2')).toHaveText('Plan');
+  expect(await valor(page)).toBe('## Plan\ncon **fuerza**');
+});
+
+test('cambio del otro equipo con el editor abierto: al guardar quedan las dos versiones', async ({ cmPage: page }) => {
+  await editar(page, 'original');
+  await page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 20000 });
+  await page.evaluate(async () => {
+    const x = JSON.parse(JSON.stringify(S)); x.notas[0].texto = 'DE ALLA';
+    const raw = JSON.stringify(x), at = Date.now();
+    await _DOC().set({ state: raw, _wid: 'otro-equipo', _savedAt: at, _dev: 'PC' });
+    _applyRemoteState(raw, at);
+  });
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'End'); await tipear(page, ' y aca');
+  await guardar(page);
+  expect(await guardado(page)).toBe(`original y aca\n\n${MARCA}\nDE ALLA`);
+});
+
+test('nada de lo escrito se pierde aunque se borre y escriba a lo bruto', async ({ cmPage: page, consoleErrors }) => {
+  test.setTimeout(90000);
+  await editar(page, DEMO);
+  await page.locator(HOJA + ' p').first().click();
+  let s = 3; const azar = (n) => { s = (s * 48271) % 2147483647; return s % n; };
+  const ops = ['x', 'yz ', 'Enter', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'End', 'Home', 'Shift+ArrowDown', 'Shift+ArrowRight', 'Tab', 'Control+b', 'Control+z'];
+  for (let i = 0; i < 260; i++) {
+    if (i % 65 === 30) await page.locator(`${HOJA} :is(td, li, .co-b, .esq-tt, .col p)`).nth(azar(8)).click();
+    const o = ops[azar(ops.length)];
+    if (o === 'x' || o === 'yz ') await page.keyboard.type(o); else if (o !== 'Tab') await page.keyboard.press(o);
+    if (i % 20 === 19) {
+      const perdido = await page.evaluate(() => {
+        const h = document.querySelector('.ne-hoja').cloneNode(true);
+        h.querySelectorAll('.co-ic, .esq-t').forEach((e) => e.remove());
+        const limpio = (t) => t.replace(/[|∣\s]/g, ''), v = limpio(document.getElementById('nt-f-texto').value);
+        let j = 0;
+        for (const c of limpio(h.textContent)) { j = v.indexOf(c, j) + 1; if (!j) return { dom: limpio(h.textContent), v }; }
+        return null;
+      });
+      expect(perdido, 'paso ' + i).toBeNull();
+    }
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('390 px: sin desborde, botones de 40 px, barra abajo y botón «+»', async ({ cmPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await editar(page, DEMO);
+  await page.locator(HOJA + ' p').first().click();
+  const fab = page.locator('.ne-fab.on');
+  await expect(fab).toBeVisible();
+  await elegir(page, 0); await tecla(page, 'End'); await elegir(page, 4);
+  const bub = page.locator('.ne-bub.on');
+  await expect(bub).toBeVisible();
+  const chicos = () => page.evaluate(() => [...document.querySelectorAll('.ne-capa .on button, .ne-capa button.on, .ne button, .ne-hoja .co-ic')]
+    .map((b) => [b.className, b.getBoundingClientRect()]).filter(([, r]) => r.width && (r.width < 39.5 || r.height < 39.5)).map(([c, r]) => `${c} ${r.width}x${r.height}`));
+  await expect.poll(chicos).toEqual([]);
+  await expect.poll(async () => Math.round(844 - (await bub.boundingBox()).y - (await bub.boundingBox()).height)).toBeLessThanOrEqual(12);
+  const b = await bub.boundingBox();
+  expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(390);
+  await tecla(page, 'ArrowRight');
+  await fab.click();
+  const m = page.locator('.ne-slash.on');
+  await expect(m).toBeVisible();
+  await expect.poll(chicos).toEqual([]);
+  const r = await page.evaluate(() => ({ pagina: document.documentElement.scrollWidth, hoja: document.querySelector('.ne-hoja').getBoundingClientRect().right }));
+  expect(r.pagina).toBeLessThanOrEqual(390); expect(r.hoja).toBeLessThanOrEqual(390);
+});
+
+test('al cerrar el formulario no quedan barras sueltas; sin movimiento si se pide menos', async ({ cmPage: page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await nueva(page);
+  expect(await page.evaluate(() => [...document.querySelectorAll('.ne, .ne *, .ne-capa *')].filter((e) => getComputedStyle(e).animationName !== 'none').length)).toBe(0);
+  await expect(page.locator(HOJA)).toHaveAttribute('role', 'textbox');
+  await expect(page.locator(HOJA)).toHaveAttribute('aria-label', /.+/);
+  await page.locator('#notas-overlay .nt-x').click();
+  await expect(page.locator('.ne-capa')).toHaveCount(0);
+});
+
+test('la búsqueda compara sin las marcas; importar de un libro tampoco las trae', async ({ cmPage: page }) => {
+  await page.evaluate(() => {
+    S.notas = [{ id: 'i1', categoria: 'ideas', titulo: 'I', fecha: '2026-12-01', texto: 'la ley la {ambar:exige} ya' }];
+    notasOpen(); notasOpenCat('ideas'); _ntOnSearch('la exige ya');
+  });
+  await expect(page.locator('#notas-overlay .nt-list .nt-note')).toHaveCount(1);
+  await page.evaluate(() => {
+    S.estudioMaterias = [{ id: 'm1', nombre: 'M', anio: '2026' }];
+    S.estudioPaginas = [{ id: 'g1', materiaId: 'm1', titulo: 'C', fecha: '2026-12-01', texto: '__muy__ **bien**' }];
+    estudioOpenHome(); estudioOpenMateria('m1'); estudioOnSearch('muy **bien');
+  });
+  await expect(page.locator('#notas-overlay .nt-list .nt-note')).toHaveCount(1);
+  expect(await page.evaluate(() => prPrincipioDeLibro({ titulo: 'L' }, 'nota', { titulo: '', texto: '!idea La {ambar:forma} __importa__' }).enunciado)).toBe('La forma importa');
+});
+
+// NE_SHOTS=<carpeta> [NE_MAQUETA=<html aprobado>]: capturas para comparar a ojo.
+test('capturas del editor', async ({ cmPage: page }) => {
+  const dir = process.env.NE_SHOTS;
+  test.skip(!dir, 'sin NE_SHOTS');
+  test.setTimeout(120000);
+  const foto = (n) => page.screenshot({ path: path.join(dir, n + '.png') });
+  for (const ancho of [1280, 390]) {
+    await page.setViewportSize({ width: ancho, height: ancho > 600 ? 900 : 844 });
+    await editar(page, DEMO);
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator(HOJA + ' p').first().scrollIntoViewIfNeeded();
+    await page.locator(HOJA + ' p').first().click();
+    await tecla(page, 'End'); await elegir(page, 7);
+    await page.waitForTimeout(500);
+    await foto(`app-${ancho}-barra`);
+    await tecla(page, 'ArrowRight', 'Enter'); await tipear(page, '/');
+    await page.waitForTimeout(70);
+    await foto(`app-${ancho}-animacion`);
+    await page.waitForTimeout(500);
+    await foto(`app-${ancho}-menu`);
+    await page.locator('#notas-overlay .nt-x').click();
+  }
+  if (!process.env.NE_MAQUETA) return;
+  for (const ancho of [1280, 390]) {
+    await page.setViewportSize({ width: ancho, height: ancho > 600 ? 900 : 844 });
+    await page.goto('file:///' + process.env.NE_MAQUETA.replace(/\\/g, '/'));
+    await page.locator('[data-var="b"]').click();
+    await page.evaluate(() => document.fonts.ready);
+    const p = page.locator('#ed p').first();
+    await p.scrollIntoViewIfNeeded(); await p.click(); await tecla(page, 'End'); await elegir(page, 7);
+    await page.waitForTimeout(500);
+    await foto(`maqueta-${ancho}-barra`);
+    await tecla(page, 'ArrowRight', 'Enter'); await tipear(page, '/');
+    await page.waitForTimeout(500);
+    await foto(`maqueta-${ancho}-menu`);
+  }
+});

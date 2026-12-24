@@ -195,29 +195,40 @@ function _nfCita(q) {
   cerrar();
   return out;
 }
+// Texto que al editar quedó fuera de las partes conocidas de un bloque: sale como renglones, no se pierde.
+function _nfSueltos(n, conocidas) {
+  return Array.from(n.childNodes).filter(c => !conocidas.includes(c) && c.textContent.trim())
+    .flatMap(c => _nfEsBloque(c) ? _nfBloque(c) : _nfInline(c).split('\n').filter(x => x.trim()));
+}
 function _nfBloque(n) {
   const tag = n.tagName, cl = n.classList, sang = n.getAttribute('data-i') || '';
   if (tag === 'P' && n.hasAttribute('data-vacio') && n.parentNode.children.length === 1 && !n.textContent) return [];
+  if (tag === 'P' && n.hasAttribute('data-cola') && !n.nextElementSibling && !n.textContent) return [];   // renglón de relleno del editor
   if (/^H[1-6]$/.test(tag)) return [sang + '#'.repeat(Math.min(3, +tag[1])) + ' ' + _nfRenglon(n)];
   if (tag === 'UL' || tag === 'OL') return _nfLista(n);
   if (tag === 'BLOCKQUOTE') return _nfCita(n);
   if (tag === 'HR') return [n.getAttribute('data-p') || '---'];
   if (cl.contains('callout')) {
     const tono = Object.keys(RN_ICONOS).find(k => k === n.getAttribute('data-t')) || 'nota';
-    return [sang + '!' + tono + ' ' + _nfRenglon(n.querySelector(':scope > .co-b') || n)];
+    const b = n.querySelector(':scope > .co-b');
+    return [sang + '!' + tono + ' ' + _nfRenglon(b || n), ...(b ? _nfSueltos(n, [b, n.querySelector(':scope > .co-ic')]) : [])];
   }
   if (cl.contains('esq')) {
     const b = n.querySelector(':scope > .esq-b'), dentro = (b && b.getAttribute('data-ind')) || '  ';
     // En el cuerpo no hay renglones vacíos: cortarían el desplegable.
-    return [sang + '>> ' + _nfRenglon(n.querySelector(':scope > .esq-h > .esq-tt')), ...(b ? _nfLineas(b).filter(l => l.trim()).map(l => dentro + l) : [])];
+    const h = n.querySelector(':scope > .esq-h');
+    return [sang + '>> ' + _nfRenglon(h && h.querySelector(':scope > .esq-tt')),
+      ...(h ? _nfSueltos(h, [h.querySelector(':scope > .esq-tt'), h.querySelector(':scope > .esq-t')]) : []).map(l => dentro + l),
+      ...(b ? _nfLineas(b).filter(l => l.trim()).map(l => dentro + l) : []), ..._nfSueltos(n, [h, b])];
   }
   if (cl.contains('cols2')) {
     const [a, b] = n.querySelectorAll(':scope > .col');
-    return ['::: columnas', ...(a ? _nfLineas(a) : []), '+++', ...(b ? _nfLineas(b) : []), ':::'];
+    return ['::: columnas', ...(a ? _nfLineas(a) : []), '+++', ...(b ? _nfLineas(b) : []), ':::', ..._nfSueltos(n, [a, b])];
   }
   if (tag === 'TABLE' || cl.contains('tw')) {
     // La sintaxis no tiene escape para «|»: en una celda se guarda como «∣».
-    return Array.from(n.querySelectorAll('tr'), tr => '| ' + Array.from(tr.children, c => _nfRenglon(c).replace(/\|/g, '∣').trim()).join(' | ') + ' |');
+    const t = tag === 'TABLE' ? n : n.querySelector(':scope > table');
+    return [...Array.from(n.querySelectorAll('tr'), tr => '| ' + Array.from(tr.children, c => _nfRenglon(c).replace(/\|/g, '∣').trim()).join(' | ') + ' |'), ...(t && t !== n ? _nfSueltos(n, [t]) : [])];
   }
   return Array.from(n.children).some(_nfEsBloque) ? _nfLineas(n) : _nfContenido(n).split('\n');
 }
