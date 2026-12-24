@@ -902,6 +902,12 @@ test.describe('ficha v3 · Números: tabla de estados financieros y «Todos los 
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width: 1280, height: 1000 });
     await abrir(page);
+    // La tabla lleva [data-in] (la entrada de filas) solo 1,8 s: en el celular (1280 px a densidad 2,6) la lectura llegaba después.
+    // Acá se deja puesta la marca, para medir la animación sin correr contra ese plazo (y que «reducir movimiento» tenga qué apagar).
+    await page.evaluate(() => {
+      const quitar = Element.prototype.removeAttribute;
+      Element.prototype.removeAttribute = function (a) { if (a === 'data-in' && this.matches('.rda-tbp')) return; return quitar.call(this, a); };
+    });
     const n = await numeros(page, 'KAEL');
     await sub(n, 'Resultados').click();
     const esc = tbl(n).locator('thead .rda-esc.rda-v').first(), fila0 = tbl(n).locator('tr.rda-tr').first();

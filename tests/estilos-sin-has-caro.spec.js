@@ -34,6 +34,8 @@ test('body[data-sec] sigue a la sección activa (y al modo juego)', async ({ cmP
 });
 
 test('la fila de tarea con hora lleva .con-hora y la sin hora no', async ({ cmPage: page, consoleErrors }) => {
+  // La lista muestra la franja del momento: con el reloj real, la tarea de las 10 quedaba fuera de la vista según la hora.
+  await page.clock.setFixedTime(new Date(2026, 10, 24, 9, 0));
   await page.evaluate(() => {
     const hoy = getActiveDate();
     S.goals[hoy] = [{ id: 'h1', text: 'Con hora', done: false, priority: 'high', time: '10:00' }, { id: 'h2', text: 'Sin hora', done: false, priority: 'high', time: '' }];

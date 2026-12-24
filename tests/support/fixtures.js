@@ -110,6 +110,17 @@ const test = base.test.extend({
     });
     // Chromium headless tiene las notificaciones denegadas: sin esto la tarjeta diaria de "avisos bloqueados" tapa clics de los demás tests.
     await page.addInitScript(() => { try { localStorage.setItem('cdm_avisoNotifDia', new Date().toLocaleDateString('sv-SE')); } catch (e) {} });
+    // El resumen «Mientras no estabas» (#av-resumen) junta lo que venció en la última hora según el reloj real: con el estado base,
+    // el chequeo de las 11, 15 o 19 h lo hacía aparecer solo y tapaba los clics de pruebas que no tratan de avisos. Se oculta (la app
+    // lo sigue armando igual; la campanita, el permiso y las notificaciones no se tocan). La prueba del resumen lo ve como en la app.
+    if (path.basename(testInfo.file) !== 'avisos-app-abierta.spec.js') await page.addInitScript(() => {
+      const poner = () => {
+        const st = document.createElement('style');
+        st.textContent = '#av-resumen{display:none!important}';
+        (document.head || document.documentElement).appendChild(st);
+      };
+      if (document.head) poner(); else document.addEventListener('DOMContentLoaded', poner, { once: true });
+    });
     await page.goto('/');
     await waitForBoot(page);
     await completeLoginOverlay(page);

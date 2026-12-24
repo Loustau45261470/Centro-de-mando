@@ -68,6 +68,8 @@ test.describe('Agenda con luz', () => {
     expect(await estilo(filas.nth(2).locator('.pcal-text'), 'opacity')).toBe('1');
     // La fila pasada sin marcar queda a 0,7 en la card Planificación (vida-plan-habitos.css, aa43137: «pasado apagado» de la maqueta T1) y la futura a 1.
     // Las filas entran con una animación escalonada (vph-rise, hasta ~0,9 s): se espera el valor final, no un instante.
+    // Fuera de pantalla la app pausa las animaciones (CMViz, [data-fuera]) y la fila quedaba en opacidad 0: primero se la trae a la vista.
+    await filas.nth(2).scrollIntoViewIfNeeded();
     await expect.poll(async () => parseFloat(await estilo(filas.nth(0), 'opacity'))).toBe(0.7);
     await expect.poll(async () => parseFloat(await estilo(filas.nth(2), 'opacity'))).toBe(1);
     for (const i of [0, 1, 2, 3]) { expect(await estilo(filas.nth(i), 'borderTopWidth')).toBe('1px'); }
