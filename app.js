@@ -750,6 +750,49 @@ let _preForzado = null;         // foto de ANTES de restaurar (S, ancestro, pend
 function _diario() { return window.CMAnual ? CMAnual.diario(S) : S; }   // anual-diario-al-escribir
 function _conArchivo(o) { return window.CMAnual ? CMAnual.conArchivo(o) : o; }
 function _anualAnios(o) { const A = o && o._archivo; return A && Array.isArray(A.anios) ? A.anios : []; }
+
+// ── Red de bajas (red-bajas.js): nada se borra de la nube si no se borró en este equipo ──
+const _BAJAS_K = '_bajasManuales';   // libro { 'clave|id': ts }; no se limpia al confirmar el guardado, solo a los 30 días
+let _idsPrev = null;                 // ids protegidos de S en el último guardado (o en el último reemplazo de S que no hizo el usuario)
+let _bajasSinDisco = null;           // localStorage lleno: el libro vive en memoria hasta que se pueda escribir
+const _bajasAvisadas = new Set();
+function _redError(donde, e) { _syncEv('red-bajas-error', { donde, msg: String((e && e.name) || 'Error') }); }   // sin e.message: puede traer un pedazo del estado
+function _bajasLeer() {
+  if (_bajasSinDisco) return _bajasSinDisco;
+  try { const b = JSON.parse(localStorage.getItem(_BAJAS_K) || '{}'); return b && typeof b === 'object' ? b : {}; } catch (e) { return {}; }
+}
+// Tras cada reemplazo de S que no hace el usuario: nueva foto SIN anotar nada.
+function _bajasRetomar() {
+  try { _idsPrev = CMRedBajas.ids(S); } catch (e) { _idsPrev = null; _redError('retomar', e); }
+}
+// saveState: lo que estaba y ya no está = baja hecha acá. Síncrono, así sobrevive a un cierre antes del guardado.
+function _bajasAnotar() {
+  try {
+    const ahora = CMRedBajas.ids(S);
+    const r = CMRedBajas.anotar(_bajasLeer(), _idsPrev, ahora, Date.now());
+    _idsPrev = ahora;
+    if (!r.cambio) return;
+    try { localStorage.setItem(_BAJAS_K, JSON.stringify(r.bajas)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = r.bajas; }
+  } catch (e) { _redError('anotar', e); }
+}
+// null = no hay nada que reponer (o la red falló: queda registrado y el guardado sigue como siempre).
+// Se compara con conArchivo(aGuardar): lo que pasó al archivo por año no cuenta como baja.
+function _redDeBajas(nube, aGuardar, donde) {
+  try {
+    const n = typeof nube === 'string' ? JSON.parse(nube) : nube;
+    const faltan = CMRedBajas.faltantes(n, _conArchivo(aGuardar), _bajasLeer());
+    return faltan.length ? { toSave: CMRedBajas.reponer(aGuardar, n, faltan), faltan } : null;
+  } catch (e) { _redError(donde, e); return null; }
+}
+function _redAvisar(faltan, donde, demora) {
+  const claves = faltan.map(f => f.k);
+  _syncEv('bajas-frenadas', { n: claves.length, claves: claves.slice(0, 40), donde });   // solo claves e ids, nunca montos ni nombres
+  if (claves.every(k => _bajasAvisadas.has(k))) return;
+  claves.forEach(k => _bajasAvisadas.add(k));
+  let que = ''; try { que = CMRedBajas.resumen(claves); } catch (e) {}
+  const txt = 'Evité borrar ' + claves.length + (claves.length === 1 ? ' registro' : ' registros') + ' que no borraste en este equipo' + (que ? ' (' + que + ')' : '');
+  setTimeout(() => showToast(txt, 12000), demora || 0);
+}
 // Red de achique en forma diario: largo que tendría la nube con los MISMOS años sacados que lo local. Sin años archivados (o ante
 // cualquier error) devuelve el largo crudo de siempre, así la red queda exactamente como antes.
 function _nubeLargoDiario(cloudRaw) {
@@ -800,6 +843,7 @@ window.addEventListener('cm-anual-cargado', ev => {
   try {
     CMAnual.diario(S);
     S = CMAnual.conArchivo(S);
+    _bajasRetomar();
     _syncEv('archivo-cargado', { anio: d ? d.anio : null, ver: d ? d.ver : null, fuente: d ? d.fuente : null });
     if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto();
   } catch (e) { console.warn('[anual] al sumar el archivo:', e); }
@@ -1291,6 +1335,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   const p = _preForzado; _preForzado = null;
   if (p && Date.now() - p.t < 120000) {   // solo una foto reciente (de ESTA restauración)
     S = _conArchivo(JSON.parse(p.s)); _lastSyncedState = p.base; _lastSyncedSavedAt = p.sa;   // p.s es el diario
+    _bajasRetomar();
     _lsGuardar('lifedash_v2', p.s);
     if (p.baseStr != null) _lsBase(p.baseStr); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
     try { if (p.pend) localStorage.setItem('_pendingCloudSave', p.pend); else localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
@@ -1300,6 +1345,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   }
   if (!_lastSyncedState) { try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {} return; }   // sin versión confirmada: queda como antes
   S = _conArchivo(JSON.parse(JSON.stringify(_lastSyncedState)));
+  _bajasRetomar();
   _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
   try { localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
   _syncEv('forzado-deshecho', { motivo });
@@ -1402,6 +1448,8 @@ const _fbDoSave = async (opts = {}) => {
       // y se subía S sin ella. Merge 3 vías con una versión realmente vieja es seguro (lo que no cambió queda; la transacción aborta y reintenta).
       const _leidaYaSuperada = !!(cloudData && cloudData._wid !== _widActual && ((cloudData._wid && _widsVistos.has(cloudData._wid)) || _versionPropia(cloudData) === 'vieja'));   // sin-reloj-en-guardado
       if (_leidaYaSuperada) _syncEv('lectura-ya-superada', { leida: _baseSavedAt, lastSynced: _lastSyncedSavedAt });
+      // Para la red de bajas: una copia de CACHÉ anterior a la que ya tenemos (flush) traería de vuelta lo que otro equipo borró.
+      const _cacheAtrasada = !!(cloudFromCache && cloudData && _lastSyncedSavedAt != null && (cloudData._savedAt ?? 0) < _lastSyncedSavedAt);
       // Si la COMBINACIÓN falla, no se escribe: subir lo local entero pisaría lo del otro dispositivo (queda pendiente y se
       // avisa). Un error posterior (redibujar, localStorage lleno) no frena el guardado, como siempre.
       let _falloMerge = null;
@@ -1424,6 +1472,7 @@ const _fbDoSave = async (opts = {}) => {
           _writeBranch = 'merge3way';
           window.CMCajaNegra && CMCajaNegra.antes('merge3way');   // caja negra: copia local del estado antes de reemplazarlo (solo respaldo)
           S = _conArchivo(toSave);   // toSave es el diario combinado; en memoria vuelven los años archivados
+          _bajasRetomar();
           _lsGuardar('lifedash_v2', JSON.stringify(toSave));
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
           // El ancestro pasa a ser la nube con la que se combinó (como en merge-sin-confirmar): si la escritura aborta (cm-stale) o falla,
@@ -1456,6 +1505,7 @@ const _fbDoSave = async (opts = {}) => {
             _writeBranch = 'rescue-unconfirmed';
             window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
             S = _conArchivo(toSave);
+            _bajasRetomar();
             _lsGuardar('lifedash_v2', JSON.stringify(toSave));
             _lastSyncedSavedAt = cloudData._savedAt;
             // Con sesión confirmada tiene que haber ancestro: si esta escritura falla, el próximo guardado detecta lo que otro dispositivo
@@ -1474,12 +1524,31 @@ const _fbDoSave = async (opts = {}) => {
             _writeBranch = 'merge-sin-confirmar';
             window.CMCajaNegra && CMCajaNegra.antes('merge-sin-confirmar');   // caja negra
             S = _conArchivo(toSave);
+            _bajasRetomar();
             _lsGuardar('lifedash_v2', JSON.stringify(toSave));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
             _lsBase(cloudRaw);   // ancestro-tras-sin-confirmar: el ancestro en disco va siempre con la copia local recién escrita (cierre sin señal, 24/12)
             _reRenderAll();
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
+      }
+
+      // ── Red de bajas: lo que la nube tiene y acá nadie borró no se saca de la nube (se devuelve y sube todo lo demás).
+      // Los forzados (volver a una versión, «Aceptar» del achique) quedan afuera. Con una lectura vieja no se toca nada: la
+      // transacción aborta y el reintento la corre contra el documento del servidor. red-bajas-al-guardar
+      if (cloudRaw && !_forceSaveOnce && !_leidaYaSuperada && !_cacheAtrasada) {
+        const red = _redDeBajas(cloudRaw, toSave, 'guardar');
+        if (red) {
+          window.CMCajaNegra && CMCajaNegra.antes('bajas-frenadas');
+          toSave = red.toSave;
+          S = _conArchivo(toSave);
+          _bajasRetomar();
+          _lsGuardar('lifedash_v2', JSON.stringify(toSave));
+          _redAvisar(red.faltan, 'guardar');
+          // En el flush del cierre el redibujo espera: la escritura tiene que salir antes de que la página muera.
+          const _redibujar = () => { try { if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[red-bajas] redibujo:', e); } };
+          if (_isFlush) setTimeout(_redibujar, 0); else _redibujar();
+        }
       }
 
       // Sin nada propio que subir no se reescribe la nube. Al arrancar (sesión sin confirmar, S todavía vacío)
@@ -1915,6 +1984,7 @@ function _applyRemoteState(raw, savedAt) {
     _migrateFixedExpenses();
     _migrateDietaRetirada();
     S = _conArchivo(S);   // lo que llega es un diario: en memoria vuelven los años archivados
+    _bajasRetomar();
     _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
     if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
     if (typeof window._invalidateCatCache === 'function') window._invalidateCatCache();
@@ -2087,7 +2157,14 @@ async function loadState() {
           _syncEv('pendiente-descartado-chico', { local: JSON.stringify(localObj).length, ref: _refLen });
         } else {
           window.CMCajaNegra && CMCajaNegra.antes('merge-pendientes', localObj);   // caja negra: lo local sin subir (S ahora es lo de la nube)
+          const _nubeLeida = S;
           S = base ? _mergeStates(base, localObj, S) : _rescueLocal(_mergeStates(base, localObj, S), localObj);   // sin ancestro: rescate (no se sabe qué se borró)
+          const red = _redDeBajas(_nubeLeida, S, 'arranque');   // red-bajas-al-arrancar: un ancestro equivocado no saca nada de la nube
+          if (red) {
+            window.CMCajaNegra && CMCajaNegra.antes('bajas-frenadas');
+            S = red.toSave;
+            _redAvisar(red.faltan, 'arranque', 2000);
+          }
           console.warn('[load] merge de cambios offline pendientes');
           setTimeout(() => showToast('🔀 Recuperando cambios hechos sin conexión…', 6000), 1500);
           setTimeout(() => saveState(), 2500);   // subir el merge a la nube (limpia el pendiente al confirmar)
@@ -2110,6 +2187,7 @@ async function loadState() {
     _lsBase(JSON.stringify(_lastSyncedState));
   }
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
+  _bajasRetomar();   // acá y no al final: lo que quiten las migraciones de abajo se anota como baja en su saveState
   // ── Diag de carga (de dónde vino el estado inicial). diagLoad() en consola.
   try {
     const _ld = { t: new Date().toLocaleString('es-AR'), src: _loadSrc, lastSynced: _lastSyncedSavedAt, items: _dataMetric(S), err: _loadErr || null, uid: (_auth.currentUser && _auth.currentUser.uid) || null };
@@ -2237,6 +2315,7 @@ function saveState() {
   // lo mergea (loadState) y mientras tanto no se aplica encima una versión remota (onSnapshot/_syncOnFocus).
   try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {}
   try { window.CMArchivo && CMArchivo.sumarPuntoEnEspera && CMArchivo.sumarPuntoEnEspera(); } catch (e) {}   // medición del mes (archivo.js): entra a S con un guardado real, nunca sola
+  _bajasAnotar();   // antes de la copia local: la baja queda anotada aunque la app se cierre ya
   if (!_lsGuardar('lifedash_v2', JSON.stringify(_diario()))) console.warn('[saveState] localStorage lleno');   // aviso y evento en _lsGuardar
   window.CMCajaNegra && CMCajaNegra.tick();   // caja negra: copia periódica (máx. 1 cada 3 min, solo si hubo cambios)
   _fbSave();   // siempre, aunque localStorage falle (QuotaExceeded)

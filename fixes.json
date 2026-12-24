@@ -1416,6 +1416,13 @@
       "desc": "La rama merge-sin-confirmar de _fbSave guardaba la copia local combinada sin actualizar el ancestro en disco: al cerrar la app sin señal combinaba con la caché vieja y, al volver la señal, borraba de la nube lo que la caché no tenía. Prueba: tests/sync-ancestro-sin-guardar.spec.js, caso 3.",
       "file": "app.js",
       "marker": "ancestro-tras-sin-confirmar"
+    },
+    {
+      "id": "sync-red-bajas",
+      "fecha": "2026-12-24",
+      "desc": "Red fija «nada se borra de la nube si no lo borraste en este equipo»: red-bajas.js compara la nube con lo que se va a subir en las colecciones de plata y cursada; lo que falta y no está en el libro de bajas (_bajasManuales, anotado en saveState) se repone, al combinar pendientes en el arranque y antes de cada guardado no forzado. Prueba: tests/sync-red-bajas.spec.js y tests/red-bajas-puro.test.js.",
+      "file": "app.js",
+      "marker": "red-bajas-al-guardar"
     }
   ]
 }

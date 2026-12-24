@@ -96,6 +96,12 @@ window.CMSyncDiag = (() => {
           (e.items ? ' · datos ' + e.items.antes + ' → ' + e.items.despues : '');
       case 'conflicto': { const ps = String(e.clave || '?').split('.'); return 'Choque: ' + [sec(ps[0])].concat(ps.slice(1)).join('.') + ' cambió en los dos equipos; quedó lo de la nube'; }
       case 'apply-error': return 'Falló al aplicar cambios recibidos: ' + (e.msg || '?');
+      case 'bajas-frenadas': {
+        let que = ''; try { que = window.CMRedBajas.resumen(e.claves); } catch (err) {}
+        return 'Frenó un borrado: repuso ' + (e.n != null ? e.n : '?') + (e.n === 1 ? ' registro' : ' registros') + ' de la nube que nadie borró en este equipo' +
+          (que ? ' (' + que + ')' : '') + (e.donde === 'arranque' ? ' al arrancar' : ' al guardar');
+      }
+      case 'red-bajas-error': return 'La protección contra borrados falló (' + (e.donde || '?') + '): ' + (e.msg || '?');
       case 'caja-negra-error': return 'La copia de seguridad local falló (' + (e.donde || '?') + '): ' + (e.msg || '?');
       default: return e.tipo || '?';
     }
