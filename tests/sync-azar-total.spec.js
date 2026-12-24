@@ -92,6 +92,29 @@ test('C confirmación perdida: ya combinada, lo que el otro equipo agregó se pu
   expect(await nube(p)).toBe('p1:222,p2:200,p8:800');
 });
 
+const CREA = monto('p1', 111) + ";st.cardPayments.push(P('p5',500))", SIGUE = monto('p1', 222) + ";st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')";
+async function perdida(p) { await base(p); await ss(p, '__sordo', '1'); await ss(p, '__perdido', '1'); await ed(p, CREA); await p.waitForTimeout(2600); await idle(p); await ss(p, '__perdido', null); }
+test('C confirmación perdida: el otro equipo guarda 60 veces encima', async ({ cmPage: p }) => {
+  test.setTimeout(120000); await perdida(p);
+  for (let i = 0; i < 60; i++) await pc(p, "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p9').concat(P('p9'," + (900 + i) + "))");
+  await ed(p, SIGUE); await quieto(p);
+  expect(await nube(p)).toBe('p1:222,p2:200,p9:959');
+});
+test('C confirmación perdida: el guardado del cierre no llega y no tapa al que sí llegó', async ({ cmPage: p }) => {
+  test.setTimeout(120000); await perdida(p);
+  await ss(p, '__txno', '1'); await ed(p, SIGUE); await p.evaluate(() => _fbFlush()); await idle(p);   // cierre con mala señal: lee la caché y la escritura falla
+  await pc(p, "st.cardPayments.push(P('p9',900))"); await ss(p, '__txno', null);
+  await p.evaluate(() => saveState()); await quieto(p);
+  expect(await nube(p)).toBe('p1:222,p2:200,p9:900');
+});
+test('C confirmación perdida: restaurar una versión sin señal se deshace y no la olvida', async ({ cmPage: p }) => {
+  test.setTimeout(120000); await perdida(p);
+  await pc(p, "st.cardPayments.push(P('p9',900))"); await ss(p, '__red', 'no');
+  await ed(p, SIGUE); await p.evaluate(() => { const v = JSON.parse(JSON.stringify(_diario())); v.cardPayments = []; _forceSaveOnce = true; _applyRemoteState(JSON.stringify(v), Date.now()); saveState(); });
+  await quieto(p); await senal(p, true); await p.evaluate(() => saveState()); await quieto(p);
+  expect(await nube(p)).toBe('p1:222,p2:200,p9:900');
+});
+
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──
 const DERIVADAS = ['nwHistory', 'accountHistory', '_espacioHist', 'achievementLog', 'streak'];   // las calcula la app sola
 const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); return o; };
