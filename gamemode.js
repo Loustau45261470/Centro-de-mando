@@ -239,23 +239,68 @@ function gmMergeDefault(g) {
 
 // ── Persistencia (doc aislado appdata/playerstate) ───────────────────────
 function _GM_DOC() { return _db.collection('appdata').doc('playerstate'); }
-let _gmSaveTid = null, _gmSaveSeq = 0;
+let _gmSaveTid = null, _gmSaveSeq = 0, _gmEnVuelo = false, _gmFallos = 0;
 const _GM_PEND = '_gmPending';   // D2-4: hay cambios propios del modo juego sin confirmar en la nube
-function gmSave() {
-  try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); localStorage.setItem(_GM_PEND, '1'); } catch (e) {}
-  clearTimeout(_gmSaveTid);
-  const mio = ++_gmSaveSeq;
-  _gmSaveTid = setTimeout(() => {
-    try {
-      if (typeof _db !== 'undefined' && _db) _GM_DOC().set({ state: JSON.stringify(GM), _savedAt: Date.now() }, { merge: true })
-        .then(() => { if (mio === _gmSaveSeq) { try { localStorage.removeItem(_GM_PEND); } catch (e) {} } }).catch(() => {});   // solo la última escritura limpia la marca
-    } catch (e) {}
-  }, 1500);
+const _GM_BASE = '_gmBase';      // T6: último estado leído o guardado con éxito en la nube (ancestro de la comparación a tres vías)
+let _gmBase = null;
+function _gmParse(json) { try { return json ? gmMergeDefault(JSON.parse(json)) : null; } catch (e) { return null; } }
+// La copia local y su ancestro se guardan siempre juntos: con una base más nueva que la copia, lo ajeno parecería borrado acá.
+function _gmGuardarLocal(base) {
+  if (base !== undefined) _gmBase = base;
+  try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); if (base !== undefined) localStorage.setItem(_GM_BASE, base); } catch (e) {}
 }
+function _gmProgramar(ms) { clearTimeout(_gmSaveTid); _gmSaveTid = setTimeout(_gmSubir, ms); }
+function gmSave() {
+  _gmGuardarLocal();
+  try { localStorage.setItem(_GM_PEND, '1'); } catch (e) {}
+  _gmSaveSeq++;
+  _gmProgramar(1500);
+}
+// Recalcula lo derivado de un estado que no es el que está en pantalla (síncrono: GM vuelve antes de ceder el control).
+function _gmRecalcEn(estado) {
+  const actual = GM; GM = estado;
+  try { gmRecalc(getActiveDate()); return GM; } finally { GM = actual; }
+}
+// Lo que puede cambiar en pantalla al combinar (sin depender del orden de las claves).
+function _gmFirma(g) {
+  const marcas = Object.keys(g.espiritu_vinculos_log).sort().map(d => d + ':' + Object.keys(g.espiritu_vinculos_log[d]).filter(k => g.espiritu_vinculos_log[d][k]).sort()).filter(x => !x.endsWith(':'));
+  return JSON.stringify([marcas, [...g.tree.claimed].sort(), GM_CATEGORIES.map(c => (g.cats[c] || {}).xp), Object.keys(g.logros).filter(id => g.logros[id].desbloqueado).sort(), g.config.animaciones, g.config.voz_jarvis_levelup]);
+}
+// T6: nunca se escribe a ciegas. Transacción: leer la nube, combinar con lo de este equipo y escribir el resultado.
+async function _gmSubir() {
+  clearTimeout(_gmSaveTid); _gmSaveTid = null;
+  if (typeof _db === 'undefined' || !_db || !GM) return;
+  if (_gmEnVuelo) return _gmProgramar(1500);   // de a una: dos en vuelo compararían contra una base vieja
+  _gmEnVuelo = true;
+  const mio = _gmSaveSeq;
+  let enviado, escrito;
+  try {
+    await Promise.race([_db.runTransaction(async tx => {
+      const doc = _GM_DOC(), snap = await tx.get(doc);
+      const nube = snap.exists && snap.data() ? _gmParse(snap.data().state) : null;
+      enviado = JSON.stringify(GM);
+      escrito = nube ? JSON.stringify(_gmRecalcEn(gmCombinar(JSON.parse(enviado), nube, _gmParse(_gmBase)))) : enviado;
+      tx.set(doc, { state: escrito, _savedAt: Date.now() }, { merge: true });
+    }), new Promise((_, no) => setTimeout(() => no(new Error('sin respuesta')), 30000))]);
+    _gmFallos = 0;
+    const antes = _gmFirma(GM);
+    GM = _gmRecalcEn(gmCombinar(GM, JSON.parse(escrito), JSON.parse(enviado)));   // lo tocado mientras viajaba gana sobre lo escrito
+    _gmGuardarLocal(escrito);
+    if (mio === _gmSaveSeq) { try { localStorage.removeItem(_GM_PEND); } catch (e) {} }   // solo la última escritura limpia la marca
+    const panel = document.getElementById('tab-game');
+    if (panel && panel.classList.contains('active') && antes !== _gmFirma(GM)) gmRenderAll();
+  } catch (e) {
+    // La copia local y la marca de pendiente quedan. console.error una vez por racha de fallas: aparece en Diagnóstico.
+    (_gmFallos++ ? console.warn : console.error)('[modo juego] no se pudo subir; queda en este equipo y se reintenta: ' + ((e && e.message) || e));
+    _gmProgramar(Math.min(300000, 5000 * 2 ** (_gmFallos - 1)));
+  } finally { _gmEnVuelo = false; }
+}
+window.addEventListener('online', () => { if (localStorage.getItem(_GM_PEND)) _gmProgramar(0); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && _gmSaveTid) _gmSubir(); });   // al salir no se espera la demora
 // D2-4: dos equipos con el modo juego distinto (último que escribe gana + gmLoad prefería la nube) se perdían logros, vínculos y XP del otro.
-// Con cambios propios sin subir, al cargar se COMBINA lo local con la nube. Solo se combina estado propio; skills/cats/misiones/buffs/título
-// se recalculan de S en cada gmRunEngine (de la nube se toma lo que ya hay; XP y nivel al máximo para no falsear el aviso de nivel).
-function gmCombinar(local, nube) {
+// Solo se combina estado propio; skills/cats/misiones/buffs/título se recalculan de S (gmRecalc).
+// T6: con `base` (ancestro) las marcas y los ajustes van a tres vías (lo quitado no revive); sin ancestro, unión.
+function gmCombinar(local, nube, base) {
   const out = Object.assign({}, nube);
   const mx = (a, b) => (a == null ? b : b == null ? a : (a > b ? a : b));
   out.logros = Object.assign({}, nube.logros);
@@ -268,7 +313,8 @@ function gmCombinar(local, nube) {
   out.espiritu_vinculos_log = {};
   new Set([...Object.keys(nube.espiritu_vinculos_log || {}), ...Object.keys(local.espiritu_vinculos_log || {})]).forEach(d => {
     const a = (nube.espiritu_vinculos_log || {})[d] || {}, b = (local.espiritu_vinculos_log || {})[d] || {}, o = {};
-    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { o[k] = a[k] || b[k]; });
+    const z = base && ((base.espiritu_vinculos_log || {})[d] || {});
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { o[k] = !z ? a[k] || b[k] : !!b[k] !== !!z[k] ? !!b[k] : !!a[k]; });   // tres vías: gana el lado que la cambió
     out.espiritu_vinculos_log[d] = o;
   });
   const uni = (a, b) => [...new Set([...(a || []), ...(b || [])])];
@@ -283,23 +329,27 @@ function gmCombinar(local, nube) {
   out.nivel_general = mx(local.nivel_general, nube.nivel_general);
   out.dia_perfecto_count = mx(local.dia_perfecto_count, nube.dia_perfecto_count);
   out.ultima_actualizacion = mx(local.ultima_actualizacion, nube.ultima_actualizacion);
-  out.config = Object.assign({}, nube.config, local.config);   // ajustes: lo de este equipo
+  out.config = Object.assign({}, nube.config, local.config);   // ajustes: lo de este equipo…
+  if (base) Object.keys(nube.config || {}).forEach(k => { if ((local.config || {})[k] === (base.config || {})[k]) out.config[k] = nube.config[k]; });   // …salvo que no lo haya tocado
   return out;
 }
 async function gmLoad() {
-  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); } catch (e) {}
+  let leido;
+  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); _gmBase = localStorage.getItem(_GM_BASE); } catch (e) {}
   try {
     if (typeof _db !== 'undefined' && _db) {
       const snap = await _GM_DOC().get();
       if (snap.exists && snap.data() && snap.data().state) {
         const loc = GM, nube = JSON.parse(snap.data().state);
         let pend = false; try { pend = !!localStorage.getItem(_GM_PEND); } catch (e) {}
-        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube)) : nube;   // D2-4
+        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube), _gmParse(_gmBase)) : nube;   // D2-4
+        leido = snap.data().state;
       }
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[modo juego] no se pudo leer la nube:', e); }
   if (!GM) GM = gmDefault();
   GM = gmMergeDefault(GM);
+  if (leido) _gmGuardarLocal(leido);
 }
 
 // ── Fechas / rachas ──────────────────────────────────────────────────────
@@ -787,12 +837,8 @@ function gmMaybeSnapshot(today) {
 }
 
 // ── Orquestador ──────────────────────────────────────────────────────────
-function gmRunEngine() {
-  _gmLevelUps = []; _gmNewLogros = []; _gmNewTreeNodes = [];
-  const today = getActiveDate();
-  const firstRun = !GM.ultima_actualizacion;
-  const oldSkill = {}; GM_SKILLS.forEach(s => oldSkill[s.id] = (GM.skills[s.id] || {}).nivel || 1);
-
+// Todo lo derivado (XP, niveles, título, misiones, días perfectos, logros, árbol, rachas) sale de S + las marcas de GM.
+function gmRecalc(today) {
   gmRecalcSkillsAndCats();
   gmRecalcGeneral();      // antes de los logros: los logros de nivel general dependen de esto
   gmRecalcTitulo();
@@ -804,9 +850,17 @@ function gmRunEngine() {
   gmEvalTree();
   gmCheckBuffs();
   gmMaybeSnapshot(today);
+  GM.ultima_actualizacion = today;
+}
+function gmRunEngine() {
+  _gmLevelUps = []; _gmNewLogros = []; _gmNewTreeNodes = [];
+  const today = getActiveDate();
+  const firstRun = !GM.ultima_actualizacion;
+  const oldSkill = {}; GM_SKILLS.forEach(s => oldSkill[s.id] = (GM.skills[s.id] || {}).nivel || 1);
+
+  gmRecalc(today);
 
   if (!firstRun) GM_SKILLS.forEach(s => { const nv = (GM.skills[s.id] || {}).nivel || 1; if (nv > oldSkill[s.id]) _gmLevelUps.push({ skill: s.id, to: nv }); });
   else { _gmNewLogros = []; _gmNewTreeNodes = []; }
-  GM.ultima_actualizacion = today;
   gmSave();
 }

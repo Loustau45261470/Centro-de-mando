@@ -119,7 +119,9 @@ test.describe('D2-4: puntaje del modo juego (appdata/playerstate) — combinar, 
 
   test('gmSave marca pendiente y la marca se borra cuando la nube confirma', async ({ cmPage: p }) => {
     const r = await p.evaluate(async () => {
-      let ok; window._GM_DOC = () => ({ set: () => new Promise(res => { ok = res; }) });
+      await gmLoad();   // gmSave sube por transacción y necesita el modo juego cargado
+      let ok; const tx = _db.runTransaction.bind(_db);
+      _db.runTransaction = fn => tx(fn).then(() => new Promise(res => { ok = res; }));   // confirma recién con ok()
       gmSave();
       const marcada = localStorage.getItem('_gmPending');
       await new Promise(r => setTimeout(r, 1800));   // pasa el debounce de 1,5 s: el set queda en vuelo
