@@ -75,7 +75,7 @@ for (const ancho of [...ANCHOS, 320]) {
       }
       // y ninguno queda tapado por otro elemento.
       const tapados = await cmPage.evaluate(() => [...document.querySelectorAll('#activity-card .card-title button')].filter((b) => {
-        b.scrollIntoView({ block: 'center' });
+        b.scrollIntoView({ block: 'center', behavior: 'instant' });
         const r = b.getBoundingClientRect();
         const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return !(el && el.closest('button') === b);
