@@ -288,6 +288,8 @@ function _ntUpdateTexto(id, nuevoTexto) {
 }
 
 function _ntSaveForm() {
+  const hoja = document.getElementById('nt-f-texto');
+  if (hoja && hoja.neListo && !hoja.neListo()) return;   // el editor avisa y muestra lo que se va a guardar
   const editing = _ntEditing !== 'new' ? (_ntAll().find(n => n.id === _ntEditing) || _ntBase) : null;
   const cat = editing ? editing.categoria : _ntFormCat;
   const base = {

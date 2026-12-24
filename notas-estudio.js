@@ -335,6 +335,8 @@ function estudioCancelPage() {
   _esEditing = null; _esView = mid && _esMateria(mid) ? mid : 'materias'; notasRender();
 }
 function estudioSavePage() {
+  const hoja = document.getElementById('es-f-texto');
+  if (hoja && hoja.neListo && !hoja.neListo()) return;   // el editor avisa y muestra lo que se va a guardar
   const id = _esEditing !== 'pag-new' ? _esEditing.slice(4) : null;
   const editing = id ? (_esPaginas().find(p => p.id === id) || _esBase) : null;
   const mid = editing ? editing.materiaId : _esPagMateria;

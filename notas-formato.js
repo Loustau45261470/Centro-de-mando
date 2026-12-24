@@ -178,7 +178,8 @@ function _nfLista(lista) {
     }
     const propio = li.cloneNode(true);
     propio.querySelectorAll(':scope > ul, :scope > ol').forEach(s => s.remove());
-    out.push((li.getAttribute('data-i') || '') + p + _nfRenglon(propio));
+    const renglon = _nfRenglon(propio);   // un ítem vacío no se puede escribir: queda como renglón en blanco, no como «-»
+    out.push(renglon.trim() ? (li.getAttribute('data-i') || '') + p + renglon : '');
     li.querySelectorAll(':scope > ul, :scope > ol').forEach(s => out.push(..._nfLista(s).map(l => '  ' + l)));
   });
   return out;
@@ -204,14 +205,15 @@ function _nfBloque(n) {
   const tag = n.tagName, cl = n.classList, sang = n.getAttribute('data-i') || '';
   if (tag === 'P' && n.hasAttribute('data-vacio') && n.parentNode.children.length === 1 && !n.textContent) return [];
   if (tag === 'P' && n.hasAttribute('data-cola') && !n.nextElementSibling && !n.textContent) return [];   // renglón de relleno del editor
-  if (/^H[1-6]$/.test(tag)) return [sang + '#'.repeat(Math.min(3, +tag[1])) + ' ' + _nfRenglon(n)];
+  if (/^H[1-6]$/.test(tag)) return [_nfRenglon(n).trim() ? sang + '#'.repeat(Math.min(3, +tag[1])) + ' ' + _nfRenglon(n) : ''];
   if (tag === 'UL' || tag === 'OL') return _nfLista(n);
   if (tag === 'BLOCKQUOTE') return _nfCita(n);
   if (tag === 'HR') return [n.getAttribute('data-p') || '---'];
   if (cl.contains('callout')) {
     const tono = Object.keys(RN_ICONOS).find(k => k === n.getAttribute('data-t')) || 'nota';
     const b = n.querySelector(':scope > .co-b');
-    return [sang + '!' + tono + ' ' + _nfRenglon(b || n), ...(b ? _nfSueltos(n, [b, n.querySelector(':scope > .co-ic')]) : [])];
+    const renglon = _nfRenglon(b || n);
+    return [renglon.trim() ? sang + '!' + tono + ' ' + renglon : '', ...(b ? _nfSueltos(n, [b, n.querySelector(':scope > .co-ic')]) : [])];
   }
   if (cl.contains('esq')) {
     const b = n.querySelector(':scope > .esq-b'), dentro = (b && b.getAttribute('data-ind')) || '  ';
@@ -237,7 +239,13 @@ function _nfLineas(cont) {
   let suelto = '';   // texto e inline sueltos entre bloques forman un solo renglón
   const cerrar = () => { if (suelto.trim()) out.push(...suelto.replace(/\n$/, '').split('\n')); suelto = ''; };
   cont.childNodes.forEach(n => {
-    if (_nfEsBloque(n)) { cerrar(); out.push(..._nfBloque(n)); }
+    if (_nfEsBloque(n)) {
+      cerrar();
+      const ls = _nfBloque(n), ant = n.previousElementSibling;
+      // Un renglón con sangría después de un desplegable se leería adentro de él: el espacio inicial no se guarda.
+      if (n.tagName === 'P' && ls.length && ant && ant.classList.contains('esq')) ls[0] = ls[0].replace(/^\s+(?=\S)/, '');
+      out.push(...ls);
+    }
     else suelto += _nfInline(n);
   });
   cerrar();

@@ -56,6 +56,22 @@ function _neFirma(raiz) {
   return out.join('|');
 }
 
+// Lo que se ve, renglón por renglón: tipo de bloque, letras y formato. Los renglones vacíos no cuentan.
+function _neVista(raiz) {
+  const out = [];
+  raiz.querySelectorAll(NE_UNIDAD).forEach(u => {
+    const letras = _neFirma(u);
+    if (!letras) return;
+    let ruta = '';
+    for (let e = u; e && e !== raiz; e = e.parentElement) {
+      const tipo = e.matches('td, th') ? 'celda' : e.matches('.callout') ? 'cuadro-' + e.getAttribute('data-t') : e.matches('.col') ? 'col' : e.matches('li') ? (e.closest('ul.todo') ? 'tarea' + e.hasAttribute('data-done') : 'li') : e.matches('.co-b, .esq-tt, .esq, ol, blockquote, h1, h2, h3, p') ? e.tagName + e.className : '';
+      if (tipo) ruta = tipo + '/' + ruta;
+    }
+    out.push(ruta + letras);
+  });
+  return out.join('\n');
+}
+
 function neMontar(ta) {
   if (!ta || ta.dataset.ne) return null;
   ta.dataset.ne = '1';
@@ -97,7 +113,7 @@ function neMontar(ta) {
   const bub = enCapa('.ne-bub'), slash = enCapa('.ne-slash'), tt = enCapa('.ne-ttools'), fab = enCapa('.ne-fab');
 
   let original = ta.value, simple = true, hist = [], hi = 0, ultimo = 0, ultimoTipo = '', enComando = false;
-  let rangoGuardado = null, barraCerrada = false, menu = null, celda = null;
+  let rangoGuardado = null, barraCerrada = false, menu = null, celda = null, corte = null;
 
   // ── selección ──
   const sel = () => window.getSelection();
@@ -145,6 +161,10 @@ function neMontar(ta) {
       if (!e.querySelector(':scope > .esq-h > .esq-tt')) { const b = e.querySelector(':scope > .esq-b'); e.replaceWith(...(b ? b.childNodes : e.childNodes)); }
       else if (!e.querySelector(':scope > .esq-b')) { const b = document.createElement('div'); b.className = 'esq-b'; b.setAttribute('data-ind', '  '); e.appendChild(b); }
     });
+    // piezas sueltas de un plegable o un cuadro que ya no está
+    hoja.querySelectorAll('.esq-t').forEach(e => { if (!e.closest('.esq')) e.remove(); });
+    hoja.querySelectorAll('.co-ic').forEach(e => { if (!e.closest('.callout')) e.remove(); });
+    hoja.querySelectorAll('.esq-h').forEach(e => { if (!e.closest('.esq')) e.replaceWith(...e.childNodes); });
     hoja.querySelectorAll('.cols2').forEach(c => { if (c.querySelectorAll(':scope > .col').length !== 2) c.replaceWith(...[...c.childNodes].flatMap(x => x.classList && x.classList.contains('col') ? [...x.childNodes] : [x])); });
     hoja.querySelectorAll('.callout').forEach(c => { if (!c.querySelector(':scope > .co-b') && !c.textContent) c.remove(); });
     hoja.querySelectorAll('.tw').forEach(t => { if (!t.querySelector('td, th')) t.remove(); });
@@ -180,7 +200,23 @@ function neMontar(ta) {
   }
 
   // ── historial y textarea ──
-  const foto = () => ({ html: hoja.innerHTML, sel: selComoCamino() });
+  // ¿El texto que se guardaría muestra lo mismo que la hoja?
+  function fielTexto(t) { const d = document.createElement('div'); d.innerHTML = nfAHtml(t); return _neVista(hoja) === _neVista(d); }
+  const foto = t => ({ html: hoja.innerHTML, sel: selComoCamino(), fiel: fielTexto(t) });
+  // Vuelve a como estaba antes de la operación que falló, y lo dice.
+  function volver() {
+    cerrarTodo(); restaurar(hi);
+    avisar('Ese cambio no se pudo hacer sin perder algo: la nota quedó como estaba.');
+  }
+  const cuidado = fn => e => { try { fn(e); } catch (err) { console.error(err); e.preventDefault(); enComando = false; volver(); } };
+  // La pide cada pantalla antes de guardar: nunca se guarda en silencio algo distinto de lo que se ve.
+  function listo() {
+    if (simple) return true;
+    let igual = false;
+    try { igual = nfATexto(hoja) === ta.value; } catch (e) { console.error(e); }
+    if (!igual) volver();
+    return igual;
+  }
   function pintarEstado() {
     const cambio = ta.value !== alAbrir;
     estado.classList.toggle('sucio', cambio);
@@ -189,10 +225,21 @@ function neMontar(ta) {
   function antes() { if (hist[hi]) hist[hi].sel = selComoCamino() || hist[hi].sel; }
   function cambio(tipo) {
     normalizar();
-    ta.value = nfATexto(hoja);
+    let t = nfATexto(hoja), f = foto(t);
     const ahora = Date.now();
-    if (tipo === 'tecla' && ultimoTipo === 'tecla' && ahora - ultimo < 700 && hi > 0 && hi === hist.length - 1) hist[hi] = foto();
-    else { hist = hist.slice(0, hi + 1); hist.push(foto()); if (hist.length > 200) hist.shift(); hi = hist.length - 1; }
+    if (!f.fiel && tipo !== 'tecla') {   // dos tramos iguales que quedaron pegados («**a****b**») son uno
+      const r = rango(), nodo = r && r.startContainer, pos = r && r.startOffset, quieto = r && r.collapsed;
+      if (unidades(hoja).filter(fundir).length) {
+        if (quieto && nodo.nodeType === 3 && nodo.isConnected) caret(nodo, Math.min(pos, nodo.length));
+        t = nfATexto(hoja); f = foto(t);
+      }
+    }
+    // Al escribir se admite que una marca tecleada a mano («- ») se lea como tal; una operación no puede cambiar lo que se ve.
+    if (!f.fiel && tipo !== 'tecla' && tipo !== 'otro' && tipo !== 'formato' && hist[hi] && hist[hi].fiel) { volver(); return; }
+    ta.value = t;
+    avisar('');
+    if (tipo === 'tecla' && ultimoTipo === 'tecla' && ahora - ultimo < 700 && hi > 0 && hi === hist.length - 1) hist[hi] = f;
+    else { hist = hist.slice(0, hi + 1); hist.push(f); if (hist.length > 200) hist.shift(); hi = hist.length - 1; }
     ultimo = ahora; ultimoTipo = tipo;
     pintarEstado();
   }
@@ -226,7 +273,7 @@ function neMontar(ta) {
     simple = false; original = ta.value;
     hoja.innerHTML = nfAHtml(original);
     normalizar();
-    hist = [foto()]; hi = 0; ultimoTipo = '';
+    hist = [foto(original)]; hi = 0; ultimoTipo = ''; corte = null;
     if (hoja.querySelector('font[face]')) rnCargarLetras();
     marco.hidden = false; ta.style.display = 'none'; vistaPrevia(false);
     modo.textContent = 'Texto simple';
@@ -334,6 +381,8 @@ function neMontar(ta) {
   function fundir(u) {
     const clave = e => e && e.nodeType === 1 && /^(B|STRONG|I|EM|U|FONT)$/.test(e.tagName) ? e.tagName + '|' + (e.getAttribute('color') || '') + '|' + (e.getAttribute('face') || '') : '';
     let hubo = false;
+    // un borrado deja textos y etiquetas vacíos que separan dos tramos iguales
+    [...u.childNodes].forEach(n => { if (n.nodeType === 3 ? !n.nodeValue : clave(n) && !n.textContent && !n.querySelector('br')) n.remove(); });
     for (let n = u.firstChild; n; n = n.nextSibling) {
       let k;
       while (n.nodeType === 1 && (k = clave(n)) && n.nextSibling && clave(n.nextSibling) === k) { n.append(...n.nextSibling.childNodes); n.nextSibling.remove(); hubo = true; }
@@ -395,13 +444,23 @@ function neMontar(ta) {
   }
   // Selección que abarca más de un renglón: se borra sin dejar etiquetas armadas a medias por el navegador.
   const varios = r => { const a = unidad(r.startContainer); return !a || a !== unidad(r.endContainer); };
-  function borrarVarios(r) {
+  // Renglones enteros: desde el principio de uno hasta el principio de otro (Inicio, Shift+Abajo).
+  function enteros(r) {
     const a = unidad(r.startContainer), b = unidad(r.endContainer);
-    r.deleteContents();
-    if (a && a.isConnected && b && b.isConnected && a !== b && a.matches(NE_TEXTO) && b.matches(NE_TEXTO)) unir(a, b);
-    else if (a && a.isConnected) poner(a, true);
-    else if (b && b.isConnected) poner(b);
-    else { normalizar(); poner(unidades(hoja)[0]); }
+    return a && b && a !== b && trozo(a, r.startContainer, r.startOffset, true) === '' && trozo(b, r.endContainer, r.endOffset, true) === '' ? [a, b] : null;
+  }
+  function borrarVarios(r) {
+    const a = unidad(r.startContainer), b = unidad(r.endContainer), dos = enteros(r);
+    if (dos) {   // se van tal cual: el de abajo no se junta con nada y conserva su casilla, título, etc.
+      const x = document.createRange(); x.setStartBefore(a); x.setEndBefore(b); x.deleteContents(); poner(b);
+    } else {
+      r.deleteContents();
+      if (a && a.isConnected && b && b.isConnected && a !== b && a.matches(NE_TEXTO) && b.matches(NE_TEXTO)) unir(a, b);
+      else if (a && a.isConnected) poner(a, true);
+      else if (b && b.isConnected) poner(b);
+    }
+    normalizar();   // un borrado grande deja bloques a medias (un plegable sin cuerpo): se arreglan antes de seguir
+    if (!actual()) poner(unidades(hoja)[0]);
   }
   function insertarTexto(t) {
     const u = actual(), r = rango();
@@ -430,19 +489,22 @@ function neMontar(ta) {
     return y.toString();
   };
   // { m: { t: texto con marcas, b: renglones o bloques enteros (false = un pedazo de un renglón),
-  //        i / f: el primero / último es la cola / cabeza de un renglón, it: la tabla copiada tenía filas antes },
+  //        i / f: el primero / último es la cola / cabeza de un renglón, it: la tabla copiada tenía filas antes,
+  //        n: la selección terminaba con un salto de línea },
   //   x: lo que se copió, filas: [primera, última] si se extendió a filas de tabla enteras }, o null.
   function marcasDe(r) {
     const x = r.cloneRange();
     let a = unidad(x.startContainer), b = unidad(x.endContainer);
-    if (a !== b && b) {   // triple clic: termina al principio del renglón siguiente, sin tomar nada de él
+    let salto = false;
+    if (a !== b && b) {   // termina al principio del renglón siguiente: se llevó el salto, nada de ese renglón
       const todas = [...hoja.querySelectorAll(NE_UNIDAD)], prev = todas[todas.indexOf(b) - 1];
-      if (trozo(b, x.endContainer, x.endOffset, true) === '' && prev) { x.setEnd(prev, prev.childNodes.length); b = prev; }
+      if (trozo(b, x.endContainer, x.endOffset, true) === '' && prev) { x.setEnd(prev, prev.childNodes.length); b = prev; salto = true; }
     }
     const entero = a && a === b && x.toString() === a.textContent && a.matches('li, h1, h2, h3, blockquote > div, .co-b');
     let t, bloque = false, filas = false;
     const m = {};
-    if (a && a === b && !entero) {
+    if (salto) m.n = true;
+    if (a && a === b && !entero && !salto) {
       const u = recorte(x).querySelector(NE_UNIDAD);
       if (!u) return null;
       t = _nfRenglon(u);
@@ -493,12 +555,34 @@ function neMontar(ta) {
     const hecho = copiar(e);
     if (!hecho) return;
     antes();
+    const previa = hist[hi], portapapeles = firmaClip(e.clipboardData);
     const r = rango();
     if (hecho.filas) cortarFilas(hecho.x, hecho.filas);
     else if (varios(r)) borrarVarios(r); else r.deleteContents();
     // se llevó todo: queda la nota vacía, no un título o una viñeta sueltos
     if (!hoja.textContent && !hoja.querySelector('hr, table, .callout, .esq, .cols2')) { hoja.innerHTML = '<p><br></p>'; poner(hoja.firstChild); }
+    const i = hi;
     cambio('cortar');
+    if (hi > i) corte = { previa, portapapeles, foto: hist[hi], lugar: lugar() };
+  }
+  const firmaClip = d => (d.getData(NE_PORTAPAPELES) || '') + '|' + d.getData('text/plain').replace(/\r\n?/g, '\n');
+  // Dónde está el cursor, contado en renglones y letras (el mismo punto puede expresarse de varias formas).
+  function lugar() {
+    const r = rango(), u = actual();
+    if (!r || !r.collapsed) return '';
+    return u ? [...hoja.querySelectorAll(NE_UNIDAD)].indexOf(u) + ':' + trozo(u, r.startContainer, r.startOffset, true).length : camino(r.startContainer).join('.') + '/' + r.startOffset;
+  }
+  // Pegar lo recién cortado en el mismo lugar, sin nada en el medio: la nota vuelve a ser la de antes.
+  function reponer(datos) {
+    if (!corte || hist[hi] !== corte.foto || !corte.lugar || lugar() !== corte.lugar || firmaClip(datos) !== corte.portapapeles) return false;
+    antes();
+    hoja.innerHTML = corte.previa.html;
+    hoja.focus({ preventScroll: true });
+    selDesdeCamino(corte.previa.sel);
+    const r = rango(); if (r) { r.collapse(false); sel().removeAllRanges(); sel().addRange(r); }
+    corte = null;
+    cambio('pegar');
+    return true;
   }
 
   // ── pegar: lo copiado en el editor conserva el formato; lo de afuera entra como texto limpio ──
@@ -541,13 +625,22 @@ function neMontar(ta) {
     let u = actual();
     if (!u) { u = unidades(hoja).pop(); poner(u, true); }
     const tpl = document.createElement('template');
-    tpl.innerHTML = u.closest('.esq-b') ? _nfCuerpo(t.split('\n')) : nfAHtml(t);
+    tpl.innerHTML = nfAHtml(t);
+    // En un plegable no se dibujan títulos, listas, citas ni separadores: eso va después del plegable, no como marcas crudas.
+    const afuera = u.closest('.esq') && !!tpl.content.querySelector('h1, h2, h3, ul, ol, blockquote, hr');
+    if (!afuera && u.closest('.esq-b')) tpl.innerHTML = _nfCuerpo(t.split('\n'));
     const nuevos = [...tpl.content.children];
     if (!nuevos.length) return true;
     const primero = nuevos[0], final = nuevos[nuevos.length - 1];
     let fin = unidades(final).pop();
     const texto = x => x && x.matches(NE_TEXTO);
-    if (u.matches('td, th') && primero.matches('.tw') && (m.it || nuevos.length === 1)) {   // filas dentro de una tabla
+    if (afuera) {
+      let bloque = u.closest('.esq');
+      while (bloque.parentElement.closest('.esq')) bloque = bloque.parentElement.closest('.esq');
+      const sigue = [...nuevos];
+      if (primero.tagName === 'P' && texto(u)) { sigue.shift(); if (!pegarLinea(_nfRenglon(primero))) return false; if (primero === final) return true; }
+      bloque.after(...sigue);
+    } else if (u.matches('td, th') && primero.matches('.tw') && (m.it || nuevos.length === 1)) {   // filas dentro de una tabla
       const tr = u.parentNode, tabla = tr.closest('.tw') || tr.closest('table'), filas = [...primero.querySelectorAll('tr')];
       if (enBorde(tr, true)) tr.before(...filas); else tr.after(...filas);
       cabecera(tabla);
@@ -574,13 +667,14 @@ function neMontar(ta) {
       // Se unen los renglones cortados por la mitad (y, como siempre, texto común con texto común).
       const sinInicio = !u.textContent, sinResto = !resto.textContent, uno = unidades(primero)[0];
       if (sinInicio) quitar(u, lista);
-      else if (texto(u) && texto(uno) && uno.textContent && (m.i || (u.tagName === 'P' && uno === primero && uno.tagName === 'P'))) {
+      else if (texto(u) && texto(uno) && uno.textContent && (m.i || (!m.n && u.tagName === 'P' && uno === primero && uno.tagName === 'P'))) {
         const solo = uno === fin;
         unir(u, uno);
         if (solo) fin = u;
         if (primero !== uno && !primero.textContent) primero.remove();
       }
       if (sinResto) quitar(resto, lista && cola);
+      else if (m.n) { poner(resto); hoja.querySelectorAll('.tw + .tw').forEach(x => x.before(nuevoP())); return true; }   // el salto copiado separa
       else if (texto(fin) && fin.isConnected && fin.textContent && texto(resto) && (m.f || (fin.tagName === 'P' && resto.tagName === 'P'))) {
         unir(fin, resto);
         if (lista && cola.isConnected && !cola.firstElementChild) cola.remove();
@@ -704,9 +798,17 @@ function neMontar(ta) {
   function cerrarMenu() { menu = null; slash.classList.remove('on'); }
   function cerrarTodo() { cerrarMenu(); cerrarPop(); bub.classList.remove('on'); tt.classList.remove('on'); fab.classList.remove('on'); }
   const vista = () => { const v = window.visualViewport; return v ? { arriba: v.offsetTop, alto: v.height, bajo: Math.max(0, window.innerHeight - v.offsetTop - v.height) } : { arriba: 0, alto: window.innerHeight, bajo: 0 }; };
+  function despejar(el) {
+    const g = ta.parentNode.parentNode.querySelector('.nt-form-acts .nt-add');
+    if (!g) return;
+    const r = g.getBoundingClientRect(), abajo = window.innerHeight - parseFloat(el.style.bottom);
+    if (abajo <= r.top || abajo - el.offsetHeight >= r.bottom || r.top < vista().arriba + 90) return;
+    el.style.bottom = (window.innerHeight - r.top + 8) + 'px';
+    el.style.maxHeight = Math.round(r.top - vista().arriba - 16) + 'px';
+  }
   function ubicar(el, ref, preferirArriba) {
     // Celular: anclado abajo, sobre el teclado (arriba de la selección está el menú propio del iPhone).
-    if (movil()) { el.classList.add('ne-abajo'); el.style.top = 'auto'; el.style.left = ''; el.style.bottom = (vista().bajo + 8) + 'px'; el.style.maxHeight = Math.round(vista().alto * .55) + 'px'; return; }
+    if (movil()) { el.classList.add('ne-abajo'); el.style.top = 'auto'; el.style.left = ''; el.style.bottom = (vista().bajo + 8) + 'px'; el.style.maxHeight = Math.round(vista().alto * .55) + 'px'; if (el !== slash) despejar(el); return; }
     el.classList.remove('ne-abajo'); el.style.bottom = 'auto';
     const w = el.offsetWidth, h = el.offsetHeight, v = vista();
     const abajo = ref.bottom + 8, encima = ref.top - h - 8;
@@ -807,7 +909,7 @@ function neMontar(ta) {
   function tildar(li) { antes(); li.toggleAttribute('data-done'); cambio('casilla'); }
 
   // ── eventos de la hoja ──
-  hoja.addEventListener('keydown', e => {
+  hoja.addEventListener('keydown', cuidado(e => {
     if (e.isComposing) return;
     const k = e.key, mod = e.ctrlKey || e.metaKey;
     barraCerrada = false;
@@ -846,8 +948,8 @@ function neMontar(ta) {
       e.preventDefault();
       if (e.shiftKey) { antes(); poner(aParrafo(u)); cambio('bloque'); }
     } else if (u.classList.contains('esq-tt') && !e.shiftKey) { e.preventDefault(); const esq = u.closest('.esq'); esq.setAttribute('data-open', ''); poner(esq.querySelector(':scope > .esq-b > *'), true); }
-  });
-  hoja.addEventListener('beforeinput', e => {
+  }));
+  hoja.addEventListener('beforeinput', cuidado(e => {
     const t = e.inputType;
     if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); if (t === 'historyUndo') deshacer(); else rehacer(); return; }
     if (t.startsWith('format')) { e.preventDefault(); const c = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline' }[t]; if (c && !enComando) formato(c); return; }
@@ -863,48 +965,49 @@ function neMontar(ta) {
     }
     if (enter) { e.preventDefault(); if (!r.collapsed) r.deleteContents(); entrar(); cambio('bloque'); return; }
     if (borra && r.collapsed && /Backward|Forward/.test(t) && borde(/Backward/.test(t))) { e.preventDefault(); cambio('bloque'); }
-  });
-  hoja.addEventListener('input', e => {
+  }));
+  hoja.addEventListener('input', cuidado(e => {
     if (enComando) return;
     if (!hoja.querySelector('p, hr, table, li, .callout, .esq, .cols2, h1, h2, h3, blockquote') && !hoja.textContent) { hoja.innerHTML = '<p><br></p>'; poner(hoja.firstChild); }
     cambio(/^(insertText|insertCompositionText|deleteContent)/.test(e.inputType) ? 'tecla' : 'otro');
     seguirMenu(e);
-  });
+  }));
   slash.addEventListener('pointermove', e => {
     const b = e.target.closest('.ne-it'), i = b ? [...slash.querySelectorAll('.ne-it')].indexOf(b) : -1;
     if (menu && i >= 0 && i !== menu.sel) marcar(i);
   });
-  hoja.addEventListener('copy', copiar);
-  hoja.addEventListener('cut', cortar);
-  hoja.addEventListener('paste', e => {
+  hoja.addEventListener('copy', cuidado(copiar));
+  hoja.addEventListener('cut', cuidado(cortar));
+  hoja.addEventListener('paste', cuidado(e => {
     e.preventDefault();
+    if (e.clipboardData && rango() && rango().collapsed && reponer(e.clipboardData)) return;
     const t = ((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/\r\n?/g, '\n').replace(/[\u00a0\t]/g, ' ').replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
     const m = e.clipboardData && propio(e.clipboardData);
     if (m) { pegarPropio(m, t); return; }
     if (!t) return;
     antes(); pegar(t); cambio('pegar');
-  });
+  }));
   hoja.addEventListener('drop', e => e.preventDefault());
   hoja.addEventListener('dragstart', e => e.preventDefault());
-  hoja.addEventListener('click', e => {
+  hoja.addEventListener('click', cuidado(e => {
     barraCerrada = false;
     if (tocarBloque(e.target)) { e.preventDefault(); return; }
     const li = e.target.closest('ul.todo > li');
     if (li && e.clientX > li.getBoundingClientRect().right - 40 && (!sel().toString())) tildar(li);
-  });
+  }));
 
   // ── barras: conservan la selección ──
   capa.addEventListener('pointerdown', e => e.preventDefault());
   capa.addEventListener('mousedown', e => e.preventDefault());
   capa.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrarPop(); cerrarMenu(); hoja.focus({ preventScroll: true }); if (rangoGuardado) { sel().removeAllRanges(); sel().addRange(rangoGuardado); } } });
-  capa.addEventListener('click', e => {
+  capa.addEventListener('click', cuidado(e => {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (b === fab) { if (!rango() && rangoGuardado) { hoja.focus({ preventScroll: true }); sel().removeAllRanges(); sel().addRange(rangoGuardado); } abrirMenu(null, 0); }
     else if (d.nePop) {
       const p = capa.querySelector(`.ne-pop[data-pop="${d.nePop}"]`), abierto = p.classList.contains('on');
       cerrarPop();
-      if (!abierto) { p.classList.add('on'); ubicar(p, b.getBoundingClientRect()); if (movil()) p.style.bottom = (vista().bajo + bub.offsetHeight + 16) + 'px'; }
+      if (!abierto) { p.classList.add('on'); ubicar(p, b.getBoundingClientRect()); if (movil()) { p.style.bottom = (parseFloat(bub.style.bottom) + bub.offsetHeight + 8) + 'px'; despejar(p); } }
     }
     else if (d.neCmd) formato(d.neCmd);
     else if (d.neBlk) { cerrarPop(); cambiarEstilo(d.neBlk); barra(); }
@@ -912,7 +1015,7 @@ function neMontar(ta) {
     else if (d.neFont !== undefined) { cerrarPop(); formato('fontName', d.neFont ? RN_LETRAS[d.neFont] : 'Geist'); }
     else if (d.neIns) elegir(d.neIns);
     else if (d.neTabla) tabla(d.neTabla);
-  });
+  }));
 
   modo.addEventListener('click', () => { if (simple) aEditor(); else { aSimple(''); ta.focus(); } });
   ta.addEventListener('input', pintarEstado);
@@ -942,6 +1045,7 @@ function neMontar(ta) {
   hoja.addEventListener('blur', alSalir);
   mirar.observe(document.body, { childList: true, subtree: true });
 
+  ta.neListo = listo;
   aEditor();
   return caja;
 }

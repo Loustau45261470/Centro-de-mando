@@ -531,6 +531,92 @@ test('cortar y volver a pegar parte de un subrayado: queda uno solo y con su for
   await vale(page, t);
 });
 
+// ── verificación ciega: cortes entre bloques ──
+// Selecciona desde el principio (o final) de un texto hasta el final (o principio) de otro.
+const marcarTramo = (page, desde, hasta, alFinal = true) => page.evaluate(([d, h, fin]) => {
+  const w = document.createTreeWalker(document.querySelector('.ne-hoja'), NodeFilter.SHOW_TEXT), t = [];
+  for (let n; (n = w.nextNode());) t.push(n);
+  const a = t.find((n) => n.nodeValue.includes(d)), b = t.find((n) => n.nodeValue.includes(h)), r = document.createRange();
+  r.setStart(a, a.nodeValue.indexOf(d)); r.setEnd(b, b.nodeValue.indexOf(h) + (fin ? h.length : 0));
+  document.querySelector('.ne-hoja').focus(); getSelection().removeAllRanges(); getSelection().addRange(r);
+}, [desde, hasta, alFinal]);
+
+test('Enter sobre un tramo que se lleva el cuerpo de un plegable: sin error y se guarda lo que se ve', async ({ cmPage: page, consoleErrors }) => {
+  await editar(page, '>> Titulo\n  adentro\nfinal largo');
+  await marcarTramo(page, 'Titulo', 'final');
+  await tecla(page, 'Enter');
+  await expect.poll(() => valor(page)).toContain('largo');
+  await expect.poll(() => valor(page)).not.toContain('adentro');
+  expect(await page.evaluate(() => nfATexto(document.querySelector('.ne-hoja')) === document.getElementById('nt-f-texto').value)).toBe(true);
+  const visto = await valor(page);
+  await guardar(page);
+  expect(await guardado(page)).toBe(visto.trim());   // el formulario recorta los bordes
+  expect(consoleErrors).toEqual([]);
+});
+
+test('si una operación rompe la conversión se vuelve atrás y se avisa; Guardar nunca guarda otra cosa', async ({ cmPage: page }) => {
+  await editar(page, 'uno');
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'End');
+  await page.evaluate(() => { const bueno = window.nfATexto; window.nfATexto = (n) => { window.nfATexto = bueno; throw new Error('rota a propósito'); }; });
+  await tecla(page, 'Enter');
+  await expect(page.locator('#notas-overlay .ne-aviso')).toBeVisible();
+  await expect(page.locator(HOJA + ' p')).toHaveCount(1);
+  await page.locator(HOJA).evaluate((h) => { h.querySelector('p').append(' colado'); });   // cambio que no pasó por el editor
+  await guardar(page);
+  await expect(page.locator('#notas-overlay .ne-aviso')).toBeVisible();
+  await expect(page.locator(HOJA)).toHaveText('uno');
+  await guardar(page);
+  expect(await guardado(page)).toBe('uno');
+});
+
+test('cortar un renglón entero con su salto: no se pega con el de abajo ni le saca la casilla', async ({ cmPage: page }) => {
+  for (const [t, queda] of [['uno dos\ntres', 'tres'], ['uno dos\n[x] tres', '[x] tres']]) {
+    await editar(page, t);
+    await page.locator(HOJA + ' p').first().click(); await tecla(page, 'Home', 'Shift+ArrowDown', 'Control+x');
+    await vale(page, queda);
+    await tecla(page, 'Control+v');
+    await vale(page, t);
+    await page.locator('#notas-overlay .nt-x').click();
+  }
+  await editar(page, 'uno dos\ntres');
+  await page.locator(HOJA + ' p').first().click(); await tecla(page, 'Home', 'Shift+ArrowDown', 'Control+x');
+  await tecla(page, 'End', 'Control+v');
+  await vale(page, 'tres\nuno dos');
+});
+
+test('cortar de adentro de un plegable a una tarea y pegar en el mismo lugar devuelve la nota igual; en otro plegable no deja marcas crudas', async ({ cmPage: page }) => {
+  const t = '>> Titulo\n  adentro\n# Seccion\n[x] hecha\nfin';
+  await editar(page, t);
+  await marcarTramo(page, 'adentro', 'hecha');
+  await tecla(page, 'Control+x', 'Control+v');
+  await vale(page, t);
+  await page.locator('#notas-overlay .nt-x').click();
+  await editar(page, '# Seccion\n[x] hecha\n>> Titulo\n  adentro');
+  await marcarTramo(page, 'Seccion', 'hecha');
+  await tecla(page, 'Control+c');
+  await page.locator(HOJA + ' .esq-b p').click(); await tecla(page, 'End', 'Control+v');
+  await expect.poll(() => valor(page)).toContain('  adentro');
+  expect(await page.evaluate(() => [...document.querySelectorAll('.ne-hoja .esq-b p')].map((p) => p.textContent))).not.toContainEqual(expect.stringMatching(/^(#|\[)/));
+  expect((await valor(page)).match(/^# Seccion$/gm)).toHaveLength(2);
+});
+
+test('390 px: el selector de color (y el de estilo y letra) no tapa «Guardar»', async ({ cmPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await editar(page, 'Uno dos tres\n' + Array.from({ length: 6 }, (_, i) => 'renglón ' + i).join('\n'));
+  await page.locator(HOJA + ' p').first().click(); await tecla(page, 'Home'); await tecla(page, 'Shift+End');
+  const boton = page.locator('#notas-overlay .nt-form-acts .nt-add');
+  for (const cual of ['color', 'estilo', 'letra']) {
+    await boton.evaluate((b) => b.scrollIntoView({ block: 'end' }));
+    await page.locator('.ne-bub [data-ne-pop="' + cual + '"]').click();
+    await expect(page.locator('.ne-pop.on')).toBeVisible();
+    await expect.poll(() => boton.evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      return [...document.querySelectorAll('.ne-pop.on, .ne-bub.on')].filter((e) => { const q = e.getBoundingClientRect(); return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }).map((e) => e.className);
+    }), cual).toEqual([]);
+    await page.locator('.ne-bub [data-ne-pop="' + cual + '"]').click();
+  }
+});
+
 // Cortes al azar (semilla fija): cortar y pegar en el mismo lugar no puede perder ni una letra.
 test('cortar y pegar en cualquier tramo no pierde letras ni rompe la nota', async ({ cmPage: page, consoleErrors }) => {
   test.setTimeout(120000);
@@ -566,6 +652,77 @@ test('cortar y pegar en cualquier tramo no pierde letras ni rompe la nota', asyn
   expect(fallas.length).toBe(0);
   expect(consoleErrors).toEqual([]);
 });
+
+// Operaciones al azar sobre tramos que cruzan bloques. Semilla fija; SEM=1,2,3,4,5 corre más tandas.
+for (const sem of (process.env.SEM || '1').split(',').map(Number)) {
+  test('al azar, tanda ' + sem + ': operar sobre un tramo que cruza bloques nunca pierde ni cambia lo de afuera', async ({ cmPage: page, consoleErrors }) => {
+    test.setTimeout(150000);
+    let semilla = 1000 + sem;
+    const azar = (n) => (semilla = (semilla * 48271) % 2147483647) % n;
+    const de = (l) => l[azar(l.length)];
+    const frase = () => Array.from({ length: 1 + azar(3) }, () => de(['uno', 'dos', 'tres', 'la ley', '**fuerte**', '*suave*', '__bajo__', '{rojo:color}', '{lectura:serif}', 'x y'])).join(' ');
+    const bloques = [
+      () => [frase()], () => [de(['# ', '## ', '### ']) + frase()], () => ['- ' + frase(), '- ' + frase()], () => ['1. ' + frase(), '2. ' + frase()],
+      () => ['[x] ' + frase(), '[ ] ' + frase()], () => ['> ' + frase()], () => ['---'], () => ['| ' + frase() + ' | b |', '| c | ' + frase() + ' |'],
+      () => ['!' + de(['nota', 'idea', 'alerta', 'dato']) + ' ' + frase()], () => ['>> ' + frase(), '  ' + frase()], () => ['>> ' + frase(), '  ' + frase(), '  >> ' + frase(), '    ' + frase()],
+      () => ['::: columnas', '- ' + frase(), '+++', '## ' + frase(), ':::'], () => [''],
+    ];
+    const ops = ['enter', 'borrar', 'letra', 'cortapega', 'deshacer'];
+    await nueva(page);
+    const fallas = [];
+    let hechas = 0;
+    const cuantas = Number(process.env.SEC || 60);
+    while (hechas < cuantas) {
+      const nota = Array.from({ length: 3 + azar(5) }, () => de(bloques)()).flat().join('\n').trim();
+      const p = [azar(1000000), azar(1000000), azar(10), azar(10), azar(3)];
+      const antes = await page.evaluate(([t, [u, v, bu, bv, corto]]) => {
+        if (!nfSeguro(t)) return null;
+        document.querySelector('#notas-overlay .ne-modo').click();
+        document.getElementById('nt-f-texto').value = t;
+        document.querySelector('#notas-overlay .ne-modo').click();
+        const h = document.querySelector('#notas-overlay .ne-hoja'), w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), nodos = [];
+        for (let n; (n = w.nextNode());) if (!n.parentElement.closest('[contenteditable="false"]')) nodos.push(n);
+        if (nodos.length < 2) return null;
+        let a = u % nodos.length, b = corto ? Math.min(nodos.length - 1, a + 1 + v % 3) : v % nodos.length;
+        if (a > b) [a, b] = [b, a];
+        const pos = (n, borde, x) => borde < 4 ? 0 : borde < 7 ? n.length : x % (n.length + 1);
+        const r = document.createRange(); r.setStart(nodos[a], pos(nodos[a], bu, u >> 3)); r.setEnd(nodos[b], pos(nodos[b], bv, v >> 3));
+        const unidad = (n) => n.parentElement.closest('li, td, th, .co-b, .esq-tt, blockquote > div, h1, h2, h3, p');
+        if (r.collapsed || unidad(r.startContainer) === unidad(r.endContainer)) return null;
+        h.focus(); getSelection().removeAllRanges(); getSelection().addRange(r);
+        return { todo: h.textContent, tramo: r.toString() };
+      }, [nota, p]);
+      const op = de(ops), previa = de(['Enter', 'Backspace', 'q', 'corte']), tecla2 = de(['Backspace', 'Delete']);
+      if (!antes) continue;
+      hechas++;
+      const errores = consoleErrors.length;
+      const hacer = async (o) => {
+        if (o === 'enter' || o === 'Enter') await tecla(page, 'Enter');
+        else if (o === 'borrar' || o === 'Backspace') await tecla(page, tecla2);
+        else if (o === 'letra' || o === 'q') await tipear(page, 'q');
+        else await tecla(page, 'Control+x', 'Control+v');
+      };
+      if (op === 'deshacer') { await hacer(previa); await tecla(page, ...(previa === 'corte' ? ['Control+z', 'Control+z'] : ['Control+z'])); } else await hacer(op);
+      const d = await page.evaluate(() => {
+        const h = document.querySelector('#notas-overlay .ne-hoja'), ta = document.getElementById('nt-f-texto'), c = document.createElement('div');
+        c.innerHTML = nfAHtml(ta.value);
+        const aviso = !document.querySelector('#notas-overlay .ne-aviso').hidden;
+        return { letras: h.textContent, texto: ta.value, visto: _neVista(h), guardado: _neVista(c), igual: nfATexto(h) === ta.value, aviso };
+      });
+      const cuenta = {};
+      for (const c of d.letras.replace(/[\s|∣]/g, '')) cuenta[c] = (cuenta[c] || 0) + 1;
+      const afuera = {};
+      for (const c of antes.todo.replace(/[\s|∣]/g, '')) afuera[c] = (afuera[c] || 0) + 1;
+      for (const c of antes.tramo.replace(/[\s|∣]/g, '')) afuera[c]--;
+      const faltan = Object.keys(afuera).filter((c) => afuera[c] > (cuenta[c] || 0)).join('');
+      const vuelve = op === 'cortapega' || op === 'deshacer';
+      const mal = consoleErrors.length > errores ? 'consola' : d.aviso ? 'se volvió atrás' : !d.igual || d.visto !== d.guardado ? 'se guarda otra cosa' : faltan ? 'faltan letras' : vuelve && d.texto !== nota ? 'no vuelve al original' : '';
+      if (mal) fallas.push({ mal, op: op === 'deshacer' ? 'deshacer ' + previa : op, nota, tramo: antes.tramo, queda: d.texto, visto: mal === 'se guarda otra cosa' ? d.visto : undefined, guardado: mal === 'se guarda otra cosa' ? d.guardado : undefined, consola: consoleErrors.slice(errores, errores + 1) });
+    }
+    const porClase = [...new Map(fallas.map((x) => [x.mal + x.op, x])).values()];
+    expect({ total: fallas.length, ejemplos: porClase.slice(0, 4) }).toEqual({ total: 0, ejemplos: [] });
+  });
+}
 
 // NE_SHOTS=<carpeta> [NE_MAQUETA=<html aprobado>]: capturas para comparar a ojo.
 test('capturas del editor', async ({ cmPage: page }) => {
