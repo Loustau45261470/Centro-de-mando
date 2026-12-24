@@ -149,9 +149,9 @@ function _rnCuerpo(lines, desde, hasta, quita, interactive, rnId) {
   const soltar = () => { out += texto.join('<br>'); texto = []; };
   for (let i = desde; i < hasta;) {
     const m = /^>>\s?(.*)$/.exec(lines[i].trim());
-    const sub = m ? _rnFinSub(lines, i, hasta) : 0;
+    const sub = m ? _rnFinSub(lines, i, hasta) : 0;   // sin contenido también es desplegable: nunca se ve el «>>»
     let b = null;
-    if (sub > i + 1) b = { html: _rnToggle(m[1], _rnCuerpo(lines, i + 1, sub, _rnInd(lines[i]) + 1, interactive, rnId)), fin: sub };
+    if (sub) b = { html: _rnToggle(m[1], _rnCuerpo(lines, i + 1, sub, _rnInd(lines[i]) + 1, interactive, rnId)), fin: sub };
     else b = _rnBloqueNuevo(lines, i, hasta, interactive, rnId);
     if (b) { soltar(); out += b.html; i = b.fin; }
     else texto.push(rnInline(lines[i++].slice(quita)));

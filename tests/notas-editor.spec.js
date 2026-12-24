@@ -395,6 +395,178 @@ test('la búsqueda compara sin las marcas; importar de un libro tampoco las trae
   expect(await page.evaluate(() => prPrincipioDeLibro({ titulo: 'L' }, 'nota', { titulo: '', texto: '!idea La {ambar:forma} __importa__' }).enunciado)).toBe('La forma importa');
 });
 
+// ── copiar, cortar y pegar dentro del editor ──
+const cerrarNota = (page) => page.locator('#notas-overlay .nt-x').click();
+
+test('copiar todo y pegar en otra nota conserva el formato', async ({ cmPage: page, consoleErrors }) => {
+  await editar(page, DEMO);
+  await page.locator(HOJA + ' p').first().click();
+  await tecla(page, 'Control+a', 'Control+c');
+  await cerrarNota(page);
+  await nueva(page);
+  await tecla(page, 'Control+v');
+  await vale(page, DEMO);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('cortar todo y volver a pegar no pierde nada', async ({ cmPage: page }) => {
+  await editar(page, DEMO);
+  await page.locator(HOJA + ' p').first().click();
+  await tecla(page, 'Control+a', 'Control+x');
+  await vale(page, '');
+  await tecla(page, 'Control+v');
+  await vale(page, DEMO);
+});
+
+test('pegar un pedazo: negrita y color viajan; un título o un renglón de lista enteros siguen siéndolo', async ({ cmPage: page }) => {
+  await editar(page, '## Tema\nuno **dos {rojo:tres}** cuatro\n- a\n- b\nfin');
+  const p = page.locator(HOJA + ' p');
+  await p.first().click(); await tecla(page, 'Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowRight');   // «dos tres»
+  await tecla(page, 'Control+c');
+  await p.last().click(); await tecla(page, 'End'); await tipear(page, ' ');
+  await tecla(page, 'Control+v');
+  await vale(page, '## Tema\nuno **dos {rojo:tres}** cuatro\n- a\n- b\nfin **dos {rojo:tres}**');
+  await page.locator(HOJA + ' h2').click(); await tecla(page, 'Home', 'Shift+End', 'Control+x');
+  await p.last().click(); await tecla(page, 'End', 'Control+v');
+  await expect.poll(() => valor(page)).toMatch(/fin \*\*dos \{rojo:tres\}\*\*\n## Tema$/);
+  await page.locator(HOJA + ' li').first().click(); await tecla(page, 'Home', 'Shift+End', 'Control+c');
+  await page.locator(HOJA + ' li').last().click(); await tecla(page, 'End', 'Control+v');
+  await expect.poll(() => valor(page)).toContain('- a\n- b\n- a\n');
+});
+
+test('pegar en medio de un renglón de lista o de un plegable no rompe nada', async ({ cmPage: page }) => {
+  await editar(page, '!dato clave\n| a | b |\n\n- antes después\n>> Plegable\n  cuerpo');
+  await page.locator(HOJA + ' .co-b').click(); await tecla(page, 'Home', 'Shift+End', 'Control+c');
+  await page.locator(HOJA + ' li').click(); await tecla(page, 'Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await tecla(page, 'Control+v');
+  await vale(page, '!dato clave\n| a | b |\n\n- antes \n!dato clave\n- después\n>> Plegable\n  cuerpo');
+  await page.locator(HOJA + ' .esq-b p').click(); await tecla(page, 'End', 'Control+v');
+  await vale(page, '!dato clave\n| a | b |\n\n- antes \n!dato clave\n- después\n>> Plegable\n  cuerpo\n  !dato clave');
+});
+
+test('copiar deja texto legible afuera; un tipo propio ajeno nunca mete HTML', async ({ cmPage: page }) => {
+  await editar(page, '# Título\ncon {ambar:color} y **fuerza**');
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'Control+a');
+  const datos = await page.locator(HOJA).evaluate((h) => {
+    const d = new DataTransfer();
+    h.dispatchEvent(new ClipboardEvent('copy', { clipboardData: d, bubbles: true, cancelable: true }));
+    return { plano: d.getData('text/plain'), propio: d.getData('text/x-cdm-nota') };
+  });
+  expect(datos.plano).toContain('con color y fuerza');
+  expect(datos.plano).not.toMatch(/[{}*#]/);
+  expect(JSON.parse(datos.propio).t).toBe('# Título\ncon {ambar:color} y **fuerza**');
+  await cerrarNota(page);
+  await nueva(page);
+  await page.locator(HOJA).evaluate((h) => {
+    const d = new DataTransfer();
+    d.setData('text/x-cdm-nota', JSON.stringify({ t: '<img src=x onerror="window.__x=1">\n|a|b|', b: true }));
+    d.setData('text/plain', 'plano');
+    h.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => valor(page)).not.toBe('');
+  expect(await page.evaluate(() => ({ x: window.__x || 0, ajenos: document.querySelectorAll('.ne-hoja img').length }))).toEqual({ x: 0, ajenos: 0 });
+});
+
+test('en el editor no está «Vista previa»; en texto simple sí', async ({ cmPage: page }) => {
+  await nueva(page);
+  const vista = page.locator('#notas-overlay .nt-preview-btn');
+  await expect(vista).toBeHidden();
+  await page.locator('#notas-overlay .ne-modo').click();
+  await expect(vista).toBeVisible();
+  await vista.click();
+  await expect(page.locator('#nt-f-preview')).toBeVisible();
+  await page.locator('#notas-overlay .ne-modo').click();
+  await expect(vista).toBeHidden();
+  await expect(page.locator('#nt-f-preview')).toBeHidden();
+});
+
+test('menú de insertar: una sola opción marcada, con teclado y con mouse', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, '/');
+  const marcadas = () => page.locator('.ne-slash .ne-it').evaluateAll((l) => l.map((e, i) => getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)' ? -1 : i).filter((i) => i >= 0));
+  await page.locator('.ne-slash .ne-it').nth(2).hover();
+  await expect.poll(marcadas).toEqual([2]);
+  await tecla(page, 'ArrowDown');
+  await expect.poll(marcadas).toEqual([3]);
+});
+
+test('un plegable anidado sin contenido no deja «>>» a la vista', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.innerHTML = rnRender('>> a\n  >> vacío');
+    return { texto: d.textContent, plegables: d.querySelectorAll('details').length, editor: nfSeguro('>> a\n  >> vacío') && nfAHtml('>> a\n  >> vacío').split('class="esq"').length - 1 };
+  });
+  expect(r.texto).not.toContain('>>');
+  expect(r.plegables).toBe(2);
+  expect(r.editor).toBe(2);
+});
+
+test('filas de tabla: cortar saca filas enteras y pegar las devuelve a la tabla', async ({ cmPage: page }) => {
+  const t = '| h1 | h2 |\n| aaa | bbb |\n| ccc | ddd |\nfin';
+  await editar(page, t);
+  await page.locator(HOJA).click();
+  await page.evaluate(() => {
+    const td = document.querySelectorAll('.ne-hoja td'), r = document.createRange();
+    r.setStart(td[1].firstChild, 1); r.setEnd(td[2].firstChild, 1);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+  });
+  await tecla(page, 'Control+x');
+  await vale(page, '| h1 | h2 |\nfin');
+  await tecla(page, 'Control+v');
+  await vale(page, t);
+});
+
+test('cortar y volver a pegar parte de un subrayado: queda uno solo y con su formato', async ({ cmPage: page }) => {
+  const t = 'el __objeto__ y **la causa** fin';
+  await editar(page, t);
+  await page.locator(HOJA + ' p').click(); await tecla(page, 'Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowRight');   // «jeto y la»
+  await tecla(page, 'Control+x');
+  await vale(page, 'el __ob__** causa** fin');
+  await tecla(page, 'Control+v');
+  await vale(page, t);
+});
+
+// Cortes al azar (semilla fija): cortar y pegar en el mismo lugar no puede perder ni una letra.
+test('cortar y pegar en cualquier tramo no pierde letras ni rompe la nota', async ({ cmPage: page, consoleErrors }) => {
+  test.setTimeout(120000);
+  await editar(page, DEMO);
+  const fallas = [];
+  let semilla = 7;
+  const azar = (n) => (semilla = (semilla * 48271) % 2147483647) % n;
+  for (let k = 0; k < 40; k++) {
+    const p = [azar(100000), azar(100000), azar(3)];
+    const antes = await page.evaluate(([t, [u, v, corto]]) => {
+      document.querySelector('#notas-overlay .ne-modo').click();
+      document.getElementById('nt-f-texto').value = t;
+      document.querySelector('#notas-overlay .ne-modo').click();
+      const h = document.querySelector('#notas-overlay .ne-hoja'), w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), nodos = [];
+      for (let n; (n = w.nextNode());) if (!n.parentElement.closest('[contenteditable="false"]')) nodos.push(n);
+      const total = nodos.reduce((a, n) => a + n.length, 0);
+      const en = (i) => { for (const n of nodos) { if (i <= n.length) return [n, i]; i -= n.length; } };
+      let a = u % total, b = corto ? Math.min(total, a + 1 + v % 40) : v % total;
+      if (a > b) [a, b] = [b, a];
+      const r = document.createRange(); r.setStart(...en(a)); r.setEnd(...en(b));
+      h.focus(); getSelection().removeAllRanges(); getSelection().addRange(r);
+      return { letras: h.textContent, tramo: r.toString() };
+    }, [DEMO, p]);
+    if (!antes.tramo) continue;
+    await tecla(page, 'Control+x', 'Control+v');
+    const despues = await page.evaluate(() => ({ letras: document.querySelector('#notas-overlay .ne-hoja').textContent, texto: document.getElementById('nt-f-texto').value, seguro: nfSeguro(document.getElementById('nt-f-texto').value) }));
+    const cuenta = {};
+    for (const c of despues.letras.replace(/[\s|∣]/g, '')) cuenta[c] = (cuenta[c] || 0) + 1;
+    const faltan = [...antes.letras.replace(/[\s|∣]/g, '')].filter((c) => !(cuenta[c]-- > 0)).join('');
+    if (faltan || !despues.seguro) fallas.push({ k, tramo: antes.tramo, faltan, seguro: despues.seguro, texto: despues.texto });
+  }
+  expect(fallas.slice(0, 3)).toEqual([]);
+  expect(fallas.length).toBe(0);
+  expect(consoleErrors).toEqual([]);
+});
+
 // NE_SHOTS=<carpeta> [NE_MAQUETA=<html aprobado>]: capturas para comparar a ojo.
 test('capturas del editor', async ({ cmPage: page }) => {
   const dir = process.env.NE_SHOTS;

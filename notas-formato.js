@@ -45,7 +45,7 @@ function _nfCuerpo(L) {
   let out = '';
   for (let i = 0; i < L.length;) {
     const sub = _NF_DESPLEGABLE.test(L[i].trim()) ? _rnFinSub(L, i, L.length) : 0;
-    const b = sub > i + 1 ? { html: _nfEsq(L, i, sub), fin: sub } : _nfBloqueNuevo(L, i, L.length);
+    const b = sub ? { html: _nfEsq(L, i, sub), fin: sub } : _nfBloqueNuevo(L, i, L.length);
     if (b) { out += b.html; i = b.fin; } else out += _nfP(L[i++]);
   }
   return out;
