@@ -3,7 +3,7 @@
 // Cuánto corre: A_N secuencias, A_SEG segundos como tope. Las fallas conocidas (T#) están en tests/support/estado-total.js y no hacen fallar.
 'use strict';
 const path = require('path');
-const { test, expect, idle, abrir, quieto, senal, ss, init } = require('./support/nube-realista');
+const { test, expect, idle, abrir, quieto, senal, ss, init, ed, pc, nube, base } = require('./support/nube-realista');
 const ET = require('./support/estado-total');
 test.skip(({ isMobile }) => isMobile, 'lógica de datos: alcanza con escritorio');
 
@@ -43,13 +43,32 @@ test('A se entera si la combinación está rota', async ({ cmPage: p }) => {
   const r = await p.evaluate(() => {
     const bien = window._merge3;
     window._merge3 = function (b, l, c, ruta) { return Array.isArray(l) && Array.isArray(c) && JSON.stringify(l) !== JSON.stringify(c) && JSON.stringify(l) !== JSON.stringify(b) && JSON.stringify(c) !== JSON.stringify(b) ? c : bien(b, l, c, ruta); };   // descarta las altas propias
-    const x = window.ET.nivelA(Array.from({ length: 150 }, (_, i) => 5000 + i), { ms: 60000 });
+    const x = window.ET.nivelA(Array.from({ length: 80 }, (_, i) => 5001 + 2 * i), { ms: 60000 });
     window._merge3 = bien;
     return x;
   });
-  const nuevos = Object.values(r.grupos).flatMap(G => G.casos).filter(c => !c.t);
+  const nuevos = Object.values(r.grupos).flatMap(G => G.casos).filter(c => !c.t);   // semillas impares: sin escrituras que den error, así sin romper nada no hay casos nuevos
   console.log(`[roto] ${r.conFalla}/${r.n} secuencias con falla, ${nuevos.length} casos no conocidos. Ej.: ${nuevos[0] && nuevos[0].pasos}`);
   expect(nuevos.length).toBeGreaterThan(5);
+});
+
+// ── Camino real: la escritura llega a la nube pero da error, y la PC escribe encima antes de que este equipo la vuelva a leer ──
+// FALLA REAL sin código T# (24/12/2026): el ancestro queda viejo y en lo que se volvió a tocar gana la nube. Queda en rojo hasta arreglarla.
+async function confirmacionPerdida(p, cambio, enLaPc, despues) {
+  await base(p); await ss(p, '__sordo', '1'); await ss(p, '__perdido', '1');
+  await ed(p, cambio); await p.waitForTimeout(2600); await idle(p);
+  await pc(p, enLaPc); await ss(p, '__perdido', null);
+  await ed(p, despues); await quieto(p); await ss(p, '__sordo', null);
+  return nube(p);
+}
+const monto = (id, v) => `st.cardPayments.find(x=>x.id==='${id}').amount=${v}`;
+test('C confirmación perdida: la edición siguiente no se revierte', async ({ cmPage: p }) => {
+  test.setTimeout(120000);
+  expect(await confirmacionPerdida(p, monto('p1', 111), "st.cardPayments.push(P('p9',900))", monto('p1', 222))).toBe('p1:222,p2:200,p9:900');
+});
+test('C confirmación perdida: lo que la PC borró no revive', async ({ cmPage: p }) => {
+  test.setTimeout(120000);
+  expect(await confirmacionPerdida(p, "st.cardPayments.push(P('p5',500))", "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')", monto('p2', 201))).toBe('p1:100,p2:201');
 });
 
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──

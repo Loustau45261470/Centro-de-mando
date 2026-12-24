@@ -62,7 +62,7 @@ jobs:
         run: |
           export A_INICIO=$(node -e "console.log(1+Math.floor(Math.random()*2000000000))") A_N=40000 A_SEG=600
           echo "A_INICIO=$A_INICIO"
-          npx playwright test tests/sync-azar-total.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list -g "A modelo|A se entera"
+          npx playwright test tests/sync-azar-total.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list -g "A modelo|A se entera|C confirmación"
 
   total-real:
     name: todo B ${{ matrix.parte }} (cierre real=${{ matrix.cierre }})
