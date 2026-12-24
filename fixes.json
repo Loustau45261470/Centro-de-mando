@@ -1557,13 +1557,6 @@
       "marker": "`pf_${fund.id}_${mk}_`"
     },
     {
-      "id": "fondo-id-acompana-cuenta",
-      "fecha": "2026-12-24",
-      "desc": "Al pasar a otra cuenta el gasto de un fondo, su id acompaña a la cuenta: si el otro equipo acredita sin verlo, no queda un débito sin gasto ni un gasto sin débito.",
-      "file": "finanzas.js",
-      "marker": "_pfIdPorCuenta(txn);"
-    },
-    {
       "id": "confirmacion-perdida",
       "fecha": "2026-12-24",
       "desc": "Un guardado llegaba a la nube pero acá daba error y el otro equipo guardaba encima: el ancestro quedaba viejo y lo que se editaba o borraba después se revertía. El documento lleva las versiones de las que salió (_prev) y lo último enviado se recuerda hasta confirmarlo.",
