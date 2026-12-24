@@ -1520,6 +1520,13 @@
       "desc": "La red de bajas, el vigilante y el panel cubren notas, estudio, recordatorios, habitos y otras listas simples. Recordatorios y habitos (vivos y archivados) usan una clave sin seccion: mover o archivar no es borrar. Plata y cursada no pierden la copia por las listas nuevas. Prueba: tests/red-bajas-ampliada.spec.js.",
       "file": "red-bajas.js",
       "marker": "const ALIAS = { habitosArchivados: 'habitTrackers' };"
+    },
+    {
+      "id": "red-bajas-anidadas",
+      "fecha": "2026-12-24",
+      "desc": "La red de bajas, el vigilante y el panel cubren libros, negocios, principios, metas del año, sesiones de rutina, finales e ideas, con lo de adentro de libros y negocios (clave clave|padre|id). Borrar el padre cuenta lo de adentro; las sesiones de muestra log_*_ref quedan afuera. Prueba: tests/red-bajas-anidadas.spec.js.",
+      "file": "red-bajas.js",
+      "marker": "function cambiar(nodo, ruta, fn)"
     }
   ]
 }

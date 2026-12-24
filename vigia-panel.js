@@ -67,16 +67,22 @@ window.CMVigiaPanel = (() => {
 
   // Devuelve a su lista los registros pedidos que no estén en S.
   function reponer(claves) {
-    const nube = {}, faltan = [];
-    claves.forEach(k => {
-      // `en`: la lista de la que era, en recordatorios y hábitos (la clave no la lleva).
-      const i = k.indexOf('|'), clave = k.slice(0, i), [a, b] = (pendientes[k].en || clave).split('.');
-      if (b) { nube[a] = nube[a] || {}; (nube[a][b] = nube[a][b] || []).push(pendientes[k].r); }
-      else (nube[a] = nube[a] || []).push(pendientes[k].r);
-      faltan.push({ k, clave, id: k.slice(i + 1) });
-    });
+    const nube = CMRedBajas.armar(claves.map(k => [k, pendientes[k].r, pendientes[k].en]));   // `en`: la lista de la que era
+    const faltan = CMRedBajas.faltantes(nube, S, {}).filter(f => claves.includes(f.k));
     const nuevo = CMRedBajas.reponer(S, nube, faltan);
     Object.keys(nuevo).forEach(c => { if (nuevo[c] !== S[c]) S[c] = nuevo[c]; });
+  }
+
+  // Un libro o negocio va junto con lo de adentro que también está pendiente.
+  const conLoDeAdentro = claves => [...new Set(claves.concat(Object.keys(pendientes).filter(k => claves.includes(CMRedBajas.padre(k)))))];
+
+  // Frase para lo que no tiene dónde volver (su libro, negocio o rutina no está ni viene junto); '' si se puede.
+  function sinLugar(k, pedir, hay) {
+    const p = CMRedBajas.padre(k), [clave, id] = k.split('|');
+    const que = p ? !hay.has(p) && !pedir.includes(p) && (p.startsWith('libros|') ? 'el libro' : 'el negocio')
+      : clave === 'routineLog' && !(S.routines || []).some(r => r.id === id) && 'la rutina';
+    if (!que) return '';
+    return 'No lo puedo devolver: ' + que + ' donde estaba no está. ' + (p ? 'Recuperá primero ' + que + ' o usá' : 'Usá') + ' «Historial y restaurar».';
   }
 
   async function recuperar(claves) {
@@ -85,9 +91,12 @@ window.CMVigiaPanel = (() => {
     try {
       if (!(await alDia())) { aviso = SIN_NUBE; return; }
       const enNube = await leer();   // en otro equipo puede haberse resuelto mientras el panel estaba abierto
-      const resueltas = claves.filter(k => !enNube[k]);
+      const juntas = conLoDeAdentro(claves);
+      const resueltas = juntas.filter(k => !enNube[k]);
       resueltas.forEach(k => delete pendientes[k]);
-      const pedir = claves.filter(k => pendientes[k] && pendientes[k].r);
+      const conCopia = juntas.filter(k => pendientes[k] && pendientes[k].r), antes = CMRedBajas.ids(S);
+      const motivos = conCopia.map(k => sinLugar(k, conCopia, antes));
+      const pedir = conCopia.filter((k, i) => !motivos[i]), motivo = motivos.find(Boolean) || '';
       const faltan = () => { const hay = CMRedBajas.ids(S); return pedir.filter(k => !hay.has(k)); };
       let n = 0;
       if (faltan().length) {
@@ -104,9 +113,10 @@ window.CMVigiaPanel = (() => {
       sacar(listas);
       if (listas.length < pedir.length) aviso = 'No pude guardar todo en este equipo: lo que falta sigue pendiente.';
       else if (n) {
-        aviso = (n === 1 ? 'Listo, lo recuperé.' : 'Listo, recuperé ' + n + '.') + (pedir.some(CMRedBajas.esPrincipal) ? ' Revisá el saldo de la cuenta relacionada: no lo toqué.' : '');
+        aviso = (n === 1 ? 'Listo, lo recuperé.' : 'Listo, recuperé ' + n + '.') + (pedir.some(conSaldo) ? ' Revisá el saldo de la cuenta relacionada: no lo toqué.' : '');
         showToast(aviso, 9000);
-      } else aviso = resueltas.length ? 'Eso ya se resolvió en otro equipo.' : 'Eso ya estaba de vuelta.';
+      } else aviso = resueltas.length ? 'Eso ya se resolvió en otro equipo.' : motivo ? '' : 'Eso ya estaba de vuelta.';
+      if (motivo) aviso = (aviso + ' ' + motivo).trim();
     } catch (e) {
       console.warn('[vigia] no se pudo recuperar:', e && (e.code || e.name));
       aviso = 'No se pudo recuperar (no se tocó nada). Probá de nuevo.';
@@ -116,7 +126,7 @@ window.CMVigiaPanel = (() => {
   async function borreYo(k) {
     if (ocupado) return;
     ocupar('');
-    sacar([k]);
+    sacar(conLoDeAdentro([k]));   // borrar el libro o negocio es borrar lo de adentro
     aviso = 'Listo, lo saqué de la lista.';
     await dormir(450);   // que un doble toque no caiga sobre el que sube a ese lugar
     liberar();
@@ -127,24 +137,34 @@ window.CMVigiaPanel = (() => {
   // ── Panel ──────────────────────────────────────────────────────────────
   const fecha = v => (/^\d{4}-\d{2}-\d{2}/.test(v || '') ? v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) : (v || ''));
   const nombreDe = (lista, id) => ((Array.isArray(S[lista]) ? S[lista] : []).find(x => x && x.id === id) || {});
-  function datos(k, it) {
+  // Plata que mueve saldos de cuentas: los negocios van aparte de las finanzas personales.
+  const conSaldo = k => CMRedBajas.esPrincipal(k) && !k.startsWith('negocios');
+  // Nombre del libro, negocio o rutina donde estaba (en S o entre lo pendiente).
+  function dondeEstaba(k, vivos) {
+    const p = CMRedBajas.padre(k), [clave, id] = k.split('|');
+    const x = p ? vivos.get(p) || (pendientes[p] || {}).r : clave === 'routineLog' && nombreDe('routines', id);
+    const nombre = x ? CMRedBajas.titulo(x) : '';
+    return nombre ? 'En «' + nombre + '»' : '';
+  }
+  function datos(k, it, vivos) {
     const t = CMRedBajas.resumen([k]).replace(/^1 /, ''), tipo = t.charAt(0).toUpperCase() + t.slice(1), r = it.r;
-    if (!r) return { tipo, nombre: it.l || 'Sin detalle', fecha: '', monto: '', extra: '' };
+    if (!r) return { tipo, nombre: it.l || 'Sin detalle', fecha: '', monto: '', extra: dondeEstaba(k, vivos) };
     const nombre = CMRedBajas.titulo(r);
     const tarjeta = r.cardId ? nombreDe('cards', r.cardId).name : '';
     const traspaso = r.from && r.to ? [nombreDe('accounts', r.from).name, nombreDe('accounts', r.to).name].filter(Boolean).join(' → ') : '';
-    const v = typeof r.amount === 'number' ? r.amount : typeof r.balance === 'number' ? r.balance : null;
-    const moneda = r.currency || nombreDe('accounts', r.accountId || r.from).currency || 'ARS';
+    const importe = typeof r.amount === 'number' ? r.amount : r.monto;
+    const v = typeof importe === 'number' ? importe : typeof r.balance === 'number' ? r.balance : null;
+    const moneda = r.currency || r.moneda || nombreDe('accounts', r.accountId || r.from).currency || 'ARS';
     return {
       tipo, nombre: nombre || tarjeta || traspaso || tipo,
-      extra: nombre ? tarjeta || traspaso : '',
+      extra: dondeEstaba(k, vivos) || (nombre ? tarjeta || traspaso : ''),
       fecha: fecha(r.date || r.fecha || r.due || r.datetime),
-      monto: v === null ? '' : (typeof r.amount === 'number' ? '' : 'Saldo ') + fmtMoney(v, moneda, Number.isInteger(v) ? 0 : 2),
+      monto: v === null ? '' : (v === importe ? '' : 'Saldo ') + fmtMoney(v, moneda, Number.isInteger(v) ? 0 : 2),
     };
   }
 
-  function tarjeta(k, i) {
-    const it = pendientes[k], d = datos(k, it);
+  function tarjeta(k, i, vivos) {
+    const it = pendientes[k], d = datos(k, it, vivos);
     return '<li class="sdiag-item vp-card" data-k="' + esc(k) + '" style="--i:' + Math.min(i, 8) + '">' +
       '<div class="vp-top"><span class="sdiag-chip">' + esc(d.tipo) + '</span><span class="sdiag-muted">' + esc(d.fecha) + '</span></div>' +
       '<div class="vp-nombre">' + esc(d.nombre) + '</div>' +
@@ -160,12 +180,12 @@ window.CMVigiaPanel = (() => {
   function pintar() {
     if (!ov) return;
     const claves = Object.keys(pendientes).sort((a, b) => (pendientes[b].at || 0) - (pendientes[a].at || 0));
-    const todas = claves.filter(k => pendientes[k].r);
+    const todas = claves.filter(k => pendientes[k].r), vivos = CMRedBajas.ids(S);
     ov.querySelector('.vp-body').innerHTML =
       (claves.length
         ? '<p class="sdiag-intro">Esto estaba guardado en la nube y ya no está. Si no lo borraste vos, recuperalo.' +
-          (claves.some(CMRedBajas.esPrincipal) ? ' Los saldos no se cambian solos: después revisá el de la cuenta relacionada.' : '') + '</p>' +
-          '<ul class="sdiag-list">' + claves.map(tarjeta).join('') + '</ul>'
+          (claves.some(conSaldo) ? ' Los saldos no se cambian solos: después revisá el de la cuenta relacionada.' : '') + '</p>' +
+          '<ul class="sdiag-list">' + claves.map((k, i) => tarjeta(k, i, vivos)).join('') + '</ul>'
         : '<p class="sdiag-intro">No queda nada pendiente.</p>') +
       '<div class="sdiag-actions vp-pie">' +
         (todas.length > 1 ? '<button type="button" class="sdiag-btn vp-todo">Recuperar todo (' + todas.length + ')</button>' : '') +

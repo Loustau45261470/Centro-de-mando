@@ -4,7 +4,7 @@
 //
 // «Avisar si de la nube desaparece un registro (lo que cubre red-bajas.js) que nadie borró a propósito», con la app cerrada.
 // Memoria: appdata/vigia_estado = { f: 2, v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados, en } }.
-//   en = 'clave|id' → 'raíz.sección' de recordatorios y hábitos (su clave no la lleva); viaja también en vigia_perdidos.
+//   en = 'clave|id' → 'raíz.grupo' de recordatorios, hábitos y metas del año (su clave no lo lleva); viaja también en vigia_perdidos.
 //   ids = 'clave|id' → registro completo (las memorias viejas, o una demasiado grande, traen solo la etiqueta).
 // Lo que falta queda en appdata/vigia_perdidos = { items: { 'clave|id': { r, l, at } }, marcas }, que lee vigia-panel.js
 // para recuperarlo. Lo escribe solo este archivo; la app únicamente saca de `items` lo resuelto.
@@ -34,7 +34,7 @@ function leerEstado(data) {
 
 // Etiqueta corta de un registro (queda solo en la nube privada).
 function etiqueta(x) {
-  return [CMRedBajas.titulo(x), x.date || x.fecha, x.amount].filter(v => v != null && v !== '').join(' · ').slice(0, 60);
+  return [CMRedBajas.titulo(x), x.date || x.fecha, x.amount || x.monto].filter(v => v != null && v !== '').join(' · ').slice(0, 60);
 }
 const etiquetaDe = v => (typeof v === 'string' ? v : etiqueta(v));
 
@@ -98,8 +98,9 @@ function idsArchivados(doc) {
   return [].concat(...Object.keys(d).map(k => d[k].map(t => k + '|' + t[0])));
 }
 
-// De `faltan`, lo que nadie explica: ni un libro de bajas ni un archivo por año.
-async function sinExplicar(col, faltan) {
+// De `faltan`, lo que nadie explica: ni un libro de bajas ni un archivo por año. Lo de adentro de un libro o negocio que se
+// borró entero (y no está en `actuales`) queda explicado con él.
+async function sinExplicar(col, faltan, actuales) {
   const explicados = new Set();
   (await porPrefijo(col, 'vigia_bajas_')).forEach(d => Object.keys((d.data() || {}).b || {}).forEach(k => explicados.add(k)));
   if (faltan.some(k => !explicados.has(k))) {
@@ -108,7 +109,10 @@ async function sinExplicar(col, faltan) {
       catch (e) { console.log('::warning::[vigia] un archivo por año no se pudo leer'); }
     });
   }
-  return faltan.filter(k => !explicados.has(k));
+  return faltan.filter(k => {
+    const p = CMRedBajas.padre(k);
+    return !explicados.has(k) && !(p && !actuales.has(p) && explicados.has(p));
+  });
 }
 
 // `data` = documento lifedash_v2 ya leído; `enviar(title, body, tag, url)` → true si llegó a algún dispositivo.
@@ -138,7 +142,7 @@ async function vigilar({ data, db, now, enviar }) {
   actuales.forEach((x, k) => { ids[k] = x; });
   const previos = (mem && mem.ids) || {};
   let faltan = Object.keys(previos).filter(k => !actuales.has(k));
-  if (faltan.length) faltan = await sinExplicar(col, faltan);
+  if (faltan.length) faltan = await sinExplicar(col, faltan, actuales);
 
   // Lo que falta sin explicación sigue en la memoria como sospechoso; lo que reapareció o se explicó sale solo.
   const sos = {}, avisados = (mem && mem.avisados) || [];
