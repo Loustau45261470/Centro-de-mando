@@ -15,6 +15,8 @@ const nube = p => p.evaluate(async () => JSON.parse((await _GM_DOC().get()).data
 const otroEquipoMarca = (p, marcas) => p.evaluate(async m => {
   const st = JSON.parse((await _GM_DOC().get()).data().state), d = getActiveDate();
   st.espiritu_vinculos_log[d] = Object.assign({}, st.espiritu_vinculos_log[d], m);
+  st.tocado = st.tocado || {};
+  Object.keys(m).forEach(k => { const id = d + '|' + k; st.tocado[id] = Math.max(Date.now(), (st.tocado[id] || 0) + 1); });
   await _GM_DOC().set({ state: JSON.stringify(st), _savedAt: Date.now() }, { merge: true });
 }, marcas);
 const marcar = (p, key) => p.evaluate(k => gmToggleEV(k), key);
@@ -107,6 +109,68 @@ test.describe('Modo juego entre dos equipos', () => {
     await sinPendiente(p);
     expect((await nube(p)).espiritu_vinculos_log[d]).toEqual({ mision: false, novia_gesto: true });
     consoleErrors.length = 0;
+  });
+
+  test('escritura que llegó con error y el otro equipo escribe antes del reintento: lo quitado acá no revive', async ({ cmPage: p }) => {
+    await abrir(p);
+    const d = await hoy(p);
+    await p.evaluate(() => { const tx = _db.runTransaction.bind(_db); window.__tx = tx; window.__n = 0;
+      _db.runTransaction = fn => tx(fn).then(() => { window.__n++; throw new Error('unavailable'); }); });
+    await marcar(p, 'mision');
+    await p.waitForFunction(() => window.__n > 0, null, { timeout: 10000 });
+    await p.evaluate(() => { _db.runTransaction = () => Promise.reject(new Error('unavailable')); });
+    await marcar(p, 'mision');
+    await otroEquipoMarca(p, { reflexion: true });
+    await p.evaluate(() => { _db.runTransaction = window.__tx; window.dispatchEvent(new Event('online')); });
+    await sinPendiente(p);
+    expect((await nube(p)).espiritu_vinculos_log[d]).toEqual({ mision: false, reflexion: true });
+  });
+
+  test('marcada y quitada acá sin que llegue nada; después la marca el otro: gana el otro', async ({ cmPage: p }) => {
+    await abrir(p);
+    const d = await hoy(p);
+    await p.evaluate(() => { window.__tx = _db.runTransaction.bind(_db); _db.runTransaction = () => Promise.reject(new Error('unavailable')); });
+    await marcar(p, 'mision');
+    await marcar(p, 'mision');
+    await p.waitForTimeout(20);                     // la del otro equipo es posterior
+    await otroEquipoMarca(p, { mision: true });
+    await p.evaluate(() => { _db.runTransaction = window.__tx; window.dispatchEvent(new Event('online')); });
+    await sinPendiente(p);
+    expect((await nube(p)).espiritu_vinculos_log[d]).toEqual({ mision: true });
+    await expect(casilla(p, 'mision')).toBeChecked();
+  });
+
+  test('al azar: dos equipos, errores antes y después de escribir: siempre queda lo último tocado', async ({ cmPage: p }) => {
+    await abrir(p);
+    const mal = await p.evaluate(() => {
+      const d = getActiveDate(), claves = GM_EV_FIELDS.map(f => f.key), fallas = [];
+      let sem = 7; const r = n => (sem = (sem * 48271) % 2147483647) % n;
+      const base = JSON.stringify(gmDefault()), original = GM;
+      for (let caso = 0; caso < 3000 && fallas.length < 3; caso++) {
+        let nube = base, reloj = 1e12;
+        const eq = [0, 1].map(() => gmMergeDefault(JSON.parse(base))), ult = {};
+        const subir = i => { const f = r(4), out = gmCombinar(eq[i], gmMergeDefault(JSON.parse(nube)));
+          if (f === 0) return;                      // no llegó
+          nube = JSON.stringify(out); if (f === 1) return;   // llegó, pero este equipo no se entera
+          eq[i] = gmCombinar(eq[i], JSON.parse(nube)); };
+        for (let paso = 0; paso < 14; paso++) {
+          const i = r(2);
+          if (r(3)) { const ajuste = !r(5), k = ajuste ? 'animaciones' : claves[r(claves.length)], id = (ajuste ? 'cfg|' : d + '|') + k;
+            const o = ajuste ? eq[i].config : (eq[i].espiritu_vinculos_log[d] = eq[i].espiritu_vinculos_log[d] || {});
+            o[k] = !o[k]; reloj += 1 + r(50); eq[i].tocado[id] = reloj; ult[id] = o[k]; }
+          else subir(i);
+        }
+        for (let v = 0; v < 2; v++) [0, 1].forEach(i => { nube = JSON.stringify(gmCombinar(eq[i], gmMergeDefault(JSON.parse(nube)))); eq[i] = gmCombinar(eq[i], JSON.parse(nube)); });
+        [eq[0], eq[1], JSON.parse(nube)].forEach(e => Object.keys(ult).forEach(id => { const [z, k] = id.split('|');
+          if (!!(z === 'cfg' ? e.config : e.espiritu_vinculos_log[d])[k] !== !!ult[id]) fallas.push([caso, id]); }));
+      }
+      // Reloj atrasado: _gmTocar nunca retrocede respecto de lo que este equipo ya vio.
+      const futuro = Date.now() + 9e6; GM = gmDefault(); GM.tocado = { x: futuro }; _gmTocar('x');
+      if (GM.tocado.x !== futuro + 1) fallas.push('reloj');
+      GM = original;
+      return fallas;
+    });
+    expect(mal).toEqual([]);
   });
 
   test('lo que se toca mientras el guardado está en vuelo no se pierde', async ({ cmPage: p }) => {

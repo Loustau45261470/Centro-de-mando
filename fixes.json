@@ -1538,7 +1538,7 @@
     {
       "id": "modo-juego-transaccion",
       "fecha": "2026-12-24",
-      "desc": "T6: el Modo juego ya no escribe appdata/playerstate entero a ciegas. gmSave sube por transacción (leer, combinar a tres vías contra _gmBase, recalcular lo derivado, escribir): lo marcado en cualquier equipo queda y lo quitado no revive. Si falla, queda pendiente, se reintenta y se ve en Diagnóstico. Prueba: tests/sync-modo-juego.spec.js.",
+      "desc": "T6: el Modo juego ya no escribe appdata/playerstate entero a ciegas. gmSave sube por transacción (leer, combinar por la hora en que se tocó cada casilla (GM.tocado: gana la más nueva), recalcular lo derivado, escribir): lo marcado en cualquier equipo queda y lo quitado no revive. Si falla, queda pendiente, se reintenta y se ve en Diagnóstico. Prueba: tests/sync-modo-juego.spec.js.",
       "file": "gamemode.js",
       "marker": "T6: nunca se escribe a ciegas"
     }

@@ -231,6 +231,7 @@ function gmMergeDefault(g) {
   ['buffs_activos', 'misiones_diarias', 'misiones_generales', 'misiones_semanales', 'misiones_epicas', 'snapshots'].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
   if (!out.logros) out.logros = {};
   if (!out.espiritu_vinculos_log) out.espiritu_vinculos_log = {};
+  if (!out.tocado || typeof out.tocado !== 'object') out.tocado = {};
   if (!out.tree || typeof out.tree !== 'object') out.tree = { unlocked: [], claimed: [] };
   if (!Array.isArray(out.tree.unlocked)) out.tree.unlocked = [];
   if (!Array.isArray(out.tree.claimed)) out.tree.claimed = [];
@@ -241,20 +242,11 @@ function gmMergeDefault(g) {
 function _GM_DOC() { return _db.collection('appdata').doc('playerstate'); }
 let _gmSaveTid = null, _gmSaveSeq = 0, _gmEnVuelo = false, _gmFallos = 0;
 const _GM_PEND = '_gmPending';   // D2-4: hay cambios propios del modo juego sin confirmar en la nube
-const _GM_BASE = '_gmBase';      // T6: último estado leído o guardado con éxito en la nube (ancestro de la comparación a tres vías)
-let _gmBase = null;
-// Escrituras sin confirmar [{ enviado, escrito }]: la nube puede haberlas guardado aunque acá haya llegado un error. Si lo que se lee
-// de la nube es una de ellas, el ancestro es lo que se envió; con la base vieja, deshacer una marca después del error la revivía.
-const _GM_INTENTOS = '_gmIntentos';
-let _gmIntentos = [];
-function _gmIntentosSet(l) { _gmIntentos = l.slice(-3); try { localStorage.setItem(_GM_INTENTOS, JSON.stringify(_gmIntentos)); } catch (e) {} }
-function _gmAncestro(json) { const i = _gmIntentos.find(x => x.escrito === json); return _gmParse(i ? i.enviado : _gmBase); }
+// T6: hora en que se tocó cada casilla ('fecha|clave') y cada ajuste ('cfg|clave'). Entre dos equipos gana la más nueva, así no hace
+// falta saber qué escritura llegó a la nube. Nunca retrocede, aunque el reloj de este equipo atrase.
+function _gmTocar(id) { GM.tocado[id] = Math.max(Date.now(), (GM.tocado[id] || 0) + 1); }
 function _gmParse(json) { try { return json ? gmMergeDefault(JSON.parse(json)) : null; } catch (e) { return null; } }
-// La copia local y su ancestro se guardan siempre juntos: con una base más nueva que la copia, lo ajeno parecería borrado acá.
-function _gmGuardarLocal(base) {
-  if (base !== undefined) _gmBase = base;
-  try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); if (base !== undefined) localStorage.setItem(_GM_BASE, base); } catch (e) {}
-}
+function _gmGuardarLocal() { try { localStorage.setItem(_GM_KEY, JSON.stringify(GM)); } catch (e) {} }
 function _gmProgramar(ms) { clearTimeout(_gmSaveTid); _gmSaveTid = setTimeout(_gmSubir, ms); }
 function gmSave() {
   _gmGuardarLocal();
@@ -276,24 +268,21 @@ function _gmFirma(g) {
 async function _gmSubir() {
   clearTimeout(_gmSaveTid); _gmSaveTid = null;
   if (typeof _db === 'undefined' || !_db || !GM) return;
-  if (_gmEnVuelo) return _gmProgramar(1500);   // de a una: dos en vuelo compararían contra una base vieja
+  if (_gmEnVuelo) return _gmProgramar(1500);   // de a una
   _gmEnVuelo = true;
   const mio = _gmSaveSeq;
-  let enviado, escrito;
+  let escrito;
   try {
     await Promise.race([_db.runTransaction(async tx => {
       const doc = _GM_DOC(), snap = await tx.get(doc);
-      const leido = snap.exists && snap.data() ? snap.data().state : null, nube = _gmParse(leido);
-      enviado = JSON.stringify(GM);
-      escrito = nube ? JSON.stringify(_gmRecalcEn(gmCombinar(JSON.parse(enviado), nube, _gmAncestro(leido)))) : enviado;
-      _gmIntentosSet(_gmIntentos.concat({ enviado, escrito }));
+      const nube = _gmParse(snap.exists && snap.data() ? snap.data().state : null);
+      escrito = JSON.stringify(nube ? _gmRecalcEn(gmCombinar(JSON.parse(JSON.stringify(GM)), nube)) : GM);   // copia: recalcular no toca GM a mitad de camino
       tx.set(doc, { state: escrito, _savedAt: Date.now() }, { merge: true });
     }), new Promise((_, no) => setTimeout(() => no(new Error('sin respuesta')), 30000))]);
     _gmFallos = 0;
     const antes = _gmFirma(GM);
-    GM = _gmRecalcEn(gmCombinar(GM, JSON.parse(escrito), JSON.parse(enviado)));   // lo tocado mientras viajaba gana sobre lo escrito
-    _gmGuardarLocal(escrito);
-    _gmIntentosSet([]);
+    GM = _gmRecalcEn(gmCombinar(GM, JSON.parse(escrito)));   // lo tocado mientras viajaba es más nuevo y gana
+    _gmGuardarLocal();
     if (mio === _gmSaveSeq) { try { localStorage.removeItem(_GM_PEND); } catch (e) {} }   // solo la última escritura limpia la marca
     const panel = document.getElementById('tab-game');
     if (panel && panel.classList.contains('active') && antes !== _gmFirma(GM)) gmRenderAll();
@@ -307,10 +296,14 @@ window.addEventListener('online', () => { if (localStorage.getItem(_GM_PEND)) _g
 document.addEventListener('visibilitychange', () => { if (document.hidden && _gmSaveTid) _gmSubir(); });   // al salir no se espera la demora
 // D2-4: dos equipos con el modo juego distinto (último que escribe gana + gmLoad prefería la nube) se perdían logros, vínculos y XP del otro.
 // Solo se combina estado propio; skills/cats/misiones/buffs/título se recalculan de S (gmRecalc).
-// T6: con `base` (ancestro) las marcas y los ajustes van a tres vías (lo quitado no revive); sin ancestro, unión.
-function gmCombinar(local, nube, base) {
+// T6: casillas y ajustes, por la hora en que se tocaron. Sin hora de ningún lado (marcas de antes de v704): unión, y en ajustes lo de este equipo.
+function gmCombinar(local, nube) {
   const out = Object.assign({}, nube);
   const mx = (a, b) => (a == null ? b : b == null ? a : (a > b ? a : b));
+  const tl = local.tocado || {}, tn = nube.tocado || {};
+  const gana = id => (tl[id] || 0) - (tn[id] || 0);   // > 0 este equipo, < 0 la nube
+  out.tocado = Object.assign({}, tn);
+  Object.keys(tl).forEach(id => { if (gana(id) > 0) out.tocado[id] = tl[id]; });
   out.logros = Object.assign({}, nube.logros);
   Object.keys(local.logros || {}).forEach(id => {
     const l = local.logros[id], c = out.logros[id];
@@ -321,8 +314,10 @@ function gmCombinar(local, nube, base) {
   out.espiritu_vinculos_log = {};
   new Set([...Object.keys(nube.espiritu_vinculos_log || {}), ...Object.keys(local.espiritu_vinculos_log || {})]).forEach(d => {
     const a = (nube.espiritu_vinculos_log || {})[d] || {}, b = (local.espiritu_vinculos_log || {})[d] || {}, o = {};
-    const z = base && ((base.espiritu_vinculos_log || {})[d] || {});
-    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { o[k] = !z ? a[k] || b[k] : !!b[k] !== !!z[k] ? !!b[k] : !!a[k]; });   // tres vías: gana el lado que la cambió
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => {
+      const id = d + '|' + k, g = gana(id);
+      o[k] = g > 0 ? !!b[k] : (g < 0 || tn[id]) ? !!a[k] : !!(a[k] || b[k]);
+    });
     out.espiritu_vinculos_log[d] = o;
   });
   const uni = (a, b) => [...new Set([...(a || []), ...(b || [])])];
@@ -337,27 +332,27 @@ function gmCombinar(local, nube, base) {
   out.nivel_general = mx(local.nivel_general, nube.nivel_general);
   out.dia_perfecto_count = mx(local.dia_perfecto_count, nube.dia_perfecto_count);
   out.ultima_actualizacion = mx(local.ultima_actualizacion, nube.ultima_actualizacion);
-  out.config = Object.assign({}, nube.config, local.config);   // ajustes: lo de este equipo…
-  if (base) Object.keys(nube.config || {}).forEach(k => { if ((local.config || {})[k] === (base.config || {})[k]) out.config[k] = nube.config[k]; });   // …salvo que no lo haya tocado
+  out.config = Object.assign({}, nube.config, local.config);
+  Object.keys(nube.config || {}).forEach(k => { const id = 'cfg|' + k; if (tn[id] && gana(id) <= 0) out.config[k] = nube.config[k]; });
   return out;
 }
 async function gmLoad() {
-  let leido, deCache = false;
-  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); _gmBase = localStorage.getItem(_GM_BASE); _gmIntentos = JSON.parse(localStorage.getItem(_GM_INTENTOS) || '[]'); } catch (e) {}
+  let leido = false;
+  try { const r = localStorage.getItem(_GM_KEY); if (r) GM = JSON.parse(r); } catch (e) {}
   try {
     if (typeof _db !== 'undefined' && _db) {
       const snap = await _GM_DOC().get();
       if (snap.exists && snap.data() && snap.data().state) {
         const loc = GM, nube = JSON.parse(snap.data().state);
         let pend = false; try { pend = !!localStorage.getItem(_GM_PEND); } catch (e) {}
-        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube), _gmAncestro(snap.data().state)) : nube;   // D2-4
-        leido = snap.data().state; deCache = !!(snap.metadata && snap.metadata.fromCache);
+        GM = (pend && loc && typeof loc === 'object') ? gmCombinar(gmMergeDefault(loc), gmMergeDefault(nube)) : nube;   // D2-4
+        leido = true;
       }
     }
   } catch (e) { console.warn('[modo juego] no se pudo leer la nube:', e); }
   if (!GM) GM = gmDefault();
   GM = gmMergeDefault(GM);
-  if (leido) { _gmGuardarLocal(leido); if (!deCache) _gmIntentosSet([]); }
+  if (leido) _gmGuardarLocal();
 }
 
 // ── Fechas / rachas ──────────────────────────────────────────────────────

@@ -531,11 +531,11 @@ function gmRenderManual() {
 function gmToggleEV(key, el) {
   const today = getActiveDate();
   const log = GM.espiritu_vinculos_log[today] = GM.espiritu_vinculos_log[today] || {};
-  log[key] = !log[key];
+  log[key] = !log[key]; _gmTocar(today + '|' + key);
   if (log[key] && el) { const f = GM_EV_FIELDS.find(x => x.key === key); if (f) gmFloatXp(el, f.xp); }
   gmRunEngine(); gmRenderAll(); gmFlushFeedback();
 }
-function gmToggleConfig(key) { GM.config[key] = !GM.config[key]; gmSave(); }
+function gmToggleConfig(key) { GM.config[key] = !GM.config[key]; _gmTocar('cfg|' + key); gmSave(); }
 
 // ── Microinteracciones ───────────────────────────────────────────────────
 function _gmSkillMeta(skillId) { const s = GM_SKILLS.find(x => x.id === skillId); return s ? { name: s.name, cat: s.cat } : { name: skillId, cat: 'mente' }; }
