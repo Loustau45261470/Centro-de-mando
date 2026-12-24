@@ -787,7 +787,7 @@ const Principios = {
       let reg = { id: o.key || _prUid(), texto: o.texto.trim(), horizonte: o.horizonte, seccion: o.seccion, categoriaId: o.categoriaId, estado: o.estado, fecha: o.fecha, padreKey: o.padreKey, principiosIds: o.principiosIds, habitosIds: o.habitosIds };
       const i = d.objetivos.findIndex(x => x.id === reg.id);
       reg = unir(reg, d.objetivos[i]);
-      const prev = i >= 0 ? d.objetivos[i] : null;
+      const prev = i >= 0 ? d.objetivos[i] : (b && b.reg);
       delete reg.cumplidoEl;
       if (reg.estado === 'cumplido') { if (prev && prev.estado === 'cumplido') { if (prev.cumplidoEl) reg.cumplidoEl = prev.cumplidoEl; } else reg.cumplidoEl = _prHoyLocal(); }
       if (prev && prev.origen) reg.origen = prev.origen;   // creado desde un Reporte: conserva de dónde vino (no se duplica la conversión)
@@ -812,9 +812,10 @@ const Principios = {
     d.categorias.push({ id: 'c-' + prSlug(sec) + '-' + prSlug(n) + '-' + _prUid(), seccion: sec, nombre: n });
     _prSave(); prRender();
   },
-  renombrarCategoria(id) { _prV.renCat = id; _prV.delCat = null; prRender(); const e = document.getElementById('pr-ren'); if (e) e.focus(); },
+  renombrarCategoria(id) { _prV.renCat = id; _prV.renDe = (_prData().categorias.find(x => x.id === id) || {}).nombre; _prV.delCat = null; prRender(); const e = document.getElementById('pr-ren'); if (e) e.focus(); },
   guardarRenombre(id) {
     const n = _prVal('pr-ren').trim(); if (!n) return;
+    if (n === _prV.renDe) { _prV.renCat = null; prRender(); return; }   // sin cambios míos: queda el nombre actual, aunque lo haya cambiado el otro equipo
     const d = _prData(), c = d.categorias.find(x => x.id === id); if (!c) return;
     if (d.categorias.some(x => x.id !== id && x.seccion === c.seccion && x.nombre.toLowerCase() === n.toLowerCase())) { _prToast('Ya existe en ' + c.seccion); return; }
     c.nombre = n; _prV.renCat = null; _prSave(); prRender();

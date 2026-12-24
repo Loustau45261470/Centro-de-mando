@@ -247,6 +247,25 @@ test('formulario: el objetivo de Principios no pisa lo ajeno', async ({ cmPage: 
   expect(consoleErrors).toEqual([]);
 });
 
+test('Principios: un objetivo cumplido y borrado allá vuelve con su fecha; una categoría sin renombrar no pisa la ajena', async ({ cmPage: page }) => {
+  await sembrar(page, PRINCIPIO);
+  await sembrar(page, () => {
+    S.principios.categorias = [{ id: 'c1', seccion: 'Vida', nombre: 'Familia' }];
+    S.principios.objetivos = [{ id: 'o1', texto: 'hecho', horizonte: 'mensual', seccion: 'Vida', categoriaId: 'c1', estado: 'cumplido', cumplidoEl: '2026-10-01', fecha: '', padreKey: '', principiosIds: [], habitosIds: [] }];
+  });
+  await page.evaluate(() => { Principios.abrir(); Principios.editarObjetivo('o1'); });
+  await otroEquipo(page, (x) => { x.principios.objetivos = []; });
+  await page.evaluate(() => Principios.guardarObjetivo());
+  expect(await leer(page, 'S.principios.objetivos')).toEqual([expect.objectContaining({ id: 'o1', estado: 'cumplido', cumplidoEl: '2026-10-01' })]);
+
+  await page.evaluate(() => { Principios.sub('categorias'); Principios.renombrarCategoria('c1'); });
+  await otroEquipo(page, (x) => { x.principios.categorias.find((c) => c.id === 'c1').nombre = 'Nombre del otro'; });
+  await page.evaluate(() => { document.getElementById('pr-ren').value = 'Familia'; Principios.guardarRenombre('c1'); });
+  expect(await leer(page, "S.principios.categorias.find(c => c.id === 'c1').nombre")).toBe('Nombre del otro');
+  await page.evaluate(() => { Principios.renombrarCategoria('c1'); document.getElementById('pr-ren').value = 'Mía'; Principios.guardarRenombre('c1'); });
+  expect(await leer(page, "S.principios.categorias.find(c => c.id === 'c1').nombre")).toBe('Mía');
+});
+
 test('formulario: la materia de estudio no pisa lo ajeno', async ({ cmPage: page, consoleErrors }) => {
   await sembrar(page, ESTUDIO);
   await page.evaluate(() => { notasOpen(); estudioOpenHome(); estudioEditMateria('m1'); });
