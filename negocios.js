@@ -525,7 +525,7 @@ function _ngAct(a, el) {
       const tipo = _ngVal('ng-m-tipo'), cred = tipo === 'credito_favor' || tipo === 'credito_contra';
       const data = { fecha, tipo, concepto: _ngVal('ng-m-concepto'), monto, moneda: _ngVal('ng-m-moneda') === 'USD' ? 'USD' : 'ARS', contraparte: _ngVal('ng-m-contra'), vence: cred ? _ngVal('ng-m-vence') : '' };
       if (!n.eco) n.eco = [];
-      const reg = rnGuardarEn(n.eco, _ngV.mov.id, _ngV.mov.base, data);
+      const reg = rnGuardarEn(n.eco, _ngV.mov.id, _ngV.mov.base, data, null, { fecha: _ngToday(), tipo: Object.keys(NG_TIPOS)[0], moneda: 'ARS' });
       if (reg) {
         if (!_ngEsCredito(reg)) { reg.saldado = false; reg.fechaSaldado = ''; reg.vence = ''; }
       } else n.eco.push(Object.assign({ id: _ngUid(), saldado: false, fechaSaldado: '', creado: Date.now() }, data));

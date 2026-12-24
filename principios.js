@@ -750,7 +750,7 @@ const Principios = {
     const i = d.principios.findIndex(x => x.id === nuevo.id);
     // Al editar se combina con el registro actual; el recordatorio se compara ya normalizado (datos viejos: d.hora).
     const norm = x => x && Object.assign({}, x, { disparo: prNormalizarDisparo(x.disparo).disparo || x.disparo });
-    const reg = _prBase && _prBase.id === nuevo.id ? rnCombinar(norm(_prBase), nuevo, norm(d.principios[i]), ['enunciado', 'porque', 'haz', 'noHagas']) : nuevo;
+    const reg = _prBase && _prBase.id === nuevo.id ? rnCombinar(norm(_prBase), nuevo, norm(d.principios[i]), ['enunciado', 'porque', 'haz', 'noHagas'], { tipo: 'principio', seccion: PR_SECCIONES[0] }) : nuevo;
     if (i >= 0) d.principios[i] = reg; else d.principios.push(reg);
     _prV.edit = null; _prDraft = null; _prSave(); prRender(); _prToast('Guardado');
   },

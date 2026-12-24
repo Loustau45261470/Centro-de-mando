@@ -89,6 +89,16 @@ test('casilla: con líneas repetidas y ya tildada allá, no adivina', async ({ c
   expect(await leer(page, 'S.notas[0].texto')).toBe('[x] igual\n[] igual\nAJENO');
 });
 
+test('casilla: si otra línea igual quedó en su lugar, no tilda la equivocada y avisa', async ({ cmPage: page }) => {
+  await sembrar(page, SALUD);
+  await sembrar(page, () => { S.notasSalud[0].texto = 'Lunes\n[] correr'; });
+  await abrirSalud(page);
+  await otroEquipo(page, (x) => { x.notasSalud[0].texto = 'Martes\n[] correr\nLunes\n[] correr'; });
+  await casilla(page, '#ov-salud-notas', 0);
+  expect(await leer(page, 'S.notasSalud[0].texto')).toBe('Martes\n[] correr\nLunes\n[] correr');
+  expect((await toasts(page)).join(' ')).toContain('cambió en el otro equipo');
+});
+
 test('casilla en libros y negocios: conserva lo ajeno y el segundo toque sigue apuntando bien', async ({ cmPage: page, consoleErrors }) => {
   await sembrar(page, LIBRO); await abrirLibro(page);
   await otroEquipo(page, (x) => { x.libros.items[0].notas[0].texto = 'AJENO\n' + x.libros.items[0].notas[0].texto; });
@@ -114,6 +124,35 @@ test('formulario: lo que no toqué queda como lo dejó el otro equipo (principio
   expect(await leer(page, 'S.principios.principios')).toEqual([expect.objectContaining({ id: 'p1', porque: 'Motivo nuevo', fuente: 'Autor', haz: 'Empezar ya', silenciadoHasta: '2027-01-01', origen: { libroId: 'b1' } })]);
   expect((await toasts(page)).join(' ')).not.toContain('otro equipo');
   expect(consoleErrors).toEqual([]);
+});
+
+test('formulario: un campo que faltaba y se muestra con un valor por defecto no cuenta como cambio mío', async ({ cmPage: page }) => {
+  await sembrar(page, PRINCIPIO);
+  await sembrar(page, () => { const p = S.principios.principios[0]; delete p.seccion; delete p.tipo; });
+  await abrirPrincipio(page);
+  await otroEquipo(page, (x) => { Object.assign(x.principios.principios[0], { seccion: 'Salud', tipo: 'anti' }); });
+  await page.evaluate(() => Principios.guardarPrincipio());
+  expect(await leer(page, 'S.principios.principios[0]')).toMatchObject({ seccion: 'Salud', tipo: 'anti' });
+});
+
+test('formulario: movimiento sin moneda, queda la que puso el otro equipo', async ({ cmPage: page }) => {
+  await sembrar(page, NEGOCIO);
+  await sembrar(page, () => { delete S.negocios.items[0].eco[0].moneda; });
+  await abrirNegocio(page);
+  await page.locator('#ng-tab-economia').click();
+  const boton = (act) => page.locator(`#ov-negocios [data-act="${act}"]`).first().click();
+  await boton('mov-editar');
+  await otroEquipo(page, (x) => { x.negocios.items[0].eco[0].moneda = 'USD'; });
+  await boton('mov-guardar');
+  expect(await leer(page, 'S.negocios.items[0].eco[0].moneda')).toBe('USD');
+});
+
+test('formulario: un campo que falta y nadie tocó se guarda como se ve', async ({ cmPage: page }) => {
+  await sembrar(page, SALUD);
+  await sembrar(page, () => { delete S.notasSalud[0].fecha; });
+  await abrirSalud(page);
+  await page.evaluate(() => { saludNotasEdit('n1'); _snSave(); });
+  expect(await leer(page, 'S.notasSalud[0].fecha === _snToday()')).toBe(true);
 });
 
 test('formulario: el mismo texto cambiado en los dos deja las dos versiones y avisa (salud)', async ({ cmPage: page, consoleErrors }) => {

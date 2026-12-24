@@ -301,7 +301,7 @@ function _ntSaveForm() {
 
   const all = _ntAll().slice();
   const largos = ['texto', 'suceso', 'hiceBien', 'hiceMal', 'aprendi', 'mejorarProxima'];
-  if (!rnGuardarEn(all, _ntEditing, _ntBase, { ...base, ...extra }, largos)) {
+  if (!rnGuardarEn(all, _ntEditing, _ntBase, { ...base, ...extra }, largos, { fecha: _ntToday() })) {
     all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...base, ...extra });
   }
   _ntPersist(all);

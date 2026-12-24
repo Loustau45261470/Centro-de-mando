@@ -187,7 +187,7 @@ function _snSave() {
   const cat = editing ? editing.categoria : _snFormCat;
   const data = { titulo: _snVal('sn-f-titulo'), tag: _snVal('sn-f-tag'), fecha: _snVal('sn-f-fecha') || _snToday(), texto: _snVal('sn-f-texto') };
   const all = _snAll().slice();
-  if (!rnGuardarEn(all, _snEditing, _snBase, data, ['texto'])) { all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...data }); }
+  if (!rnGuardarEn(all, _snEditing, _snBase, data, ['texto'], { fecha: _snToday() })) { all.push({ id: (typeof uid === 'function' ? uid() : Date.now().toString(36)), categoria: cat, ...data }); }
   _snPersist(all); _snView = cat; _snEditing = null; _snRender();
 }
 function saludNotasDelete(id) {

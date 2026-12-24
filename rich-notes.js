@@ -166,7 +166,7 @@ function rnToggleCheckLine(el, lineIndex) {
   const actual = entry.actual ? entry.actual() : entry.texto;   // sync-textos: nunca el texto del momento del dibujo
   const lines = actual == null ? [] : actual.split('\n');
   let i = lineIndex;
-  if (lines[i] !== line) {
+  if (actual !== entry.texto) {   // cambió desde que se dibujó: el índice ya no alcanza, aunque ahí haya una línea igual
     const unaSola = l => l.indexOf(line) === l.lastIndexOf(line);
     i = unaSola(dibujadas) && unaSola(lines) ? lines.indexOf(line) : -1;
   }
@@ -195,14 +195,15 @@ function rnBase(previa, actual, id) {
 }
 
 // base = como se abrió · mio = campos del formulario · actual = el registro de S ahora (nada si se borró).
+// defecto = lo que el formulario muestra cuando el registro no trae ese campo (no cuenta como cambio mío).
 // Campo por campo: lo que no toqué queda como está; un texto largo cambiado en los dos lados conserva ambos.
-function rnCombinar(base, mio, actual, largos) {
+function rnCombinar(base, mio, actual, largos, defecto) {
   if (!actual) return Object.assign({}, base, mio);   // se borró allá: vuelve con el mismo id y su categoría
   const out = Object.assign({}, actual);
   let choque = false;
   Object.keys(mio).forEach(k => {
-    const antes = _rnVal(base && base[k]), yo = _rnVal(mio[k]), otro = _rnVal(actual[k]);
-    if (yo === antes) return;
+    const tenia = _rnVal(base && base[k]), antes = tenia || _rnVal(defecto && defecto[k]), yo = _rnVal(mio[k]), otro = _rnVal(actual[k]);
+    if (yo === antes) { if (!tenia && !otro && yo) out[k] = mio[k]; return; }
     if (!(largos || []).includes(k) || otro === antes || otro === yo) { out[k] = mio[k]; return; }
     choque = true;
     if (yo) out[k] = otro ? `${mio[k]}\n\n${RN_OTRA_VERSION}\n${actual[k]}` : mio[k];
@@ -212,10 +213,10 @@ function rnCombinar(base, mio, actual, largos) {
 }
 
 // Guarda el formulario en su lista. Devuelve null si es un alta nueva (la arma quien llama).
-function rnGuardarEn(lista, id, base, mio, largos) {
+function rnGuardarEn(lista, id, base, mio, largos, defecto) {
   const i = lista.findIndex(x => x.id === id), b = base && base.id === id ? base : null;
   if (i < 0 && !b) return null;
-  const reg = rnCombinar(b, mio, lista[i], largos);
+  const reg = rnCombinar(b, mio, lista[i], largos, defecto);
   if (i >= 0) lista[i] = reg; else lista.push(reg);
   return reg;
 }
