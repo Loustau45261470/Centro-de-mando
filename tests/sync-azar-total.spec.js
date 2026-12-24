@@ -231,7 +231,9 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   const T7 = d => d.ruta.startsWith('comidas/registro') && [...vaciados].some(f => d.ruta.includes(f));
   const conocidas = difs.filter(T7);
   const cantidad = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && d.esp === null && typeof d.hay === 'number' && ((t.pc === null && t.yo === d.hay) || (t.yo === null && t.pc === d.hay)); };
-  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d));
+  // Los dos cargaron la misma comida sin verse, con cantidades distintas: queda una de las dos, la misma en la nube y en la pantalla.
+  const empate = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && typeof t.pc === 'number' && typeof t.yo === 'number' && [t.pc, t.yo].includes(d.esp) && [t.pc, t.yo].includes(d.hay) && difs.filter(x => x.ruta === d.ruta && x.hay === d.hay).length === 2; };
+  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d));
   console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
   nuevas.slice(0, 12).forEach(d => console.log(`[B${semilla}] NUEVA ${d.donde}: ${JSON.stringify(d).slice(0, 300)}`));
   if (consoleErrors.length) console.log(`[B${semilla}] consola: ${consoleErrors.slice(0, 3).join(' | ').slice(0, 500)}`);
