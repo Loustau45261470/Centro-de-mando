@@ -1548,6 +1548,13 @@
       "desc": "T5-C: el mismo texto editado en los dos equipos sin señal se quedaba con el de la nube y el otro se perdía sin aviso. Ahora se combinan línea por línea; si los dos reescribieron la misma línea quedan las dos con la marca. Solo campos de texto (_RUTA_TEXTO) y con ancestro. Prueba: tests/sync-textos.spec.js.",
       "file": "app.js",
       "marker": "function _mergeTexto("
+    },
+    {
+      "id": "fondo-mes-doble",
+      "fecha": "2026-12-24",
+      "desc": "T23: al cambiar de mes, los dos equipos acreditaban el mismo fondo con ids al azar y quedaban dos gastos. El id es fijo por fondo y mes. Prueba: tests/sync-fondos-mes.spec.js.",
+      "file": "finanzas.js",
+      "marker": "`pf_${fund.id}_${mk}`"
     }
   ]
 }

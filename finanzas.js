@@ -3715,9 +3715,12 @@ function pfEvalMonth(fund, mk, upToToday) {
 // ── Acreditación ──
 // Acreditar registra el gasto fijo del mes (transacción con fecha del último día del mes)
 // y debita la cuenta asociada: por eso la compra posterior contra el fondo ya no es un gasto.
+// El id es fijo por fondo y mes: si los dos equipos acreditan antes de sincronizarse, al combinar queda un solo gasto.
 function _pfCredit(fund, mk, manual, amountOverride) {
+  const id = `pf_${fund.id}_${mk}`, ya = S.transactions.find(t => t.id === id);
+  if (ya) { _pfLog(fund.id)[mk] = { credited: ya.amount, met: true, txnId: id, manual: !!manual }; return; }   // el gasto ya está: no se debita de nuevo
   const amount = amountOverride !== undefined ? amountOverride : _pfAmountFor(fund);
-  const txn = { id:uid(), date:_pfLastDay(mk), name:`Fondo: ${fund.name}`, type:'expense', amount, currency:'ARS', accountId: fund.accountId || '' };
+  const txn = { id, date:_pfLastDay(mk), name:`Fondo: ${fund.name}`, type:'expense', amount, currency:'ARS', accountId: fund.accountId || '' };
   if (fund.accountId) {
     const acc = S.accounts.find(a => a.id === fund.accountId);
     if (acc) { acc.balance -= amount; snapshotNW(); }
