@@ -86,3 +86,14 @@ for (const propio of [0, 1]) test('D4 la caché trae una version de la PC nunca 
   await quieto(p); await ed(p, "st.cardPayments.push(P('n1',1))"); await quieto(p); await log('D4 ' + propio, p, '');
   expect.soft(await nube(p), 'nube').toBe('n1:1,' + p1 + ',p2:200,p3:3'); expect.soft(await ve(p), 'pantalla').toBe('n1:1,' + p1 + ',p2:200,p3:3');
 });
+test('D5 tras combinar sin poder subir, corregir un registro no cambia el ancestro y la correccion llega a la nube', async ({ cmPage: p }) => {
+  await base(p); await ed(p, "st.cardPayments.push(P('n1',1))"); await pc(p, "st.cardPayments.push(P('w1',1))"); await ss(p, '__txno', '1'); await p.waitForTimeout(3500);
+  await ed(p, "st.cardPayments.find(x=>x.id==='p1').amount=150");
+  expect.soft(await p.evaluate(() => _lastSyncedState.cardPayments.find(x => x.id === 'p1').amount), 'ancestro').toBe(100);
+  await ss(p, '__txno', null); await quieto(p); await log('D5', p, ''); expect.soft(await nube(p)).toBe('n1:1,p1:150,p2:200,w1:1'); expect.soft(await ve(p)).toBe('n1:1,p1:150,p2:200,w1:1');
+});
+test('D6 la caché ya bajó lo de la PC, se abre sin señal: al volver la señal aparece solo', async ({ cmPage: p }) => {
+  await base(p); await ss(p, '__sordo', '1'); await pc(p, "st.cardPayments.push(P('w1',1))"); await p.evaluate(() => sessionStorage.setItem('__cac', sessionStorage.getItem('__srv')));
+  await ss(p, '__sordo', null); await ss(p, '__red', 'no'); await abrir(p, 800); await senal(p, true);
+  await expect.poll(() => ve(p), { timeout: 8000 }).toBe('p1:100,p2:200,w1:1');
+});

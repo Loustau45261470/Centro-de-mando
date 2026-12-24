@@ -1498,7 +1498,9 @@ const _fbDoSave = async (opts = {}) => {
           if (cloudData && cloudData._savedAt != null) _lastSyncedSavedAt = cloudData._savedAt;
           // El ancestro pasa a ser la nube con la que se combinó (como en merge-sin-confirmar): si la escritura aborta (cm-stale) o falla,
           // el reintento mergea contra ESTA versión y lo que la nube deshizo después (ítem borrado, tilde quitado) no revive como «cambio local».
-          _lastSyncedState = cloudObj;   // ancestro-tras-merge3way
+          // ancestro-copia-propia: nunca cloudObj, S comparte objetos con él. Corregir un registro después cambiaba también el ancestro: parecía
+          // «sin tocar» y la corrección se deshacía en la combinación siguiente (buscador al azar, 24/12/2026).
+          _lastSyncedState = JSON.parse(cloudRaw);   // ancestro-tras-merge3way
           _lsBase(cloudRaw, cloudData);
           if (cloudData) { if (cloudFromCache) _widVisto(cloudData._wid); else _marcarWid(cloudData._wid); }   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
@@ -1531,7 +1533,7 @@ const _fbDoSave = async (opts = {}) => {
             _lastSyncedSavedAt = cloudData._savedAt;
             // Con sesión confirmada tiene que haber ancestro: si esta escritura falla, el próximo guardado detecta lo que otro dispositivo
             // escriba (sin ancestro _cloudDiverged daba false y se subía lo local entero, pisándolo).
-            _lastSyncedState = cloudObj;   // ancestro-tras-rescue
+            _lastSyncedState = JSON.parse(cloudRaw);   // ancestro-tras-rescue (ancestro-copia-propia)
             _lsBase(cloudRaw, cloudData);
             _reRenderAll();
           } else if (cloudM > 50 && localM < cloudM * 0.2) {
@@ -1547,7 +1549,7 @@ const _fbDoSave = async (opts = {}) => {
             S = _conArchivo(toSave);
             _bajasRetomar();
             _lsGuardar('lifedash_v2', JSON.stringify(toSave));
-            _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
+            _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = JSON.parse(cloudRaw);   // ancestro-copia-propia
             _lsBase(cloudRaw, cloudData);   // ancestro-tras-sin-confirmar: el ancestro en disco va siempre con la copia local recién escrita (cierre sin señal, 24/12)
             _reRenderAll();
           }
@@ -2085,6 +2087,14 @@ function _startFirestoreSync() {
 }
 
 // ── On visibility restore (iOS kills WS in background) ───
+// reconfirmar-al-volver: quedó algo de la caché sin confirmar con el servidor. Se vuelve a preguntar solo: al rato, o cuando vuelve la señal
+// (si la caché ya lo tenía, el listener no avisa de nuevo y lo de la PC no aparecía hasta tocar algo).
+let _reconfTid = null, _reconfFalta = false;
+function _reconfirmar(ms) {
+  _reconfFalta = true; clearTimeout(_reconfTid);
+  if (navigator.onLine !== false) _reconfTid = setTimeout(() => { _reconfFalta = false; _syncOnFocus(); }, ms);
+}
+window.addEventListener('online', () => { if (_reconfFalta) _reconfirmar(1500); });
 async function _syncOnFocus() {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   const _dgT0 = Date.now();   // visibilidad: inicio/fin y resultado (solo registro)
@@ -2105,7 +2115,7 @@ async function _syncOnFocus() {
     // Versión más vieja que la conocida (la lectura cayó a la caché del iPhone): no se aplica.
     if (_esVersionVieja(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'version-vieja-ignorada' }, _dgInfo)); return; }
     // cache-no-pisa-servidor: la lectura no salió del servidor (respaldo sin señal o lento) y acá ya hay una versión conocida: no se aplica.
-    if (_lastSyncedSavedAt !== null && !_delServidor) { _syncEv('sync-fin', Object.assign({ res: 'sin-confirmar-servidor' }, _dgInfo)); return; }
+    if (_lastSyncedSavedAt !== null && !_delServidor) { _syncEv('sync-fin', Object.assign({ res: 'sin-confirmar-servidor' }, _dgInfo)); _reconfirmar(20000); return; }
     const _seq = ++_snapApplySeq;
     let _rawFoco = snap.data().state;
     if (snap.data().stateZ) {

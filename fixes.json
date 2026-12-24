@@ -1465,6 +1465,20 @@
       "desc": "La versión de la nube sobre la que se guarda queda marcada como vista: si la caché la vuelve a entregar no se aplica.",
       "file": "app.js",
       "marker": "reemplazada-queda-vista"
+    },
+    {
+      "id": "ancestro-copia-propia",
+      "fecha": "2026-12-24",
+      "desc": "Tras combinar, el ancestro en memoria compartía objetos con S: una corrección posterior también lo cambiaba y se deshacía en la combinación siguiente.",
+      "file": "app.js",
+      "marker": "ancestro-copia-propia"
+    },
+    {
+      "id": "reconfirmar-al-volver",
+      "fecha": "2026-12-24",
+      "desc": "Lo de otro equipo que ya estaba en la caché aparece solo al volver la señal.",
+      "file": "app.js",
+      "marker": "reconfirmar-al-volver"
     }
   ]
 }
