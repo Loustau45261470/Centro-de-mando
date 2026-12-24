@@ -1,13 +1,5 @@
 # Centro de Mando — Instrucciones del proyecto
 
-## Índice
-**Cómo está armado** → Estructura de archivos · Stack · Datos
-**Reglas de deploy** → Regla obligatoria: push automático · Repositorio · Hosting
-**Cómo trabajar acá** → Lectura de archivos grandes · Disciplina de trabajo
-**Cuidado con datos/sync** → Regla crítica: bugs de sync/datos (DIAGNÓSTICO PRIMERO) · Registro witness de fixes (`fixes.json`)
-**Diseño** → Vara estética (REGLA DURA)
-**Fuera del repo** → Segundo cerebro (vault Obsidian)
-
 ## Vara estética (REGLA DURA — acordada 2026-12-09)
 Problema recurrente: primera maqueta excelente y después propuestas o implementaciones de nivel mucho menor (recoloreos apagados, piezas planas, implementación más pobre que la maqueta). Esta regla lo impide. Aplica a TODA propuesta, maqueta, iteración e implementación con superficie visible.
 
@@ -23,68 +15,34 @@ Problema recurrente: primera maqueta excelente y después propuestas o implement
 6. **Implementación = fidelidad.** El ticket de implementación incluye la ruta de la maqueta aprobada; el worker entrega capturas lado a lado maqueta vs app; el `verificador` compara FIDELIDAD (luz, motion, jerarquía) además de comportamiento y da FAIL si la app se ve más pobre que la maqueta.
 7. **Ante la duda, dos variantes de la pieza dudosa** dentro de la misma maqueta (conmutador) para que Tobías elija, en vez de una sola apuesta.
 
-## Estructura de archivos (reestructurado: ya NO es un solo archivo)
-El monolito `index.html` se separó en varios archivos para aligerarlo. NO volver a unirlos.
-- `index.html` — solo el HTML (markup de las pestañas, modales, nav). Carga todo lo demás por `<link>`/`<script src>`.
-- `styles.css` — todo el CSS.
-- `app.js` — núcleo (estado `S`, `loadState`/`saveState`, sync Firestore, utils UI transversales, modales de edición, planner, goals, dieta (tracker de comida sana), chart helpers, bienestar, logros, boot).
-- `rutinas.js`, `habitos.js`, `abogacia.js`, `workspace.js`, `finanzas.js`, `recordatorios.js`, `objetivos.js` — secciones extraídas de `app.js` (2026-07-19, dos rondas, movimiento byte-idéntico verificado por multiset de líneas): gym/entrenamiento, hábitos, ley/derecho, Proyectos/Notion, finanzas (tab+gastos+presupuesto+transacciones), recordatorios+notificaciones y objetivos trimestrales. Se cargan en `index.html` inmediatamente después de `app.js` y ANTES de `gamemode.js`/`jarvis-*.js` — **no cambiar ese orden** (scripts clásicos con scope global compartido; `_initApp()` corre post-login así que todo está definido a tiempo).
-- `deadlines.js` — fuente ÚNICA de todo lo que tiene fecha (recordatorios, proyectos con `dueDate`, finales, cursada, metas con hora, actividades del planner incl. recurrentes, proyecciones, suscripciones, pedidos) y de cuándo avisa cada uno. Es un archivo puro (sin DOM, sin `S` global): lo carga el navegador como script clásico (`window.CMDeadlines`) **y** lo hace `require()` el cron `push-reminders.js` en Node. Al agregar una entidad con fecha, se registra acá y aparece sola en la card de Recordatorios, en el ticker y en el push — no duplicar la lógica en la sección.
-- `jarvis-*.js` — módulos de JARVIS: `jarvis-voice.js` (TTS/ElevenLabs), `jarvis-ears.js` (reconocimiento de voz), `jarvis-brain.js`, `jarvis-intel.js`, `jarvis-neural-fx.js`, `jarvis-agent.js`, `jarvis-core-stats.js`.
-- `login.js`, `theme-switcher.js`, `telemetry.js`, `command-palette.js`, `hud-ambient.js` — features sueltas.
-- `sw.js` — service worker (PWA). Su `SHELL` lista todos los archivos; al cambiar cualquier `.js`/`.css` hay que **bumpear `const CACHE`** (cache-first) para que el cambio llegue a los dispositivos.
-- `cf-worker/` — Cloudflare Worker aparte (Durable Object Alarm) que manda el push de Pomodoro/descanso de gym en el segundo exacto, aunque la pestaña esté de fondo. Deploy independiente del sitio (`cf-worker/README.md`), no lo empaqueta `sw.js`. Cliente en `app.js` (`_schedulePushAlarm`/`_cancelPushAlarm`), usado desde `pomodoro.js` y `rutinas.js`.
-
-Todos los `<script>` son clásicos (no módulos) → las funciones/vars top-level son globales y se comparten entre archivos.
+## Estructura de archivos (ya NO es un solo archivo; no volver a unirlos)
+- `index.html` solo markup · `styles.css` todo el CSS general · `app.js` núcleo (estado `S`, `loadState`/`saveState`, sync, utils de UI, modales, boot).
+- Secciones: `rutinas.js`, `habitos.js`, `abogacia.js`, `workspace.js`, `finanzas.js`, `recordatorios.js`, `objetivos.js` y otros. Se cargan justo después de `app.js` y ANTES de `gamemode.js`/`jarvis-*.js`: **no cambiar ese orden** (scripts clásicos, scope global compartido; `_initApp()` corre post-login).
+- `deadlines.js` es la fuente ÚNICA de todo lo que tiene fecha y de sus avisos; es puro (sin DOM ni `S`): lo usan el navegador y el cron `push-reminders.js`. Entidad nueva con fecha → se registra acá, no duplicar la lógica en la sección.
+- `jarvis-*.js` módulos de JARVIS. `sw.js` service worker (lista `SHELL`). `cf-worker/` Worker aparte para el push de Pomodoro/descanso, con deploy propio (`cf-worker/README.md`).
 
 ## Regla obligatoria: push automático
 Después de CADA cambio en el código, sin excepción y sin que el usuario lo pida:
-1. `git add <archivos modificados>` (el/los archivos que tocaste: `app.js`, `styles.css`, `jarvis-*.js`, `index.html`, `sw.js`…)
+1. `git add <archivos modificados>`
 2. `git commit -m "descripción breve del cambio"`
 3. `git push origin main`
 
-Esto dispara el deploy automático en GitHub Pages. No preguntar, no esperar confirmación — hacerlo siempre al terminar.
-Si tocaste un `.js` o `.css`, **bumpear también `const CACHE` en `sw.js`** y commitearlo.
+Dispara el deploy en GitHub Pages. No preguntar ni esperar confirmación.
+- Si tocaste un `.js` o `.css`: **bumpear `const CACHE` en `sw.js`** (cache-first) y commitearlo.
+- **Y bumpear el `?v=` de ese archivo en `index.html`** (`grep -n '?v=' index.html` antes de commitear): sin eso ningún navegador vuelve a bajarlo (pasó el 2026-08-12: HTML nuevo + CSS viejo).
 
-**Y bumpear el `?v=` de ese archivo en `index.html`.** Varios assets se piden versionados (`styles.css?v=`, `workspace.js?v=`, `proyectos-overlay.js?v=`, `proyectos-overlay.css?v=`, `app.js?v=`). Mientras ese número no cambia, la URL no cambia y **ningún navegador vuelve a bajar el archivo**, por más que se bumpee `CACHE` en `sw.js` — el SW cachea `styles.css` (sin query) y la página pide `styles.css?v=153`, que son claves distintas. Editar uno de esos archivos sin tocar su `?v=` deja a los dispositivos con la copia vieja (pasó el 2026-08-12: HTML nuevo + CSS viejo → la pantalla de login sin estilos). Chequeo: `grep -n '?v=' index.html` antes de commitear.
-
-**Verificación obligatoria post-push:** el `git push` exitoso NO significa que el sitio esté actualizado — el deploy de GitHub Pages es un workflow separado (Actions) que puede fallar (ha pasado más de una vez, ej. "Deployment failed, try again later" transitorio de infra de GitHub). Antes de confirmarle al usuario que el cambio está listo/en producción:
-1. `gh run list --limit 3` para ver el run de "pages build and deployment" disparado por el push.
-2. Esperar a que termine (`gh run view <id> --json status,conclusion`) y confirmar `conclusion: success`.
-3. Si falla, `gh run rerun <id>` y volver a verificar antes de avisar al usuario.
+**Verificación obligatoria post-push:** el push exitoso NO significa sitio actualizado.
+1. `gh run list --limit 3` → run "pages build and deployment".
+2. Esperar (`gh run view <id> --json status,conclusion`) y confirmar `conclusion: success`.
+3. Si falla, `gh run rerun <id>` y volver a verificar antes de avisar.
 Nunca dar el cambio por "desplegado" solo porque el `git push` no dio error.
 
-## Repositorio
-https://github.com/Loustau45261470/Centro-de-mando.git
-Rama: main (público)
+## Repositorio, hosting, stack y datos
+https://github.com/Loustau45261470/Centro-de-mando.git · rama `main` (público) · GitHub Pages: https://loustau45261470.github.io/Centro-de-mando/
+HTML/CSS/JS puro sin bundler; Firestore, Chart.js, SortableJS. Los datos del usuario viven en Firestore (`appdata/lifedash_v2`), no en el repo ni en Pages.
 
-## Hosting
-GitHub Pages — deploy automático en cada push a main.
-URL: https://loustau45261470.github.io/Centro-de-mando/
-
-## Stack
-- HTML/CSS/JS puro, sin bundler ni framework
-- Firebase (Firestore) para sincronización de datos entre dispositivos
-- Chart.js para gráficos
-- SortableJS para drag & drop
-- GitHub Pages para hosting
-
-## Datos
-Los datos del usuario viven en Firebase Firestore (colección `appdata`, documento `lifedash_v2`).
-No están en el archivo HTML — no se suben a GitHub ni a GitHub Pages.
-
-## Lectura de archivos grandes (app.js, styles.css)
-Nunca leer el archivo completo. Siempre:
-1. `Grep` para ubicar el símbolo o la línea (y para saber EN QUÉ archivo está)
-2. `Read` con `offset` + `limit` para leer solo la sección relevante
-
-## Disciplina de trabajo
-- Piensa antes de actuar. Lee los archivos relevantes antes de escribir código.
-- Edita solo lo que cambia; no reescribas archivos enteros.
-- No releas archivos que ya hayas leído salvo que hayan cambiado.
-- No repitas código sin cambios en las respuestas.
-- Sin preámbulos ni resúmenes al final; no expliques lo obvio.
-- Testea el comportamiento antes de dar una tarea por terminada.
+## Lectura de archivos grandes y prueba
+`app.js` y `styles.css`: nunca enteros; `Grep` y después `Read` con `offset`+`limit`. Testear el comportamiento antes de dar una tarea por terminada.
 
 ## Velocidad: verificación proporcional (acordado 2026-12-02)
 Regla general en el CLAUDE.md global («Verificación proporcional»). En este proyecto:
@@ -106,12 +64,17 @@ El sistema de sync (Firestore ↔ localStorage ↔ múltiples dispositivos) es c
 4. **No reemplazar sistemas enteros** (ej: "cambio todo el sistema de sync") sin entender qué parte puntual falla. Siempre fix quirúrgico.
 
 ### Arquitectura de sync actual (no cambiar sin entender esto)
-- `loadState()`: lee de Firestore al arrancar. Si falla → localStorage. Setea `_lastSyncedSavedAt`.
-- `saveState()`: guarda en localStorage + llama `_fbSave()` (debounce 2s).
-- `_fbSave()`: si `_lastSyncedSavedAt !== null` (sesión confirmada) → escribe local directo. Si es null (cargó de localStorage) → rescue desde cloud + guarda.
-- `_fbSaveInProgress`: flag que bloquea `onSnapshot` y `_syncOnFocus` mientras hay un write en vuelo. **No eliminar.**
-- `onSnapshot`: listener real-time. Solo aplica si no hay write en vuelo.
-- `snap_<timestamp>`: snapshots post-write (últimos 20) para recuperación. `listarSnaps()` / `restaurarSnap()` en consola.
+- `loadState()`: lee del servidor. Si falla, o si solo hay caché de Firestore, usa la copia local y la sesión queda sin confirmar (`_lastSyncedSavedAt = null`). Si hay cambios pendientes (`_pendingCloudSave`) los combina con la nube. El ancestro (último estado sincronizado) va siempre junto con la copia local.
+- `saveState()`: guarda local + `_fbSave()` (espera 2 s) → `_fbDoSave()`.
+- `_fbDoSave()`: **nunca escribe directo.** Primero relee la nube (al cerrar la app, de la caché). Sin lectura fresca no escribe: queda pendiente. Si la nube difiere del ancestro, merge de 3 vías; sin sesión confirmada, merge con el ancestro local o rescate. Escribe solo por transacción condicionada al `_savedAt` leído; si cambió, recalcula (hasta 3 veces). Sin cambios propios no reescribe.
+- `forzarGuardado()` y restaurar saltean los controles de tamaño y merge, pero igual exigen lectura fresca y transacción.
+- `_fbSaveInProgress`: bloquea `onSnapshot` y `_syncOnFocus` con un write en vuelo. **No eliminar.**
+- `onSnapshot`: no aplica con guardado esperando o en vuelo, ni ecos propios, ni versiones viejas; con pendientes, guarda (y combina).
+- **Ancestro:** la copia local (`lifedash_v2`) y su ancestro (`_lastSyncedStateStr`) se guardan siempre juntos; `_syncMeta` = `{w, sa}` dice de qué versión es. El ancestro en memoria nunca comparte objetos con `S`. Lo que falta en una copia vieja NO es un borrado.
+- **Caché:** lo que llega con `fromCache` nunca reemplaza una versión conocida; se confirma con el servidor (`_syncOnFocus`, `_reconfirmar`). Un aviso en vivo del servidor se aplica directo aunque el reloj del otro equipo atrase.
+- **Red de bajas (`red-bajas.js`):** si desaparece algo de plata o cursada sin estar en `_bajasManuales` (30 días), se repone y avisa. No cubre hábitos, notas ni tareas. Todo borrado real guarda en el mismo paso (`saveState()`). No quitar esta red, `bloqueado-achique` ni `_estadoCargado`.
+- **Pruebas de sync:** en un worktree no hay `node_modules`: `PORT=4194 node ../../../node_modules/@playwright/test/cli.js test …`. En GitHub: ramas `sync-**` corren el buscador al azar (`sync-azar.yml`, también cada noche 04:20); suite completa con `gh workflow run tests.yml --ref <rama>`. Buscador: `SEM=1,2,3` (semillas), `CIERRE=1`, `MIENTE=0`, `TRAZA=1` (muestra cada paso).
+- Respaldos: `snap_<timestamp>` tras cada guardado (los 30 más nuevos + uno por hora de las últimas 72 h; `listarSnaps()`/`restaurarSnap()`) y uno diario `bak_<fecha>` (~14 días). Diagnóstico: `diagSave()`, `diagLoad()`, `diagEvents()`.
 
 ## Registro witness de fixes (`fixes.json`)
 Registro anti-regresión de bugs resueltos (adaptado del plugin witness de ruflo, sin criptografía). Cada entrada: `{id, fecha, desc, file, marker}` — `marker` es una substring distintiva que debe seguir presente en `file` mientras el fix siga vivo.
@@ -119,14 +82,6 @@ Registro anti-regresión de bugs resueltos (adaptado del plugin witness de ruflo
 - **Antes de diagnosticar un bug "que ya habíamos arreglado"** y en cada verificación post-cambio: `grep` de cada `marker` en su `file`. Marker ausente = el fix probablemente se revirtió — esa es la primera hipótesis a investigar, no un bug nuevo.
 - `fixes.json` no es parte del shell de la PWA (no agregarlo a `sw.js`).
 
-## Segundo cerebro (vault Obsidian personal — carpeta separada, fuera de cualquier repo)
-El vault Obsidian de Tobías vive en `C:\Users\Tobias\Desktop\Claude\Vault\` (root: `context/`, `inbox/`, `conocimiento/`, `proyectos/`, `plantillas/`, `.obsidian/`, `_CLAUDE.md`, `Inicio.md`, `Como-usar-esto.md`), separado de `Proyectos/` (código) para que Obsidian no mezcle notas con node_modules/binarios. `OBSIDIAN_VAULT_PATH` apunta a `Vault/`; el hook `load_vault_context` solo inyecta el manual cuando el cwd de la sesión está bajo `Vault/` (NO se dispara automáticamente al trabajar en `Proyectos/`).
-- Al trabajar con notas, leer primero `context/perfil.md` y `context/objetivos.md` (rutas: `Vault/context/...`).
-- Todo material nuevo que Tobías comparta → convertirlo en nota (moldes en `plantillas/`), enlazarla con `[[enlaces]]` y guardarla en la carpeta correcta; ideas rápidas van a `inbox/` y "ordená el inbox" las clasifica.
-- Formato Obsidian: markdown, `[[enlaces]]`, frontmatter, etiquetas `#idea #pendiente #importante #recurso #aprendizaje`. Toda nota de `conocimiento/` se enlaza en `conocimiento/Indice.md`.
-- Tono: reflexivo para dudas y planteamientos (estudio, decisiones, ideas en formación); directo y conciso para lo técnico/operativo.
-
-### Ruteo de modelo (economía de cuota Fable)
-- **Anotar/capturar una idea rápida en `inbox/`** (tarea mecánica, sin criterio) → delegar a sub-agente `general-purpose` con `model: haiku`.
-- **"Ordená el inbox"** (clasificar, elegir carpeta, enlazar con `[[...]]`, decidir plantilla) → delegar a sub-agente `general-purpose` con `model: sonnet`.
-- El modelo principal de la sesión (Fable/Sonnet/lo que esté activo vía `/model`) nunca ejecuta estas dos tareas inline — siempre delega, sin pedir confirmación.
+## Segundo cerebro (vault Obsidian, fuera de cualquier repo)
+`C:\Users\Tobias\Desktop\Claude\Vault\`. Al trabajar con notas: leer primero su `_CLAUDE.md`, `context/perfil.md` y `context/objetivos.md`.
+Anotar una idea en `inbox/` → sub-agente `general-purpose` `haiku`; "ordená el inbox" → sub-agente `sonnet`. El modelo principal nunca hace esas dos tareas inline.
