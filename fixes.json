@@ -1437,6 +1437,20 @@
       "desc": "Una lectura tomada por «superada» se salteaba la combinación y podía sobrescribir la nube si en realidad era la vigente. Ahora siempre aborta y combina con lo leído en la transacción.",
       "file": "app.js",
       "marker": "superada-nunca-escribe"
+    },
+    {
+      "id": "sync-combinada-queda-vista",
+      "fecha": "2026-12-24",
+      "desc": "Al cerrar, la versión de otro equipo combinada desde la caché no quedaba como vista: al reabrir se aplicaba de nuevo y revivía un borrado; además la escritura propia se daba por contenida en S aunque S ya se había reemplazado. Prueba: tests/sync-azar.spec.js, MIENTE=1 SEM=101.",
+      "file": "app.js",
+      "marker": "combinada-queda-vista"
+    },
+    {
+      "id": "sync-propia-ya-no-contenida",
+      "fecha": "2026-12-24",
+      "desc": "Tras aplicar una versión remota, las escrituras propias sin confirmar dejan de tratarse como contenidas en S.",
+      "file": "app.js",
+      "marker": "propia-ya-no-contenida"
     }
   ]
 }

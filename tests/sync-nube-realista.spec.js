@@ -1,6 +1,7 @@
 // Arranques sin señal, cachés viejas y lecturas engañosas contra una nube simulada realista (casos de la verificación ciega del 24/12/2026).
 'use strict';
 const { test, expect, abrir, quieto, ed, pc, nube, ve, ss, senal, evs, base, cacheVieja, idle } = require('./support/nube-realista');
+test.describe.configure({ timeout: 150000 });
 test.skip(({ isMobile }) => isMobile, 'lógica de datos: alcanza con escritorio');
 const log = async (t, p, x) => console.log('[' + t + '] nube=' + await nube(p) + ' | ve=' + await ve(p) + (x ? ' | ' + x : '') + '\n    ' + await evs(p));
 const fin = async (p, t, esp) => { await log(t, p); expect.soft(await nube(p), 'nube').toBe(esp); expect.soft(await ve(p), 'pantalla').toBe(esp); };

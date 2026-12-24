@@ -668,6 +668,12 @@ function _marcarWid(w) {
   _metaAnotar({ _wid: w, _savedAt: _lastSyncedSavedAt });
   try { localStorage.setItem('_widsVistos', JSON.stringify([..._widsVistos].slice(-300))); } catch (e) {}
 }
+// combinada-queda-vista: una versión de la caché que ya se combinó acá no es la vigente, pero tampoco es nueva: si reaparece no se aplica.
+function _widVisto(w) {
+  if (!w || w === _widActual) return;
+  _widsVistos.add(w);
+  try { localStorage.setItem('_widsVistos', JSON.stringify([..._widsVistos].slice(-300))); } catch (e) {}
+}
 // ¿Es una versión vieja? Sí si ya la tuvimos y no es la actual; sin _wid (o nunca vista), solo si su hora es más de
 // 10 min anterior a la que tenemos (margen para relojes desfasados entre PC e iPhone).
 function _esVersionVieja(d) {
@@ -695,6 +701,13 @@ const _widsPropios = (() => { try { return new Map((JSON.parse(localStorage.getI
 function _anotarWidPropio(w, sa) {
   _widsPropios.set(w, sa);
   try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
+}
+// propia-ya-no-contenida: S se reemplazó por una versión de otro equipo → ya no contiene las escrituras propias sin confirmar. Si después
+// aparecen en la nube se tratan como de otro equipo (se aplican o combinan); darlas por contenidas revivía borrados (24/12/2026).
+function _propiasOlvidarSinConfirmar(saConfirmado) {
+  let n = 0;
+  _widsPropios.forEach((sa, w) => { if (w !== _widActual && !_widsVistos.has(w) && (saConfirmado == null || sa > saConfirmado)) { _widsPropios.delete(w); n++; } });
+  if (n) try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
 }
 // 'nueva' = versión propia más nueva que la confirmada (su confirmación no llegó) · 'vieja' = propia ya superada · null = no es propia.
 // Compara horas del MISMO reloj (las dos las puso este equipo).
@@ -1487,7 +1500,7 @@ const _fbDoSave = async (opts = {}) => {
           // el reintento mergea contra ESTA versión y lo que la nube deshizo después (ítem borrado, tilde quitado) no revive como «cambio local».
           _lastSyncedState = cloudObj;   // ancestro-tras-merge3way
           _lsBase(cloudRaw, cloudData);
-          if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // ya combinada: si reaparece como lectura vieja, se reconoce
+          if (cloudData) { if (cloudFromCache) _widVisto(cloudData._wid); else _marcarWid(cloudData._wid); }   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
         } catch (e) { if (_siFalloMerge(e, 'merge3way')) return; }
       }
@@ -1977,6 +1990,7 @@ function _applyRemoteState(raw, savedAt) {
     window.CMCajaNegra && CMCajaNegra.antes('remoto');   // caja negra: copia local del estado antes de reemplazarlo por el de la nube
     S = incoming;
     if (savedAt != null) {
+      _propiasOlvidarSinConfirmar(_lastSyncedSavedAt);
       _lastSyncedSavedAt = savedAt; _lastSyncedState = JSON.parse(raw);
       _lsBase(raw, { _savedAt: savedAt });   // el _wid lo suma _marcarWid (lo llama quien aplica)
     }
