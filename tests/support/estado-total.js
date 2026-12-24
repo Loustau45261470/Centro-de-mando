@@ -322,7 +322,7 @@
     const unir = (a, b) => b.forEach(x => a.add(x));
     const sync = (d, perdido) => {
       const e = eq[d];
-      if (e.propio === nube.ver) e.anc = clon(nube.s);   // la escritura propia sin confirmar se adopta (_adoptarPropia)
+      if (e.propio) e.anc = e.propio;   // la escritura propia sin confirmar llegó: es el ancestro, siga vigente o no (_adoptarPropia, _ancestroEnviado)
       e.propio = null;
       const nubeStr = JSON.stringify(nube.s);
       let toSave = e.s;
@@ -330,7 +330,7 @@
       unir(e.visto, nube.visto);
       if (JSON.stringify(toSave) === nubeStr) { e.anc = JSON.parse(nubeStr); return; }
       nube.s = clon(toSave); nube.ver++; unir(nube.visto, e.visto);
-      if (perdido) e.propio = nube.ver; else e.anc = clon(toSave);
+      if (perdido) e.propio = clon(toSave); else e.anc = clon(toSave);
     };
     const paso = ev => {
       if (ev.t === 'sync') { sync(ev.d, ev.perdido); return true; }

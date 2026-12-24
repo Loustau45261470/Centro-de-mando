@@ -55,12 +55,14 @@ test('A se entera si la combinación está rota', async ({ cmPage: p }) => {
 });
 
 // ── Camino real: la escritura llega a la nube pero da error, y la PC escribe encima antes de que este equipo la vuelva a leer ──
-// FALLA REAL sin código T# (24/12/2026): el ancestro queda viejo y en lo que se volvió a tocar gana la nube. Queda en rojo hasta arreglarla.
-async function confirmacionPerdida(p, cambio, enLaPc, despues) {
+// Falla real del 24/12/2026: el ancestro quedaba viejo y en lo que se volvía a tocar ganaba la nube (confirmacion-perdida en app.js).
+async function confirmacionPerdida(p, cambio, enLaPc, despues, reabrir) {
   await base(p); await ss(p, '__sordo', '1'); await ss(p, '__perdido', '1');
   await ed(p, cambio); await p.waitForTimeout(2600); await idle(p);
   await pc(p, enLaPc); await ss(p, '__perdido', null);
-  await ed(p, despues); await quieto(p); await ss(p, '__sordo', null);
+  await ed(p, despues);
+  if (reabrir) { await p.addInitScript(() => { try { sessionStorage.removeItem('_cmVentana'); } catch (e) {} }); await ss(p, '__sordo', null); await abrir(p); }   // cierre real: ventana nueva
+  await quieto(p); await ss(p, '__sordo', null);
   return nube(p);
 }
 const monto = (id, v) => `st.cardPayments.find(x=>x.id==='${id}').amount=${v}`;
@@ -78,12 +80,24 @@ test('C confirmación perdida: lo que se borra acá no revive', async ({ cmPage:
   expect(await confirmacionPerdida(p, "st.cardPayments.push(P('p5',500))", "st.cardPayments.push(P('p9',900))", "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')")).toBe('p1:100,p2:200,p9:900');
 });
 
+test('C confirmación perdida: cerrar la app antes de guardar y volver a abrirla', async ({ cmPage: p }) => {
+  test.setTimeout(120000);
+  expect(await confirmacionPerdida(p, monto('p1', 111) + ";st.cardPayments.push(P('p5',500))", "st.cardPayments.push(P('p9',900))", monto('p1', 222) + ";st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')", true)).toBe('p1:222,p2:200,p9:900');
+});
+test('C confirmación perdida: ya combinada, lo que el otro equipo agregó se puede borrar acá', async ({ cmPage: p }) => {
+  test.setTimeout(120000);   // el envío recordado no puede volver a usarse como ancestro después de combinar
+  await confirmacionPerdida(p, monto('p1', 111), "st.cardPayments.push(P('p9',900))", monto('p1', 222));
+  await pc(p, "st.cardPayments.push(P('p8',800))"); await quieto(p);
+  await ed(p, "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p9')"); await quieto(p);
+  expect(await nube(p)).toBe('p1:222,p2:200,p8:800');
+});
+
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──
 const DERIVADAS = ['nwHistory', 'accountHistory', '_espacioHist', 'achievementLog', 'streak'];   // las calcula la app sola
 const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); return o; };
 const leerS = p => p.evaluate(() => JSON.parse(JSON.stringify(S)));
 const leerNube = p => p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv')))));
-const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC' }); }, st);
+const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); }, st);
 
 // Acciones con las funciones de la app (corren en la página). Devuelven false si no había sobre qué actuar.
 const REALES = {
