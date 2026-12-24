@@ -108,7 +108,7 @@
   const CONJUNTOS = [['tareas', 'goalsDismissed.' + DIAS[0]], ['estudio', 'sgc.otros'], ['notas', 'mapaIdeas.suggestionLog'], ['gym', `workoutLog.${DIAS[0]}.s0`], ['gym', `workoutLog.${DIAS[1]}.s0`], ['gym', 'exerciseHistory.s0']]
     .map(([sec, p]) => ({ sec, p: p.split('.') }));
   // Valores sueltos.
-  const SUELTOS = [['gym', 'currentGym', T], ['tareas', 'streak.count', N], ['otros', 'txnCategoriesSeeded', B], ['otros', 'historicalDataLoaded', B], ['jarvis', 'agentChat.updatedAt', N],
+  const SUELTOS = [['gym', 'currentGym', T], ['tareas', 'streak.count', N], ['otros', 'historicalDataLoaded', B], ['jarvis', 'agentChat.updatedAt', N],
     ['pomodoro', 'pomodoroRun.min', N], ['gym', 'activeRtnSession.routineId', T], ['notas', 'mapaIdeas.debateMode', B], ['objetivos', 'quarterlyObjectives.activePeriod', T],
     ['reportes', 'reportes.config.hora', T]].map(([sec, p, gen]) => ({ sec, p: p.split('.'), gen }));
 
@@ -178,6 +178,7 @@
     SUELTOS.forEach(x => poner(x.p, x.gen(rnd)));
     poner(['accounts'], [0, 1, 2].map(i => ({ id: 's' + i, name: 'Cuenta ' + i, type: 'bank', balance: 1000000, currency: 'ARS', icon: 'x' })));
     poner(['transactions'], []); poner(['moves'], []);
+    poner(['txnCategoriesSeeded'], true);   // en false la app vuelve a sembrar y reemplaza las categorías inventadas
     poner(['nwHistory'], [{ date: DIAS[0], value: 1 }]); poner(['accountHistory'], [{ date: DIAS[0], accountId: 's0', balance: 1 }]);
     poner(['_espacioHist'], [{ date: DIAS[0], kb: 1 }]);
     poner(['comidas', 'alimentos'], [0, 1, 2].map(i => ({ id: 's' + i, nombre: 'Alimento ' + i, unidad: 'u', comidas: ['cena'] })));
@@ -373,7 +374,7 @@
   // Fallas ya conocidas (auditoría 24/12/2026): caso MÍNIMO → código T#. Lo que no entra acá hace fallar la corrida.
   const CONOCIDAS = [
     ['T4', 'saldo de cuenta con movimientos en los dos equipos', (g, ev) => /accounts\/balance|control\/saldo/.test(g) && equiposConOps(ev) === 2],
-    ['T7', 'día vaciado en un equipo y editado en el otro: se pierde lo agregado', (g, ev) => /^falta/.test(g) && ev.some(e => e.op && (e.op.vacia || e.op.k === 'del')) && /comidas|control/.test(g)],
+    ['T7', 'día vaciado en un equipo y editado en el otro: se pierde lo agregado o vuelve lo destildado', (g, ev) => /^(falta|sobra) comidas\/registro/.test(g) && ev.some(e => e.op && e.op.vacia) && equiposConOps(ev) === 2],
     ['T9', 'movido en un equipo y editado en el otro: queda en dos lugares (tareas T16, proyectos)', (g, ev) => ev.some(e => e.op && e.op.k === 'mv') && equiposConOps(ev) === 2 && /goals|proyectos|tarea-en-dos-dias|repetido/.test(g)],
     ['T12', 'patrimonio con dos puntos del mismo día', (g, ev) => /nwHistory|patrimonio-dos-puntos/.test(g) && equiposConOps(ev) === 2],
   ];
