@@ -123,7 +123,9 @@ const sinRepetidas = n => { if (Array.isArray(n)) n.forEach(sinRepetidas); else 
 const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); sinRepetidas(o.proyectos); return o; };
 const leerS = p => p.evaluate(() => JSON.parse(JSON.stringify(S)));
 const leerNube = p => p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv')))));
-const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); }, st);
+// Como la app en el otro equipo: escribe solo si la nube sigue en la versión que leyó. Sin eso pisaba un guardado que entraba entre la lectura y la escritura (falso positivo, 24/12/2026).
+const versionNube = p => p.evaluate(() => sessionStorage.getItem('__srv'));
+const escribirNube = (p, st, leida) => p.evaluate(([st, leida]) => { if (sessionStorage.getItem('__srv') !== leida) return false; const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); return true; }, [st, leida]);
 
 // Acciones con las funciones de la app (corren en la página). Devuelven false si no había sobre qué actuar.
 const REALES = {
@@ -199,9 +201,13 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
     else if (q === 1) { const s = rnd(2); tr.push('sordo' + s); await ss(p, '__sordo', s ? '1' : null); }
     else if (q === 2) { const s = rnd(2), w = [0, 100, 600, 2700][rnd(4)]; tr.push('abre' + (s ? 'Con' : 'Sin') + w); await ss(p, '__red', s ? '' : 'no'); await abrir(p, w); }
     else if (q <= 5) {   // la PC cambia cosas sobre lo que hay en la nube
-      const st = await leerNube(p), hechas = [];
-      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) { ET.aplicarVerdad(verdad, op); anotar(op, 'pc'); hechas.push(op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)); } }
-      await escribirNube(p, st); tr.push('PC[' + hechas.join(' ') + ']'); await p.waitForTimeout(80);
+      let leida = await versionNube(p), st = await leerNube(p); const ops = [];
+      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) ops.push(op); }
+      if (process.env.CRUCE) { await p.waitForTimeout(2600); await idle(p); }   // deja entrar un guardado de la app entre la lectura y la escritura
+      let hechas = ops;
+      while (!await escribirNube(p, st, leida)) { leida = await versionNube(p); st = await leerNube(p); hechas = ops.filter(op => ET.aplicar(st, op)); }
+      hechas.forEach(op => { ET.aplicarVerdad(verdad, op); anotar(op, 'pc'); });
+      tr.push('PC[' + hechas.map(op => op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)).join(' ') + ']'); await p.waitForTimeout(80);
     } else {
       let nombre, ops;
       if (q <= 8) {
