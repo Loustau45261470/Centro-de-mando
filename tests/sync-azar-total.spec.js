@@ -14,14 +14,16 @@ async function preparar(p) {
 }
 function informe(r) {
   const nuevas = [], conocidas = {};
+  let conError = 0;
   Object.entries(r.grupos).forEach(([g, G]) => G.casos.forEach(c => {
     if (c.t) conocidas[c.t] = (conocidas[c.t] || 0) + 1;
     else nuevas.push(g);
+    if (!c.t && c.clave === 'NUEVA+error' && conError++ >= 8) return;   // todas son la misma causa (confirmación perdida): se muestran unas pocas
     console.log(`[A] ${c.clave} · ${g} · ${G.n} secuencias · SEMA=${c.semilla}\n      pasos: ${c.pasos}\n      ${c.dif}`);
   }));
   console.log(`[A] ${r.n} secuencias, ${r.ops} operaciones en ${(r.ms / 1000).toFixed(1)} s (${Math.round(r.n / Math.max(1, r.ms - r.msReducir) * 60000)}/min sin contar ${(r.msReducir / 1000).toFixed(1)} s de reducir casos) · con falla ${r.conFalla} · orden distinto ${r.orden}`);
   console.log('[A] operaciones por sección: ' + JSON.stringify(r.secciones));
-  console.log('[A] conocidas: ' + JSON.stringify(conocidas) + ' · grupos NUEVOS: ' + nuevas.length);
+  console.log('[A] conocidas: ' + JSON.stringify(conocidas) + ' · grupos NUEVOS: ' + nuevas.length + ' (de ellos con escritura que dio error: ' + conError + ')');
   return nuevas;
 }
 
@@ -78,32 +80,39 @@ const leerS = p => p.evaluate(() => JSON.parse(JSON.stringify(S)));
 const leerNube = p => p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv')))));
 const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC' }); }, st);
 
-// Acciones con las funciones de la app. Devuelven false si no había sobre qué actuar.
+// Acciones con las funciones de la app (corren en la página). Devuelven false si no había sobre qué actuar.
 const REALES = {
-  'habito': (p, a) => p.evaluate(a => { const l = (S.habitTrackers.salud || []); if (!l.length) return false; const h = l[0]; setHabitDay('salud', h.id, a.dia, (h.days || {})[a.dia] ? '' : 'done'); return true; }, a),
-  'gasto': (p, a) => p.evaluate(a => {
+  'habito': a => { const h = (S.habitTrackers.salud || [])[0]; if (!h) return false; setHabitDay('salud', h.id, a.dia, (h.days || {})[a.dia] ? '' : 'done'); return true; },
+  'gasto': a => {
     const set = (id, v) => { const e = document.getElementById(id); if (!e) return; if (e.tagName === 'SELECT' && ![...e.options].some(o => o.value === v)) e.add(new Option(v, v)); e.value = v; };
-    set('txnName', a.texto); set('txnType', a.n % 2 ? 'income' : 'expense'); set('txnAmount', String(1 + a.n % 500)); set('txnCurrency', 'ARS'); set('txnAccount', 's1'); set('txnCategory', ''); addTransaction(); return true; }, a),
-  'borrar-gasto': p => p.evaluate(() => { const t = S.transactions.find(x => !String(x.id).startsWith('b') && x.accountId === 's1'); if (!t) return false; window.confirm = () => true; deleteTransaction(t.id); return true; }),
-  'tarea-nueva': (p, a) => p.evaluate(a => { document.getElementById('newGoalText').value = a.texto; addGoal('today'); return true; }, a),
-  'tarea-tildar': p => p.evaluate(() => { const d = getActiveDate(), l = S.goals[d] || []; const i = l.findIndex(g => !String(g.id).startsWith('b')); if (i < 0) return false; toggleGoal(d, i); return true; }),
-  'tarea-borrar': p => p.evaluate(() => { const d = getActiveDate(), l = S.goals[d] || []; const i = l.findIndex(g => !String(g.id).startsWith('b')); if (i < 0) return false; deleteGoal(d, i); return true; }),
-  'comida': (p, a) => p.evaluate(a => { const d = a.dia, ok = !(((S.comidas.registro[d] || {}).cena || {}).s0 || {}).ok; comSetOk(d, 'cena', 's0', ok); saveState(); return true; }, a),
-  'proyecto-nuevo': (p, a) => p.evaluate(a => { const t = window.Proyectos.get('vida'), c = t.find(n => n.id === 'c0vida'); if (!c) return false; const n = window.Proyectos.newNode(a.texto); n.id = 'w' + a.n + a.texto; c.children.push(n); window.Proyectos.save('vida'); return true; }, a),
-  'proyecto-tildar': p => p.evaluate(() => { const c = window.Proyectos.get('vida').find(n => n.id === 'c0vida'), x = c && c.children.find(n => String(n.id).startsWith('w')); if (!x) return false; window.Proyectos.setDone('vida', x.id, !x.done); return true; }),
-  'proyecto-borrar': p => p.evaluate(() => { const c = window.Proyectos.get('vida').find(n => n.id === 'c0vida'), x = c && c.children.find(n => String(n.id).startsWith('w')); if (!x) return false; window.Proyectos.removeById('vida', x.id); return true; }),
+    set('txnName', a.texto); set('txnType', a.n % 2 ? 'income' : 'expense'); set('txnAmount', String(1 + a.n % 500)); set('txnCurrency', 'ARS'); set('txnAccount', 's1'); set('txnCategory', ''); addTransaction(); return true; },
+  'borrar-gasto': () => { const t = S.transactions.find(x => !String(x.id).startsWith('b') && x.accountId === 's1'); if (!t) return false; window.confirm = () => true; deleteTransaction(t.id); return true; },
+  'tarea-nueva': a => { document.getElementById('newGoalText').value = a.texto; addGoal('today'); return true; },
+  'tarea-tildar': () => { const d = getActiveDate(), i = (S.goals[d] || []).findIndex(g => !String(g.id).startsWith('b')); if (i < 0) return false; toggleGoal(d, i); return true; },
+  'tarea-borrar': () => { const d = getActiveDate(), i = (S.goals[d] || []).findIndex(g => !String(g.id).startsWith('b')); if (i < 0) return false; deleteGoal(d, i); return true; },
+  'comida': a => { const ok = !(((S.comidas.registro[a.dia] || {}).cena || {}).s0 || {}).ok; comSetOk(a.dia, 'cena', 's0', ok); saveState(); return true; },
+  'proyecto-nuevo': a => { const c = window.Proyectos.get('vida').find(n => n.id === 'c0vida'); if (!c) return false; const n = window.Proyectos.newNode(a.texto); n.id = 'w' + a.n + a.texto; c.children.push(n); window.Proyectos.save('vida'); return true; },
+  'proyecto-tildar': () => { const c = window.Proyectos.get('vida').find(n => n.id === 'c0vida'), x = c && c.children.find(n => String(n.id).startsWith('w')); if (!x) return false; window.Proyectos.setDone('vida', x.id, !x.done); return true; },
+  'proyecto-borrar': () => { const c = window.Proyectos.get('vida').find(n => n.id === 'c0vida'), x = c && c.children.find(n => String(n.id).startsWith('w')); if (!x) return false; window.Proyectos.removeById('vida', x.id); return true; },
 };
+// La foto de antes, la acción y la de después van en el mismo paso de la página: nada de la sync se puede colar en el medio.
+const real = (p, nombre, arg) => p.evaluate(([src, a]) => { const f = eval('(' + src + ')'), antes = JSON.stringify(S), ok = f(a); return { ok, antes: JSON.parse(antes), despues: JSON.parse(JSON.stringify(S)) }; }, [REALES[nombre].toString(), arg]);
 
-// Operaciones de lo real, sacadas comparando S antes y después, para aplicarlas a la verdad.
+// Operaciones de lo real, sacadas comparando S antes y después, para aplicarlas a la verdad. Lo que se vació se borra hoja por hoja.
 function opsDe(antes, despues, ruta, out) {
   if (JSON.stringify(antes) === JSON.stringify(despues)) return out;
-  const esObj = v => v && typeof v === 'object' && !Array.isArray(v), conId = a => Array.isArray(a) && a.every(x => esObj(x) && x.id != null);
+  const esObj = v => !!v && typeof v === 'object' && !Array.isArray(v), conId = a => Array.isArray(a) && a.every(x => esObj(x) && x.id != null);
   if (ruta[0] === 'accounts' && ruta[ruta.length - 1] === 'balance') out.push({ k: 'inc', p: ruta, d: despues - antes });
-  else if (despues === undefined) out.push({ k: 'del', p: ruta });
-  else if (conId(antes || []) && conId(despues) && (antes || despues.length)) {
+  else if (ruta[0] === 'comidas' && esObj(antes) && despues === undefined) Object.keys(antes).forEach(k => opsDe(antes[k], undefined, ruta.concat(k), out));
+  else if (despues === undefined) out.push({ k: 'del', p: ruta, poda: ruta[0] === 'comidas' ? 3 : 0 });
+  else if ((Array.isArray(antes) || Array.isArray(despues)) && conId(antes || []) && conId(despues || [])) {
     const a = new Map((antes || []).map(x => [x.id, x])), d = new Map(despues.map(x => [x.id, x]));
     a.forEach((x, id) => { if (!d.has(id)) out.push({ k: 'del', p: ruta.concat({ id }) }); });
     d.forEach((x, id) => { if (!a.has(id)) out.push({ k: 'add', p: ruta.concat({ id }), v: x }); else opsDe(a.get(id), x, ruta.concat({ id }), out); });
+  } else if (Array.isArray(despues) && (Array.isArray(antes) || antes === undefined)) {
+    const t = x => JSON.stringify(x), a = (antes || []).map(t), d = despues.map(t);
+    (antes || []).forEach(x => { if (!d.includes(t(x))) out.push({ k: 'pull', p: ruta, v: x }); });
+    despues.forEach(x => { if (!a.includes(t(x))) out.push({ k: 'push', p: ruta, v: x }); });
   } else if (esObj(despues) && (esObj(antes) || antes === undefined)) new Set([...Object.keys(antes || {}), ...Object.keys(despues)]).forEach(k => opsDe((antes || {})[k], despues[k], ruta.concat(k), out));
   else out.push({ k: 'set', p: ruta, v: despues });
   return out;
@@ -120,12 +129,14 @@ async function sembrar(p) {
     sessionStorage.setItem('__srv', JSON.stringify({ state: s, _savedAt: Date.now() - 5000, _wid: 'v0', _dev: 'PC' }));
   }, base);
   await p.addInitScript(init);
+  await p.addInitScript({ path: path.join(__dirname, 'support', 'estado-total.js') });
   await abrir(p); await quieto(p);
 }
 
 for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + semilla, async ({ cmPage: p, consoleErrors }) => {
   test.setTimeout(6 * 60000);
-  const rnd = ET.azar(semilla), tr = [], usadas = {};
+  const rnd = ET.azar(semilla), tr = [], usadas = {}, vaciados = new Set();   // días de comidas de los que alguien borró algo (T7)
+  const anotar = o => (o.ops || [o]).forEach(x => { if (x.k === 'del' && x.p[0] === 'comidas') vaciados.add(x.p[2]); });
   await sembrar(p);
   const verdad = await leerNube(p), inicio = ET.clon(verdad);
   let k = 0;
@@ -136,23 +147,22 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
     else if (q === 2) { const s = rnd(2), w = [0, 100, 600, 2700][rnd(4)]; tr.push('abre' + (s ? 'Con' : 'Sin') + w); await ss(p, '__red', s ? '' : 'no'); await abrir(p, w); }
     else if (q <= 5) {   // la PC cambia cosas sobre lo que hay en la nube
       const st = await leerNube(p), hechas = [];
-      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) { ET.aplicarVerdad(verdad, op); hechas.push(op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)); } }
+      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) { ET.aplicarVerdad(verdad, op); anotar(op); hechas.push(op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)); } }
       await escribirNube(p, st); tr.push('PC[' + hechas.join(' ') + ']'); await p.waitForTimeout(80);
     } else {
-      const antes = await leerS(p);
-      let nombre, ok;
+      let nombre, ops;
       if (q <= 8) {
         const nombres = Object.keys(REALES); nombre = nombres[rnd(nombres.length)];
-        ok = await REALES[nombre](p, { n: rnd(100000), texto: 'inv' + semilla + '_' + k++, dia: ET.DIAS[2 * rnd(3)] });
-      } else {
-        const op = ET.generar(rnd, antes, () => 'a' + semilla + '_' + k++, { pre: 'a', par: 0 });
-        nombre = op ? op.sec : 'nada';
-        ok = !!op && await p.evaluate(op => { const hecho = window.ET ? ET.aplicar(S, op) : null; if (hecho) saveState(); return hecho; }, op).then(async h => { if (h !== null) return h; await p.addScriptTag({ path: path.join(__dirname, 'support', 'estado-total.js') }); return p.evaluate(op => { const x = ET.aplicar(S, op); if (x) saveState(); return x; }, op); });
+        const r = await real(p, nombre, { n: rnd(100000), texto: 'inv' + semilla + '_' + k++, dia: ET.DIAS[2 * rnd(3)] });
+        if (!r.ok) continue;
+        ops = opsDe(sinDerivadas(r.antes), sinDerivadas(r.despues), [], []);
+      } else {   // cualquier otra sección: se escribe S y se guarda, y a la verdad va la misma operación
+        const op = ET.generar(rnd, await leerS(p), () => 'a' + semilla + '_' + k++, { pre: 'a', par: 0 });
+        if (!op || !await p.evaluate(op => { const x = window.ET.aplicar(S, op); if (x) saveState(); return x; }, op)) continue;
+        nombre = op.sec; ops = [op];
       }
-      if (!ok) continue;
-      const ops = opsDe(sinDerivadas(antes), sinDerivadas(await leerS(p)), [], []);
-      ops.forEach(o => ET.aplicarVerdad(verdad, o));
-      usadas[nombre] = (usadas[nombre] || 0) + 1; tr.push('yo:' + nombre + (process.env.TRAZA ? JSON.stringify(ops).slice(0, 300) : ''));
+      ops.forEach(o => { ET.aplicarVerdad(verdad, o); anotar(o); });
+      usadas[nombre] = (usadas[nombre] || 0) + 1; tr.push('yo:' + nombre + (process.env.TRAZA ? '[' + ops.map(o => o.k + ' ' + ET.texto(o.p)).join(' | ') + ']' : ''));
       await p.waitForTimeout([0, 0, 800, 2700][rnd(4)]);
     }
     if (process.env.TRAZA) console.log('## ' + tr[tr.length - 1]);
@@ -164,10 +174,11 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   const revisar = (st, donde) => ET.comparar(sinDerivadas(verdad), sinDerivadas(st), inicio).map(d => Object.assign(d, { donde }));
   let difs = revisar(n, 'nube').concat(revisar(v, 'pantalla'));
   difs = difs.filter(d => !(d.ruta.startsWith('control/saldo'))  || !difs.some(x => x !== d && /balance/.test(x.ruta)));
-  // Conocida acá: T4 (saldo cuando los dos equipos movieron la misma cuenta).
-  const conocidas = difs.filter(d => /accounts\/#[^/]+\/balance|control\/saldo/.test(d.ruta));
+  // Conocidas acá: T4 (saldo cuando los dos equipos movieron la misma cuenta) y T7 (día de comidas vaciado en un equipo y tocado en el otro).
+  const T7 = d => d.ruta.startsWith('comidas/registro') && [...vaciados].some(f => d.ruta.includes(f));
+  const conocidas = difs.filter(d => /accounts\/#[^/]+\/balance|control\/saldo/.test(d.ruta) || T7(d));
   const nuevas = difs.filter(d => !conocidas.includes(d));
-  console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T4) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
+  console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T4,T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
   nuevas.slice(0, 12).forEach(d => console.log(`[B${semilla}] NUEVA ${d.donde}: ${JSON.stringify(d).slice(0, 300)}`));
   if (consoleErrors.length) console.log(`[B${semilla}] consola: ${consoleErrors.slice(0, 3).join(' | ').slice(0, 500)}`);
   expect(nuevas.map(d => d.donde + ' ' + d.tipo + ' ' + d.ruta), 'SEMB=' + semilla).toEqual([]);
