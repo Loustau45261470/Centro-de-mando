@@ -1604,6 +1604,13 @@
       "desc": "T22: deshacer un movimiento de tarea o un atajo del planificador reponía la foto entera y pisaba lo que había entrado después. Ahora revierte solo lo que hizo la acción, sobre el estado actual. Prueba: tests/sync-deshacer.spec.js.",
       "file": "app.js",
       "marker": "deshacer-solo-lo-propio"
+    },
+    {
+      "id": "deshacer-voz-ya-esta",
+      "fecha": "2026-12-24",
+      "desc": "«Undo» por voz: los restore_* reponían sin mirar (duplicado y saldo doble) y deshacer un alta devolvía el saldo aunque el movimiento ya no estuviera. Ahora miran por id; el movimiento sale o vuelve junto con su saldo. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-ya-esta"
     }
   ]
 }

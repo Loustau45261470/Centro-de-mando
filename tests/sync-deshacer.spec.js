@@ -352,3 +352,58 @@ test('vaciar el día y deshacer: lo que volvió no se duplica y lo agregado qued
   expect([r[0].slice().sort(), r[1]]).toEqual([[['p1', 'p1', '10:00'], ['p2', 'p2 editada', '11:00'], ['p3', 'p3', '18:00']], null]);
   expect(r[0]).toHaveLength(3);
 });
+
+// ── «Deshacé lo último» por voz (JARVIS_BRAIN, undo_last): la misma regla ──
+const VOZ = async (page, fn) => page.evaluate(async (src) => {
+  localStorage.removeItem('jarvis_audit_v1');
+  const decir = (accion, datos) => JARVIS_BRAIN.execute(accion, { confirm: true, ...datos });
+  const deshacer = async () => (await decir('undo_last', {})).msg;
+  return (0, eval)(src)(decir, deshacer);
+}, `(${fn})`);
+
+test('voz, alta de movimiento: si ya no está no toca el saldo; si está sale con el saldo que tiene ahora', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    const alta = async () => { T.plata(); await decir('add_transaction', { name: 'Voz', amount: 100, account: 'Caja' }); };
+    await alta(); S = T.clon(S); S.transactions.shift(); S.accounts[0].balance = 900;   // el otro equipo lo borró
+    const msg = await deshacer(), borrado = [S.transactions.map((t) => t.id), T.saldo(), msg];
+    await alta(); S = T.clon(S); S.transactions[0].amount = 150; S.accounts[0].balance = 750;
+    await deshacer();
+    return { borrado, editado: [S.transactions.map((t) => t.id), T.saldo()] };
+  });
+  expect(r).toEqual({ borrado: [['t1'], 900, 'That transaction is already gone, sir: nothing to undo.'], editado: [['t1'], 900] });
+});
+
+test('voz, baja de movimiento: si ya volvió no se duplica ni toca el saldo; si falta vuelve con su saldo', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    T.plata(); await decir('delete_transaction', { search: 'Súper' }); await deshacer();
+    const solo = [S.transactions.map((t) => t.id), T.saldo()];
+    T.plata(); const base = T.clon(S); await decir('delete_transaction', { search: 'Súper' });
+    T.remoto(base, (o) => { o.transactions[0].name = 'Súper chino'; }, true);
+    const msg = await deshacer();
+    return { solo, volvio: [S.transactions.map((t) => t.id), T.saldo(), msg] };
+  });
+  expect(r).toEqual({ solo: [['t1'], 900], volvio: [['t1'], 900, "The transaction 'Súper chino' is already there, sir: nothing to undo."] });
+});
+
+test('voz, baja de hábito y de proyecto anidado: lo que ya volvió no se duplica; lo que falta se repone', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    const armar = () => {
+      S.habitTrackers.vida = [{ id: 'h1', name: 'Leer', days: {} }]; S.habitosArchivados = {};
+      const arbol = Proyectos.get('vida');
+      arbol.length = 0; arbol.push({ id: 'pa', label: 'Mudanza', done: false, children: [{ id: 'hi', label: 'Embalar', done: false, children: [] }] });
+      Proyectos.save('vida');
+    };
+    const habitos = () => S.habitTrackers.vida.map((h) => h.id), hijos = () => Proyectos.findById('vida', 'pa').children.map((n) => n.id);
+    const probar = async (accion, buscar, volver, ver) => {
+      armar(); await decir(accion, { search: buscar }); const sin = ver(); await deshacer(); const solo = ver();
+      armar(); await decir(accion, { search: buscar }); volver(); const msg = await deshacer();
+      return [sin, solo, ver(), /nothing to undo/.test(msg)];
+    };
+    return {
+      habito: await probar('delete_habit', 'Leer', () => { S = T.clon(S); S.habitTrackers.vida.push({ id: 'h1', name: 'Leer 20', days: {} }); }, habitos),
+      proyecto: await probar('delete_project', 'Embalar', () => { Proyectos.findById('vida', 'pa').children.push({ id: 'hi', label: 'Embalar', done: false, children: [] }); Proyectos.save('vida'); }, hijos),
+    };
+  });
+  expect(r).toEqual({ habito: [[], ['h1'], ['h1'], true], proyecto: [[], ['hi'], ['hi'], true] });
+});
+

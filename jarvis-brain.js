@@ -415,6 +415,10 @@
   function _clone(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
 
   /* ── Deshacer: aplica el inverse guardado en una entrada de audit ── */
+  // Lo borrado puede haber vuelto ya (lo editó el otro equipo): no se duplica ni se mueve plata (voz-deshacer-ya-esta).
+  // ok:true para que la entrada quede consumida y el próximo «undo» siga con la anterior.
+  const _esta = (lista, item) => !!item && item.id != null && (lista || []).some(x => x && x.id === item.id);
+  const _yaEsta = (que, nombre) => ({ ok: true, msg: `The ${que} '${nombre}' is already there, sir: nothing to undo.` });
   function _applyInverse(inv) {
     if (!inv || !inv.type) return { ok: false };
     try {
@@ -433,22 +437,27 @@
         }
         case 'restore_goal': {
           if (!S.goals[inv.date]) S.goals[inv.date] = [];
+          if (Object.values(S.goals).some(l => _esta(l, inv.item))) return _yaEsta('goal', inv.item.text);   // también si la movieron de día
           S.goals[inv.date].push(inv.item);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Restored the goal '${inv.item.text}', sir.` };
         }
         case 'restore_reminder': {
           if (!S.reminders[inv.tab]) S.reminders[inv.tab] = [];
+          if (_esta(S.reminders[inv.tab], inv.item)) return _yaEsta('reminder', inv.item.title);
           S.reminders[inv.tab].push(inv.item);
           saveState(); if (typeof renderReminders === 'function') renderReminders(inv.tab);
           return { ok: true, msg: `Restored the reminder '${inv.item.title}', sir.` };
         }
         case 'restore_wishlist': {
+          if (_esta(S.wishlist, inv.item)) return _yaEsta('wishlist item', inv.item.name);
           S.wishlist.push(inv.item);
           saveState(); if (typeof renderWishlist === 'function') renderWishlist();
           return { ok: true, msg: `Restored the wishlist item '${inv.item.name}', sir.` };
         }
         case 'restore_transaction': {
+          const ya = (S.transactions || []).find(x => x && x.id === inv.item.id);
+          if (ya) return _yaEsta('transaction', ya.name);
           S.transactions.unshift(inv.item);
           if (inv.item.accountId && !inv.item.pending) { const acc = (S.accounts || []).find(x => x.id === inv.item.accountId); if (acc) acc.balance += inv.item.type === 'income' ? inv.item.amount : -inv.item.amount; }
           if (typeof snapshotNW === 'function') snapshotNW();
@@ -457,6 +466,7 @@
         }
         case 'restore_habit': {
           if (!S.habitTrackers[inv.section]) S.habitTrackers[inv.section] = [];
+          if (_esta(S.habitTrackers[inv.section], inv.item) || (typeof habitArchivado === 'function' && habitArchivado(inv.item.id, inv.section))) return _yaEsta('habit', inv.item.name);
           S.habitTrackers[inv.section].push(inv.item);
           saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section);
           return { ok: true, msg: `Restored the habit '${inv.item.name}', sir.` };
@@ -465,6 +475,7 @@
           if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' };
           const m = _mgSection(inv.section);
           if (!m[inv.month]) m[inv.month] = [];
+          if (_esta(m[inv.month], inv.item)) return _yaEsta('monthly goal', inv.item.text);
           m[inv.month].push(inv.item);
           saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section);
           return { ok: true, msg: `Restored the monthly goal '${inv.item.text}', sir.` };
@@ -472,12 +483,14 @@
         case 'restore_quarterly': {
           const p = _activePeriod();
           if (!p) return { ok: false, msg: 'No quarter set up yet, sir.' };
+          if (_esta(p.objectives, inv.item)) return _yaEsta('quarterly objective', inv.item.text);
           p.objectives.push(inv.item);
           saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives();
           return { ok: true, msg: `Restored the quarterly objective '${inv.item.text}', sir.` };
         }
         case 'restore_memory': {
           if (!S.jarvisMemory) S.jarvisMemory = [];
+          if (_esta(S.jarvisMemory, inv.item)) return _yaEsta('memory', inv.item.text);
           const idx = Math.min(inv.idx == null ? S.jarvisMemory.length : inv.idx, S.jarvisMemory.length);
           S.jarvisMemory.splice(idx, 0, inv.item);
           while (S.jarvisMemory.length > 40) S.jarvisMemory.shift();
@@ -487,6 +500,7 @@
         case 'restore_project': {
           if (!window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' };
           const arr = window.Proyectos.get(inv.tab);
+          if (window.Proyectos.findById(inv.tab, inv.node.id)) return _yaEsta('project', inv.node.label);
           let placed = false;
           if (inv.parentId) { const parent = window.Proyectos.findById(inv.tab, inv.parentId); if (parent) { parent.children = parent.children || []; parent.children.push(inv.node); placed = true; } }
           if (!placed) arr.push(inv.node);
@@ -500,7 +514,12 @@
             case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); if (m[inv.month]) m[inv.month] = m[inv.month].filter(x => x.id !== inv.id); saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); break; }
             case 'project': if (window.Proyectos) window.Proyectos.removeById(inv.tab, inv.id); break;
             case 'habit': S.habitTrackers[inv.section] = (S.habitTrackers[inv.section] || []).filter(h => h.id !== inv.id); saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); break;
-            case 'transaction': { if (inv.accountId) { const acc = (S.accounts || []).find(x => x.id === inv.accountId); if (acc) acc.balance -= inv.txnType === 'income' ? inv.amount : -inv.amount; } S.transactions = (S.transactions || []).filter(x => x.id !== inv.id); if (typeof snapshotNW === 'function') snapshotNW(); saveState(); if (typeof renderFinanzasTab === 'function') renderFinanzasTab(); break; }
+            case 'transaction': {
+              const t = (S.transactions || []).find(x => x.id === inv.id);
+              if (!t) return { ok: true, msg: 'That transaction is already gone, sir: nothing to undo.' };
+              _txnSaldo(t, -1);   // sale con su saldo, como está ahora
+              S.transactions = S.transactions.filter(x => x !== t); if (typeof snapshotNW === 'function') snapshotNW(); saveState(); if (typeof renderFinanzasTab === 'function') renderFinanzasTab(); break;
+            }
             case 'wishlist': S.wishlist = (S.wishlist || []).filter(x => x.id !== inv.id); saveState(); if (typeof renderWishlist === 'function') renderWishlist(); break;
             case 'reminder': S.reminders[inv.tab] = (S.reminders[inv.tab] || []).filter(x => x.id !== inv.id); saveState(); if (typeof renderReminders === 'function') renderReminders(inv.tab); break;
             case 'memory': S.jarvisMemory = (S.jarvisMemory || []).filter(x => x.id !== inv.id); saveState(); break;
