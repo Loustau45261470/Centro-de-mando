@@ -77,3 +77,12 @@ test('D3 caché intermedia nunca vista: arranque sin señal, sin editar; vuelve 
   await ss(p, '__red', 'no'); await abrir(p, 500); const v = await ve(p); await ss(p, '__sordo', null); await senal(p, true); await p.waitForTimeout(800); const v2 = await ve(p);
   await ed(p, "st.cardPayments.push(P('n1',1))"); await quieto(p); await log('D3', p, `con señal=${v0} sin señal=${v} vuelve=${v2}`); expect.soft(v).toBe(v0); expect.soft(await nube(p)).toBe('m1:1,n1:1,p1:100,p2:200,p3:3');
 });
+for (const propio of [0, 1]) test('D4 la caché trae una version de la PC nunca mostrada y mas vieja que la nube: no pisa lo leido. cambio propio=' + propio, async ({ cmPage: p }) => {
+  await base(p); await ss(p, '__sordo', '1'); await pc(p, "st.cardPayments.push(P('m1',1))"); await p.evaluate(() => sessionStorage.setItem('__cac', sessionStorage.getItem('__srv')));
+  await pc(p, "st.cardPayments=st.cardPayments.filter(x=>x.id!=='m1');st.cardPayments.push(P('p3',3))");
+  if (propio) await ed(p, "st.cardPayments.find(x=>x.id==='p1').amount=150");
+  const p1 = propio ? 'p1:150' : 'p1:100';
+  await abrir(p, 1500); expect.soft(await ve(p), 'pantalla al abrir').toBe(p1 + ',p2:200,p3:3');
+  await quieto(p); await ed(p, "st.cardPayments.push(P('n1',1))"); await quieto(p); await log('D4 ' + propio, p, '');
+  expect.soft(await nube(p), 'nube').toBe('n1:1,' + p1 + ',p2:200,p3:3'); expect.soft(await ve(p), 'pantalla').toBe('n1:1,' + p1 + ',p2:200,p3:3');
+});

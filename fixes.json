@@ -1451,6 +1451,20 @@
       "desc": "Tras aplicar una versión remota, las escrituras propias sin confirmar dejan de tratarse como contenidas en S.",
       "file": "app.js",
       "marker": "propia-ya-no-contenida"
+    },
+    {
+      "id": "cache-no-pisa-servidor",
+      "fecha": "2026-12-24",
+      "desc": "Al reabrir, la caché del navegador entregaba una versión de otro equipo nunca mostrada y se aplicaba encima de lo recién leído de la nube (se perdían ediciones y borrados propios). Ahora se confirma con el servidor.",
+      "file": "app.js",
+      "marker": "cache-no-pisa-servidor"
+    },
+    {
+      "id": "reemplazada-queda-vista",
+      "fecha": "2026-12-24",
+      "desc": "La versión de la nube sobre la que se guarda queda marcada como vista: si la caché la vuelve a entregar no se aplica.",
+      "file": "app.js",
+      "marker": "reemplazada-queda-vista"
     }
   ]
 }

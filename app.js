@@ -1680,6 +1680,7 @@ const _fbDoSave = async (opts = {}) => {
       const wid = Math.random().toString(36).slice(2);
       _lastWriteId = wid;
       const savedAt = Date.now();
+      if (cloudData) _widVisto(cloudData._wid);   // reemplazada-queda-vista: lo que se guarda ya parte de esa versión; si la caché la vuelve a entregar, no se aplica
       _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
@@ -2053,6 +2054,12 @@ function _startFirestoreSync() {
       return;
     }
     if (snap.data()._wid && snap.data()._wid === _widActual) return;   // ya es la versión que tenemos
+    // cache-no-pisa-servidor: ya se sabe qué versión hay acá y ahora llega algo de la caché del navegador, o anterior a lo que tenemos. Puede ser una
+    // versión de otro equipo que quedó bajada y nunca se mostró: aplicarla deshacía lo propio (24/12/2026). Se pregunta al servidor y manda su respuesta.
+    if (_lastSyncedSavedAt !== null && ((snap.metadata && snap.metadata.fromCache) || (snap.data()._savedAt ?? 0) < _lastSyncedSavedAt)) {
+      _syncEv('snapshot-a-confirmar', { savedAt: snap.data()._savedAt, lastSynced: _lastSyncedSavedAt, cache: !!(snap.metadata && snap.metadata.fromCache) });
+      _syncOnFocus(); return;
+    }
     const _seq = ++_snapApplySeq;
     let _rawSnap = snap.data().state;
     if (snap.data().stateZ) {
@@ -2085,6 +2092,7 @@ async function _syncOnFocus() {
   if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: 0 }); return; }
   try {
     const snap = await _leerServidor();
+    const _delServidor = _lecturaDelServidor;
     if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }  // empezó un guardado mientras se leía
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
     if (snap.exists) _vigiaCorte(snap.data());
@@ -2096,6 +2104,8 @@ async function _syncOnFocus() {
     if (_versionPropia(snap.data()) === 'nueva') { _adoptarPropia(snap.data(), await _docStateRaw(snap.data())); _syncEv('sync-fin', Object.assign({ res: 'propia-sin-confirmar-adoptada' }, _dgInfo)); return; }
     // Versión más vieja que la conocida (la lectura cayó a la caché del iPhone): no se aplica.
     if (_esVersionVieja(snap.data())) { _syncEv('sync-fin', Object.assign({ res: 'version-vieja-ignorada' }, _dgInfo)); return; }
+    // cache-no-pisa-servidor: la lectura no salió del servidor (respaldo sin señal o lento) y acá ya hay una versión conocida: no se aplica.
+    if (_lastSyncedSavedAt !== null && !_delServidor) { _syncEv('sync-fin', Object.assign({ res: 'sin-confirmar-servidor' }, _dgInfo)); return; }
     const _seq = ++_snapApplySeq;
     let _rawFoco = snap.data().state;
     if (snap.data().stateZ) {

@@ -3,7 +3,7 @@
 const { test, expect, abrir, quieto, ed, pc, nube, ve, ss, senal, evs, base } = require('./support/nube-realista');
 test.skip(({ isMobile }) => isMobile, 'lógica de datos: alcanza con escritorio');
 // Cada equipo toca solo registros propios. Modelo exacto del resultado final. MIENTE=1 agrega lecturas viejas fromCache=false.
-for (const semilla of (process.env.SEM || '11,58,101').split(',').map(Number)) test('F azar ' + semilla, async ({ cmPage: p }) => {
+for (const semilla of (process.env.SEM || '11,58,101,1345448350').split(',').map(Number)) test('F azar ' + semilla, async ({ cmPage: p }) => {
   test.setTimeout(200000); let r = semilla; const rnd = n => (r = (r * 48271) % 2147483647) % n;
   await base(p); const m = new Map([['p1', 100], ['p2', 200]]), tr = []; let k = 0;
   const op = pre => { const mias = [...m.keys()].filter(x => (x[0] === 'w') === (pre === 'w')), o = mias.length ? rnd(3) : 0, id = o ? mias[rnd(mias.length)] : pre + k++, v = rnd(9999); if (o === 1) m.delete(id); else m.set(id, v); tr.push(pre + '+-~'[o] + id); return ["const e=(st.cardPayments||[]).find(x=>x.id===a[1]);if(a[0]===1)st.cardPayments=st.cardPayments.filter(x=>x.id!==a[1]);else if(e)e.amount=a[2];else st.cardPayments.push(P(a[1],a[2]))", [o, id, v]]; };
