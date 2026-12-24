@@ -1554,7 +1554,7 @@
       "fecha": "2026-12-24",
       "desc": "T23: al cambiar de mes, los dos equipos acreditaban el mismo fondo con ids al azar y quedaban dos gastos. El id es fijo por fondo y mes. Prueba: tests/sync-fondos-mes.spec.js.",
       "file": "finanzas.js",
-      "marker": "`pf_${fund.id}_${mk}`"
+      "marker": "`pf_${fund.id}_${mk}_`"
     }
   ]
 }

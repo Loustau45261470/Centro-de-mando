@@ -24,3 +24,24 @@ test('los dos equipos acreditan el mes cerrado sin verse: queda un solo gasto y 
   expect(r.sinRegistro).toEqual([1, 1000 - r.uno.monto, r.uno.monto]);
   expect(consoleErrors).toEqual([]);
 });
+
+test('el fondo tiene otra cuenta en cada equipo: cada débito queda con su gasto, en los dos órdenes', async ({ cmPage: page, consoleErrors }) => {
+  const r = await page.evaluate(() => {
+    const hoy = new Date(), previo = _pfMonthKey(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+    S.accounts = [{ id: 'c1', name: 'Caja', balance: 1000, currency: 'ARS' }, { id: 'c2', name: 'Banco', balance: 1000, currency: 'ARS' }];
+    S.transactions = [];
+    S.purchaseFunds = [{ id: 'f1', name: 'Viaje', monthlyAmount: 100, amount: 100, accountId: 'c1', createdMonth: previo, condition: null }];
+    S.purchaseFundLog = {};
+    const base = JSON.parse(JSON.stringify(S));
+    const equipo = cta => { S = JSON.parse(JSON.stringify(base)); S.purchaseFunds[0].accountId = cta; pfCatchUp(); return JSON.parse(JSON.stringify(S)); };
+    const cuadra = m => { S = m; pfCatchUp(); return S.accounts.map(a => a.balance + S.transactions.filter(t => t.accountId === a.id).reduce((s, t) => s + t.amount, 0)); };
+    const out = [];
+    [['c2', 'c1'], ['', 'c1']].forEach(([x, y]) => {
+      const A = equipo(x), B = equipo(y), c = o => JSON.parse(JSON.stringify(o));
+      out.push(cuadra(_mergeStates(base, c(A), c(B))), cuadra(_mergeStates(base, c(B), c(A))));
+    });
+    return out;
+  });
+  expect(r).toEqual([[1000, 1000], [1000, 1000], [1000, 1000], [1000, 1000]]);
+  expect(consoleErrors).toEqual([]);
+});
