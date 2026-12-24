@@ -210,3 +210,77 @@ test('meta del año borrada: al deshacer vuelven los trimestrales enlazados, sin
   });
   expect(r).toEqual([['a1'], ['a1', 'a2']]);
 });
+
+// ── T22: planificador ──
+const METAS = () => { const hoy = getActiveDate(); S.goals = { [hoy]: [{ id: 'g0', text: 'Cero', done: false }, { id: 'g1', text: 'Uno', done: false }] }; return T.clon(S); };
+
+test('tarea reprogramada: al deshacer conserva lo que el otro equipo le cambió (en el destino o en el origen)', async ({ cmPage }) => {
+  const r = await cmPage.evaluate((metas) => {
+    const armar = (0, eval)(metas), hoy = getActiveDate(), man = getTomorrow();
+    const foto = () => [S.goals[hoy].map((g) => [g.id, g.text, g.done, g.q || '']), (S.goals[man] || []).length];
+    armar(); const antes = JSON.stringify(S.goals[hoy]);
+    _tareaMoverUndo(hoy, 'g1', man, true); T.deshacer();
+    const solo = JSON.stringify(S.goals[hoy]) === antes;
+    armar(); _tareaMoverUndo(hoy, 'g1', man, true);
+    S = T.clon(S); S.goals[man][0].text = 'Editada allá'; T.deshacer();
+    const enDestino = foto();
+    const base = armar(); _tareaMoverUndo(hoy, 'g1', man, false);
+    T.remoto(base, (o) => { o.goals[hoy][1].q = 'q1'; }, true); T.deshacer();
+    const enOrigen = foto();
+    armar(); _tareaMoverUndo(hoy, 'g1', man, false);
+    S = T.clon(S); S.goals[man] = []; T.deshacer();
+    return { solo, enDestino, enOrigen, borrada: [foto(), T.ultimo()] };
+  }, `(${METAS})`);
+  expect(r).toEqual({
+    solo: true,
+    enDestino: [[['g0', 'Cero', false, ''], ['g1', 'Editada allá', false, '']], 0],
+    enOrigen: [[['g0', 'Cero', false, ''], ['g1', 'Uno', false, 'q1']], 0],
+    borrada: [[[['g0', 'Cero', false, '']], 0], 'No quedaba nada por deshacer'],
+  });
+});
+
+const PLAN = () => {
+  const hoy = getActiveDate(), t = (id, time) => ({ id, text: id, time, duration: 30, area: 'vida', done: false });
+  S.goals = {}; S.dayPlan = { [hoy]: { tasks: [t('p1', '10:00'), t('p2', '11:00')] } };
+  S.planRecurring = [{ id: 'r1', text: 'fija', time: '15:00', duration: 30, area: 'vida', startDate: hoy, repeat: { freq: 'daily' } }];
+  return T.clon(S);
+};
+const foto = () => { const hoy = getActiveDate(); return [S.dayPlan[hoy].tasks.map((t) => [t.id, t.text, t.time]), (S.planRecurring[0].exceptions || {})[hoy] || null]; };
+
+test('atajos del día sin cambios remotos: deshacer deja el plan como estaba', async ({ cmPage }) => {
+  const r = await cmPage.evaluate((plan) => {
+    const armar = (0, eval)(plan), ver = () => JSON.stringify([S.dayPlan, S.planRecurring]);
+    armar(); const antes = ver();
+    plannerShiftToday(60); T.deshacer(); const correr = ver() === antes;
+    plannerShiftToday(13 * 60 + 30); T.deshacer(); const fuera = ver() === antes;
+    plannerClearToday(); T.deshacer();
+    return [correr, fuera, ver() === antes];
+  }, `(${PLAN})`);
+  expect(r).toEqual([true, true, true]);
+});
+
+test('correr el día y deshacer: conserva lo agregado, editado y marcado en el otro equipo', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(({ plan, foto }) => {
+    const armar = (0, eval)(plan), ver = (0, eval)(foto), hoy = getActiveDate();
+    armar(); plannerShiftToday(60);
+    S = T.clon(S);
+    S.dayPlan[hoy].tasks[0].text = 'p1 editada';
+    S.dayPlan[hoy].tasks.push({ id: 'p3', text: 'p3', time: '18:00', duration: 30, area: 'vida' });
+    S.planRecurring[0].exceptions[hoy].done = true;
+    T.deshacer();
+    return ver();
+  }, { plan: `(${PLAN})`, foto: `(${foto})` });
+  expect(r).toEqual([[['p1', 'p1 editada', '10:00'], ['p2', 'p2', '11:00'], ['p3', 'p3', '18:00']], { done: true }]);
+});
+
+test('vaciar el día y deshacer: lo que volvió no se duplica y lo agregado queda', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(({ plan, foto }) => {
+    const armar = (0, eval)(plan), ver = (0, eval)(foto), hoy = getActiveDate();
+    const base = armar(); plannerClearToday();
+    T.remoto(base, (o) => { o.dayPlan[hoy].tasks[1].text = 'p2 editada'; o.dayPlan[hoy].tasks.push({ id: 'p3', text: 'p3', time: '18:00', duration: 30, area: 'vida' }); }, true);
+    T.deshacer();
+    return ver();
+  }, { plan: `(${PLAN})`, foto: `(${foto})` });
+  expect([r[0].slice().sort(), r[1]]).toEqual([[['p1', 'p1', '10:00'], ['p2', 'p2 editada', '11:00'], ['p3', 'p3', '18:00']], null]);
+  expect(r[0]).toHaveLength(3);
+});

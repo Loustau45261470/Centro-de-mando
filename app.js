@@ -3937,6 +3937,17 @@ function _tareaOrdDestino(g, fecha) {
   const q = cuadranteDe(g), fijas = (S.goals[fecha] || []).filter(x => x !== g && cuadranteDe(x) === q && _tlOrd(x));
   if (fijas.length) g.ord = Math.max(...fijas.map(x => x.ord)) + 1; else delete g.ord;
 }
+// Revierte en `cur` solo los campos que la acción cambió (antes → despues) y que siguen como los dejó: lo que llegó o se editó
+// después se conserva (deshacer-solo-lo-propio). Devuelve true si revirtió algo.
+function _revertirCampos(cur, antes, despues) {
+  let n = 0;
+  new Set([...Object.keys(antes), ...Object.keys(despues)]).forEach(k => {
+    if (_eq(antes[k], despues[k]) || !_eq(cur[k], despues[k])) return;
+    if (antes[k] === undefined) delete cur[k]; else cur[k] = JSON.parse(JSON.stringify(antes[k]));
+    n++;
+  });
+  return n > 0;
+}
 function _tareaMover(date, id, dest, hecha) {
   const src = S.goals[date] || [], idx = src.findIndex(x => x && x.id === id);
   if (idx < 0 || !dest) return null;
@@ -3963,21 +3974,31 @@ function _tareaMover(date, id, dest, hecha) {
     if (n) {
       u.tab = m.fromTab; u.due = n.dueDate || ''; u.avances = Array.isArray(n.advances) ? n.advances.length : null;
       n.dueDate = dest; Proyectos.save(m.fromTab);
-      if (hecha && !n.done && typeof Proyectos.setDone === 'function') { try { Proyectos.setDone(m.fromTab, m.fromTask, true); u.setDone = true; } catch (e) {} }
+      if (hecha && !n.done && typeof Proyectos.setDone === 'function') { try { Proyectos.setDone(m.fromTab, m.fromTask, true); u.setDone = true; u.avance = (n.advances || []).slice(-1)[0]; } catch (e) {} }
     }
   }
-  const destId = m.id;
+  const destId = m.id, puesta = JSON.parse(JSON.stringify(m));
   return { deshacer() {
-    const arr = S.goals[dest] || [], k = arr.indexOf(m) >= 0 ? arr.indexOf(m) : arr.findIndex(x => x && x.id === destId);
-    if (k >= 0) arr.splice(k, 1);
-    const o = JSON.parse(JSON.stringify(orig)), s = S.goals[date] || (S.goals[date] = []), j = s.findIndex(x => x && x.id === o.id);
-    if (j >= 0) s[j] = o; else s.splice(Math.min(idx, s.length), 0, o);
+    const arr = S.goals[dest] || [], k = arr.findIndex(x => x && x.id === destId);
+    if (k < 0) return false;   // ya no está donde se movió (otro la borró o la movió): no se la resucita
+    const o = JSON.parse(JSON.stringify(arr.splice(k, 1)[0]));
+    _revertirCampos(o, orig, puesta);
+    const s = S.goals[date] || (S.goals[date] = []), j = s.findIndex(x => x && x.id === o.id);
+    // Si la de origen ya volvió (el otro equipo la editó) se combinan las dos: queda una con los cambios de ambas.
+    if (j >= 0) s[j] = _merge3(orig, s[j], o); else s.splice(Math.min(idx, s.length), 0, o);
     const r = u.skip && _grFind(u.skip.id);
     if (r) r.skips = (r.skips || []).filter(d => d !== u.skip.fecha);
     if (u.tab && window.Proyectos) {
-      if (u.setDone) { try { Proyectos.setDone(u.tab, o.fromTask, false); } catch (e) {} }
       const n = Proyectos.findById(u.tab, o.fromTask);
-      if (n) { n.dueDate = u.due; if (u.setDone && u.avances != null && Array.isArray(n.advances)) n.advances.length = u.avances; Proyectos.save(u.tab); }
+      if (n) {
+        if (u.setDone && n.done) {
+          try { Proyectos.setDone(u.tab, o.fromTask, false); } catch (e) {}
+          const i = u.avances != null && Array.isArray(n.advances) && n.advances.length > u.avances ? n.advances.lastIndexOf(u.avance) : -1;
+          if (i >= 0) n.advances.splice(i, 1);   // solo el avance que sumó esta acción
+        }
+        if (n.dueDate === dest) n.dueDate = u.due;
+        Proyectos.save(u.tab);
+      }
     }
     renderGoals();
   } };
@@ -4677,25 +4698,35 @@ function _plannerSnap(date) {
   });
   return { tasks: clone(getDayPlan(date).tasks), rec };
 }
-function _plannerRestore(date, snap) {
-  getDayPlan(date).tasks = snap.tasks;
+// Revierte solo lo que cambió el atajo (`antes` → `despues`) sobre el plan de AHORA; devuelve false si no quedaba nada.
+function _plannerRestore(date, antes, despues) {
+  const plan = getDayPlan(date), puestas = new Map(despues.tasks.map(t => [t.id, t]));
+  let hecho = false, pos = 0;
+  antes.tasks.forEach(t => {
+    const d = puestas.get(t.id);
+    let i = plan.tasks.findIndex(x => x.id === t.id);
+    if (!d && i < 0) { i = pos; plan.tasks.splice(i, 0, t); hecho = true; }   // la sacó el atajo y no volvió: a su lugar
+    else if (d && i >= 0 && _revertirCampos(plan.tasks[i], t, d)) hecho = true;
+    if (i >= 0) pos = i + 1;
+  });
   _recStore().forEach(r => {
-    const s = snap.rec[r.id]; if (!s) return;
-    if (s.ex === null) {
-      if (r.exceptions) delete r.exceptions[date];
-      if (!s.hadProp) delete r.exceptions;
-    } else {
-      if (!r.exceptions) r.exceptions = {};
-      r.exceptions[date] = s.ex;
+    const a = antes.rec[r.id], d = despues.rec[r.id], cur = (r.exceptions || {})[date];
+    if (!a || !d || !cur || !_revertirCampos(cur, a.ex || {}, d.ex || {})) return;
+    hecho = true;
+    if (a.ex === null && !Object.keys(cur).length) {
+      delete r.exceptions[date];
+      if (!a.hadProp && !Object.keys(r.exceptions).length) delete r.exceptions;
     }
   });
+  return hecho;
 }
 function _plannerAfterBulk() {
   saveState(); renderDayPlanner();
   if (typeof buildTickerAlerts === 'function') buildTickerAlerts();
 }
 function _plannerBulkUndo(date, snap, descripcion) {
-  const deshacer = () => { _plannerRestore(date, snap); renderDayPlanner(); if (typeof buildTickerAlerts === 'function') buildTickerAlerts(); };
+  const hecho = _plannerSnap(date);   // como quedó: al deshacer se revierte solo la diferencia
+  const deshacer = () => { if (!_plannerRestore(date, snap, hecho)) return false; renderDayPlanner(); if (typeof buildTickerAlerts === 'function') buildTickerAlerts(); };
   if (window.CMUndo) CMUndo.registrar({ descripcion, deshacer });
   else showToast(descripcion, 4000);
 }

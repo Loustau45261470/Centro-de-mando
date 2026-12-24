@@ -1576,6 +1576,13 @@
       "desc": "T21: deshacer el borrado de una meta del año después de un cambio remoto no volvía a enlazar sus trimestrales (usaba la lista vieja). Ahora los busca en S por id y no pisa un enlace nuevo. Prueba: tests/sync-deshacer.spec.js.",
       "file": "objetivos.js",
       "marker": "meta-deshacer-reenlaza"
+    },
+    {
+      "id": "deshacer-planificador-pisaba",
+      "fecha": "2026-12-24",
+      "desc": "T22: deshacer un movimiento de tarea o un atajo del planificador reponía la foto entera y pisaba lo que había entrado después. Ahora revierte solo lo que hizo la acción, sobre el estado actual. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "app.js",
+      "marker": "deshacer-solo-lo-propio"
     }
   ]
 }
