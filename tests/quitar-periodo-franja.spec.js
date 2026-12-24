@@ -67,7 +67,7 @@ test.describe('quitar «+ Período» y borrar período manual', () => {
       await _DOC().set({ state: JSON.stringify(nube), _wid: 'otro', _savedAt: 2000, _dev: 'PC' });
       window.__cmLecturaVieja = null;
       _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base);
-      S = clone(base);
+      S = clone(base); _bajasRetomar();   // como la app en cada reemplazo de S: lo que hay queda registrado antes de borrar
       borrarPeriodo(PID);
       await _fbDoSave();
       const fin = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
