@@ -42,7 +42,7 @@ test('un guardado propio sin confirmar no reabre la sesión finalizada ni deshac
 // el get() devuelve esa versión (caché vieja), no se reconoce como vieja y el merge borra lo que este dispositivo ya había subido.
 test('una versión de otro dispositivo ya combinada y superada no se vuelve a mergear cuando reaparece como lectura vieja', async ({ cmPage, consoleErrors }) => {
   const r = await cmPage.evaluate(async () => {
-    S.transactions = [];
+    S.transactions = []; _bajasAnotar();
     await _fbDoSave();                                                  // v0 propio
     // v1: otro dispositivo (PC) agrega una transacción
     const st = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
@@ -89,7 +89,7 @@ test('merge de series sin id: una serie editada en los dos lados no genera una s
 // equipo con el reloj algo atrasado SÍ se sigue aplicando (por eso el criterio es «propia», no la hora).
 test('listener en vivo: una escritura propia sin confirmar no hace retroceder lo editado después; una de otro equipo sí se aplica', async ({ cmPage, consoleErrors }) => {
   const r = await cmPage.evaluate(async () => {
-    S.transactions = [];
+    S.transactions = []; _bajasAnotar();
     await _fbDoSave();
     S.transactions = [{ id: 't-w1', date: '2026-12-14', name: 't-w1', type: 'expense', amount: 1 }];
     const origTx = _db.runTransaction.bind(_db), origST = window.setTimeout;
@@ -120,7 +120,7 @@ test('si el merge falla, no se pisa la nube: lo del otro dispositivo se conserva
   const avisos = [];
   cmPage.on('console', m => { if (m.type() === 'warning') avisos.push(m.text()); });
   const r = await cmPage.evaluate(async () => {
-    S.transactions = [];
+    S.transactions = []; _bajasAnotar();
     await _fbDoSave();                                                  // v0 propio, confirmado
     const st = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
     st.transactions = [{ id: 't-otro-disp', date: '2026-12-14', name: 't-otro-disp', type: 'expense', amount: 1 }, ...(st.transactions || [])];

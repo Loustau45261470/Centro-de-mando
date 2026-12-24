@@ -50,7 +50,8 @@ test('merge offline al azar (120 casos): nada propio se pierde, nada borrado vue
       // la siguiente versión «otro» se tomara como ya vista (vieja) y no se mezclara.
       await _DOC().set({ state: JSON.stringify(nube), _wid: 'otro-' + it, _savedAt: 2000 + it, _dev: 'PC' });
       window.__cmLecturaVieja = null;
-      _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base); S = clone(local);
+      _lastSyncedSavedAt = 1000; _lastSyncedState = clone(base);
+      S = clone(base); _bajasRetomar(); S = clone(local); _bajasAnotar();   // borrado hecho por el usuario: queda en el libro de bajas, como en saveState
       await _fbDoSave();
       const fin = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
       const tocadosN = new Set(opsN.map(o => o.k + ':' + o.id)), tocadosL = new Set(opsL.map(o => o.k + ':' + o.id));
@@ -201,13 +202,29 @@ test('red de seguridad: un dispositivo no puede achicar la nube a menos de la mi
     grande.transactions = [...Array(600)].map((_, i) => ({ id: 'tg' + i, date: '2026-11-20', name: 'movimiento ' + i, type: 'expense', amount: i }));
     await _DOC().set({ state: JSON.stringify(grande), _savedAt: 5000, _wid: 'pc', _dev: 'PC' });
     _lastSyncedSavedAt = 5000; _lastSyncedState = JSON.parse(JSON.stringify(grande));
-    S = JSON.parse(JSON.stringify(grande)); S.transactions = [];          // copia vieja/incompleta
+    S = JSON.parse(JSON.stringify(grande)); _bajasRetomar(); S.transactions = []; _bajasAnotar();   // borrado hecho por el usuario: queda en el libro de bajas, como en saveState
     await _fbDoSave();
     const d = (await _DOC().get()).data();
     return { savedAt: d._savedAt, tx: JSON.parse(await _docStateRaw(d)).transactions.length, pend: localStorage.getItem('_pendingCloudSave'),
              ev: JSON.parse(localStorage.getItem('_syncEvents') || '[]').some(e => e.tipo === 'bloqueado-achique') };
   });
   expect(r).toEqual({ savedAt: 5000, tx: 600, pend: '1', ev: true });
+});
+
+test('pérdida masiva que nadie borró (copia vieja/incompleta): se repone sola, sin preguntar', async ({ cmPage }) => {
+  await idle(cmPage);
+  let dialogo = false; cmPage.on('dialog', d => { dialogo = true; d.dismiss(); });
+  const r = await cmPage.evaluate(async () => {
+    const grande = JSON.parse(JSON.stringify(S));
+    grande.transactions = [...Array(600)].map((_, i) => ({ id: 'tg' + i, date: '2026-11-20', name: 'movimiento ' + i, type: 'expense', amount: i }));
+    await _DOC().set({ state: JSON.stringify(grande), _savedAt: 5000, _wid: 'pc', _dev: 'PC' });
+    _lastSyncedSavedAt = 5000; _lastSyncedState = JSON.parse(JSON.stringify(grande));
+    S = JSON.parse(JSON.stringify(grande)); S.transactions = []; _bajasRetomar();
+    await _fbDoSave();
+    return { s: S.transactions.length, n: JSON.parse(await _docStateRaw((await _DOC().get()).data())).transactions.length, ev: JSON.parse(localStorage.getItem('_syncEvents') || '[]').some(e => e.tipo === 'bajas-frenadas') };
+  });
+  expect(r).toEqual({ s: 600, n: 600, ev: true });
+  expect(dialogo).toBe(false);
 });
 
 test('red de seguridad: forzarGuardado (borrado grande intencional) sí puede achicar', async ({ cmPage }) => {
@@ -268,7 +285,7 @@ test('red de seguridad: si el borrado grande fue a propósito, al confirmarlo se
     grande.transactions = [...Array(600)].map((_, i) => ({ id: 'tg' + i, date: '2026-11-20', name: 'movimiento ' + i, type: 'expense', amount: i }));
     await _DOC().set({ state: JSON.stringify(grande), _savedAt: 5000, _wid: 'pc', _dev: 'PC' });
     _lastSyncedSavedAt = 5000; _lastSyncedState = JSON.parse(JSON.stringify(grande));
-    S = JSON.parse(JSON.stringify(grande)); S.transactions = [];
+    S = JSON.parse(JSON.stringify(grande)); _bajasRetomar(); S.transactions = []; _bajasAnotar();   // borrado hecho por el usuario: queda en el libro de bajas, como en saveState
     await _fbDoSave();
   });
   await cmPage.waitForTimeout(500); await idle(cmPage);
@@ -285,7 +302,7 @@ test('red de seguridad: si no fue a propósito, se vuelve a cargar lo de la nube
     grande.transactions = [...Array(600)].map((_, i) => ({ id: 'tg' + i, date: '2026-11-20', name: 'movimiento ' + i, type: 'expense', amount: i }));
     await _DOC().set({ state: JSON.stringify(grande), _savedAt: 5000, _wid: 'pc', _dev: 'PC' });
     _lastSyncedSavedAt = 5000; _lastSyncedState = JSON.parse(JSON.stringify(grande));
-    S = JSON.parse(JSON.stringify(grande)); S.transactions = [];
+    S = JSON.parse(JSON.stringify(grande)); _bajasRetomar(); S.transactions = []; _bajasAnotar();   // borrado hecho por el usuario: queda en el libro de bajas, como en saveState
     await _fbDoSave();
   });
   await cmPage.waitForTimeout(500);
