@@ -1338,6 +1338,25 @@ function _mergeSesion(b, l, c) {
   return out;
 }
 
+// T16: la combinación trabaja fecha por fecha, así que una tarea movida en un equipo y tocada en el otro quedaba en dos días.
+// Queda una sola, con los cambios de los dos: donde se completó; si no, donde se movió; si la movieron los dos, donde la puso la nube.
+function _tareaEnUnDia(base, local, cloud, goals) {
+  const mapa = g => { const m = new Map(); Object.keys(g || {}).forEach(f => (Array.isArray(g[f]) ? g[f] : []).forEach(x => { if (x && x.id != null) m.set(String(x.id), (m.get(String(x.id)) || []).concat({ f, x })); })); return m; };
+  const mO = mapa(goals), dobles = [...mO.keys()].filter(id => mO.get(id).length > 1);
+  if (!dobles.length) return goals;
+  const mB = mapa(base), mL = mapa(local), mC = mapa(cloud), out = { ...goals };
+  dobles.forEach(id => {
+    const ls = mL.get(id) || [], cs = mC.get(id) || [];
+    if (ls.length !== 1 || cs.length !== 1 || ls[0].f === cs[0].f) return;   // ya estaba repetida en un equipo: no se toca
+    const l = ls[0], c = cs[0], b = (mB.get(id) || [])[0] || { x: {} };
+    const hecha = y => !!y.x.done && !b.x.done;
+    const f = hecha(l) !== hecha(c) ? (hecha(l) ? l.f : c.f) : (c.f !== b.f ? c.f : l.f);
+    const x = _merge3(b.x, l.x, c.x, 'goals.' + id);
+    mO.get(id).forEach(y => { out[y.f] = y.f === f ? out[y.f].map(z => (String(z && z.id) === id ? x : z)) : out[y.f].filter(z => String(z && z.id) !== id); });
+  });
+  return out;
+}
+
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
@@ -1361,7 +1380,7 @@ function _mergeStatesIn(base, local, cloud) {
     // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
     // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
-    else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = k === 'goals' ? _tareaEnUnDia(base[k], local[k], cloud[k], v) : v; }
   });
   return out;
 }
