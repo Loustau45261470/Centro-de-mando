@@ -702,9 +702,30 @@ function _anotarWidPropio(w, sa) {
   _widsPropios.set(w, sa);
   try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
 }
+// confirmacion-perdida: una escritura propia llegó a la nube, su confirmación no, y otro equipo ya guardó ENCIMA. La versión que se lee no es
+// propia, pero viene de ella: el documento lleva en `_prev` las versiones de las que salió. Si ahí está lo último que se envió, ese es el
+// ancestro (lo local lo contiene y la nube también); con el de antes, lo que se editaba o borraba después del error se revertía (24/12/2026).
+// Se guarda junto con la copia local (no por ventana): sirve también después de cerrar la app. Solo comprimido; si no entra, se sigue sin él.
+// Es una lista: un guardado de cierre se calcula con la caché, puede no llegar nunca y no tiene que tapar al anterior, que sí llegó.
+const _ENV_K = '_sinConfirmar', _LINAJE_MAX = 500;
+let _sinConfirmar = (() => { try { const l = JSON.parse(localStorage.getItem(_ENV_K) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } })();   // [{ w, z }], el más nuevo al final; { w, raw } solo en memoria
+function _linaje(d) { return d ? (Array.isArray(d._prev) ? d._prev : []).concat(d._wid || []) : []; }
+function _enviadosPoner(l) {
+  _sinConfirmar = l.length > 3 ? [l[0], ...l.slice(-2)] : l;
+  try { const g = _sinConfirmar.filter(e => e.z).map(e => ({ w: e.w, z: e.z })); if (g.length) localStorage.setItem(_ENV_K, JSON.stringify(g)); else localStorage.removeItem(_ENV_K); }
+  catch (err) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} }
+}
+// Texto del último envío del que sale la versión `d`; null si no sale de ninguno.
+function _ancestroEnviado(d) {
+  if (!_sinConfirmar.length) return null;
+  const l = _linaje(d), e = _sinConfirmar.filter(x => l.includes(x.w)).pop();
+  if (!e) return null;
+  try { const r = e.raw || new TextDecoder().decode(fflate.gunzipSync(_b64ABytes(e.z))); JSON.parse(r); return r; } catch (err) { return null; }
+}
 // propia-ya-no-contenida: S se reemplazó por una versión de otro equipo → ya no contiene las escrituras propias sin confirmar. Si después
 // aparecen en la nube se tratan como de otro equipo (se aplican o combinan); darlas por contenidas revivía borrados (24/12/2026).
 function _propiasOlvidarSinConfirmar(saConfirmado) {
+  _enviadosPoner([]);
   let n = 0;
   _widsPropios.forEach((sa, w) => { if (w !== _widActual && !_widsVistos.has(w) && (saConfirmado == null || sa > saConfirmado)) { _widsPropios.delete(w); n++; } });
   if (n) try { localStorage.setItem(_widsKey, JSON.stringify({ t: Date.now(), w: [..._widsPropios].slice(-60) })); } catch (e) {}
@@ -723,6 +744,7 @@ function _versionPropia(d) {
 function _lsGuardar(clave, str) {
   try { localStorage.setItem(clave, str); if (clave === 'lifedash_v2') window._lsEstadoFallo = false; return true; }
   catch (e) {
+    if (localStorage.getItem(_ENV_K)) { try { localStorage.removeItem(_ENV_K); } catch (e2) {} return _lsGuardar(clave, str); }   // primero se suelta lo prescindible
     if (clave === 'lifedash_v2') window._lsEstadoFallo = true;
     try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e2) {}
     _syncEv('ls-lleno', { clave, err: String((e && e.name) || e).slice(0, 40) });
@@ -1253,20 +1275,102 @@ const _esObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const _idsUnicos = a => Array.isArray(a) && a.length > 0 && a.every(x => _esObj(x) && x.id != null) && new Set(a.map(x => String(x.id))).size === a.length;
 // _confColl: solo visibilidad. _mergeStates lo arma para juntar las rutas donde el mismo dato cambió distinto en los dos lados (gana la nube, como siempre).
 let _confColl = null;
-// T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, no se descarta ninguno.
+// T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, se combinan
+// línea por línea y no se descarta ninguno. «text» queda afuera: es el título de tareas y metas.
 const RN_OTRA_VERSION = '— Versión del otro equipo —';
-const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|(estancamientos|deterioro)\.[^.]+)$/;
-// Devuelve el texto combinado, o undefined si no es un texto de los de arriba (ahí sigue ganando la nube).
+const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|aprendizaje|error|propuesta|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|respuesta|lmi|proposito|(estancamientos|deterioro)\.[^.]+)$/;
+// Una casilla es la misma línea esté tildada o no.
+const _claveLinea = v => v.replace(/^(\s*(?:[-*]\s+)?)\[[ xX]?\]/, '$1[]');
+// Pares [línea de base, línea de x] que siguen siendo la misma, en orden.
+function _lineasIguales(b, x) {
+  const kb = b.map(_claveLinea), kx = x.map(_claveLinea), n = b.length, m = x.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), r = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = kb[i] === kx[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) { if (kb[i] === kx[j]) r.push([i++, j++]); else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++; }
+  return r;
+}
+// Control final: todo renglón que un equipo agregó sigue estando, la misma cantidad de veces y colgando del mismo plegable.
+function _combinoBien(b, l, c, out) {
+  const cuenta = t => { const m = new Map(); t.forEach(v => { if (v.trim()) { const k = _claveLinea(v); m.set(k, (m.get(k) || 0) + 1); } }); return m; };
+  const padres = t => { const pila = [], m = new Map();   // «renglón con sangría» → de quién cuelga
+    t.forEach(v => { if (!v.trim() || v.trim() === RN_OTRA_VERSION) return; const s = /^\s*/.exec(v)[0].length;
+      while (pila.length && pila[pila.length - 1][0] >= s) pila.pop();
+      const k = _claveLinea(v); if (s) { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(pila.length ? pila[pila.length - 1][1] : ''); }
+      pila.push([s, k]); });
+    return m; };
+  const nB = cuenta(b), nO = cuenta(out), pB = padres(b), pO = padres(out);
+  return [l, c].every(x => [...cuenta(x)].every(([k, n]) => n <= (nB.get(k) || 0) || (nO.get(k) || 0) >= n)
+    && [...padres(x)].every(([k, ps]) => [...ps].every(p => (pB.has(k) && pB.get(k).has(p)) || !nO.has(k) || pO.get(k).has(p)
+      || (p && !nO.has(p) && [...pO.get(k)].some(q => !q || !cuenta(x).has(q))))));   // el de arriba lo reescribió el otro equipo
+}
+// Devuelve el texto combinado, o undefined si no es un texto de los de arriba o no hay ancestro (ahí sigue ganando la nube).
+// Se decide por la posición de cada línea, nunca por si «ya hay una igual»: dos secciones pueden repetir el mismo renglón.
 function _mergeTexto(base, local, cloud, ruta) {
-  if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta)) return undefined;
-  if (/(^|\.)nota$/.test(ruta) && !(/\s/.test(local) && /\s/.test(cloud))) return undefined;   // «nota» también es una calificación
-  if (cloud.includes(local)) return cloud;    // incluye la propia escritura que llegó aunque acá diera error
-  if (local.includes(cloud)) return local;
-  const b = String(base == null ? '' : base).split('\n'), l = local.split('\n'), c = cloud.split('\n');
-  if (b.length === l.length && b.length === c.length && b.every((x, i) => l[i] === x || c[i] === x || l[i] === c[i]))
-    return b.map((x, i) => (l[i] === x ? c[i] : l[i])).join('\n');   // cada equipo tocó otras líneas (tildes de una lista)
-  if (_confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
-  return `${local}\n\n${RN_OTRA_VERSION}\n${cloud}`;
+  if (typeof local !== 'string' || typeof cloud !== 'string' || !_RUTA_TEXTO.test(ruta) || (_confColl && _confColl.sinBase)) return undefined;
+  if (/(^|\.)nota$/.test(ruta) && (/^finales\b/.test(ruta) || !/[a-záéíóúñ]{2}/i.test(local + ' ' + cloud))) return undefined;   // «nota» también es una calificación
+  const L = s => (s === '' ? [] : s.replace(/\r\n/g, '\n').split('\n'));
+  const b = L(String(base == null ? '' : base)), l = L(local), c = L(cloud), out = [];
+  const ig = (p, q) => p.length === q.length && p.every((v, k) => v === q[k]);
+  const dentro = (p, q) => { let k = 0; for (const v of q) if (k < p.length && p[k] === v) k++; return k === p.length; };   // p está entero y en orden en q
+  if (!local.trim()) return cloud;   // uno la vació y el otro la editó: queda lo editado
+  if (!cloud.trim()) return local;
+  // Una escritura que llegó aunque acá diera error: lo de un lado ya está entero en el otro.
+  if (dentro(l, c) && !dentro(l, b)) return cloud;
+  if (dentro(c, l) && !dentro(c, b)) return local;
+  const porLinea = (tb, tl, tc) => tb.length === tl.length && tb.length === tc.length && tb.every((v, k) => tl[k] === v || tc[k] === v || tl[k] === tc[k])
+    ? tb.map((v, k) => (tl[k] === v ? tc[k] : tl[k])) : null;
+  const todo = porLinea(b, l, c);                                               // cada equipo tocó otras líneas (tildes de una lista)
+  if (todo && _combinoBien(b, l, c, todo)) return todo.join('\n');
+  const sangria = v => (/^\s*/.exec(v || '')[0]);
+  // Los dos agregaron en el mismo lugar: primero lo que tiene más sangría, así cada renglón sigue debajo de quien estaba.
+  const juntar = (p, q) => {
+    const r = [], nivel = t => sangria(t.find(v => v.trim())).length;
+    const sacar = (t, min) => { let k = 0; while (k < t.length && (!t[k].trim() || sangria(t[k]).length >= min)) k++; r.push(...t.splice(0, k)); };
+    p = p.slice(); q = q.slice();
+    while (p.length && q.length) { const a = nivel(p), z = nivel(q); if (z > a) sacar(q, a + 1); else sacar(p, a > z ? z + 1 : a); }
+    return r.concat(p, q);
+  };
+  const alrededor = (t, tb) => { for (let k = 0; tb.length && k + tb.length <= t.length; k++) if (ig(t.slice(k, k + tb.length), tb)) return k; return -1; };
+  let doble = false;
+  const tramo = (tb, tl, tc) => {
+    if (ig(tl, tb)) return out.push(...tc);
+    if (ig(tc, tb)) return out.push(...tl);
+    const r = porLinea(tb, tl, tc); if (r) return out.push(...r);
+    let k = alrededor(tc, tb); if (k >= 0) return out.push(...tc.slice(0, k), ...tl, ...tc.slice(k + tb.length));   // la nube solo agregó alrededor
+    k = alrededor(tl, tb); if (k >= 0) return out.push(...tl.slice(0, k), ...tc, ...tl.slice(k + tb.length));
+    k = 0; while (k < tl.length && k < tc.length && tl[k] === tc[k]) out.push(tl[k++]);                              // lo mismo escrito en los dos
+    tl = tl.slice(k); tc = tc.slice(k);
+    if (!tl.length || !tc.length) return out.push(...tl, ...tc);
+    if (!tb.length) return out.push(...juntar(tl, tc));
+    doble = true;                                                               // la misma línea reescrita distinto: quedan las dos
+    const m = v => (v || '').trim() === RN_OTRA_VERSION;
+    out.push(...tl, ...(m(tc[0]) || m(tl[0]) ? [] : [sangria(tc.find(v => v.trim())) + RN_OTRA_VERSION]), ...tc);
+  };
+  if (b.length * Math.max(l.length, c.length) > 4e6) { doble = true; out.push(...l, '', RN_OTRA_VERSION, ...c); }
+  else {
+    const mc = new Map(_lineasIguales(b, c)); let ib = 0, il = 0, ic = 0;
+    _lineasIguales(b, l).filter(p => mc.has(p[0])).concat([[b.length, l.length]]).forEach(([pb, pl]) => {
+      const pc = pb === b.length ? c.length : mc.get(pb);
+      tramo(b.slice(ib, pb), l.slice(il, pl), c.slice(ic, pc));
+      if (pb < b.length) out.push(l[pl] === b[pb] ? c[pc] : l[pl]);             // la tilde: la del que la cambió
+      ib = pb + 1; il = pl + 1; ic = pc + 1;
+    });
+  }
+  if (!_combinoBien(b, l, c, out)) {   // ante la duda, las dos enteras; si la nota ya tenía dos versiones, solo se suma lo que se agregó acá (no se duplica en cada vuelta)
+    doble = true;
+    let mias = null;
+    if (b.some(v => v.trim() === RN_OTRA_VERSION)) {
+      const de = new Map(_lineasIguales(b, l).map(p => [p[1], p[0]])), van = new Set();
+      l.forEach((v, k) => {
+        if (!v.trim() || (de.has(k) && b[de.get(k)] === v)) return;            // ya estaba igual
+        van.add(k);
+        for (let q = k - 1, n = sangria(v).length; q >= 0 && n > 0; q--) if (l[q].trim() && sangria(l[q]).length < n) { van.add(q); n = sangria(l[q]).length; }   // con el título del que cuelga
+      });
+      mias = l.filter((v, k) => van.has(k));
+    }
+    out.splice(0, out.length, ...(mias ? [...c, '', RN_OTRA_VERSION, ...mias] : [...l, '', RN_OTRA_VERSION, ...c]));
+  }
+  if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
+  return out.join('\n');
 }
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
@@ -1341,12 +1445,13 @@ function _mergeSesion(b, l, c) {
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
+  confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
   try { return _mergeStatesIn(base, local, cloud); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
     if (confs.length > 10) _syncEv('conflicto', { clave: '(+' + (confs.length - 10) + ' más)' });
-    if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones, una debajo de la otra', 8000);
+    if (confs.dobles) showToast('Un texto cambió en los dos equipos: quedaron las dos versiones', 8000);
   }
 }
 function _mergeStatesIn(base, local, cloud) {
@@ -1376,6 +1481,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   if (p && Date.now() - p.t < 120000) {   // solo una foto reciente (de ESTA restauración)
     S = _conArchivo(JSON.parse(p.s)); _lastSyncedState = p.base; _lastSyncedSavedAt = p.sa;   // p.s es el diario
     _bajasRetomar();
+    _enviadosPoner(p.env || []);
     _lsGuardar('lifedash_v2', p.s);
     if (p.baseStr != null) _lsBase(p.baseStr, p.meta ? { _wid: p.meta.w, _savedAt: p.meta.sa } : null); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
     try { if (p.pend) localStorage.setItem('_pendingCloudSave', p.pend); else localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
@@ -1385,6 +1491,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
   }
   if (!_lastSyncedState) { try { localStorage.setItem('_pendingCloudSave', '1'); } catch (e) {} return; }   // sin versión confirmada: queda como antes
   S = _conArchivo(JSON.parse(JSON.stringify(_lastSyncedState)));
+  _enviadosPoner([]);
   _bajasRetomar();
   _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
   try { localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
@@ -1451,6 +1558,8 @@ const _fbDoSave = async (opts = {}) => {
       // La nube trae una escritura PROPIA cuya confirmación no llegó (señal mala): es el ancestro correcto y lo local ya
       // la contiene → se adopta como confirmada y no hay merge (antes, el merge con el ancestro anterior reabría la sesión).
       if (sessionConfirmed && cloudData && cloudRaw && !cloudFromCache && _versionPropia(cloudData) === 'nueva') _adoptarPropia(cloudData, cloudRaw);
+      const _enviado = cloudRaw ? _ancestroEnviado(cloudData) : null;   // confirmacion-perdida
+      if (_enviado) { if (sessionConfirmed) _lastSyncedState = JSON.parse(_enviado); _syncEv('confirmacion-perdida', { savedAt: _baseSavedAt }); }
 
       // ── Detección de divergencia con la nube (anti-pisada) ──────────────────
       // Disparador por CONTENIDO (no por _savedAt, que puede faltar en el doc):
@@ -1534,7 +1643,7 @@ const _fbDoSave = async (opts = {}) => {
           // Ancestro de este dispositivo (último estado sincronizado). Lo local mucho más chico que el ancestro = todavía no
           // cargó (guardado temprano al arrancar con S vacío), no "borró todo": no se toman bajas, solo se rescata lo que tenga
           // (verificación ciega 22/11: borraba la nube).
-          let base = null; try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
+          let base = null; try { base = JSON.parse(_enviado || _lsLeerBase() || 'null'); } catch (e) {}
           const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
           if (cloudM > localM + 3) {
             // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
@@ -1573,6 +1682,12 @@ const _fbDoSave = async (opts = {}) => {
             _reRenderAll();
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
+      }
+
+      // Ya combinada: desde acá el ancestro es la nube leída, y esos envíos no vuelven a usarse. Lo que no figura en lo que leyó la transacción no llegó.
+      if (_sinConfirmar.length && !_leidaYaSuperada) {
+        if (opts.cloud) _enviadosPoner([]);
+        else if (_enviado) { const l = _linaje(cloudData); _enviadosPoner(_sinConfirmar.slice(1 + _sinConfirmar.reduce((u, x, i) => l.includes(x.w) ? i : u, -1))); }
       }
 
       // ── Red de bajas: lo que la nube tiene y acá nadie borró no se saca de la nube (se devuelve y sube todo lo demás).
@@ -1706,6 +1821,7 @@ const _fbDoSave = async (opts = {}) => {
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
+        _enviadosPoner([]);
         _lastSyncedSavedAt = savedAt;
         _marcarWid(wid);
         _lastSyncedState = JSON.parse(_stateStr);
@@ -1718,11 +1834,12 @@ const _fbDoSave = async (opts = {}) => {
       localStorage.setItem('_pendingCloudSave', '1');
       try {
         // stateZ+fmt 2 (y `state` borrado) o `state` (y stateZ/fmt borrados): con merge:true el campo del otro formato quedaría.
-        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
+        const _payload = Object.assign(_camposEstado(_stateStr, _z, true), { _wid: wid, _savedAt: savedAt, _dev: _devInfo(), _prev: _linaje(cloudData).slice(-_LINAJE_MAX), _cv: CM_CORTE, _cvAt: savedAt });   // _cv/_cvAt: lo que exigen las reglas (corte de versión)
         // Escritura condicionada: la transacción lee del servidor (nunca de la caché) y solo escribe si nadie
         // escribió desde la versión que leímos. Si no, aborta con 'cm-stale' y se recalcula sobre la versión real.
         // «Forzado» (restaurar, forzarGuardado) solo saltea los controles de tamaño/achique/merge (la intención de pisar): la escritura va SIEMPRE por
         // la transacción, nunca con set() directo (sin red un set() queda en la cola de IndexedDB y sale horas después con un _savedAt viejo).
+        _enviadosPoner(_sinConfirmar.concat({ w: wid, z: _z, raw: _stateStr }));
         const _setP = _db.runTransaction(async tx => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
@@ -1730,6 +1847,7 @@ const _fbDoSave = async (opts = {}) => {
           // superada-nunca-escribe: si esa lectura «superada» resulta ser lo que el servidor tiene, el equivocado era este equipo. No se pisa:
           // se aborta igual y el reintento combina con lo que se leyó acá, dentro de la transacción.
           if ((_leidaYaSuperada && !_forzado) || srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
+            _enviadosPoner(_sinConfirmar.filter(x => x.w !== wid));   // esta no se escribió
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
             throw err;
@@ -2006,7 +2124,7 @@ function _diferirRedibujo() {
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   // Restaurar = aplicar con _forceSaveOnce puesto: foto de antes, por si el guardado forzado no se puede escribir (_deshacerForzado).
-  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
+  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), env: _sinConfirmar, pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
@@ -2169,7 +2287,7 @@ async function _leerServidor() {
 }
 
 async function loadState() {
-  let _loadSrc = '?', _loadErr = null, _cargaPropia = false;
+  let _loadSrc = '?', _loadErr = null, _cargaPropia = false, _enviado = null;
   try {
     const snap = await _leerServidor();
     if (snap.exists) _vigiaCorte(snap.data());
@@ -2177,6 +2295,7 @@ async function loadState() {
       const _rawCarga = await _docStateRaw(snap.data());   // stateZ sin soporte / ilegible lanza → cae al catch (copia local + aviso), nunca "nube vacía"
       S = JSON.parse(_rawCarga);
       _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
+      _enviado = _ancestroEnviado(snap.data());   // confirmacion-perdida
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
       _loadSrc = (_lecturaDelServidor && !(snap.metadata && snap.metadata.fromCache)) ? 'cloud' : 'cloud-cache';
       if (_loadSrc === 'cloud') _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
@@ -2217,6 +2336,7 @@ async function loadState() {
         // La versión de la nube la escribió este equipo (su confirmación no llegó antes de cerrar/recargar): lo local la
         // contiene y es más nuevo → ese es el ancestro. Con el ancestro viejo, el merge deshacía lo hecho después.
         if (_cargaPropia) base = JSON.parse(JSON.stringify(S));
+        else if (_enviado) base = JSON.parse(_enviado);
         // Copia local mucho más chica que lo último sincronizado (o que la nube) = restos de un arranque, no ediciones:
         // se descarta. Mergearla como si fueran bajas vació la nube el 22/11/2026 08:13.
         const _refLen = Math.max(base ? JSON.stringify(base).length : 0, JSON.stringify(S).length);
@@ -2254,6 +2374,7 @@ async function loadState() {
   if (_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))) {
     _lsBase(JSON.stringify(_lastSyncedState), { _wid: _widActual, _savedAt: _lastSyncedSavedAt });
   }
+  if (_loadSrc === 'cloud') _enviadosPoner([]);   // ya combinada con la nube leída, que es el ancestro nuevo
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
   _bajasRetomar();   // acá y no al final: lo que quiten las migraciones de abajo se anota como baja en su saveState
   // ── Diag de carga (de dónde vino el estado inicial). diagLoad() en consola.
