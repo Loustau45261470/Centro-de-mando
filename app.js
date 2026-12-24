@@ -1816,7 +1816,9 @@ const _fbDoSave = async (opts = {}) => {
       const wid = Math.random().toString(36).slice(2);
       _lastWriteId = wid;
       const savedAt = Date.now();
-      if (cloudData) _widVisto(cloudData._wid);   // reemplazada-queda-vista: lo que se guarda ya parte de esa versión; si la caché la vuelve a entregar, no se aplica
+      // linaje-queda-visto: también las versiones de las que salió. La del otro equipo que llegó con un guardado en espera se ignoraba sin anotarla;
+      // si quedaba en la caché, el guardado de cierre la tomaba por nueva, combinaba con ella y el último cambio se perdía (T28, 24/12/2026).
+      _linaje(cloudData).slice(-100).forEach(w => { if (!_widsVistos.has(w)) _widVisto(w); });   // reemplazada-queda-vista: lo que se guarda ya parte de esa versión; si la caché la vuelve a entregar, no se aplica
       _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer

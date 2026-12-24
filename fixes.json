@@ -1562,6 +1562,13 @@
       "desc": "Un guardado llegaba a la nube pero acá daba error y el otro equipo guardaba encima: el ancestro quedaba viejo y lo que se editaba o borraba después se revertía. El documento lleva las versiones de las que salió (_prev) y lo último enviado se recuerda hasta confirmarlo.",
       "file": "app.js",
       "marker": "function _ancestroEnviado(d)"
+    },
+    {
+      "id": "linaje-queda-visto",
+      "fecha": "2026-12-24",
+      "desc": "Cerrar la app a menos de 2 s de un cambio, con la caché en una versión del otro equipo que se había ignorado, combinaba con esa copia vieja y el último cambio se perdía",
+      "file": "app.js",
+      "marker": "// linaje-queda-visto"
     }
   ]
 }
