@@ -127,6 +127,17 @@ test('formatos que la sintaxis no puede guardar juntos: se avisa y no se aplica'
   expect(await valor(page)).toBe('**uno dos tres**');
 });
 
+test('marcas escritas a mano en otro renglón no bloquean el formato; los renglones vacíos no se pierden', async ({ cmPage: page }) => {
+  await nueva(page);
+  await tipear(page, 'cuenta 2*3*4'); await tecla(page, 'Enter'); await tipear(page, 'hola');
+  await elegir(page, 4); await tecla(page, 'Control+b');
+  await vale(page, 'cuenta 2*3*4\n**hola**');
+  await page.locator('#notas-overlay .nt-x').click();
+  await editar(page, '\n\n\nx');   // el navegador descarta el primer salto de un textarea
+  await page.locator(HOJA + ' p').nth(2).click(); await tecla(page, 'End', 'Backspace');
+  await vale(page, '\n\n');
+});
+
 const BLOQUES = [
   ['Título 1', ['T'], '# T'], ['Título 2', ['T'], '## T'], ['Título 3', ['T'], '### T'],
   ['Lista numerada', ['a', 'Enter', 'b'], '1. a\n2. b'],

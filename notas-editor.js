@@ -476,17 +476,17 @@ function neMontar(ta) {
     if (!rango()) return;
     antes(); avisar('');
     const previo = hi;
+    // Lo que se ve en un renglón tiene que ser lo que daría su texto guardado. Se mira solo lo tocado: un «2*3*4»
+    // escrito a mano en otro lado no tiene que trabar el formato de toda la nota.
+    const fiel = u => { const d = document.createElement('div'); d.innerHTML = _nfInl(_nfRenglon(u)); return _neFirma(u) === _neFirma(d); };
+    const tocados = [...hoja.querySelectorAll(NE_UNIDAD)].filter(u => rango().intersectsNode(u)).filter(fiel);
     enComando = true;
     document.execCommand('styleWithCSS', false, false);
     document.execCommand(cmd, false, valor);
     enComando = false;
     normalizar();
-    // Si lo que se ve no es lo que quedaría guardado (p. ej. cursiva dentro de negrita), no se aplica.
-    const vuelta = document.createElement('template');
-    vuelta.innerHTML = nfAHtml(nfATexto(hoja));
-    const copia = document.createElement('div');
-    copia.appendChild(vuelta.content);
-    if (_neFirma(hoja) !== _neFirma(copia)) { restaurar(previo); avisar('Esos dos formatos no se pueden guardar juntos.'); return; }
+    // p. ej. cursiva dentro de negrita: no se aplica
+    if (tocados.some(u => u.isConnected && !fiel(u))) { restaurar(previo); avisar('Esos dos formatos no se pueden guardar juntos.'); return; }
     if (cmd === 'fontName' && valor !== 'Geist') rnCargarLetras();
     cambio('formato'); barra();
   }
@@ -650,7 +650,7 @@ function neMontar(ta) {
   });
   hoja.addEventListener('input', e => {
     if (enComando) return;
-    if (!hoja.textContent && !hoja.querySelector('hr, table, li, .callout, .esq, .cols2, h1, h2, h3, blockquote')) { hoja.innerHTML = '<p><br></p>'; poner(hoja.firstChild); }
+    if (!hoja.querySelector('p, hr, table, li, .callout, .esq, .cols2, h1, h2, h3, blockquote') && !hoja.textContent) { hoja.innerHTML = '<p><br></p>'; poner(hoja.firstChild); }
     cambio(/^(insertText|insertCompositionText|deleteContent)/.test(e.inputType) ? 'tecla' : 'otro');
     seguirMenu(e);
   });
