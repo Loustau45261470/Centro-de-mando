@@ -9,31 +9,37 @@
 //   · la red          → faltantes(): está en la nube, no está en lo que se va a subir y nadie lo borró acá.
 //                       reponer(): lo devuelve a su lista, en la posición de la nube.
 //
-// Clave de baja: 'clave|id'; si el grupo o el padre definen el lugar, 'clave|padre|id' (rutina, libro, negocio).
+// Clave de baja: 'clave|id'; si el grupo o el padre definen el lugar, 'clave|padre|id' (rutina, libro, negocio, mes, trimestre).
+// Tareas del día y proyectos: 'clave|id' a secas, porque cambiar de día, de carpeta o de sección no es borrar.
 // ════════════════════════════════════════════════════════════════════════
 
 const CMRedBajas = (() => {
   // Listas protegidas: arrays de registros con `id` en la raíz del estado (o en RUTAS), o un objeto de listas { grupo: [] }.
-  // `cursada` lleva la sección en la clave (`cursada.<nombre>`) y `routineLog` la rutina delante del id; en recordatorios,
-  // hábitos y metas del año no: mover de sección, archivar o cambiar de año no es borrar. Ítems sin id: se ignoran. Fuera a propósito: las listas con tope automático (capturas, jarvisMemory).
+  // `cursada` lleva la sección en la clave (`cursada.<nombre>`); `routineLog` la rutina delante del id, `monthlyGoals` sección y
+  // mes, y las metas trimestrales su período. En tareas, proyectos (árbol), recordatorios, hábitos y metas del año no: mover,
+  // archivar o cambiar de año no es borrar. Ítems sin id: se ignoran. Fuera a propósito: las listas con tope automático (capturas, jarvisMemory).
   // PRINCIPALES (plata y cursada): el vigilante nunca les saca la copia para hacerle lugar a las demás.
   const PRINCIPALES = ['cardPayments', 'cardCharges', 'cardDues', 'cards', 'accounts', 'accountTypes', 'transactions', 'moves',
     'subscriptions', 'orders', 'repartos', 'carteraTx', 'coverCollections', 'finObjectives', 'cursada', 'negocios', 'negociosEco'];
   const COLECCIONES = PRINCIPALES.concat(['notas', 'notasSalud', 'estudioMaterias', 'estudioPaginas', 'goalRepeats', 'planRecurring',
     'frasesPropias', 'registros', 'registroRespuestas', 'aprendizajes', 'wishlist', 'fichero', 'lawPlan', 'reminders', 'habitTrackers',
     'annualGoals', 'routineLog', 'libros', 'librosNotas', 'librosFrases', 'librosAplicar', 'negociosSueltas', 'negociosNotas',
-    'principios', 'principiosObjetivos', 'finales', 'ideas']);
+    'principios', 'principiosObjetivos', 'finales', 'ideas', 'goals', 'proyectos', 'monthlyGoals', 'qPeriodos', 'quarterlyObjectives']);
   // Listas que no cuelgan de la raíz con el nombre de su clave.
   const RUTAS = { libros: ['libros', 'items'], negocios: ['negocios', 'items'], negociosSueltas: ['negocios', 'sueltas'],
-    principios: ['principios', 'principios'], principiosObjetivos: ['principios', 'objetivos'], finales: ['sgc', 'finales'], ideas: ['mapaIdeas', 'notes'] };
+    principios: ['principios', 'principios'], principiosObjetivos: ['principios', 'objetivos'], finales: ['sgc', 'finales'], ideas: ['mapaIdeas', 'notes'],
+    qPeriodos: ['quarterlyObjectives', 'periods'] };
   // Listas de adentro de cada registro, { campo: clave }. PADRE es lo mismo al revés.
-  const HIJAS = { libros: { notas: 'librosNotas', frases: 'librosFrases', aplicar: 'librosAplicar' }, negocios: { notas: 'negociosNotas', eco: 'negociosEco' } };
+  const HIJAS = { libros: { notas: 'librosNotas', frases: 'librosFrases', aplicar: 'librosAplicar' }, negocios: { notas: 'negociosNotas', eco: 'negociosEco' },
+    qPeriodos: { objectives: 'quarterlyObjectives' } };
   const PADRE = {};
   Object.keys(HIJAS).forEach(p => Object.values(HIJAS[p]).forEach(h => { PADRE[h] = p; }));
   // Los archivados comparten clave con los hábitos vivos (van después: con un id en los dos lados manda el vivo).
   const ALIAS = { habitosArchivados: 'habitTrackers' };
   const RAICES = COLECCIONES.concat(Object.keys(ALIAS));
-  const POR_SECCION = ['cursada', 'reminders', 'habitTrackers', 'habitosArchivados', 'annualGoals', 'routineLog'];
+  const POR_SECCION = ['cursada', 'reminders', 'habitTrackers', 'habitosArchivados', 'annualGoals', 'routineLog', 'goals'];
+  // Carpetas que workspace.js arma de fábrica, con id al azar en cada equipo (solo importa si están vacías).
+  const DE_FABRICA = ['Proyectos personales', 'Proyectos financieros', 'Proyectos de salud', 'Proyectos de estudio', 'Proyectos de IA'];
   // Registros de muestra que initRoutines vuelve a insertar con el mismo id: no se protegen ni se anotan.
   const DE_MUESTRA = /^log_(push|pull|legs)_ref$/;
   const NOMBRES = {
@@ -57,11 +63,16 @@ const CMRedBajas = (() => {
     negociosEco: ['movimiento de negocio', 'movimientos de negocios'], negociosNotas: ['nota de negocio', 'notas de negocios'],
     negociosSueltas: ['idea suelta de negocios', 'ideas sueltas de negocios'], principios: ['principio', 'principios'],
     principiosObjetivos: ['objetivo de Principios', 'objetivos de Principios'], finales: ['final', 'finales'], ideas: ['idea del mapa', 'ideas del mapa'],
+    goals: ['tarea del día', 'tareas del día'], proyectos: ['proyecto o tarea de proyecto', 'proyectos o tareas de proyecto'],
+    monthlyGoals: ['meta del mes', 'metas del mes'], qPeriodos: ['trimestre de metas', 'trimestres de metas'],
+    quarterlyObjectives: ['meta trimestral', 'metas trimestrales'],
   };
   const DIAS_LIBRO = 30;
 
   const esObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const conId = x => esObj(x) && x.id != null && x.id !== '';
+  // Los trimestres viejos 'q2-2026' pasan a 't2-2026' (app.js _migrateQToT): la clave no cambia con el renombre.
+  const idDe = (clave, x) => (clave === 'qPeriodos' ? String(x.id).replace(/^q(?=\d-)/, 't') : String(x.id));
 
   // [clave, lista, ruta, lo que va delante del id, 'raíz.grupo' si la clave no lo dice] de cada lista protegida, padres primero.
   function listas(estado) {
@@ -71,12 +82,28 @@ const CMRedBajas = (() => {
       out.push([clave, lista, ruta, pre, en]);
       const hijas = HIJAS[clave];
       if (hijas) lista.forEach(x => {
-        if (conId(x)) Object.keys(hijas).forEach(c => { if (Array.isArray(x[c])) sumar(hijas[c], x[c], ruta.concat({ id: String(x.id) }, c), x.id + '|'); });
+        if (!conId(x)) return;
+        const id = idDe(clave, x);
+        Object.keys(hijas).forEach(c => { if (Array.isArray(x[c])) sumar(hijas[c], x[c], ruta.concat({ id, clave }, c), id + '|'); });
+      });
+    };
+    // Árbol de proyectos: la lista de cada carpeta, después de la de su carpeta. Los hijos se ubican por el id del padre, esté donde esté.
+    const arbol = (lista, ruta, en) => {
+      const tab = en.split('.', 2).join('.');
+      out.push(['proyectos', lista, ruta, '', en]);
+      lista.forEach(x => {
+        if (conId(x) && Array.isArray(x.children) && x.children.length) arbol(x.children, ['proyectos', { nodo: String(x.id) }], tab + '.' + x.id);
       });
     };
     RAICES.forEach(k => {
       const ruta = RUTAS[k] || [k], v = ruta.reduce((o, p) => (o == null ? undefined : o[p]), estado), clave = ALIAS[k] || k;
-      if (Array.isArray(v)) sumar(clave, v, ruta, '');
+      if (k === 'proyectos') { if (esObj(v)) Object.keys(v).forEach(t => { if (Array.isArray(v[t])) arbol(v[t], [k, t], k + '.' + t); }); }
+      else if (k === 'monthlyGoals') {
+        if (esObj(v)) Object.keys(v).forEach(s => {
+          if (esObj(v[s])) Object.keys(v[s]).forEach(m => { if (Array.isArray(v[s][m])) sumar(k, v[s][m], [k, s, m], s + '|' + m + '|'); });
+        });
+      }
+      else if (Array.isArray(v)) sumar(clave, v, ruta, '');
       else if (POR_SECCION.includes(k) && esObj(v)) Object.keys(v).forEach(s => {
         if (!Array.isArray(v[s])) return;
         if (k === 'cursada') sumar(k + '.' + s, v[s], [k, s], '');
@@ -87,7 +114,8 @@ const CMRedBajas = (() => {
     return out;
   }
 
-  // 'clave|id' → 'raíz.grupo' de lo que no lo lleva en la clave (recordatorios, hábitos, metas del año): para reponerlo donde estaba.
+  // 'clave|id' → 'raíz.grupo' de lo que no lo lleva en la clave (recordatorios, hábitos, metas del año, tareas del día) y
+  // 'proyectos.sección[.id del padre]' de los proyectos: para reponerlo donde estaba.
   function rutas(estado) {
     const out = {};
     listas(estado).forEach(([clave, lista, , , en]) => lista.forEach(x => {
@@ -98,10 +126,13 @@ const CMRedBajas = (() => {
     return out;
   }
 
-  // Clave del libro o negocio que contiene a `k`; null si no está dentro de ninguno.
-  function padre(k) {
+  // Clave del libro, negocio, trimestre o carpeta que contiene a `k`; null si no está dentro de ninguno. En proyectos el padre no
+  // está en la clave: sale de `en` (ver rutas).
+  function padre(k, en) {
     const [clave, id] = String(k).split('|');
-    return PADRE[clave] ? PADRE[clave] + '|' + id : null;
+    if (clave !== 'proyectos') return PADRE[clave] ? PADRE[clave] + '|' + id : null;
+    const p = String(en || '').split('.').slice(2).join('.');
+    return p ? 'proyectos|' + p : null;
   }
 
   const esPrincipal = k => PRINCIPALES.includes(String(k).split('|')[0].split('.')[0]);
@@ -114,8 +145,9 @@ const CMRedBajas = (() => {
     return t ? t.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
   }
 
-  // Libros y negocios: el registro va con las listas de adentro vacías (cada cosa de adentro tiene su propia clave).
+  // Libros, negocios, trimestres y carpetas: el registro va con lo de adentro vacío (cada cosa de adentro tiene su propia clave).
   function solo(clave, x) {
+    if (clave === 'proyectos') return Array.isArray(x.children) && x.children.length ? Object.assign({}, x, { children: [] }) : x;
     if (!HIJAS[clave]) return x;
     const out = Object.assign({}, x);
     Object.keys(HIJAS[clave]).forEach(c => { if (Array.isArray(out[c])) out[c] = []; });
@@ -127,7 +159,7 @@ const CMRedBajas = (() => {
     const out = new Map();
     listas(estado).forEach(([clave, lista, , pre]) => lista.forEach(x => {
       if (!conId(x) || (clave === 'routineLog' && DE_MUESTRA.test(x.id))) return;
-      const k = clave + '|' + pre + x.id;
+      const k = clave + '|' + pre + idDe(clave, x);
       if (!out.has(k)) out.set(k, solo(clave, x));
     }));
     return out;
@@ -145,27 +177,52 @@ const CMRedBajas = (() => {
     return { bajas: out, cambio };
   }
 
-  // Lo que está en la nube, no está en aGuardar y no figura en el libro de bajas. Lo de adentro de un libro o negocio
-  // borrado acá tampoco cuenta, aunque lo haya sumado otro equipo.
+  // Carpeta de fábrica sin tocar que falta porque `estado` tiene la suya (mismo nombre, otro id): no se perdió nada.
+  // `en`: rutas() del estado donde estaba; con algo adentro nunca cuenta como repetida.
+  function fabricaRepetida(k, reg, estado, en) {
+    if (!k.startsWith('proyectos|') || !esObj(reg) || !DE_FABRICA.includes(reg.label) || reg.description || reg.notes) return false;
+    return Object.values((estado && estado.proyectos) || {}).some(t => Array.isArray(t) && t.some(n => n && n.label === reg.label))
+      && !Object.keys(en).some(x => padre(x, en[x]) === k);
+  }
+
+  // Lo que está en la nube, no está en aGuardar y no figura en el libro de bajas. Lo de adentro de un libro, negocio, trimestre
+  // o carpeta borrado acá tampoco cuenta, aunque lo haya sumado otro equipo.
   function faltantes(nube, aGuardar, bajas) {
     const hay = ids(aGuardar), libro = bajas || {}, out = [];
     const borrado = k => Object.prototype.hasOwnProperty.call(libro, k);
+    let en = null;   // solo si falta algún proyecto
     ids(nube).forEach((reg, k) => {
-      const p = padre(k);
-      if (hay.has(k) || borrado(k) || (p && !hay.has(p) && borrado(p))) return;
-      const i = k.indexOf('|');
-      out.push({ k, clave: k.slice(0, i), id: k.slice(i + 1), reg });
+      if (hay.has(k) || borrado(k)) return;
+      const i = k.indexOf('|'), clave = k.slice(0, i);
+      if (clave === 'proyectos' && !en) en = rutas(nube);
+      // Se sube hasta el primer contenedor que sigue estando.
+      for (let p = padre(k, en && en[k]); p && !hay.has(p); p = padre(p, en && en[p])) if (borrado(p)) return;
+      if (clave === 'proyectos' && fabricaRepetida(k, reg, aGuardar, en)) return;
+      out.push({ k, clave, id: k.slice(i + 1), reg });
     });
     return out;
   }
 
   // Registro que vuelve. Lo de adentro, solo si también se pidió: lo borrado a propósito no está entre los faltantes.
+  // Una carpeta vuelve vacía: sus hijos pedidos entran después, cada uno como un faltante más.
   function entero(clave, x, pedidos) {
-    const out = JSON.parse(JSON.stringify(x));
+    const out = JSON.parse(JSON.stringify(clave === 'proyectos' ? solo(clave, x) : x));
     Object.entries(HIJAS[clave] || {}).forEach(([c, hija]) => {
-      if (Array.isArray(out[c])) out[c] = out[c].filter(h => !conId(h) || pedidos.has(hija + '|' + x.id + '|' + h.id));
+      if (Array.isArray(out[c])) out[c] = out[c].filter(h => !conId(h) || pedidos.has(hija + '|' + idDe(clave, x) + '|' + h.id));
     });
     return out;
+  }
+
+  // Lista de nodos con los hijos del nodo `id` cambiados por fn, esté a la profundidad que esté; la misma lista si no está.
+  function enNodo(lista, id, fn) {
+    if (!Array.isArray(lista)) return lista;
+    for (let i = 0; i < lista.length; i++) {
+      const x = lista[i];
+      if (!esObj(x)) continue;
+      const h = conId(x) && String(x.id) === id ? cambiar(x.children, [], fn) : enNodo(x.children, id, fn);
+      if (h !== x.children) { const out = lista.slice(); out[i] = Object.assign({}, x, { children: h }); return out; }
+    }
+    return lista;
   }
 
   // `nodo` con la lista de `ruta` cambiada por fn(lista) (null = sin cambios), copiando solo las ramas tocadas. El mismo `nodo`
@@ -173,8 +230,15 @@ const CMRedBajas = (() => {
   function cambiar(nodo, ruta, fn) {
     if (!ruta.length) return nodo != null && !Array.isArray(nodo) ? nodo : fn(nodo || []) || nodo;
     const [paso, ...resto] = ruta;
+    if (paso.nodo !== undefined) {   // hijos de una carpeta, en la sección donde esté
+      for (const t in nodo) {
+        const v = enNodo(nodo[t], paso.nodo, fn);
+        if (v !== nodo[t]) return Object.assign({}, nodo, { [t]: v });
+      }
+      return nodo;
+    }
     if (typeof paso === 'object') {
-      const i = Array.isArray(nodo) ? nodo.findIndex(x => conId(x) && String(x.id) === paso.id) : -1;
+      const i = Array.isArray(nodo) ? nodo.findIndex(x => conId(x) && idDe(paso.clave, x) === paso.id) : -1;
       if (i < 0) return nodo;
       const v = cambiar(nodo[i], resto, fn);
       if (v === nodo[i]) return nodo;
@@ -193,14 +257,14 @@ const CMRedBajas = (() => {
     const pedidos = new Set(faltan.map(f => f.k));
     let out = aGuardar;
     listas(nube).forEach(([clave, de, ruta, pre]) => {
-      if (!de.some(x => conId(x) && pedidos.has(clave + '|' + pre + x.id))) return;
+      if (!de.some(x => conId(x) && pedidos.has(clave + '|' + pre + idDe(clave, x)))) return;
       out = cambiar(out, ruta, res => {
-        const presentes = new Set(res.filter(conId).map(x => String(x.id)));
+        const presentes = new Set(res.filter(conId).map(x => idDe(clave, x)));
         const detras = new Map();   // id del vecino presente (null = al principio) → registros a insertar
         let vecino = null;
         de.forEach(x => {
           if (!conId(x)) return;
-          const id = String(x.id);
+          const id = idDe(clave, x);
           if (presentes.has(id)) { vecino = id; return; }
           if (!pedidos.delete(clave + '|' + pre + id)) return;   // no pedido, o ya repuesto (id repetido en la nube)
           if (!detras.has(vecino)) detras.set(vecino, []);
@@ -210,13 +274,30 @@ const CMRedBajas = (() => {
         const final = (detras.get(null) || []).slice();
         res.forEach(x => {
           final.push(x);
-          const id = conId(x) ? String(x.id) : null;
+          const id = conId(x) ? idDe(clave, x) : null;
           if (id !== null && detras.has(id)) { final.push(...detras.get(id)); detras.delete(id); }
         });
         return final;
       });
     });
     return out;
+  }
+
+  // Árbol con los proyectos de `entradas`, cada uno bajo su padre; el padre que no viene queda como hueco con su id.
+  function armarArbol(entradas) {
+    const nodos = new Map(), tabs = {}, propios = new Set(entradas.map(([k]) => k.slice(k.indexOf('|') + 1)));
+    const nodo = id => nodos.get(id) || nodos.set(id, { id, children: [] }).get(id);
+    const raiz = tab => tabs[tab] || (tabs[tab] = []);
+    entradas.forEach(([k, reg, en]) => {
+      if (!en) return;
+      const id = k.slice(k.indexOf('|') + 1), tab = en.split('.')[1], p = padre(k, en), n = nodo(id);
+      Object.assign(n, JSON.parse(JSON.stringify(reg)), { children: n.children });
+      if (!p) { raiz(tab).push(n); return; }
+      const pid = p.slice(p.indexOf('|') + 1);
+      if (!nodos.has(pid) && !propios.has(pid)) raiz(tab).push(nodo(pid));
+      nodo(pid).children.push(n);
+    });
+    return tabs;
   }
 
   // Estado con solo esos registros en su lugar, para devolverlos con reponer(). entradas: [[clave de baja, registro, 'raíz.grupo']].
@@ -227,9 +308,12 @@ const CMRedBajas = (() => {
       const o = ruta.slice(0, -1).reduce((n, p) => n[p] || (n[p] = {}), out), fin = ruta[ruta.length - 1];
       return o[fin] || (o[fin] = []);
     };
-    entradas.slice().sort((a, b) => !!padre(a[0]) - !!padre(b[0])).forEach(([k, reg, en]) => {   // padres primero
-      const [clave, id] = k.split('|'), copia = JSON.parse(JSON.stringify(reg)), p = PADRE[clave];
-      if (!p) { listaEn(clave === 'routineLog' ? [clave, id] : en ? en.split('.') : RUTAS[clave] || clave.split('.')).push(copia); return; }
+    const esArbol = e => e[0].startsWith('proyectos|'), arbol = entradas.filter(esArbol);
+    if (arbol.length) out.proyectos = armarArbol(arbol);
+    entradas.filter(e => !esArbol(e)).sort((a, b) => !!padre(a[0]) - !!padre(b[0])).forEach(([k, reg, en]) => {   // padres primero
+      const partes = k.split('|'), [clave, id] = partes, copia = JSON.parse(JSON.stringify(reg)), p = PADRE[clave];
+      const enClave = clave === 'routineLog' || clave === 'monthlyGoals';   // la lista sale de la propia clave
+      if (!p) { listaEn(enClave ? partes.slice(0, -1) : en ? en.split('.') : RUTAS[clave] || clave.split('.')).push(copia); return; }
       const lista = listaEn(RUTAS[p]), campo = Object.keys(HIJAS[p]).find(c => HIJAS[p][c] === clave);
       let duenio = lista.find(x => String(x.id) === id);
       if (!duenio) lista.push(duenio = { id });
@@ -245,7 +329,7 @@ const CMRedBajas = (() => {
     return [...n].map(([c, q]) => q + ' ' + (NOMBRES[c] ? NOMBRES[c][q === 1 ? 0 : 1] : c)).join(', ');
   }
 
-  return { COLECCIONES, DIAS_LIBRO, ids, rutas, padre, esPrincipal, titulo, anotar, faltantes, reponer, armar, resumen };
+  return { COLECCIONES, DIAS_LIBRO, ids, rutas, padre, esPrincipal, titulo, anotar, fabricaRepetida, faltantes, reponer, armar, resumen };
 })();
 
 if (typeof window !== 'undefined') window.CMRedBajas = CMRedBajas;

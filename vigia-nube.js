@@ -4,7 +4,8 @@
 //
 // «Avisar si de la nube desaparece un registro (lo que cubre red-bajas.js) que nadie borró a propósito», con la app cerrada.
 // Memoria: appdata/vigia_estado = { f: 2, v: versión vista, n: sospechosos, roto, z: gzip+base64 de { ids, sos, avisados, en } }.
-//   en = 'clave|id' → 'raíz.grupo' de recordatorios, hábitos y metas del año (su clave no lo lleva); viaja también en vigia_perdidos.
+//   en = 'clave|id' → 'raíz.grupo' de recordatorios, hábitos, metas del año, tareas del día y proyectos (su clave no lo lleva);
+//   viaja también en vigia_perdidos.
 //   ids = 'clave|id' → registro completo (las memorias viejas, o una demasiado grande, traen solo la etiqueta).
 // Lo que falta queda en appdata/vigia_perdidos = { items: { 'clave|id': { r, l, at } }, marcas }, que lee vigia-panel.js
 // para recuperarlo. Lo escribe solo este archivo; la app únicamente saca de `items` lo resuelto.
@@ -95,12 +96,15 @@ async function porPrefijo(col, pre) {
 function idsArchivados(doc) {
   if (!(doc.fmt === 2 && doc.stateZ)) return [...CMRedBajas.ids(doc).keys()];
   const d = leerGz(doc.stateZ).d || {};
-  return [].concat(...Object.keys(d).map(k => d[k].map(t => k + '|' + t[0])));
+  // En las tareas del día lo archivado es el día entero: cada tarea de adentro queda explicada por su id.
+  return [].concat(...Object.keys(d).map(k => (k === 'goals'
+    ? [...CMRedBajas.ids({ goals: Object.fromEntries(d[k].map(t => [t[0], t[1]])) }).keys()]
+    : d[k].map(t => k + '|' + t[0]))));
 }
 
-// De `faltan`, lo que nadie explica: ni un libro de bajas ni un archivo por año. Lo de adentro de un libro o negocio que se
-// borró entero (y no está en `actuales`) queda explicado con él.
-async function sinExplicar(col, faltan, actuales) {
+// De `faltan`, lo que nadie explica: ni un libro de bajas ni un archivo por año. Lo de adentro de un libro, negocio, trimestre
+// o carpeta que se borró entero (y no está en `actuales`) queda explicado con él. `en`: de qué carpeta colgaba cada proyecto.
+async function sinExplicar(col, faltan, actuales, en) {
   const explicados = new Set();
   (await porPrefijo(col, 'vigia_bajas_')).forEach(d => Object.keys((d.data() || {}).b || {}).forEach(k => explicados.add(k)));
   if (faltan.some(k => !explicados.has(k))) {
@@ -110,8 +114,9 @@ async function sinExplicar(col, faltan, actuales) {
     });
   }
   return faltan.filter(k => {
-    const p = CMRedBajas.padre(k);
-    return !explicados.has(k) && !(p && !actuales.has(p) && explicados.has(p));
+    if (explicados.has(k)) return false;
+    for (let p = CMRedBajas.padre(k, en[k]); p && !actuales.has(p); p = CMRedBajas.padre(p, en[p])) if (explicados.has(p)) return false;
+    return true;
   });
 }
 
@@ -141,12 +146,13 @@ async function vigilar({ data, db, now, enviar }) {
   const ids = {};
   actuales.forEach((x, k) => { ids[k] = x; });
   const previos = (mem && mem.ids) || {};
-  let faltan = Object.keys(previos).filter(k => !actuales.has(k));
-  if (faltan.length) faltan = await sinExplicar(col, faltan, actuales);
+  const enPrevio = (mem && mem.en) || {};
+  let faltan = Object.keys(previos).filter(k => !actuales.has(k) && !CMRedBajas.fabricaRepetida(k, previos[k], estado, enPrevio));
+  if (faltan.length) faltan = await sinExplicar(col, faltan, actuales, enPrevio);
 
   // Lo que falta sin explicación sigue en la memoria como sospechoso; lo que reapareció o se explicó sale solo.
   const sos = {}, avisados = (mem && mem.avisados) || [];
-  const en = CMRedBajas.rutas(estado), enPrevio = (mem && mem.en) || {};
+  const en = CMRedBajas.rutas(estado);
   faltan.forEach(k => { ids[k] = previos[k]; sos[k] = (mem.sos && mem.sos[k]) || now; if (enPrevio[k]) en[k] = enPrevio[k]; });
   const maduros = faltan.filter(k => now - sos[k] >= ESPERA_MS);
   let avisadosAhora = 0;

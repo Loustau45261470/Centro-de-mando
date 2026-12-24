@@ -73,16 +73,19 @@ window.CMVigiaPanel = (() => {
     Object.keys(nuevo).forEach(c => { if (nuevo[c] !== S[c]) S[c] = nuevo[c]; });
   }
 
-  // Un libro o negocio va junto con lo de adentro que también está pendiente.
-  const conLoDeAdentro = claves => [...new Set(claves.concat(Object.keys(pendientes).filter(k => claves.includes(CMRedBajas.padre(k)))))];
+  const padreDe = k => CMRedBajas.padre(k, (pendientes[k] || {}).en);
+  // Un libro, negocio, trimestre o carpeta va junto con lo de adentro (a cualquier profundidad) que también está pendiente.
+  const dentroDe = (k, claves) => { const p = padreDe(k); return !!p && (claves.includes(p) || (!!pendientes[p] && dentroDe(p, claves))); };
+  const conLoDeAdentro = claves => [...new Set(claves.concat(Object.keys(pendientes).filter(k => dentroDe(k, claves))))];
 
-  // Frase para lo que no tiene dónde volver (su libro, negocio o rutina no está ni viene junto); '' si se puede.
+  const CONTENEDOR = { libros: 'el libro', negocios: 'el negocio', qPeriodos: 'el trimestre', proyectos: 'el proyecto' };
+  // Frase para lo que no tiene dónde volver (su libro, negocio, trimestre, proyecto o rutina no está ni viene junto); '' si se puede.
   function sinLugar(k, pedir, hay) {
-    const p = CMRedBajas.padre(k), [clave, id] = k.split('|');
-    const que = p ? !hay.has(p) && !pedir.includes(p) && (p.startsWith('libros|') ? 'el libro' : 'el negocio')
-      : clave === 'routineLog' && !(S.routines || []).some(r => r.id === id) && 'la rutina';
+    const [clave, id] = k.split('|');
+    let que = clave === 'routineLog' && !(S.routines || []).some(r => r.id === id) && 'la rutina';
+    for (let p = padreDe(k); p && !hay.has(p) && !que; p = padreDe(p)) if (!pedir.includes(p)) que = CONTENEDOR[p.split('|')[0]];
     if (!que) return '';
-    return 'No lo puedo devolver: ' + que + ' donde estaba no está. ' + (p ? 'Recuperá primero ' + que + ' o usá' : 'Usá') + ' «Historial y restaurar».';
+    return 'No lo puedo devolver: ' + que + ' donde estaba no está. ' + (padreDe(k) ? 'Recuperá primero ' + que + ' o usá' : 'Usá') + ' «Historial y restaurar».';
   }
 
   async function recuperar(claves) {
@@ -139,9 +142,10 @@ window.CMVigiaPanel = (() => {
   const nombreDe = (lista, id) => ((Array.isArray(S[lista]) ? S[lista] : []).find(x => x && x.id === id) || {});
   // Plata que mueve saldos de cuentas: los negocios van aparte de las finanzas personales.
   const conSaldo = k => CMRedBajas.esPrincipal(k) && !k.startsWith('negocios');
-  // Nombre del libro, negocio o rutina donde estaba (en S o entre lo pendiente).
+  // Nombre del libro, negocio, trimestre, proyecto o rutina donde estaba (en S o entre lo pendiente). En metas del mes, sección y mes.
   function dondeEstaba(k, vivos) {
-    const p = CMRedBajas.padre(k), [clave, id] = k.split('|');
+    const p = padreDe(k), [clave, id, mes] = k.split('|');
+    if (clave === 'monthlyGoals') return (id === 'ia' ? 'IA' : id.charAt(0).toUpperCase() + id.slice(1)) + ' · ' + mes.slice(5) + '/' + mes.slice(0, 4);
     const x = p ? vivos.get(p) || (pendientes[p] || {}).r : clave === 'routineLog' && nombreDe('routines', id);
     const nombre = x ? CMRedBajas.titulo(x) : '';
     return nombre ? 'En «' + nombre + '»' : '';
@@ -158,7 +162,7 @@ window.CMVigiaPanel = (() => {
     return {
       tipo, nombre: nombre || tarjeta || traspaso || tipo,
       extra: dondeEstaba(k, vivos) || (nombre ? tarjeta || traspaso : ''),
-      fecha: fecha(r.date || r.fecha || r.due || r.datetime),
+      fecha: fecha(k.startsWith('goals|') ? String(it.en || '').slice(6) : r.date || r.fecha || r.due || r.datetime),   // en: 'goals.<día>'
       monto: v === null ? '' : (v === importe ? '' : 'Saldo ') + fmtMoney(v, moneda, Number.isInteger(v) ? 0 : 2),
     };
   }

@@ -1527,6 +1527,13 @@
       "desc": "La red de bajas, el vigilante y el panel cubren libros, negocios, principios, metas del año, sesiones de rutina, finales e ideas, con lo de adentro de libros y negocios (clave clave|padre|id). Borrar el padre cuenta lo de adentro; las sesiones de muestra log_*_ref quedan afuera. Prueba: tests/red-bajas-anidadas.spec.js.",
       "file": "red-bajas.js",
       "marker": "function cambiar(nodo, ruta, fn)"
+    },
+    {
+      "id": "red-bajas-arboles",
+      "fecha": "2026-12-24",
+      "desc": "La red de bajas, el vigilante y el panel cubren tareas del día (clave por id sin fecha), proyectos (por id de nodo; vuelven bajo su padre), metas del mes (sección|mes|id) y trimestrales (período|id, con q y t iguales). Mover o completar no es borrar; borrar una carpeta o un período cuenta lo de adentro. Prueba: tests/red-bajas-arboles.spec.js y tests/red-bajas-azar.test.js.",
+      "file": "red-bajas.js",
+      "marker": "function enNodo(lista, id, fn)"
     }
   ]
 }
