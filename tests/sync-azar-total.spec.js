@@ -73,6 +73,11 @@ test('C confirmación perdida: lo que la PC borró no revive', async ({ cmPage: 
   expect(await confirmacionPerdida(p, "st.cardPayments.push(P('p5',500))", "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')", monto('p2', 201))).toBe('p1:100,p2:201');
 });
 
+test('C confirmación perdida: lo que se borra acá no revive', async ({ cmPage: p }) => {
+  test.setTimeout(120000);   // la PC solo cambia otra cosa (p9): alcanza para que lo recién borrado vuelva
+  expect(await confirmacionPerdida(p, "st.cardPayments.push(P('p5',500))", "st.cardPayments.push(P('p9',900))", "st.cardPayments=st.cardPayments.filter(x=>x.id!=='p5')")).toBe('p1:100,p2:200,p9:900');
+});
+
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──
 const DERIVADAS = ['nwHistory', 'accountHistory', '_espacioHist', 'achievementLog', 'streak'];   // las calcula la app sola
 const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); return o; };
