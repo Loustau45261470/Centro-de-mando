@@ -51,23 +51,23 @@ for (const primero of [true, false]) {
     }, primero);
     expect(r).toEqual([['Súper chino'], 900]);
   });
-  test(`movimiento borrado que volvió con otro monto (${quien}): el saldo queda con el monto nuevo`, async ({ cmPage }) => {
+  test(`movimiento borrado que volvió con otro monto (${quien}): no se duplica y el saldo revierte lo que hizo el borrado`, async ({ cmPage }) => {
     const r = await cmPage.evaluate((primero) => {
       const base = T.plata(); deleteTransaction('t1');
       T.remoto(base, (o) => { o.transactions[0].amount = 150; o.accounts[0].balance = 850; }, primero);
       T.deshacer();
       return [S.transactions.map((t) => t.amount), T.saldo()];
     }, primero);
-    expect(r).toEqual([[150], 850]);
+    expect(r).toEqual([[150], primero ? 750 : 900]);   // límite conocido (T4): la combinación se queda con un solo saldo
   });
-  test(`movimiento borrado que volvió en otra cuenta (${quien}): no se toca ningún saldo de más`, async ({ cmPage }) => {
+  test(`movimiento borrado que volvió en otra cuenta (${quien}): no se duplica y el saldo se revierte en la cuenta del borrado`, async ({ cmPage }) => {
     const r = await cmPage.evaluate((primero) => {
       const base = T.plata(); deleteTransaction('t1');
       T.remoto(base, (o) => { o.transactions[0].accountId = 'c2'; o.accounts[0].balance = 1000; o.accounts[1].balance = 400; }, primero);
       T.deshacer();
       return [S.transactions.length, T.saldo('c1'), T.saldo('c2'), T.ultimo()];
     }, primero);
-    expect(r).toEqual([1, 1000, 400, 'No quedaba nada por deshacer']);
+    expect(r).toEqual([1, 900, 400, 'Deshecho: Movimiento eliminado']);
   });
 }
 
@@ -102,6 +102,46 @@ test('movimiento borrado y el otro equipo cargó otro gasto: se repone el borrad
   expect(r).toEqual([['t1', 't9'], 890]);
 });
 
+// El saldo se revierte SIEMPRE (mismo importe y cuenta que movió la acción), haya vuelto o no el registro: la misma cuenta que
+// hacía 9f10723. LÍMITE CONOCIDO (T4): en B, C y D el número no es el ideal porque la combinación de saldos entre equipos se
+// queda con uno solo; se arregla aparte, en la combinación.
+for (const [caso, esperado, conReintegro, aca, otro] of [
+  ['A: acá se carga otro de 10 y el otro renombra', 890, false, true, (o) => { o.transactions.find((t) => t.id === 't1').name = 'Súper chino'; }],
+  ['B: el otro renombra e ingresa 100 (límite T4)', 900, false, false, (o) => { o.transactions[0].name = 'Súper chino'; o.accounts[0].balance += 100; }],
+  ['C: con reintegro de 30, el otro renombra y gasta 10 (límite T4)', 850, true, false, (o) => { o.transactions.find((t) => t.id === 't1').name = 'Súper chino'; o.accounts[0].balance -= 10; }],
+  ['D: con reintegro de 30, el otro lo cambia a 150 (límite T4)', 810, true, false, (o) => { o.transactions.find((t) => t.id === 't1').amount = 150; o.accounts[0].balance -= 50; }],
+]) {
+  test(`saldo como antes de la regla, secuencia ${caso}`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate(({ conReintegro, aca, otro }) => {
+      T.plata();   // la cuenta arrancó en 1000 y el gasto t1 de 100 la dejó en 900
+      if (conReintegro) { S.transactions.unshift({ id: 'rf1', date: getActiveDate(), name: 'Reintegro', type: 'income', amount: 30, currency: 'ARS', accountId: 'c1', category: '', refundOf: 't1' }); S.accounts[0].balance = 930; }
+      const base = T.clon(S); deleteTransaction('t1');
+      if (aca) { S.transactions.unshift({ id: 't2', date: getActiveDate(), name: 'Kiosco', type: 'expense', amount: 10, currency: 'ARS', accountId: 'c1', category: '' }); S.accounts[0].balance -= 10; }
+      T.remoto(base, (0, eval)(otro), true);
+      T.deshacer();
+      return [T.saldo(), S.transactions.filter((t) => t.id === 't1').length, S.transactions.filter((t) => t.id === 'rf1').length, T.ultimo()];
+    }, { conReintegro, aca, otro: `(${otro})` });
+    expect(r).toEqual([esperado, 1, conReintegro ? 1 : 0, 'Deshecho: Movimiento eliminado']);
+  });
+}
+
+test('movimiento con reintegro: al deshacer, la lista queda en el orden de antes, con y sin cambios remotos', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => {
+    const armar = () => {
+      T.plata(); const hoy = getActiveDate(), t = (id, x) => ({ id, date: hoy, name: id, type: 'expense', amount: 1, currency: 'ARS', accountId: 'c2', category: '', ...x });
+      S.transactions = [t('x0'), t('rf1', { type: 'income', accountId: 'c1', refundOf: 't1' }), t('x1'), S.transactions[0], t('x2')];
+      return T.clon(S);
+    };
+    const orden = () => S.transactions.map((x) => x.id).join(' ');
+    armar(); deleteTransaction('t1'); T.deshacer(); const solo = orden();
+    const remotos = [(o) => { o.transactions[3].name = 'otro nombre'; }, (o) => { o.transactions[1].name = 'otro nombre'; }].map((cambio) => {
+      const base = armar(); deleteTransaction('t1'); T.remoto(base, cambio, true); T.deshacer(); return orden();
+    });
+    return [solo, ...remotos];
+  });
+  expect(r).toEqual(Array(3).fill('x0 rf1 x1 t1 x2'));
+});
+
 test('deseo borrado que volvió: no se duplica', async ({ cmPage }) => {
   const r = await cmPage.evaluate(() => {
     S.wishlist = [{ id: 'w1', name: 'Bici', amount: 1, currency: 'ARS', priority: 'normal' }];
@@ -129,7 +169,7 @@ test('hábito borrado que volvió (o que el otro equipo archivó): no se duplica
   expect(r).toEqual({ volvio: [['Leer 20'], 'No quedaba nada por deshacer'], archivado: [0, 1] });
 });
 
-test('alta por voz que el otro equipo ya borró: no se devuelve el saldo dos veces; si la editó, se devuelve su monto', async ({ cmPage }) => {
+test('alta por voz que el otro equipo ya borró: no se devuelve el saldo dos veces; si la editó, se devuelve lo que movió el alta', async ({ cmPage }) => {
   const r = await cmPage.evaluate(() => {
     const alta = () => { T.plata(); JARVIS_AGENT.exec('add_transaction', { tipo: 'gasto', monto: 100, descripcion: 'Voz', cuenta: 'Caja', confirm: true }); return T.clon(S); };
     T.remoto(alta(), (o) => { o.transactions.shift(); o.accounts[0].balance = 900; }, true); T.deshacer();
@@ -137,7 +177,7 @@ test('alta por voz que el otro equipo ya borró: no se devuelve el saldo dos vec
     T.remoto(alta(), (o) => { o.transactions[0].amount = 150; o.accounts[0].balance = 750; }, true); T.deshacer();
     return { borrada, editada: [S.transactions.map((t) => t.id), T.saldo()] };
   });
-  expect(r).toEqual({ borrada: [['t1'], 900, 'No quedaba nada por deshacer'], editada: [['t1'], 900] });
+  expect(r).toEqual({ borrada: [['t1'], 900, 'No quedaba nada por deshacer'], editada: [['t1'], 850] });
 });
 
 test('reparto borrado que volvió: no se duplica ni se vuelve a debitar; sin cambios remotos, igual que antes', async ({ cmPage }) => {

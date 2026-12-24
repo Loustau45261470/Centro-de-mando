@@ -6466,6 +6466,7 @@ function deleteTransaction(id) {
   if (linked && linked.repartoId) { closeModal('modal-edit-txn'); openReparto(linked.repartoId); return; }   // una parte se borra borrando el reparto
   const rfNote = _refundNote(id);
   if (!confirm('¿Eliminar este movimiento?' + (rfNote ? `\n\n${rfNote}` : ''))) return;
+  const orden = S.transactions.map(t => t.id);   // para que el deshacer deje la lista como estaba
   const removedRefunds = _removeRefundOf(id);   // antes de ubicar el gasto: así el índice del deshacer es el real
   const idx = S.transactions.findIndex(t=>t.id===id);
   const txn = idx > -1 ? S.transactions[idx] : null;
@@ -6475,35 +6476,38 @@ function deleteTransaction(id) {
   }
   S.transactions = S.transactions.filter(t=>t.id!==id);
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-txn');
-  // Cómo dejó el borrado cada saldo que tocó (para saber, al deshacer, si alguien trajo otro).
-  const saldos = {};
-  [txn, ...removedRefunds].forEach(t => { const a = t && S.accounts.find(x => x.id === t.accountId); if (a) saldos[a.id] = _ccRound(a.balance); });
   if (window.CMUndo && txn) CMUndo.registrar({
     descripcion: 'Movimiento eliminado',
     deshacer: () => {
       // Todo se busca de nuevo: S puede haber sido reemplazado por un cambio del otro equipo.
+      // El registro se repone solo si falta (nunca doble); el saldo que movió el borrado se revierte SIEMPRE, haya vuelto o no
+      // el registro (borrar-deshacer-ya-volvio). Qué saldo queda al combinar los dos equipos se resuelve en la combinación.
       const txs = S.transactions || (S.transactions = []);
-      const intactas = new Set((S.accounts || []).filter(a => _ccRound(a.balance) === saldos[a.id]).map(a => a.id));
       let hecho = false;
-      // Si el movimiento ya volvió (el otro equipo lo editó) no se duplica, y su saldo se aplica solo si la cuenta quedó tal como
-      // la dejó el borrado: si cambió, ya es un saldo que lo cuenta (borrar-deshacer-ya-volvio).
-      const reponer = (orig, meter, redondear) => {
-        let t = txs.find(x => x.id === orig.id);
-        if (t && !intactas.has(t.accountId)) return;
-        if (!t) { t = orig; meter(t); hecho = true; }
-        const acc = !t.pending && t.accountId && S.accounts.find(a => a.id === t.accountId);
-        if (!acc) return;
-        const nuevo = acc.balance + (t.type === 'income' ? t.amount : -t.amount);
-        acc.balance = redondear ? _ccRound(nuevo) : nuevo;
+      const suyos = [txn, ...removedRefunds].map(orig => {
+        const i = txs.findIndex(x => x.id === orig.id);
+        if (i > -1) return txs.splice(i, 1)[0];
         hecho = true;
-      };
-      reponer(txn, t => txs.splice(idx, 0, t));
+        return orig;
+      });
+      // Cada uno vuelve a su lugar: detrás del vecino anterior que siga en la lista; si no queda ninguno, delante del siguiente.
+      suyos.sort((a, b) => orden.indexOf(a.id) - orden.indexOf(b.id)).forEach(t => {
+        const k = orden.indexOf(t.id);
+        let pos = -1;
+        for (let j = k - 1; j >= 0 && pos < 0; j--) { const p = txs.findIndex(x => x.id === orden[j]); if (p > -1) pos = p + 1; }
+        for (let j = k + 1; j < orden.length && pos < 0; j++) pos = txs.findIndex(x => x.id === orden[j]);
+        txs.splice(Math.max(pos, 0), 0, t);
+      });
+      if (!txn.pending && txn.accountId) {
+        const acc = S.accounts.find(a=>a.id===txn.accountId);
+        if (acc) { acc.balance += txn.type==='income' ? txn.amount : -txn.amount; hecho = true; }
+      }
       removedRefunds.forEach(r => {
-        reponer(r, t => txs.unshift(t), true);
+        const acc = S.accounts.find(a => a.id === r.accountId);
+        if (acc) { acc.balance = _ccRound(acc.balance + r.amount); hecho = true; }
         if (r._pay && !(S.cardPayments || []).some(p => p.id === r._pay.id)) { if (!Array.isArray(S.cardPayments)) S.cardPayments = []; S.cardPayments.push(r._pay); hecho = true; }
       });
-      if (hecho) snapshotNW();
-      renderFinanzasTab();
+      snapshotNW(); renderFinanzasTab();
       return hecho;
     }
   });

@@ -746,10 +746,10 @@
         deshacer: () => {
           const i = S.transactions.findIndex(t => t.id === txn.id);
           if (i === -1) return false;   // ya lo borró el otro equipo: su saldo ya volvió (voz-deshacer-ya-borrado)
-          const [t] = S.transactions.splice(i, 1);   // el de ahora: monto y cuenta pueden haber cambiado
-          if (!t.pending && t.accountId) {
-            const acc = S.accounts.find(a => a.id === t.accountId);
-            if (acc) { acc.balance -= t.type === 'income' ? t.amount : -t.amount; if (typeof snapshotNW === 'function') snapshotNW(); }
+          S.transactions.splice(i, 1);
+          if (accountId) {
+            const acc = S.accounts.find(a => a.id === accountId);
+            if (acc) { acc.balance -= tipo === 'income' ? monto : -monto; if (typeof snapshotNW === 'function') snapshotNW(); }
           }
           if (typeof renderFinanzasTab === 'function') renderFinanzasTab();
         },

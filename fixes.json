@@ -1559,7 +1559,7 @@
     {
       "id": "deshacer-repuesto-doble",
       "fecha": "2026-12-24",
-      "desc": "T24: si lo borrado ya había vuelto por el otro equipo, Deshacer lo reponía otra vez y movía el saldo de nuevo (movimientos y reintegros, deseos, hábitos, alta por voz, repartos, cierre del año). Ahora se busca por id en S; el saldo de un movimiento o reparto que volvió solo se aplica si la cuenta quedó tal como la dejó el borrado. Prueba: tests/sync-deshacer.spec.js.",
+      "desc": "T24: si lo borrado ya había vuelto por el otro equipo, Deshacer lo reponía otra vez y movía el saldo de nuevo (movimientos y reintegros, deseos, hábitos, alta por voz, repartos, cierre del año). Ahora se busca por id en S; el registro se repone solo si falta y el saldo que movió la acción se revierte siempre (salvo un alta por voz que ya no existe). Prueba: tests/sync-deshacer.spec.js.",
       "file": "finanzas.js",
       "marker": "borrar-deshacer-ya-volvio"
     },

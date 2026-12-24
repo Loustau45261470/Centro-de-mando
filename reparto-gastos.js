@@ -165,23 +165,22 @@ function _repRemove(id) {
   S.repartos.splice(idx, 1);
   const acc = (S.accounts || []).find(a => a.id === rep.accountId);
   if (acc) acc.balance = _ccRound(acc.balance + rep.amount);
-  return { rep, idx, parts, hadAcc: !!acc, saldo: acc && acc.balance };
+  return { rep, idx, parts, hadAcc: !!acc };
 }
 
 function _repRestore(snap) {
   if (!Array.isArray(S.repartos)) S.repartos = [];
-  const acc = (S.accounts || []).find(a => a.id === snap.rep.accountId);
-  const ya = S.repartos.find(r => r && r.id === snap.rep.id);
-  if (ya) {   // ya volvió (el otro equipo lo editó): no se duplica; las partes salen de su definición actual (reparto-deshacer-ya-volvio)
-    let hecho = materializeRepartos();
-    // El saldo, solo si quedó tal como lo dejó el borrado: si cambió, ya es uno que cuenta el reparto.
-    if (acc && snap.hadAcc && ya.accountId === acc.id && _ccRound(acc.balance) === _ccRound(snap.saldo)) { acc.balance = _ccRound(acc.balance - ya.amount); hecho = true; }
-    return hecho;
+  let hecho = false;
+  if (S.repartos.some(r => r && r.id === snap.rep.id)) {   // ya volvió (el otro equipo lo editó): no se duplica; las partes salen de su definición actual (reparto-deshacer-ya-volvio)
+    hecho = materializeRepartos();
+  } else {
+    S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
+    snap.parts.forEach(({ t, i }) => { if (!S.transactions.some(x => x && x.id === t.id)) S.transactions.splice(Math.min(i, S.transactions.length), 0, t); });
+    hecho = true;
   }
-  S.repartos.splice(Math.min(snap.idx, S.repartos.length), 0, snap.rep);
-  snap.parts.forEach(({ t, i }) => { if (!S.transactions.some(x => x && x.id === t.id)) S.transactions.splice(Math.min(i, S.transactions.length), 0, t); });
-  if (acc && snap.hadAcc) acc.balance = _ccRound(acc.balance - snap.rep.amount);
-  return true;
+  const acc = (S.accounts || []).find(a => a.id === snap.rep.accountId);
+  if (acc && snap.hadAcc) { acc.balance = _ccRound(acc.balance - snap.rep.amount); hecho = true; }   // el saldo se revierte siempre
+  return hecho;
 }
 
 function _repDone() { snapshotNW(); saveState(); renderFinanzasTab(); }
