@@ -37,3 +37,55 @@ jobs:
           export SEM=$(node -e "console.log(Array.from({length:20},()=>1+Math.floor(Math.random()*2147480000)).join())")
           echo "semillas: $SEM · CIERRE=$CIERRE"
           npx playwright test tests/sync-azar.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list
+
+  # Todas las secciones. A: modelo con _mergeStates (miles de secuencias). B: guardado real con cortes, cierres y recargas.
+  # Las semillas de cada falla salen en el registro:  SEMA=<semilla> (A)  ·  SEMB=<semilla>, con CIERRE=1 si la parte lo dice (B).
+  total-modelo:
+    name: todo A ${{ matrix.parte }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4]
+    env:
+      TZ: America/Argentina/Buenos_Aires
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Secuencias al azar con semillas nuevas
+        run: |
+          export A_INICIO=$(node -e "console.log(1+Math.floor(Math.random()*2000000000))") A_N=40000 A_SEG=600
+          echo "A_INICIO=$A_INICIO"
+          npx playwright test tests/sync-azar-total.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list -g "A modelo|A se entera"
+
+  total-real:
+    name: todo B ${{ matrix.parte }} (cierre real=${{ matrix.cierre }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2]
+        cierre: ['', '1']
+    env:
+      TZ: America/Argentina/Buenos_Aires
+      CIERRE: ${{ matrix.cierre }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Secuencias al azar con semillas nuevas
+        run: |
+          export SEMB=$(node -e "console.log(Array.from({length:24},()=>1+Math.floor(Math.random()*2000000000)).join())")
+          echo "SEMB=$SEMB · CIERRE=$CIERRE"
+          npx playwright test tests/sync-azar-total.spec.js --project=chromium-desktop --workers=2 --retries=0 --reporter=list -g "B guardado"
