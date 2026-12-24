@@ -4433,24 +4433,18 @@ function _copyBudgetLimits(src, mk) {
   };
 }
 // Transición: un equipo con la versión anterior (ids al azar) y otro con esta arman el mismo mes y al combinar quedan las dos copias.
-// Solo en un mes armado por la app y sin editar: la de id al azar igual a una de id fijo sobra (una por cada fija).
+// Se sacan solo si lo de id al azar es una copia ENTERA y exacta del mes (2 líneas o más) y nadie lo editó: una línea suelta igual a
+// otra puede haberla cargado Tobías y no se toca (verificador, 24/12).
 function _budgetSacarCopiasViejas(mk) {
   const b = S.budgets[mk];
   if (!b || b.touched || b.auto === undefined) return false;
   const fija = it => String(it.id).startsWith(mk + ':');
-  const firma = it => JSON.stringify([it.name, it.category, it.unit, it.v1, it.v2, it.v3, it.amount]);
-  let changed = false;
-  ['fixed', 'reserved'].forEach(k => {
-    const lineas = b[k] || [], libres = lineas.filter(fija).map(firma);
-    const quedan = lineas.filter(it => {
-      const i = fija(it) ? -1 : libres.indexOf(firma(it));
-      if (i < 0) return true;
-      libres.splice(i, 1);
-      return false;
-    });
-    if (quedan.length !== lineas.length) { b[k] = quedan; changed = true; }
-  });
-  return changed;
+  const firma = (k, it) => JSON.stringify([k, it.name, it.category, it.unit, it.v1, it.v2, it.v3, it.amount]);
+  const firmas = deFija => ['fixed', 'reserved'].flatMap(k => (b[k] || []).filter(it => fija(it) === deFija).map(it => firma(k, it))).sort();
+  const fijas = firmas(true);
+  if (fijas.length < 2 || fijas.join() !== firmas(false).join()) return false;
+  ['fixed', 'reserved'].forEach(k => { b[k] = (b[k] || []).filter(fija); });
+  return true;
 }
 function _limitsKey(b) {
   return JSON.stringify([

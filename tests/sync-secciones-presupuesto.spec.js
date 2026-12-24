@@ -96,3 +96,16 @@ test('líneas repetidas a propósito: un mes editado a mano no se toca y dos igu
   expect(r).toEqual({ nov: 2, dic: 2, ene: 2 });
   expect(consoleErrors).toEqual([]);
 });
+
+test('una línea cargada a mano idéntica a otra no se borra, aunque el mes figure sin editar', async ({ cmPage, consoleErrors }) => {
+  const agregar = `rollBudgets(); (() => { const b = S.budgets['2027-01'], l = b.fixed.find(x => x.name === 'Carne'); b.fixed.push({ ...l, id: uid() }); b.touched = true; })()`;
+  await dosEquipos(cmPage, { base: BASE, hoy: '2027-01-01', equipoA: 'rollBudgets()', equipoB: agregar });
+  const r = await cmPage.evaluate(() => {
+    window.saveState = () => {}; window.getActiveDate = () => '2027-01-01';
+    S.budgets['2027-01'].touched = false;   // así queda cuando el que combina es el que la agregó
+    rollBudgets(); rollBudgets();
+    return S.budgets['2027-01'].fixed.map((l) => l.name).sort();
+  });
+  expect(r).toEqual(['Alquiler', 'Carne', 'Carne']);
+  expect(consoleErrors).toEqual([]);
+});
