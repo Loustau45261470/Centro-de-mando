@@ -1423,6 +1423,20 @@
       "desc": "Red fija «nada se borra de la nube si no lo borraste en este equipo»: red-bajas.js compara la nube con lo que se va a subir en las colecciones de plata y cursada; lo que falta y no está en el libro de bajas (_bajasManuales, anotado en saveState) se repone, al combinar pendientes en el arranque y antes de cada guardado no forzado. Prueba: tests/sync-red-bajas.spec.js y tests/red-bajas-puro.test.js.",
       "file": "app.js",
       "marker": "red-bajas-al-guardar"
+    },
+    {
+      "id": "sync-version-del-ancestro",
+      "fecha": "2026-12-24",
+      "desc": "Abrir sin señal (o con una lectura vieja marcada como del servidor) olvidaba a qué versión correspondía el ancestro: revivía registros borrados o pisaba la nube. Se guarda _syncMeta junto al ancestro y se retoma la sesión. Prueba: tests/sync-nube-realista.spec.js.",
+      "file": "app.js",
+      "marker": "version-del-ancestro"
+    },
+    {
+      "id": "sync-superada-nunca-escribe",
+      "fecha": "2026-12-24",
+      "desc": "Una lectura tomada por «superada» se salteaba la combinación y podía sobrescribir la nube si en realidad era la vigente. Ahora siempre aborta y combina con lo leído en la transacción.",
+      "file": "app.js",
+      "marker": "superada-nunca-escribe"
     }
   ]
 }

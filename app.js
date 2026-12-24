@@ -655,10 +655,17 @@ let _lastWriteId = null;  // ID del último write propio — filtra el eco de on
 // Versiones (por _wid) que este dispositivo ya tuvo: escritas por él o aplicadas. Una versión ya vista que no es la
 // actual es una copia vieja (la caché del iPhone las entrega como nuevas). No depende de los relojes de cada equipo.
 let _widActual = null;
+// version-del-ancestro: a qué versión de la nube (_wid + _savedAt) corresponde el ancestro guardado en disco. Abrir sin señal retoma la
+// sesión donde quedó (copia local + ancestro + versión); sin esto el arranque no sabía si una copia de la caché era más vieja o más nueva
+// que la suya: la adoptaba como ancestro (revivía borrados) o tomaba la versión vigente por superada (la pisaba). 24/12/2026.
+const _META_K = '_syncMeta';
+function _metaAnotar(d) { try { localStorage.setItem(_META_K, JSON.stringify({ w: (d && d._wid) || null, sa: (d && d._savedAt) ?? null })); } catch (e) { try { localStorage.removeItem(_META_K); } catch (e2) {} } }
+function _metaLeer() { try { const m = JSON.parse(localStorage.getItem(_META_K) || 'null'); return m && m.sa != null ? m : null; } catch (e) { return null; } }
 const _widsVistos = (() => { try { return new Set(JSON.parse(localStorage.getItem('_widsVistos') || '[]')); } catch (e) { return new Set(); } })();
 function _marcarWid(w) {
   if (!w) return;
   _widActual = w; _widsVistos.delete(w); _widsVistos.add(w);
+  _metaAnotar({ _wid: w, _savedAt: _lastSyncedSavedAt });
   try { localStorage.setItem('_widsVistos', JSON.stringify([..._widsVistos].slice(-300))); } catch (e) {}
 }
 // ¿Es una versión vieja? Sí si ya la tuvimos y no es la actual; sin _wid (o nunca vista), solo si su hora es más de
@@ -714,7 +721,8 @@ function _lsGuardar(clave, str) {
 // (~850 KB cada una) en localStorage. Si este mismo texto ya se comprimió (lo escrito o leído de la nube) se reusa ese stateZ; si no,
 // se comprime sin streams con comprobación. Sin fflate, o si falla, va en texto como antes. Toda lectura pasa por _lsLeerBase().
 const _LS_Z = 'z1:';
-function _lsBase(str) {
+function _lsBase(str, d) {   // d: el documento (o { _wid, _savedAt }) del que sale el ancestro
+  _metaAnotar(d);
   if (window._lsEstadoFallo) { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} return false; }
   let v = str;
   if (typeof str === 'string' && window.fflate) {
@@ -734,7 +742,7 @@ function _lsLeerBase() {
 // Una versión propia 'nueva' que trae la nube = la confirmación que no llegó: pasa a ser el ancestro (sin tocar S, que ya la contiene).
 function _adoptarPropia(d, raw) {
   _lastSyncedSavedAt = d._savedAt ?? _widsPropios.get(d._wid);
-  try { _lastSyncedState = JSON.parse(raw); _lsBase(raw); } catch (e) {}
+  try { _lastSyncedState = JSON.parse(raw); _lsBase(raw, d); } catch (e) {}
   _marcarWid(d._wid);
   _syncEv('propia-sin-confirmar-adoptada', { savedAt: _lastSyncedSavedAt });
 }
@@ -1337,7 +1345,7 @@ function _deshacerForzado(motivo) {   // deshacer-forzado-no-escrito
     S = _conArchivo(JSON.parse(p.s)); _lastSyncedState = p.base; _lastSyncedSavedAt = p.sa;   // p.s es el diario
     _bajasRetomar();
     _lsGuardar('lifedash_v2', p.s);
-    if (p.baseStr != null) _lsBase(p.baseStr); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
+    if (p.baseStr != null) _lsBase(p.baseStr, p.meta ? { _wid: p.meta.w, _savedAt: p.meta.sa } : null); else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }
     try { if (p.pend) localStorage.setItem('_pendingCloudSave', p.pend); else localStorage.removeItem('_pendingCloudSave'); } catch (e) {}
     _syncEv('forzado-deshecho', { motivo, foto: true });
     try { _reRenderAll(); } catch (e) {}
@@ -1446,7 +1454,7 @@ const _fbDoSave = async (opts = {}) => {
       // Solo con evidencia que NO depende del reloj (wid ya visto, o propia ya superada). La regla por hora de _esVersionVieja (−10 min) decide
       // no aplicar lecturas en onSnapshot/foco, pero acá, ante la duda, se combina: con un reloj adelantado la versión de otro dispositivo parecía «vieja»
       // y se subía S sin ella. Merge 3 vías con una versión realmente vieja es seguro (lo que no cambió queda; la transacción aborta y reintenta).
-      const _leidaYaSuperada = !!(cloudData && cloudData._wid !== _widActual && ((cloudData._wid && _widsVistos.has(cloudData._wid)) || _versionPropia(cloudData) === 'vieja'));   // sin-reloj-en-guardado
+      const _leidaYaSuperada = !!(!opts.cloud && cloudData && cloudData._wid !== _widActual && ((cloudData._wid && _widsVistos.has(cloudData._wid)) || _versionPropia(cloudData) === 'vieja'));   // sin-reloj-en-guardado
       if (_leidaYaSuperada) _syncEv('lectura-ya-superada', { leida: _baseSavedAt, lastSynced: _lastSyncedSavedAt });
       // Para la red de bajas: una copia de CACHÉ anterior a la que ya tenemos (flush) traería de vuelta lo que otro equipo borró.
       const _cacheAtrasada = !!(cloudFromCache && cloudData && _lastSyncedSavedAt != null && (cloudData._savedAt ?? 0) < _lastSyncedSavedAt);
@@ -1478,7 +1486,7 @@ const _fbDoSave = async (opts = {}) => {
           // El ancestro pasa a ser la nube con la que se combinó (como en merge-sin-confirmar): si la escritura aborta (cm-stale) o falla,
           // el reintento mergea contra ESTA versión y lo que la nube deshizo después (ítem borrado, tilde quitado) no revive como «cambio local».
           _lastSyncedState = cloudObj;   // ancestro-tras-merge3way
-          _lsBase(cloudRaw);
+          _lsBase(cloudRaw, cloudData);
           if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // ya combinada: si reaparece como lectura vieja, se reconoce
           _reRenderAll();
         } catch (e) { if (_siFalloMerge(e, 'merge3way')) return; }
@@ -1511,7 +1519,7 @@ const _fbDoSave = async (opts = {}) => {
             // Con sesión confirmada tiene que haber ancestro: si esta escritura falla, el próximo guardado detecta lo que otro dispositivo
             // escriba (sin ancestro _cloudDiverged daba false y se subía lo local entero, pisándolo).
             _lastSyncedState = cloudObj;   // ancestro-tras-rescue
-            _lsBase(cloudRaw);
+            _lsBase(cloudRaw, cloudData);
             _reRenderAll();
           } else if (cloudM > 50 && localM < cloudM * 0.2) {
             showToast('⚠️ Estado local muy pequeño — recargá. Si es intencional: forzarGuardado()', 14000);
@@ -1527,7 +1535,7 @@ const _fbDoSave = async (opts = {}) => {
             _bajasRetomar();
             _lsGuardar('lifedash_v2', JSON.stringify(toSave));
             _lastSyncedSavedAt = cloudData._savedAt ?? 0; _lastSyncedState = cloudObj;
-            _lsBase(cloudRaw);   // ancestro-tras-sin-confirmar: el ancestro en disco va siempre con la copia local recién escrita (cierre sin señal, 24/12)
+            _lsBase(cloudRaw, cloudData);   // ancestro-tras-sin-confirmar: el ancestro en disco va siempre con la copia local recién escrita (cierre sin señal, 24/12)
             _reRenderAll();
           }
         } catch (e) { if (_siFalloMerge(e, 'sin-confirmar')) return; }
@@ -1558,7 +1566,7 @@ const _fbDoSave = async (opts = {}) => {
       const _vacio = v => v == null || (typeof v === 'object' && Object.keys(v).length === 0);
       if ((_writeBranch === 'rescue-unconfirmed' || _writeBranch === 'merge-sin-confirmar') && (() => { try { const c = JSON.parse(cloudRaw); return Object.keys(toSave).every(k => _eq(toSave[k], c[k]) || (c[k] === undefined && _vacio(toSave[k]))); } catch (e) { return false; } })()) {
         _lastSyncedState = JSON.parse(cloudRaw);
-        _lsBase(cloudRaw);
+        _lsBase(cloudRaw, cloudData);
         if (!_fbSaveOtraVez) localStorage.removeItem('_pendingCloudSave');
         _dgRes = 'sin-cambios-propios';
         if (cloudData && !cloudFromCache) _marcarWid(cloudData._wid);   // una lectura de caché no cuenta como versión vigente
@@ -1662,11 +1670,11 @@ const _fbDoSave = async (opts = {}) => {
       _anotarWidPropio(wid, savedAt);   // antes de escribir: aunque la confirmación no llegue, esta versión se reconoce como propia
       const _onWriteOk = () => {
         _preForzado = null;   // lo forzado quedó escrito: ya no hay nada que deshacer
-        _marcarWid(wid);
         _dgRes = 'ok'; _syncEv('guardado-ok', { savedAt, ms: Date.now() - _dgT0 });
         _lastSyncedSavedAt = savedAt;
+        _marcarWid(wid);
         _lastSyncedState = JSON.parse(_stateStr);
-        _lsBase(_stateStr);
+        _lsBase(_stateStr, { _wid: wid, _savedAt: savedAt });
         if (!_fbSaveOtraVez && !_fbSaveTid && JSON.stringify(_diario()) === _stateStr) localStorage.removeItem('_pendingCloudSave');   // con otro cambio en espera, sigue pendiente
         _saveSnap(_stateStr, savedAt, _z);
         _anualConciliarPronto();   // archivo por año: pasar al archivo lo cargado tarde/editado/borrado de un año archivado (sin años: no hace nada)
@@ -1684,7 +1692,9 @@ const _fbDoSave = async (opts = {}) => {
           const d = await tx.get(_DOC());
           const srv = d.exists ? (d.data()._savedAt ?? null) : null;
           const srvRaw = d.exists ? await _docStateRaw(d.data(), _isFlush) : null;
-          if (srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
+          // superada-nunca-escribe: si esa lectura «superada» resulta ser lo que el servidor tiene, el equivocado era este equipo. No se pisa:
+          // se aborta igual y el reintento combina con lo que se leyó acá, dentro de la transacción.
+          if ((_leidaYaSuperada && !_forzado) || srv !== _baseSavedAt || (srvRaw === null) !== (cloudRaw === null)) {
             const err = new Error('lectura-vieja'); err.code = 'cm-stale';
             err.fresh = { raw: srvRaw, data: srvRaw ? d.data() : null }; err.srv = srv;
             throw err;
@@ -1960,7 +1970,7 @@ function _diferirRedibujo() {
 function _applyRemoteState(raw, savedAt) {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
   // Restaurar = aplicar con _forceSaveOnce puesto: foto de antes, por si el guardado forzado no se puede escribir (_deshacerForzado).
-  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
+  if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
     const incoming = JSON.parse(raw);
@@ -1968,7 +1978,7 @@ function _applyRemoteState(raw, savedAt) {
     S = incoming;
     if (savedAt != null) {
       _lastSyncedSavedAt = savedAt; _lastSyncedState = JSON.parse(raw);
-      _lsBase(raw);
+      _lsBase(raw, { _savedAt: savedAt });   // el _wid lo suma _marcarWid (lo llama quien aplica)
     }
     Object.keys(DEFAULT_STATE).forEach(k => {
       if (S[k] === undefined) S[k] = JSON.parse(JSON.stringify(DEFAULT_STATE[k]));
@@ -2090,12 +2100,14 @@ async function _syncOnFocus() {
 // Lectura garantizada del servidor: el get() normal llegó a devolver en el iPhone (con fromCache=false) una copia
 // de su caché de horas o días atrás. Las lecturas de una transacción nunca salen de la caché. Sin red o lenta
 // (6 s) cae al get() de siempre, que sí puede servir la caché offline.
+let _lecturaDelServidor = false;   // ¿la última lectura salió de la transacción? El get() de respaldo puede traer la caché diciendo que no lo es
 async function _leerServidor() {
+  _lecturaDelServidor = false;
   try {
     let snap = null;
     const p = _db.runTransaction(async tx => { snap = await tx.get(_DOC()); });
     const r = await Promise.race([p.then(() => 'ok'), new Promise(res => setTimeout(() => res('lento'), 6000))]);
-    if (r === 'ok' && snap) return snap;
+    if (r === 'ok' && snap) { _lecturaDelServidor = true; return snap; }
     p.catch(() => {});
     _syncEv('lectura-servidor', { res: r });
   } catch (e) { _syncEv('lectura-servidor', { res: 'error', code: String((e && e.code) || 'error') }); }
@@ -2112,9 +2124,9 @@ async function loadState() {
       S = JSON.parse(_rawCarga);
       _cargaPropia = !!(snap.data()._wid && _widsPropios.has(snap.data()._wid));   // la nube tiene una escritura de ESTE equipo
       _lastSyncedSavedAt = snap.data()._savedAt || 0;
-      if (!(snap.metadata && snap.metadata.fromCache)) _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
+      _loadSrc = (_lecturaDelServidor && !(snap.metadata && snap.metadata.fromCache)) ? 'cloud' : 'cloud-cache';
+      if (_loadSrc === 'cloud') _marcarWid(snap.data()._wid);   // una lectura de caché no cuenta como versión vigente
       _lastSyncedState = JSON.parse(_rawCarga);
-      _loadSrc = (snap.metadata && snap.metadata.fromCache) ? 'cloud-cache' : 'cloud';
     } else {
       try { S = JSON.parse(localStorage.getItem('lifedash_v2')) || {}; } catch { S = {}; }
       _loadSrc = 'local-noDoc';
@@ -2131,12 +2143,14 @@ async function loadState() {
   }
   // cache-no-pisa-local: sin señal, la caché de Firestore puede ser más vieja que la copia local. Tomarla como estado dejaba la copia
   // local vieja con un ancestro más nuevo, y al volver la señal lo que faltaba se leía como borrado. Manda la copia local, que va
-  // siempre junto con su ancestro; sesión sin confirmar, como cuando falla la lectura (el primer guardado con señal combina).
+  // siempre junto con su ancestro y su versión: se retoma la sesión donde quedó. Sin esos datos, sesión sin confirmar (el primer guardado combina).
   if (_loadSrc === 'cloud-cache') {
     let _loc = null; try { _loc = JSON.parse(localStorage.getItem('lifedash_v2') || 'null'); } catch (e) {}
     if (_loc && JSON.stringify(_loc).length >= JSON.stringify(S).length * 0.5) { S = _loc; _loadSrc = 'local-cache'; }
-    else { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }   // sin copia local útil se usa la caché, y su ancestro no es el guardado: sin ancestro solo se suma
-    _lastSyncedSavedAt = null; _lastSyncedState = null;
+    let _anc = null; const _m = _loadSrc === 'local-cache' ? _metaLeer() : null; if (_m) { try { _anc = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {} }
+    if (_loadSrc !== 'local-cache') { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }   // sin copia local útil se usa la caché, y su ancestro no es el guardado: sin ancestro solo se suma
+    if (_anc) { _lastSyncedState = _anc; _lastSyncedSavedAt = _m.sa; _widActual = _m.w; }
+    else { _lastSyncedSavedAt = null; _lastSyncedState = null; }
   }
   // ── Cambios locales guardados sin conexión (write a la nube pendiente): mergearlos, no descartarlos.
   // Sin esto, la carga cloud-first pisa el localStorage y se pierden las ediciones offline.
@@ -2184,7 +2198,7 @@ async function loadState() {
   // lo que faltaba en la copia vieja se leía como borrado (23/12: pago de tarjeta, compras, cuenta). Sin copia local al día, el
   // ancestro viejo sigue siendo el correcto.
   if (_loadSrc === 'cloud' && _lsGuardar('lifedash_v2', JSON.stringify(_diario()))) {
-    _lsBase(JSON.stringify(_lastSyncedState));
+    _lsBase(JSON.stringify(_lastSyncedState), { _wid: _widActual, _savedAt: _lastSyncedSavedAt });
   }
   _estadoCargado = true;   // desde acá S son los datos reales: saveState ya puede guardar
   _bajasRetomar();   // acá y no al final: lo que quiten las migraciones de abajo se anota como baja en su saveState

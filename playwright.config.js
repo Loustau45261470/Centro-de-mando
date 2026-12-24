@@ -6,7 +6,7 @@ const { defineConfig, devices } = require('@playwright/test');
 // workers y los navegadores que se lanzan después, y el navegador del usuario va siempre primero.
 try { const os = require('os'); os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) {}
 
-const PORT = 4173;
+const PORT = Number(process.env.PORT) || 4173;   // otro puerto para probar un worktree: con el 4173 ocupado se reusaba ese servidor y se probaba OTRA copia del código
 
 module.exports = defineConfig({
   testDir: './tests',
@@ -52,7 +52,7 @@ module.exports = defineConfig({
   webServer: {
     command: `node tests/server.js`,
     port: PORT,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !process.env.PORT,
     timeout: 10000,
   },
 });
