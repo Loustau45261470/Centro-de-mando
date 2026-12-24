@@ -3,7 +3,7 @@
 // VIGILANTE, panel de la app: muestra lo que el vigilante de la nube (vigia-nube.js) vio desaparecer
 // (appdata/vigia_perdidos = { items: { 'clave|id': { r, l, at } } }) y deja resolverlo sin ayuda:
 //   «Recuperar»   → copia previa de lo actual, el registro vuelve a su lista (red-bajas.js: nunca duplica ni pisa) y se guarda.
-//   «La borré yo» → solo sale de la lista.
+//   «Lo borré yo» → solo sale de la lista.
 // El documento lo escribe el servidor; acá solo se sacan entradas resueltas, campo por campo. No toca saldos.
 // Se abre solo al arrancar (si hay algo) o al tocar el aviso ('#recuperar').
 // ════════════════════════════════════════════════════════════════════════
@@ -146,7 +146,7 @@ window.CMVigiaPanel = (() => {
       (it.r ? '' : '<div class="sdiag-sub">No tengo la copia completa de esto. Se puede traer desde «Historial y restaurar».</div>') +
       '<div class="sdiag-actions vp-botones">' +
         (it.r ? '<button type="button" class="sdiag-btn vp-rec">Recuperar</button>' : '<button type="button" class="sdiag-btn vp-hist">Abrir «Historial y restaurar»</button>') +
-        '<button type="button" class="sdiag-btn sdiag-btn-sec vp-yo">La borré yo</button>' +
+        '<button type="button" class="sdiag-btn sdiag-btn-sec vp-yo">Lo borré yo</button>' +
       '</div></li>';
   }
 

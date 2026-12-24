@@ -142,7 +142,7 @@ test.describe('lógica', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('«La borré yo»: solo sale de la lista; un doble toque no se lleva el de al lado', async ({ cmPage: p, consoleErrors }) => {
+  test('«Lo borré yo»: solo sale de la lista; un doble toque no se lleva el de al lado', async ({ cmPage: p, consoleErrors }) => {
     await preparar(p);
     await perder(p);
     await anotar(p, { [KP]: entrada(P2), 'cursada|c9': { r: { id: 'c9', titulo: 'Parcial', fecha: '2026-12-01' }, l: 'Parcial', at: 1 } });
@@ -193,7 +193,7 @@ test.describe('lógica', () => {
     expect(await nube(p)).toBe('p1:100,p2:200');
     expect(veces(await ve(p), 'p2:200')).toBe(1);
     expect(await copias(p)).toBe(0);
-    // Y si en el otro tocaron «La borré yo», acá «Recuperar» no lo trae.
+    // Y si en el otro tocaron «Lo borré yo», acá «Recuperar» no lo trae.
     await ss(p, '__sordo', null);
     await perder(p);
     await abrirPanel(p);
