@@ -2090,6 +2090,8 @@ async function loadState() {
   // Archivo por año: hasta acá todo (nube, copia local, pendientes) se comparó en forma diario. Recién ahora vuelven los años
   // archivados a memoria (los que ya estén en caché; el resto llega con cargarTodos → 'cm-anual-cargado').
   S = _conArchivo(S);
+  // Visibilidad: cuántos datos tenía la copia local ANTES de que este arranque la reescriba (va al evento 'boot').
+  let _dgLocalItems = null; try { _dgLocalItems = _dataMetric(JSON.parse(localStorage.getItem('lifedash_v2') || 'null')); } catch (e) {}
   // ancestro-junto-al-local: el ancestro pasa a ser la nube SOLO si la copia local queda guardada en el mismo paso (lo combinado,
   // o lo leído). Si la app se cerraba antes del guardado de 2,5 s quedaba local vieja + ancestro nuevo, y en el arranque siguiente
   // lo que faltaba en la copia vieja se leía como borrado (23/12: pago de tarjeta, compras, cuenta). Sin copia local al día, el
@@ -2103,7 +2105,6 @@ async function loadState() {
     const _ld = { t: new Date().toLocaleString('es-AR'), src: _loadSrc, lastSynced: _lastSyncedSavedAt, items: _dataMetric(S), err: _loadErr || null, uid: (_auth.currentUser && _auth.currentUser.uid) || null };
     localStorage.setItem('_loadDiag', JSON.stringify(_ld));
     // Visibilidad: evento de arranque (fuente, savedAt, cuánto pasó desde el último uso y cuántos datos tenía la copia local previa).
-    let _dgLocalItems = null; try { _dgLocalItems = _dataMetric(JSON.parse(localStorage.getItem('lifedash_v2') || 'null')); } catch (e) {}
     const _dgPrev = _dgLogRead('_syncEvents')[0];
     _syncEv('boot', { src: _loadSrc, lastSynced: _lastSyncedSavedAt, items: _ld.items, localItems: _dgLocalItems, pend: !!localStorage.getItem('_pendingCloudSave'), err: _loadErr || null, sinUsoMs: _dgPrev ? Date.now() - (_dgPrev.ts2 || _dgPrev.ts) : null, ses: _dgSes(S) });
   } catch (e) {}
