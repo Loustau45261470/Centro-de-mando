@@ -1954,6 +1954,20 @@
       "desc": "Al soltar un hábito la lista se rearmaba con lo que se veía: se perdía el alta del otro equipo y, tras un arrastre cortado, además se duplicaba un hábito.",
       "file": "habitos.js",
       "marker": "soltar-habito-conserva"
+    },
+    {
+      "id": "redibujo-espera-arrastre",
+      "fecha": "2026-12-25",
+      "desc": "Un cambio del otro equipo que llegaba con una tarea o un hábito agarrado repintaba la lista y cortaba el arrastre: lo soltado volvía a su lugar sin aviso.",
+      "file": "app.js",
+      "marker": "redibujo-espera-arrastre"
+    },
+    {
+      "id": "vecina-que-sirve",
+      "fecha": "2026-12-25",
+      "desc": "Al soltar una tarea, si la de arriba había quedado hecha o en otra categoría en el otro equipo, la soltada se iba al final en vez de quedar en su lugar.",
+      "file": "app.js",
+      "marker": "vecina-que-sirve"
     }
   ]
 }

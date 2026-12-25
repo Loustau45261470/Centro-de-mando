@@ -889,7 +889,7 @@ window.addEventListener('cm-anual-cargado', ev => {
     S = CMAnual.conArchivo(S);
     _bajasRetomar();
     _syncEv('archivo-cargado', { anio: d ? d.anio : null, ver: d ? d.ver : null, fuente: d ? d.fuente : null });
-    if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto();
+    if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto();
   } catch (e) { console.warn('[anual] al sumar el archivo:', e); }
 });
 
@@ -1771,7 +1771,7 @@ const _fbDoSave = async (opts = {}) => {
           _lsGuardar('lifedash_v2', JSON.stringify(toSave));
           _redAvisar(red.faltan, 'guardar');
           // En el flush del cierre el redibujo espera: la escritura tiene que salir antes de que la página muera.
-          const _redibujar = () => { try { if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[red-bajas] redibujo:', e); } };
+          const _redibujar = () => { try { if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[red-bajas] redibujo:', e); } };
           if (_isFlush) setTimeout(_redibujar, 0); else _redibujar();
         }
       }
@@ -2143,7 +2143,7 @@ window.listarArchivos = async function () {
 // ── Re-render current tab after remote sync ───────────────
 function _reRenderAll() {
   _tabRenderVer++;   // las demás secciones se re-renderizan al volver a entrar (switchTab)
-  if (_campoEditableConFoco()) { _diferirRedibujo(); return; }   // combinar no rehace el HTML debajo de lo que se está escribiendo
+  if (_pantallaOcupada()) { _diferirRedibujo(); return; }   // combinar no rehace el HTML debajo de lo que se está escribiendo
   updateDayProgress();
   buildTickerAlerts();
   renderGoals();
@@ -2173,6 +2173,10 @@ function _campoEditableConFoco() {
   if (a.tagName === 'TEXTAREA') return true;
   return a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image|hidden)$/i.test(a.type);
 }
+// Con algo agarrado (tarea o hábito) el repintado también espera: rehacer la lista cortaba el arrastre y lo soltado volvía a su lugar.
+// isConnected: si la fila agarrada ya no está en la página, no hay arrastre que cuidar. redibujo-espera-arrastre
+function _arrastreEnCurso() { return typeof Sortable !== 'undefined' && !!Sortable.dragged && Sortable.dragged.isConnected; }
+function _pantallaOcupada() { return _campoEditableConFoco() || _arrastreEnCurso(); }
 function _redibujarRemoto() {
   _reRenderAll();
   if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
@@ -2181,13 +2185,17 @@ function _diferirRedibujo() {
   _syncEv('redibujo-diferido');
   if (_redibujoDiferido) return;
   _redibujoDiferido = true;
-  const alSalir = () => setTimeout(() => {
+  let espera = 0;
+  const probar = ms => { clearTimeout(espera); espera = setTimeout(() => {
+    if (_arrastreEnCurso()) { probar(150); return; }   // el fin del arrastre se mira cada tanto: no todos los cortes avisan
     if (_campoEditableConFoco()) return;   // pasó a otro campo: espera ese focusout
     document.removeEventListener('focusout', alSalir, true);
     _redibujoDiferido = false;
     try { _redibujarRemoto(); } catch (e) { console.warn('[sync] redibujo diferido:', e); }
-  }, 0);
+  }, ms); };
+  const alSalir = () => probar(0);
   document.addEventListener('focusout', alSalir, true);
+  if (_arrastreEnCurso()) probar(150);
 }
 
 // ── Apply incoming remote state safely ───────────────────
@@ -2221,7 +2229,7 @@ function _applyRemoteState(raw, savedAt) {
     S = _conArchivo(S);   // lo que llega es un diario: en memoria vuelven los años archivados
     _bajasRetomar();
     _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
-    if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
+    if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
     if (typeof window._invalidateCatCache === 'function') window._invalidateCatCache();
     try {
       const _ad = JSON.parse(localStorage.getItem('_applyDiag') || '[]');
@@ -3340,9 +3348,13 @@ function _tlOrdenNueva(L, V, g) {
   res.splice(prev ? res.indexOf(prev) + 1 : next ? res.indexOf(next) : res.length, 0, g);
   return res;
 }
-// Si llegó un cambio del otro equipo, lo que está en pantalla es viejo: solo se coloca la arrastrada junto a su vecina (la de arriba; si no
-// tiene, la de abajo). Se pasa como V a _tlOrdenNueva y el resto queda en el orden de ahora.
-function _tlVecino(V, g) { const p = V.indexOf(g); return p > 0 ? [V[p - 1], g] : V.slice(0, 2); }
+// Si llegó un cambio del otro equipo, lo que está en pantalla es viejo: solo se coloca la arrastrada junto a su vecina (la más cercana de
+// arriba; si no hay, la de abajo). Se pasa como V a _tlOrdenNueva y el resto queda en el orden de ahora.
+// sirve(x): una vecina que el otro equipo marcó hecha o pasó a otro cuadro ya no indica el lugar; se usa la siguiente. vecina-que-sirve
+function _tlVecino(V, g, sirve = () => true) {
+  const p = V.indexOf(g), arriba = V.slice(0, p).reverse().find(sirve), abajo = V.slice(p + 1).find(sirve);
+  return arriba ? [arriba, g] : abajo ? [g, abajo] : [g];
+}
 // Antes de rehacer una lista se sueltan las escuchas de su Sortable: si el repintado cortaba un arrastre, quedaban vivas y en el celular se
 // comían el arrastre siguiente (hábitos: se perdía el alta que acababa de llegar). No con un arrastre en curso en OTRO lado. _onDrop() sin
 // evento es lo que hace destroy() sin borrar inst.el (en la compu el navegador todavía avisa el fin del arrastre). arrastre-cortado-suelta-escuchas
@@ -3387,7 +3399,7 @@ function _tlSoltar(ev, date) {
     g.q = q2; g.priority = GOAL_QUAD_PRIO[q2];
     _tl.cell = q2;
   }
-  if (cambio) vis = _tlVecino(vis, g);
+  if (cambio) vis = _tlVecino(vis, g, x => cuadranteDe(x) === q2 && (!x.done || g.done));
   _tlNumerar(_tlOrdenNueva(_tlListaCuadro(q2, date), vis, g));
   return true;
 }
@@ -3801,7 +3813,7 @@ function renderGoalList(date, listId, emptyId, readOnly) {
         // Orden a mano: antes de tocar la prioridad se guarda cómo se veía la lista (L) y cómo quedó en pantalla (V).
         const L = sortGoalsView(cur);
         let V = Array.from(list.querySelectorAll('.goal-item')).map(de).filter(Boolean);
-        if (cambio) V = _tlVecino(V, g);
+        if (cambio) V = _tlVecino(V, g, x => !x.done || g.done);
         _tlNumerar(_tlOrdenNueva(L, V, g));
         if (!g.done) {
           // Dragging changes priority: adopt the nearest pending neighbor's priority (up, then down).

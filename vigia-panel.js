@@ -109,7 +109,7 @@ window.CMVigiaPanel = (() => {
         reponer(f);
         saveState();   // anota además que esos ids volvieron: salen del libro de bajas de este equipo
         n = f.length;
-        try { if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[vigia] redibujo:', e && e.name); }
+        try { if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[vigia] redibujo:', e && e.name); }
       }
       const hay = CMRedBajas.ids(S);
       const listas = window._lsEstadoFallo ? [] : pedir.filter(k => hay.has(k));   // solo lo que quedó guardado acá

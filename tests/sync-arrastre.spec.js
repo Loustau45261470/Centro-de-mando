@@ -7,7 +7,7 @@ const { esMovil } = require('./support/matriz');
 const HOY = '2026-12-20';
 
 // T.remoto(cambio): S queda combinado con el otro equipo (_mergeStates de verdad) y la pantalla SIN repintar.
-// T.llega(cambio): lo mismo más el repintado, con la misma regla que _applyRemoteState (con un campo en edición se posterga).
+// T.llega(cambio): lo mismo más el repintado, con la misma regla que _applyRemoteState (con un campo en edición o un arrastre en curso se posterga).
 async function preparar(page) {
   await page.clock.setFixedTime(new Date(2026, 11, 20, 12, 0));
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -24,7 +24,7 @@ async function preparar(page) {
     window.saveState = () => {}; window.showToast = (m) => toasts.push(String(m));
     window.getActiveDate = () => hoy;
     const remoto = (cambio) => { const base = clon(S), otro = clon(S); (0, eval)('(' + cambio + ')')(otro); S = clon(_mergeStates(base, clon(S), otro)); };
-    window.T = { toasts, remoto, llega: (cambio) => { remoto(cambio); if (_campoEditableConFoco()) _diferirRedibujo(); else _redibujarRemoto(); } };
+    window.T = { toasts, remoto, llega: (cambio) => { remoto(cambio); if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto(); } };
     const ids = ['A', 'B', 'C'];
     S.habitTrackers.vida = ids.map((n) => ({ id: 'h' + n, name: n, days: {} }));
     S.goalRepeats = [];
@@ -162,34 +162,47 @@ test.describe('flechas y botones de subir/bajar', () => {
 });
 
 // ── Arrastres de verdad ──
-async function conMouse(page, origen, destino, enElMedio) {
-  await origen.scrollIntoViewIfNeeded();
+const cortar = (page) => page.evaluate(() => { renderGoals(); renderHabitsCard('vida'); });   // un repintado propio que cae en pleno arrastre
+// Lo que esperaba al arrastre ya se pintó (con un campo en edición sigue esperando).
+const pintado = (page) => expect.poll(() => page.evaluate(() => !_redibujoDiferido || _campoEditableConFoco()), 'lo que esperaba al arrastre se pinta').toBe(true);
+// Centrada (pegada al borde de arriba, el destino quedaba fuera de la pantalla) y quieta: agarrar mientras la página se corre no agarra nada.
+async function centrar(l) {
+  await l.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  let antes = '';
+  await expect.poll(async () => { const b = JSON.stringify(await l.boundingBox()), igual = b === antes; antes = b; return igual; }, { message: 'la fila está quieta', intervals: [60] }).toBe(true);
+}
+async function conMouse(page, origen, destino, enElMedio, corte) {
+  await centrar(origen);
   const a = await origen.boundingBox(), x0 = a.x + a.width / 2, y0 = a.y + a.height / 2;
   await page.mouse.move(x0, y0);
   await page.mouse.down();
   let k = 0;
-  await expect.poll(async () => { k++; await page.mouse.move(x0 + 6 + (k % 3), y0 - 6 - (k % 4)); return page.evaluate(() => !!document.querySelector('.sortable-ghost')); }).toBe(true);
+  await expect.poll(async () => { k++; await page.mouse.move(x0 + 6 + (k % 3), y0 - 6 - (k % 4)); return page.evaluate(() => !!document.querySelector('.sortable-ghost')); }, 'el arrastre empieza').toBe(true);
   if (enElMedio) await llega(page, enElMedio);
+  if (corte) { await cortar(page); await pintado(page); }
   const b = await destino.boundingBox(), x = b.x + b.width * 0.2, y = b.y + b.height * 0.3;
   for (let i = 1; i <= 8; i++) { await page.mouse.move(x0 + (x - x0) * i / 8, y0 + (y - y0) * i / 8, { steps: 3 }); await page.evaluate(() => 0); }
   await page.mouse.up();
   await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  await pintado(page);
 }
 // Con el dedo (el camino del celular: Sortable no usa el arrastre nativo).
-async function conDedo(page, origen, destino, enElMedio) {
-  await origen.scrollIntoViewIfNeeded();
+async function conDedo(page, origen, destino, enElMedio, corte) {
+  await centrar(origen);
   const cdp = await page.context().newCDPSession(page);
   const tocar = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const a = await origen.boundingBox(), x0 = a.x + a.width / 2, y0 = a.y + a.height / 2;
   await tocar('touchStart', x0, y0);
   await expect.poll(() => page.evaluate(() => !!document.querySelector('.sortable-chosen'))).toBe(true);
   let k = 0;
-  await expect.poll(async () => { k++; await tocar('touchMove', x0 + 8 + (k % 3), y0 - 8); return page.evaluate(() => !!document.querySelector('.sortable-ghost')); }).toBe(true);
+  await expect.poll(async () => { k++; await tocar('touchMove', x0 + 8 + (k % 3), y0 - 8); return page.evaluate(() => !!document.querySelector('.sortable-ghost')); }, 'el arrastre empieza').toBe(true);
   if (enElMedio) await llega(page, enElMedio);
+  if (corte) { await cortar(page); await pintado(page); }
   const b = await destino.boundingBox(), x = b.x + b.width * 0.2, y = b.y + b.height * 0.3;
   for (let i = 1; i <= 8; i++) { await tocar('touchMove', x0 + (x - x0) * i / 8, y0 + (y - y0) * i / 8); await page.evaluate(() => new Promise((r) => setTimeout(r, 60))); }
   await tocar('touchEnd');
   await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  await pintado(page);
 }
 const tab = (page, n) => page.locator(LISTAS.habitos.fila(n));
 const enTarjeta = (page, t) => page.locator('#metasReadonlyBody .tl-q[data-q="ui"] .mrd-text').getByText(t, { exact: true });
@@ -202,36 +215,36 @@ async function agarreManana(page, t) {
 const altaHabito = (s) => { s.habitTrackers.vida.push({ id: 'hD', name: 'D', days: {} }); };
 
 test.describe('arrastre real', () => {
-  test('mouse, hábitos: llega un alta en el medio y el arrastre siguiente la conserva', async ({ cmPage }) => {
-    await conMouse(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito);
+  test('mouse, hábitos: llega un alta y un repintado corta el arrastre; el siguiente la conserva', async ({ cmPage }) => {
+    await conMouse(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito, true);
     expect(await habitos(cmPage)).toEqual(['hA', 'hB', 'hC', 'hD']);
     await conMouse(cmPage, tab(cmPage, 'B'), tab(cmPage, 'A'));
     expect(await habitos(cmPage)).toEqual(['hB', 'hA', 'hC', 'hD']);
   });
 
-  test('mouse, tarjeta: llega un alta en el medio y el arrastre siguiente la conserva', async ({ cmPage }) => {
-    await conMouse(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'), (s) => { s.goals['2026-12-20'].push({ id: 'gD', text: 'D', done: false, q: 'ui', priority: 'high' }); });
+  test('mouse, tarjeta: llega un alta y un repintado corta el arrastre; el siguiente la conserva', async ({ cmPage }) => {
+    await conMouse(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'), (s) => { s.goals['2026-12-20'].push({ id: 'gD', text: 'D', done: false, q: 'ui', priority: 'high' }); }, true);
     expect((await tareas(cmPage)).sort()).toEqual(['gA', 'gB', 'gC', 'gD']);
     await conMouse(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'));
     await expect.poll(() => porOrd(cmPage)).toEqual(['gC', 'gA', 'gB', 'gD']);
   });
 
-  test('mouse, plan de mañana: llega un alta en el medio y el arrastre siguiente la conserva', async ({ cmPage }) => {
+  test('mouse, plan de mañana: llega un alta y un repintado corta el arrastre; el siguiente la conserva', async ({ cmPage }) => {
     await abrirManana(cmPage);
-    await conMouse(cmPage, await agarreManana(cmPage, 'C'), enManana(cmPage, 'A'), (s) => { s.goals['2026-12-21'].push({ id: 'mD', text: 'D', done: false, q: 'ui', priority: 'high' }); });
+    await conMouse(cmPage, await agarreManana(cmPage, 'C'), enManana(cmPage, 'A'), (s) => { s.goals['2026-12-21'].push({ id: 'mD', text: 'D', done: false, q: 'ui', priority: 'high' }); }, true);
     expect(await tareas(cmPage, MANANA)).toEqual(['mA', 'mB', 'mC', 'mD']);
     await conMouse(cmPage, await agarreManana(cmPage, 'C'), enManana(cmPage, 'A'));
     await expect.poll(() => tareas(cmPage, MANANA)).toEqual(['mC', 'mA', 'mB', 'mD']);
   });
 
-  test('dedo: arrastre de hábitos cortado por el cambio remoto, el siguiente no lo pisa ni duplica', async ({ cmPage }) => {
-    await conDedo(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito);
+  test('dedo: arrastre de hábitos cortado por un repintado, el siguiente no lo pisa ni duplica', async ({ cmPage }) => {
+    await conDedo(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito, true);
     await conDedo(cmPage, tab(cmPage, 'B'), tab(cmPage, 'A'));
     expect(await habitos(cmPage)).toEqual(['hB', 'hA', 'hC', 'hD']);
   });
 
   test('dedo: tras un arrastre de hábitos cortado, mover una tarea se guarda y los hábitos no cambian', async ({ cmPage }) => {
-    await conDedo(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito);
+    await conDedo(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito, true);
     await conDedo(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'));
     expect(await habitos(cmPage)).toEqual(['hA', 'hB', 'hC', 'hD']);
     await expect.poll(() => porOrd(cmPage)).toEqual(['gC', 'gA', 'gB']);
@@ -243,5 +256,60 @@ test.describe('arrastre real', () => {
     await expect(tab(cmPage, 'D')).toHaveCount(0);
     await conDedo(cmPage, tab(cmPage, 'B'), tab(cmPage, 'A'));
     expect(await habitos(cmPage)).toEqual(['hB', 'hA', 'hC', 'hD']);
+  });
+});
+
+// El cambio del otro equipo que llega con el dedo o el mouse apretado espera a que se suelte: el arrastre no se corta.
+test.describe('un cambio remoto no corta el arrastre', () => {
+  const altaHoy = (s) => { s.goals['2026-12-20'].push({ id: 'gD', text: 'D', done: false, q: 'ui', priority: 'high' }); };
+  const altaManana = (s) => { s.goals['2026-12-21'].push({ id: 'mD', text: 'D', done: false, q: 'ui', priority: 'high' }); };
+  for (const [modo, arrastrar] of [['mouse', conMouse], ['dedo', conDedo]]) {
+    test(modo + ', hábitos: queda donde se soltó y el alta aparece', async ({ cmPage }) => {
+      await arrastrar(cmPage, tab(cmPage, 'C'), tab(cmPage, 'A'), altaHabito);
+      expect(await habitos(cmPage)).toEqual(['hC', 'hA', 'hB', 'hD']);
+      await expect(tab(cmPage, 'D')).toHaveCount(1);
+      await arrastrar(cmPage, tab(cmPage, 'B'), tab(cmPage, 'A'));
+      expect(await habitos(cmPage)).toEqual(['hC', 'hB', 'hA', 'hD']);
+    });
+    test(modo + ', tarjeta: queda donde se soltó y se repinta el resto de la pantalla', async ({ cmPage }) => {
+      await arrastrar(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'), (s) => { s.goals['2026-12-20'].push({ id: 'gD', text: 'D', done: false, q: 'ui', priority: 'high' }); s.habitTrackers.vida.push({ id: 'hD', name: 'D', days: {} }); });
+      await expect.poll(() => porOrd(cmPage)).toEqual(['gC', 'gA', 'gB', 'gD']);
+      await expect(enTarjeta(cmPage, 'D')).toHaveCount(1);
+      await expect(tab(cmPage, 'D')).toHaveCount(1);
+    });
+  }
+  test('plan de mañana: queda donde se soltó y el alta aparece', async ({ cmPage }) => {
+    await abrirManana(cmPage);
+    await conMouse(cmPage, await agarreManana(cmPage, 'C'), enManana(cmPage, 'A'), altaManana);
+    await expect.poll(() => tareas(cmPage, MANANA)).toEqual(['mC', 'mA', 'mB', 'mD']);
+    await expect(enManana(cmPage, 'D')).toHaveCount(1);
+  });
+  test('soltar sin mover: igual se repinta', async ({ cmPage }) => {
+    await conMouse(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'C').first(), altaHoy);   // first: en el celular la copia que sigue al dedo también dice C
+    await expect(enTarjeta(cmPage, 'D')).toHaveCount(1);
+    expect((await tareas(cmPage)).sort()).toEqual(['gA', 'gB', 'gC', 'gD']);
+  });
+  test('la fila arrastrada desaparece por un repintado propio: lo que esperaba se pinta igual', async ({ cmPage }) => {
+    await conMouse(cmPage, enTarjeta(cmPage, 'C'), enTarjeta(cmPage, 'A'), (s) => { s.habitTrackers.vida.push({ id: 'hD', name: 'D', days: {} }); }, true);
+    await expect(tab(cmPage, 'D')).toHaveCount(1);
+    expect(await cmPage.evaluate(() => _redibujoDiferido)).toBe(false);
+  });
+});
+
+test.describe('la vecina de arriba ya no vale: se usa la que sigue', () => {
+  test('tarjeta: la de arriba quedó hecha en el otro equipo', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { s.goals['2026-12-20'][0].done = true; });
+    await soltar(cmPage, 'tarjeta', 'C', 'B');
+    expect((await porOrd(cmPage)).filter((i) => i !== 'gA')).toEqual(['gC', 'gB']);
+  });
+  test('tarjeta: la de arriba cambió de categoría en el otro equipo', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { s.goals['2026-12-20'][0].q = 'nn'; s.goals['2026-12-20'][0].priority = 'low'; });
+    await soltar(cmPage, 'tarjeta', 'C', 'B');
+    expect(await porOrd(cmPage)).toEqual(['gC', 'gB']);
+  });
+  test('plan de mañana: la de arriba quedó hecha en el otro equipo', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { s.goals['2026-12-21'][0].done = true; });
+    await soltar(cmPage, 'manana', 'C', 'B');
+    expect((await porOrd(cmPage, MANANA)).filter((i) => i !== 'mA')).toEqual(['mC', 'mB']);
   });
 });
