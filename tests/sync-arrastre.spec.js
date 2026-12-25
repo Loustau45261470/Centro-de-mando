@@ -386,3 +386,17 @@ test.describe('la vecina de arriba ya no vale: se usa la que sigue', () => {
     });
   }
 });
+
+// La regla sola, sin pantalla. V = lo que se veía con g ya soltada; R = el orden de ahora; después, las que tocó el otro equipo.
+test('la vecina que manda: la más cercana de las que siguen en su lugar', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(() => [
+    ['ABgC', 'AZCB', 'B'],    // B se fue y entró Z en el hueco: manda C (pegada), no A (más lejos)
+    ['ABgC', 'ABC', ''],      // nada se movió: empate, manda la de arriba
+    ['gAB', 'AB', ''],        // primera de la lista
+    ['ABg', 'BZA', 'B'],      // B subió al principio: manda A, aunque Z quede en el medio
+    ['ABgCD', 'ACBD', 'B'],   // se cruzaron B y C y la tocada es B: manda C
+    ['ABgCD', 'ACBD', 'C'],   // igual, pero la tocada es C: manda B
+    ['AgB', '', ''],          // no quedó ninguna
+  ].map(([v, a, tocadas]) => _tlVecino([...v], 'g', [...a], () => true, (x) => tocadas.includes(x)).join('')));
+  expect(r).toEqual(['gC', 'Bg', 'gA', 'Ag', 'gC', 'Bg', 'g']);
+});
