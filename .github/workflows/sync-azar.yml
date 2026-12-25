@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3   # 20 lugares gratis en total: siempre tienen que quedar libres para los avisos al celular
       matrix:
         parte: [1, 2, 3]
         cierre: ['', '1']
@@ -46,6 +47,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 2   # 20 lugares gratis en total: siempre tienen que quedar libres para los avisos al celular
       matrix:
         parte: [1, 2, 3, 4]
     env:
@@ -70,6 +72,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 2   # 20 lugares gratis en total: siempre tienen que quedar libres para los avisos al celular
       matrix:
         parte: [1, 2]
         cierre: ['', '1']
