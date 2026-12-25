@@ -1,0 +1,73 @@
+// Ventanas de edición (que no son de plata) cuando entra un cambio del otro equipo con la ventana abierta: se aplica solo lo que se
+// cambió en la ventana, y si el registro se borró afuera se avisa sin cerrar ni crear otro. Datos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+const MES = '2026-12';
+const TRIM = 't4-2026';
+
+// T.remoto(cambio): S queda como después de combinar con el otro equipo, con _mergeStates de verdad (S se reemplaza entero).
+async function preparar(page, tab = 'vida') {
+  await page.clock.setFixedTime(new Date(2026, 11, 20, 12, 0));
+  await page.evaluate((t) => switchTab(t, document.querySelector(`.nav-btn[data-tab="${t}"]`)), tab);
+  await page.evaluate(() => {
+    const clon = (o) => JSON.parse(JSON.stringify(o));
+    const toasts = [];
+    window.saveState = () => {}; window.confirm = () => true; window.showToast = (m) => toasts.push(String(m));
+    window.T = { toasts, remoto: (cambio) => { const base = clon(S), otro = clon(S); (0, eval)('(' + cambio + ')')(otro); S = clon(_mergeStates(base, clon(S), otro)); } };
+  });
+}
+const remoto = (page, fn) => page.evaluate((f) => T.remoto(f), String(fn));
+const toasts = (page) => page.evaluate(() => T.toasts);
+const leer = (page, fn) => page.evaluate((f) => JSON.parse(JSON.stringify((0, eval)('(' + f + ')')() ?? null)), String(fn));
+const abierta = (page, id) => expect(page.locator('#' + id)).toHaveClass(/open/);
+const cerrada = (page, id) => expect(page.locator('#' + id)).not.toHaveClass(/open/);
+
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+test.describe('ventana: meta del mes', () => {
+  const metas = () => [{ id: 1, text: 'Alfa', done: false }, { id: 2, text: 'Beta', done: false, link: { type: 'gym', metric: 'sesiones', target: 10 } }];
+  const lista = (page) => leer(page, () => S.monthlyGoals.vida['2026-12']);
+  const lapiz = (page, texto) => page.locator('#qobj-wrap-vida .monthly-goal-item', { hasText: texto }).locator('[title="Editar"]').click();
+  const guardar = (page) => page.locator('#mgoal-save-btn').click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(({ metas, MES, TRIM }) => {
+      S.monthlyGoals = { vida: { [MES]: metas } };
+      S.quarterlyObjectives = { activePeriod: TRIM, periods: [{ id: TRIM, label: 'T4 2026', flat: false, note: null, objectives: [{ id: 10, text: 'Trimestral', category: QOBJ_TAB_CATS.vida[0], done: false }] }] };
+      selectMonthView('vida', MES);
+    }, { metas: metas(), MES, TRIM });
+  });
+
+  test('texto cambiado acá; tilde, medición y vínculo cambiados afuera y lista corrida: cada cosa en su meta', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { s.monthlyGoals.vida['2026-12'].shift(); });
+    await lapiz(cmPage, 'Beta');   // el botón es el de antes: apunta por id
+    await expect(cmPage.locator('#mgoal-input-text')).toHaveValue('Beta');
+    await cmPage.fill('#mgoal-input-text', 'Beta 2');
+    await remoto(cmPage, (s) => { const g = s.monthlyGoals.vida['2026-12'][0]; g.done = true; g.link.target = 20; g.qobjId = 10; s.monthlyGoals.vida['2026-12'].unshift({ id: 3, text: 'Gama', done: false }); });
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([{ id: 3, text: 'Gama', done: false }, { id: 2, text: 'Beta 2', done: true, link: { type: 'gym', metric: 'sesiones', target: 20 }, qobjId: 10 }]);
+    await cerrada(cmPage, 'modal-add-mgoal');
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no crea ni pisa otra', async ({ cmPage }) => {
+    await lapiz(cmPage, 'Alfa');
+    await cmPage.fill('#mgoal-input-text', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.monthlyGoals.vida['2026-12'].shift(); });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Esta meta se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([metas()[1]]);
+    await abierta(cmPage, 'modal-add-mgoal');
+    await expect(cmPage.locator('#mgoal-input-text')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre, y el alta sigue agregando', async ({ cmPage }) => {
+    await lapiz(cmPage, 'Alfa');
+    await cmPage.fill('#mgoal-input-text', 'Alfa 2');
+    await guardar(cmPage);
+    await cmPage.evaluate((m) => openAddMonthlyGoal('vida', m), MES);
+    await cmPage.fill('#mgoal-input-text', 'Nueva');
+    await guardar(cmPage);
+    expect((await lista(cmPage)).map((g) => g.text)).toEqual(['Alfa 2', 'Beta', 'Nueva']);
+  });
+});

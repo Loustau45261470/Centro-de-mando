@@ -1653,6 +1653,13 @@
       "desc": "Tildar y borrar metas del mes iban por posición: con la lista cambiada por el otro equipo se tocaba otra meta. Ahora van por id. Prueba: tests/sync-metas.spec.js.",
       "file": "objetivos.js",
       "marker": "meta-mes-por-id"
+    },
+    {
+      "id": "ventana-meta-mes-por-id",
+      "fecha": "2026-12-24",
+      "desc": "La ventana del lápiz de una meta del mes guardaba por posición y con la copia abierta: pisaba otra meta o lo cambiado en el otro equipo. Ahora edita por id, aplica solo lo cambiado y avisa si se borró. Prueba: tests/sync-formularios.spec.js.",
+      "file": "objetivos.js",
+      "marker": "ventana-meta-mes-por-id"
     }
   ]
 }

@@ -672,12 +672,13 @@ function navQPeriod(dir) {
   saveState(); renderQuarterlyObjectives();
 }
 
-let _mgoalAddTab = null, _mgoalAddMonth = null, _mgoalEditIdx = null;
+let _mgoalAddTab = null, _mgoalAddMonth = null, _mgoalEdit = null;   // _mgoalEdit: { id, orig, base } de la meta que se está editando
+const _mgForma = (text, link, qobjId) => ({ text, link: JSON.stringify(link || null), qobjId: qobjId == null ? null : qobjId });
+const _mgLeer = () => _mgForma(document.getElementById('mgoal-input-text').value.trim(), qobjReadLinkFromPicker('mgoal-link', _mgoalAddTab), _cxModalSel);
 
 function _openMonthlyGoalModal(tabName, monthKey, idx) {
   _mgoalAddTab = tabName;
   _mgoalAddMonth = monthKey;
-  _mgoalEditIdx = idx;
   const g = idx == null ? null : getMonthlyGoals(tabName, monthKey)[idx];
   const [yr, mn] = monthKey.split('-');
   const secLbl = (QOBJ_TAB_CATS[tabName] || []).join(' & ') || tabName;
@@ -686,10 +687,15 @@ function _openMonthlyGoalModal(tabName, monthKey, idx) {
   document.getElementById('mgoal-input-text').value = g ? g.text : '';
   document.getElementById('mgoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
   document.getElementById('mgoal-link-wrap').innerHTML = qobjLinkPickerHTML('mgoal-link', tabName, g ? g.link : null) + _cxPickerHTML(tabName, monthKey, g ? g.qobjId : null);
+  _mgoalEdit = g ? { id: String(g.id), orig: _mgForma(g.text, g.link, g.qobjId), base: _mgLeer() } : null;
   openModal('modal-add-mgoal');
 }
 function openAddMonthlyGoal(tabName, monthKey) { _openMonthlyGoalModal(tabName, monthKey, null); }
-function openEditMonthlyGoal(tabName, monthKey, idx) { if (getMonthlyGoals(tabName, monthKey)[idx]) _openMonthlyGoalModal(tabName, monthKey, idx); }
+function openEditMonthlyGoal(tabName, monthKey, ref) {
+  const goals = getMonthlyGoals(tabName, monthKey), idx = _mgPos(goals, ref);
+  if (!goals[idx]) return _refreshMonthly(tabName);
+  _openMonthlyGoalModal(tabName, monthKey, idx);
+}
 
 function saveNewMonthlyGoal() {
   const text = document.getElementById('mgoal-input-text').value.trim();
@@ -698,10 +704,14 @@ function saveNewMonthlyGoal() {
   const m = _mgSection(_mgoalAddTab);
   if (!m[_mgoalAddMonth]) m[_mgoalAddMonth] = [];
   const goals = m[_mgoalAddMonth];
-  if (_mgoalEditIdx != null && goals[_mgoalEditIdx]) {
-    goals[_mgoalEditIdx].text = text;
-    if (link) goals[_mgoalEditIdx].link = link; else delete goals[_mgoalEditIdx].link;
-    _cxAplicarModal(goals[_mgoalEditIdx]);
+  if (_mgoalEdit) {   // ventana-meta-mes-por-id
+    const g = goals.find(x => String(x.id) === _mgoalEdit.id);
+    if (!g) { showToast('Esta meta se borró en el otro equipo', 5000); return; }
+    const r = _combinarEdicion(_mgoalEdit.orig, _mgForma(g.text, g.link, g.qobjId), _mgoalEdit.base, _mgLeer());
+    const l = JSON.parse(r.link);
+    g.text = r.text;
+    if (l) g.link = l; else delete g.link;
+    if (_cxModalSel !== undefined) { if (r.qobjId != null) g.qobjId = r.qobjId; else delete g.qobjId; }   // sin selector en la ventana no se toca
   } else {
     const nextId = _idObj();
     const nueva = link ? { id: nextId, text, done: false, link, creado: getActiveDate() } : { id: nextId, text, done: false, creado: getActiveDate() };   // creado: desde ahí cuenta (ALTA-1)
@@ -890,7 +900,7 @@ function renderQObjForTab(tabName) {
 
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
-          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>          <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
+          <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>          <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}','${g.id}')" title="Editar">✎</button>
           <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}','${g.id}')">✕</button>
           <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}','${g.id}')" aria-label="Marcar meta mensual">
         </div>`).join('')
