@@ -1793,6 +1793,13 @@
       "desc": "Guardar «Editar Materia» (plan de materias) pisaba materia, fecha, comisión y tipo cambiados en el otro equipo y, si la fila se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
       "file": "abogacia.js",
       "marker": "ventana-plan-materias-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-final",
+      "fecha": "2026-12-25",
+      "desc": "Guardar el formulario de edición de un final pisaba materia, fecha, hora y tipo cambiados en el otro equipo (también en su fila del plan), reactivaba un final rendido allá y, si se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
+      "file": "finales.js",
+      "marker": "ventana-final-solo-lo-cambiado"
     }
   ]
 }

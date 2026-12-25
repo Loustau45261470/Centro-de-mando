@@ -1189,6 +1189,20 @@ const Finales = (() => {
     </div>`;
   }
 
+  // Final en la forma que se combina (ver _combinarEdicion), en tres piezas: materia, cuándo (fecha + hora + duración) y tipo, cada una con
+  // lo que copia en su fila del plan. En S y en la ventana se escriben distinto a propósito: el resultado es igual al de la ventana solo
+  // cuando hay que escribirlo.
+  function finalDeS(f) {
+    const r = filaDe(f) || {};
+    return { materia: JSON.stringify([f.materia, f.subjectId, f.codigo, r.subject, r.subjectId]),
+      cuando: JSON.stringify(['S', f.fecha, !!f.done, r.target, r.fechaTipo, r.fecha, r.hora, r.durMin]), tipo: JSON.stringify([f.tipo, r.tipo]) };
+  }
+  function finalLeer() {
+    const v = id => document.getElementById(id)?.value || '', hora = v('fin-e-hora');
+    return { materia: JSON.stringify([v('fin-e-materia-sel'), v('fin-e-materia')]), cuando: JSON.stringify([v('fin-e-fecha'), hora, hora ? v('fin-e-dur') : '']), tipo: v('fin-e-tipo') };
+  }
+  let _finEd = null;   // { orig, base, done } del final abierto
+
   // `nota` = nota de la carrera; solo la lleva el final más reciente de esa materia (los anteriores no fueron la aprobación).
   function filaHist(f, nota) {
     if (_editId === f.id) return filaEdit(f);
@@ -1222,6 +1236,8 @@ const Finales = (() => {
     el.innerHTML = `${editando ? filaEdit(editando) : ''}
       <div style="${head}">Historial (${hist.length})</div>
       ${hist.length ? hist.map(f => filaHist(f, notaHist(f, hist))).join('') : '<div class="empty-state" style="padding:8px 0">Todavía no rendiste ningún final.</div>'}`;
+    const abierto = _editId && ensureF().find(x => x.id === _editId);
+    if (abierto && document.getElementById('fin-e-fecha')) _finEd = { orig: finalDeS(abierto), base: finalLeer(), done: !!abierto.done };
   }
 
   // También repinta Progreso de carrera: su línea "Próximo final" sale de los finales activos.
@@ -1231,33 +1247,39 @@ const Finales = (() => {
   function edit(id) { _editId = id; setTab('historial', false); renderList(); }
   function cancelEdit() { _editId = null; renderList(); }
   function saveEdit(id) {
-    const f = ensureF().find(x => x.id === id); if (!f) { cancelEdit(); return; }
+    const f = ensureF().find(x => x.id === id);
+    if (!f) { notify('Este final se borró en el otro equipo'); return; }   // ventana-final-solo-lo-cambiado
     const fecha = document.getElementById('fin-e-fecha')?.value || '';
     const tipo = document.getElementById('fin-e-tipo')?.value || f.tipo;
     const m = leerMateria('fin-e'); if (!m) return;
     if (!fecha) { notify('Elegí una fecha'); return; }
     const fechaAntes = f.fecha;
-    f.materia = m.materia; f.subjectId = m.subjectId; f.fecha = fecha; f.tipo = tipo;
-    if (m.codigo) f.codigo = m.codigo; else delete f.codigo;
-    delete f.fechaProg;   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
-    // Editar la fecha reactiva un final vencido/rendido.
-    const reactivado = f.done && diasRest(fecha) >= 0;
+    // Solo lo cambiado en la ventana; lo demás (acá y en la fila del plan), como está ahora.
+    const mio = finalLeer(), r = _combinarEdicion(_finEd.orig, finalDeS(f), _finEd.base, mio);
+    const deAca = k => r[k] === mio[k];
+    if (deAca('materia')) { f.materia = m.materia; f.subjectId = m.subjectId; if (m.codigo) f.codigo = m.codigo; else delete f.codigo; }
+    if (deAca('cuando')) { f.fecha = fecha; delete f.fechaProg; }   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
+    if (deAca('tipo')) f.tipo = tipo;
+    // Editar la fecha reactiva un final vencido/rendido. Rendido en el otro equipo sin tocar la fecha acá: queda rendido.
+    const reactivado = f.done && diasRest(f.fecha) >= 0 && (_finEd.done || mio.cuando !== _finEd.base.cuando);
     if (reactivado) { f.done = false; f.doneEl = null; delete f.aprobo; }
     // Final vinculado al Plan de Materias: la fila copia fecha y tipo; si tiene plan de estudio y cambió la fecha, se reacomoda.
-    const movio = fecha !== fechaAntes;
+    const movio = f.fecha !== fechaAntes;
     const fila = filaDe(f);
     if (fila) {
       // Misma forma que el modal del plan: fechaTipo/fecha/hora/durMin + target derivado (la hora no se pierde al editar acá).
-      if (typeof _lawTargetDeCampos === 'function') {
-        const hora = document.getElementById('fin-e-hora')?.value || '';
+      if (deAca('cuando') && typeof _lawTargetDeCampos === 'function') {
+        // Sin campo de hora en la ventana (se vinculó afuera después de abrirla): se conserva la de la fila.
+        const campo = document.getElementById('fin-e-hora');
+        const hora = campo ? campo.value : fila.hora || '';
         const c = { fechaTipo: 'exacta', fecha: f.fecha };
-        if (/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) { c.hora = hora; c.durMin = +document.getElementById('fin-e-dur')?.value || _LAW_DUR_MIN; }
+        if (/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) { c.hora = hora; c.durMin = +(campo ? document.getElementById('fin-e-dur')?.value : fila.durMin) || _LAW_DUR_MIN; }
         ['fechaTipo', 'fecha', 'mes', 'hora', 'durMin', 'sem', 'anio'].forEach(k => delete fila[k]);
         Object.assign(fila, c, { target: _lawTargetDeCampos(c) });
       }
-      fila.tipo = f.tipo;
+      if (deAca('tipo')) fila.tipo = f.tipo;
       // La materia elegida también es la de la fila (subjectIdDe da prioridad a la fila vinculada).
-      const mat = m.subjectId && materiaDe(m.subjectId);
+      const mat = deAca('materia') && m.subjectId && materiaDe(m.subjectId);
       if (mat) { fila.subject = mat.name; fila.subjectId = mat.id; }
     }
     saveState(); _editId = null;

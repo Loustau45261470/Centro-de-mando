@@ -323,3 +323,81 @@ test.describe('ventana: materia del plan', () => {
     expect(await lista(cmPage)).toEqual([{ ...sin, subject: 'Penal II', subjectId: 's2', target: t }]);
   });
 });
+
+test.describe('ventana: final', () => {
+  const fila = () => ({ id: 'r1', subject: 'Civil III', subjectId: 's1', target: '10 de Marzo 2027', fechaTipo: 'exacta', fecha: '2027-03-10', hora: '09:00', durMin: 90, comision: 'A', tipo: 'Final Oral' });
+  const final = (extra = {}) => ({ id: 'f1', materia: 'Civil III', subjectId: 's1', fecha: '2027-03-10', tipo: 'Final Oral', done: false, doneEl: null, lawPlanId: 'r1', ...extra });
+  const datos = (page) => leer(page, () => [S.sgc.finales, S.lawPlan]);
+  const guardar = (page) => page.locator('#ov-finales-list button', { hasText: 'Guardar' }).click();
+  async function editar(page, finales, plan) {
+    await preparar(page, 'conocimiento');
+    await page.evaluate(({ finales, plan }) => {
+      S.lawProgress = { years: [{ id: 'y1', label: '1er año', subjects: [{ id: 's1', name: 'Civil III' }, { id: 's2', name: 'Penal II' }] }] };
+      S.sgc = S.sgc || {}; S.sgc.finales = finales; S.lawPlan = plan;
+      Finales.open('historial'); Finales.edit('f1');
+    }, { finales, plan });
+  }
+  // El otro equipo mueve el final y su fila a otra fecha y hora, como lo deja la app.
+  const moverAfuera = (s) => { s.sgc.finales[0].fecha = '2027-07-05'; Object.assign(s.lawPlan[0], { fecha: '2027-07-05', hora: '15:00', durMin: 60, target: '5 de Julio 2027' }); };
+  const pasarAPenal = (s) => { Object.assign(s.sgc.finales[0], { materia: 'Penal II', subjectId: 's2' }); Object.assign(s.lawPlan[0], { subject: 'Penal II', subjectId: 's2' }); };
+
+  test('tipo cambiado acá; fecha, hora y materia cambiadas afuera: quedan, y la fila del plan sigue igual al final', async ({ cmPage }) => {
+    await editar(cmPage, [final()], [fila()]);
+    await cmPage.selectOption('#fin-e-tipo', 'Final Escrito');
+    await remoto(cmPage, moverAfuera);
+    await remoto(cmPage, pasarAPenal);
+    await guardar(cmPage);
+    const [[f], [r]] = await datos(cmPage);
+    expect(f).toEqual(final({ materia: 'Penal II', subjectId: 's2', fecha: '2027-07-05', tipo: 'Final Escrito' }));
+    expect(r).toEqual({ ...fila(), subject: 'Penal II', subjectId: 's2', fecha: '2027-07-05', hora: '15:00', durMin: 60, target: '5 de Julio 2027', tipo: 'Final Escrito' });
+  });
+
+  test('fecha cambiada acá; tipo y materia cambiados afuera: mi fecha en el final y en la fila, lo demás de afuera', async ({ cmPage }) => {
+    await editar(cmPage, [final()], [fila()]);
+    await cmPage.fill('#fin-e-fecha', '2027-04-20');
+    await remoto(cmPage, pasarAPenal);
+    await remoto(cmPage, (s) => { s.sgc.finales[0].tipo = 'Final MC'; s.lawPlan[0].tipo = 'Final MC'; });
+    await guardar(cmPage);
+    const [[f], [r]] = await datos(cmPage);
+    expect(f).toEqual(final({ materia: 'Penal II', subjectId: 's2', fecha: '2027-04-20', tipo: 'Final MC' }));
+    expect(r).toEqual({ ...fila(), subject: 'Penal II', subjectId: 's2', fecha: '2027-04-20', target: '20 de Abril 2027', tipo: 'Final MC' });
+  });
+
+  test('rendido afuera mientras se cambiaba el tipo: sigue en el historial', async ({ cmPage }) => {
+    await editar(cmPage, [final()], [fila()]);
+    await cmPage.selectOption('#fin-e-tipo', 'Final Escrito');
+    await remoto(cmPage, (s) => { Object.assign(s.sgc.finales[0], { done: true, doneEl: '2026-12-20' }); });
+    await guardar(cmPage);
+    expect((await datos(cmPage))[0][0]).toEqual(final({ tipo: 'Final Escrito', done: true, doneEl: '2026-12-20' }));
+  });
+
+  test('vinculado al plan afuera (no se veía la hora): cambiar la fecha acá conserva la hora de allá', async ({ cmPage }) => {
+    const { lawPlanId, ...suelto } = final();
+    await editar(cmPage, [suelto], []);
+    await cmPage.fill('#fin-e-fecha', '2027-04-20');
+    await remoto(cmPage, (s) => { s.sgc.finales[0].lawPlanId = 'r1'; s.lawPlan.push({ id: 'r1', subject: 'Civil III', subjectId: 's1', target: '10 de Marzo 2027', fechaTipo: 'exacta', fecha: '2027-03-10', hora: '09:00', durMin: 90 }); });
+    await guardar(cmPage);
+    expect((await datos(cmPage))[1][0]).toMatchObject({ fecha: '2027-04-20', hora: '09:00', durMin: 90, target: '20 de Abril 2027' });
+  });
+
+  test('borrado afuera: avisa, el formulario queda abierto y no crea otro', async ({ cmPage }) => {
+    await editar(cmPage, [final()], [fila()]);
+    await cmPage.fill('#fin-e-fecha', '2027-04-20');
+    await remoto(cmPage, (s) => { s.sgc.finales = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este final se borró en el otro equipo');
+    expect(await datos(cmPage)).toEqual([[], [fila()]]);
+    await expect(cmPage.locator('#fin-e-fecha')).toHaveValue('2027-04-20');
+  });
+
+  test('sin cambios afuera guarda como siempre: uno del historial con fecha futura se reactiva y la fila lo sigue', async ({ cmPage }) => {
+    await editar(cmPage, [final({ done: true, doneEl: '2026-12-10' })], [fila()]);
+    await cmPage.selectOption('#fin-e-materia-sel', 's2');
+    await cmPage.selectOption('#fin-e-tipo', 'Final Escrito');
+    await guardar(cmPage);
+    const [[f], [r]] = await datos(cmPage);
+    expect(f).toEqual(final({ materia: 'Penal II', subjectId: 's2', tipo: 'Final Escrito' }));
+    expect(r).toEqual({ ...fila(), subject: 'Penal II', subjectId: 's2', tipo: 'Final Escrito' });
+    await expect(cmPage.locator('#fin-e-fecha')).toHaveCount(0);
+  });
+});
