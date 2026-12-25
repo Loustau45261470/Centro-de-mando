@@ -1926,6 +1926,27 @@
       "desc": "Reprogramar una tarea al mismo día en que ya estaba daba un error interno: ahora avisa y no la mueve.",
       "file": "app.js",
       "marker": "reprogramar-mismo-dia"
+    },
+    {
+      "id": "soltar-tarea-por-tarea",
+      "fecha": "2026-12-25",
+      "desc": "Al soltar una tarea después de un cambio del otro equipo sin repintar, se movía otra (se buscaba por índice) y se deshacía el orden que venía de afuera.",
+      "file": "app.js",
+      "marker": "soltar-por-tarea"
+    },
+    {
+      "id": "soltar-manana-por-tarea",
+      "fecha": "2026-12-25",
+      "desc": "Plan Mañana: al soltar, la lista se rearmaba por índices viejos: se perdía el alta del otro equipo o quedaba un hueco vacío en S.goals.",
+      "file": "app.js",
+      "marker": "soltar-manana-por-tarea"
+    },
+    {
+      "id": "arrastre-cortado-suelta-escuchas",
+      "fecha": "2026-12-25",
+      "desc": "Un repintado en pleno arrastre dejaba las escuchas del Sortable viejo (celular): se comían el arrastre siguiente.",
+      "file": "app.js",
+      "marker": "arrastre-cortado-suelta-escuchas"
     }
   ]
 }

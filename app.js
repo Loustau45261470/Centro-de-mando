@@ -3340,6 +3340,16 @@ function _tlOrdenNueva(L, V, g) {
   res.splice(prev ? res.indexOf(prev) + 1 : next ? res.indexOf(next) : res.length, 0, g);
   return res;
 }
+// Si llegó un cambio del otro equipo, lo que está en pantalla es viejo: solo se coloca la arrastrada junto a su vecina (la de arriba; si no
+// tiene, la de abajo). Se pasa como V a _tlOrdenNueva y el resto queda en el orden de ahora.
+function _tlVecino(V, g) { const p = V.indexOf(g); return p > 0 ? [V[p - 1], g] : V.slice(0, 2); }
+// Antes de rehacer una lista se sueltan las escuchas de su Sortable: si el repintado cortaba un arrastre, quedaban vivas y en el celular se
+// comían el arrastre siguiente (hábitos: se perdía el alta que acababa de llegar). No con un arrastre en curso en OTRO lado. _onDrop() sin
+// evento es lo que hace destroy() sin borrar inst.el (en la compu el navegador todavía avisa el fin del arrastre). arrastre-cortado-suelta-escuchas
+function _sortableSoltar(cont, listas) {
+  if (typeof Sortable === 'undefined' || (Sortable.dragged && !cont.contains(Sortable.dragged))) return;
+  cont.querySelectorAll(listas).forEach(l => { const s = Sortable.get(l); if (s) s._onDrop(); });
+}
 // Escribe ord (1..n) solo donde cambia. Una instancia de repetición lo guarda también en su regla.
 function _tlNumerar(lista) {
   lista.forEach((g, k) => { if (g.ord !== k + 1) { g.ord = k + 1; _tlOrdRegla(g, k + 1); } });
@@ -3361,18 +3371,23 @@ function _tlAlFinal(g, q) {
 }
 // Soltar una tarea (Sortable onEnd): queda donde se soltó. En otro cuadro además cambia la categoría (q y prioridad, como siempre).
 // Devuelve true si cambió algo (quien llama guarda y vuelve a pintar).
+// Las filas se reconocen por la tarea que pintaron (_ref), no por su índice: con un campo en edición el cambio del otro equipo no repinta. soltar-por-tarea
 function _tlSoltar(ev, date) {
   const el = ev.item, host = ev.to && ev.to.closest('.tl-q'), q2 = host && host.dataset.q;
-  const obtener = e => (S.goals[e.dataset.from || date] || [])[+e.dataset.idx];
+  const obtener = e => { const i = e._ref ? _goalPos(e._ref) : -1; return i < 0 ? undefined : S.goals[e._ref.date][i]; };
   let g = obtener(el);
-  if (!q2 || !g) return false;
-  const vis = Array.from(host.querySelectorAll('.tl-antes-rows .mrd-item, .tl-q-list .mrd-item')).map(obtener).filter(Boolean);   // antes de tocar nada: mover una arrastrada a hoy corre los índices
+  if (!q2 || !g) { if (q2 && el._ref) _goalNoEsta(el._ref); return false; }
+  const cambio = g !== el._ref.g;
+  if (cambio && ev.from === ev.to && ev.oldIndex === ev.newIndex) return false;
+  if (cambio && ev.from.closest('.tl-q') === host && cuadranteDe(g) !== q2) return false;   // el otro equipo la cambió de categoría: se respeta
+  let vis = Array.from(host.querySelectorAll('.tl-antes-rows .mrd-item, .tl-q-list .mrd-item')).map(obtener).filter(Boolean);   // antes de tocar nada: mover una arrastrada a hoy corre los índices
   if (cuadranteDe(g) !== q2) {
-    const m = _aHoySiPasada(el.dataset.from || date, +el.dataset.idx); if (!m) return false;
+    const m = _aHoySiPasada(el._ref.date, _goalPos(el._ref)); if (!m) return false;
     g = S.goals[m.date][m.idx];
     g.q = q2; g.priority = GOAL_QUAD_PRIO[q2];
     _tl.cell = q2;
   }
+  if (cambio) vis = _tlVecino(vis, g);
   _tlNumerar(_tlOrdenNueva(_tlListaCuadro(q2, date), vis, g));
   return true;
 }
@@ -3445,6 +3460,7 @@ function _tlRender(body, full) {
   body._tlFull = full;
   _tlMenuCerrar();   // un repintado deja sin ancla al menú «⋯» abierto
   _tlInit(body);
+  _sortableSoltar(body, '.tl-q-list, .tl-antes-rows');
   const date = getActiveDate();
   const goals = S.goals[date] || [];
   const view = _goalsHoyVista(date);   // las de hoy + las arrastradas de días anteriores (estas no cuentan en el progreso)
@@ -3481,6 +3497,7 @@ function _tlRender(body, full) {
   body.innerHTML = h;
   body.querySelectorAll('.mrd-item').forEach(row => {
     const idx = +row.dataset.idx, rd = row.dataset.from || date;
+    row._ref = _goalRef(rd, S.goals[rd][idx]);
     row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
     const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => deleteGoal(rd, idx));
@@ -3756,19 +3773,20 @@ function renderGoalList(date, listId, emptyId, readOnly) {
   const goals = S.goals[date] || [];
   const list = document.getElementById(listId);
   const empty = document.getElementById(emptyId);
-  list.innerHTML = '';
   const hoyView = listId === 'goalList' ? _goalsHoyVista(date) : null;
   empty.style.display = (hoyView ? hoyView.length : goals.length) ? 'none' : '';
 
   // Lista de hoy: la misma «Matriz con reloj» que la tarjeta de la sección, con manija para arrastrar y botón de borrar.
   if (listId === 'goalList') { _tlRender(list, true); return; }
 
-  sortGoalsView(goals).forEach(({ g, i }) => list.appendChild(buildGoalItem(g, i, date, readOnly)));
+  list.innerHTML = '';
+  sortGoalsView(goals).forEach(({ g, i }) => { const li = buildGoalItem(g, i, date, readOnly); li._ref = _goalRef(date, g); list.appendChild(li); });
 
   // Sortable drag — destroy previous instance before creating new one
   if (!readOnly && typeof Sortable !== 'undefined') {
     const existing = Sortable.get(list);
-    if (existing) existing.destroy();
+    // Arrastre cortado por el repintado: sin esto, el aviso de fin que manda el navegador llegaba a un Sortable ya destruido y daba error.
+    if (existing) { if (Sortable.dragged) Sortable.dragged.removeEventListener('dragend', existing); existing.destroy(); }
     Sortable.create(list, {
       ...(matchMedia('(hover: none)').matches   // pantalla táctil: la manija solo aparece con el mouse encima → mantener apretada la fila
         ? { delay: 250, delayOnTouchOnly: true, filter: '.check-box, .goal-q-wrap, .goal-del, .goal-more, button', preventOnFilter: false } : { handle: '.goal-drag' }), animation: 150,
@@ -3776,25 +3794,29 @@ function renderGoalList(date, listId, emptyId, readOnly) {
         // Uses live state (not the render-time closure) to avoid re-entrant renderGoals() corruption.
         const cur = S.goals[date] || [];
         const li = evt.item;
-        const g = cur[+li.dataset.idx];
+        // Cada fila es la tarea que pintó (_ref), no un índice: S pudo reemplazarse sin repintar. soltar-manana-por-tarea
+        const de = el => { const i = el._ref ? _goalPos(el._ref) : -1; return i < 0 ? undefined : cur[i]; };
+        const g = de(li), cambio = !!g && g !== li._ref.g;
+        if (!g || (cambio && evt.oldIndex === evt.newIndex)) { if (!g && li._ref) _goalNoEsta(li._ref); setTimeout(renderGoals, 0); return; }
         // Orden a mano: antes de tocar la prioridad se guarda cómo se veía la lista (L) y cómo quedó en pantalla (V).
-        const L = sortGoalsView(cur), V = Array.from(list.querySelectorAll('.goal-item')).map(el => cur[+el.dataset.idx]).filter(Boolean);
-        if (g) _tlNumerar(_tlOrdenNueva(L, V, g));
-        if (g && !g.done) {
+        const L = sortGoalsView(cur);
+        let V = Array.from(list.querySelectorAll('.goal-item')).map(de).filter(Boolean);
+        if (cambio) V = _tlVecino(V, g);
+        _tlNumerar(_tlOrdenNueva(L, V, g));
+        if (!g.done) {
           // Dragging changes priority: adopt the nearest pending neighbor's priority (up, then down).
+          const salta = n => n && (n.classList.contains('done-row') || !de(n));
           let neighbor = li.previousElementSibling;
-          while (neighbor && neighbor.classList.contains('done-row')) neighbor = neighbor.previousElementSibling;
+          while (salta(neighbor)) neighbor = neighbor.previousElementSibling;
           if (!neighbor) {
             neighbor = li.nextElementSibling;
-            while (neighbor && neighbor.classList.contains('done-row')) neighbor = neighbor.nextElementSibling;
+            while (salta(neighbor)) neighbor = neighbor.nextElementSibling;
           }
-          const ng = neighbor ? cur[+neighbor.dataset.idx] : null;
+          const ng = neighbor ? de(neighbor) : null;
           if (ng && !ng.done) g.priority = ng.priority;
         }
-        // Rebuild order from DOM (list is sorted for view, not for storage): real idx lives in dataset.
-        const newArr = [];
-        list.querySelectorAll('.goal-item').forEach(el => newArr.push(cur[+el.dataset.idx]));
-        S.goals[date] = newArr; saveState();
+        // El arreglo guardado queda en el orden de la pantalla; con un cambio de por medio, solo se mueve la arrastrada.
+        S.goals[date] = _tlOrdenNueva(cur.map(x => ({ g: x })), V, g); saveState();
         // Deferred: destroy() below re-enters _onDrop synchronously if called from within onEnd.
         setTimeout(renderGoals, 0);
       }
