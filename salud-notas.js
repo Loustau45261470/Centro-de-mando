@@ -68,7 +68,7 @@ function _snHome() {
   const cards = SN_CAT_KEYS.map((cat, i) => {
     const meta = SN_CATS[cat];
     const notes = _snByCat(cat).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
-    const preview = notes.slice(0, 3).map(n => `<div class="nt-prev-item"><span class="nt-prev-dot"></span><span class="nt-prev-title">${_snEsc(n.titulo || '(sin título)')}</span>${n.texto ? `<span class="nt-prev-snip">${_snEsc(n.texto.slice(0, 80))}</span>` : ''}</div>`).join('');
+    const preview = notes.slice(0, 3).map(n => `<div class="nt-prev-item"><span class="nt-prev-dot"></span><span class="nt-prev-title">${_snEsc(n.titulo || '(sin título)')}</span>${n.texto ? `<span class="nt-prev-snip">${_snEsc(rnPlano(n.texto).slice(0, 80))}</span>` : ''}</div>`).join('');
     return `<button class="nt-rect" style="--nt-accent:${meta.accent};--d:${i * 80}ms" onclick="saludNotasOpenCat('${cat}')">
       <span class="nt-rect-glow"></span><span class="nt-rect-grid"></span><span class="nt-rect-sweep"></span>
       <span class="nt-rect-3d">

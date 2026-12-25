@@ -54,7 +54,7 @@ function _esFilteredMaterias() {
 function _esFilteredPaginas(mid) {
   const q = _esSearch.trim().toLowerCase();
   let ps = _esPagsOf(mid);
-  if (q) ps = ps.filter(p => (`${p.titulo || ''} ${p.texto || ''}`).toLowerCase().includes(q));
+  if (q) ps = ps.filter(p => (`${p.titulo || ''} ${rnPlano(p.texto)}`).toLowerCase().includes(q));
   return ps.sort((a, b) => { const c = (a.fecha || '').localeCompare(b.fecha || ''); return _esSort === 'asc' ? c : -c; });
 }
 
@@ -96,6 +96,7 @@ function estudioRenderHTML() {
   return _esMateriasView();
 }
 function estudioAfterRender() {
+  neMontar(document.getElementById('es-f-texto'));
   const el = document.getElementById('es-f-first');
   if (el) el.focus();
 }
@@ -126,7 +127,7 @@ function _esMateriasView() {
     const preview = pags.slice(0, 3).map(p => `<div class="nt-prev-item">
         <span class="nt-prev-dot"></span>
         <span class="nt-prev-title">${_esEsc(p.titulo || '(sin título)')}</span>
-        ${p.texto ? `<span class="nt-prev-snip">${_esEsc(p.texto.slice(0, 80))}</span>` : ''}
+        ${p.texto ? `<span class="nt-prev-snip">${_esEsc(rnPlano(p.texto).slice(0, 80))}</span>` : ''}
       </div>`).join('');
     return `<div class="nt-rect es-card" style="--nt-accent:${ESTUDIO_ACCENT};--d:${i * 80}ms" onclick="estudioOpenMateria('${m.id}')">
       <span class="nt-rect-glow"></span>
@@ -334,6 +335,8 @@ function estudioCancelPage() {
   _esEditing = null; _esView = mid && _esMateria(mid) ? mid : 'materias'; notasRender();
 }
 function estudioSavePage() {
+  const hoja = document.getElementById('es-f-texto');
+  if (hoja && hoja.neListo && !hoja.neListo()) return;   // el editor avisa y muestra lo que se va a guardar
   const id = _esEditing !== 'pag-new' ? _esEditing.slice(4) : null;
   const editing = id ? (_esPaginas().find(p => p.id === id) || _esBase) : null;
   const mid = editing ? editing.materiaId : _esPagMateria;

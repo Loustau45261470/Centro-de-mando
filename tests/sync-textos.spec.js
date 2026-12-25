@@ -294,6 +294,7 @@ test('registro borrado mientras se edita: la página vuelve con su materia, aunq
   await sembrar(page, ESTUDIO); await abrirEstudio(page);
   await page.evaluate(() => estudioEditPage('g1'));
   await otroEquipo(page, (x) => { x.estudioPaginas = []; x.estudioMaterias = []; });
+  await page.locator('#notas-body .ne-modo').click();
   await page.fill('#es-f-texto', 'sigo escribiendo');
   await page.locator('#notas-body .nt-form-acts .nt-add').click();
   expect(await leer(page, 'S.estudioPaginas')).toEqual([{ id: 'g1', materiaId: 'm1', titulo: 'Clase 1', fecha: '2026-12-01', texto: 'sigo escribiendo' }]);
