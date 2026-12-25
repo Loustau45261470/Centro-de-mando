@@ -245,6 +245,53 @@ const conFecha = async (page) => {
 const BASE = { caja: 1000, usd: 500, n: 2 };
 const llega = (page, y, m, d) => page.clock.setFixedTime(new Date(y, m, d, 12, 0)).then(() => page.evaluate(() => { applyPendingScheduledExpenses(); applyPendingScheduledExpenses(); }));
 
+for (const [caso, fecha, guardada, dia] of [
+  ['de un mes futuro queda pendiente al día 1', '2027-01-15', '2027-01-01', [2027, 0, 1]],
+  ['de un día futuro de este mes queda pendiente hasta ese día', '2026-12-20', '2026-12-20', [2026, 11, 20]],
+]) {
+  test(`J8 gasto ${caso} y descuenta una sola vez cuando llega`, async ({ cmPage }) => {
+    await conFecha(cmPage);
+    const previa = await cargar(cmPage, { cuenta: 'Caja', fecha });
+    const hecho = await cargar(cmPage, { cuenta: 'Caja', fecha, confirm: true });
+    expect(await saldos(cmPage)).toEqual({ ...BASE, n: 3 });
+    for (const r of [previa, hecho]) expect(r).toContain('pendiente');
+    expect(await nuevo(cmPage)).toMatchObject({ date: guardada, pending: true });
+    await llega(cmPage, ...dia);
+    expect(await saldos(cmPage)).toEqual({ caja: 990, usd: 500, n: 3 });
+    await chat(cmPage, 'undo_last', {});
+    expect(await saldos(cmPage)).toEqual(BASE);
+  });
+}
+
+test('J8 «undo» de un gasto todavía pendiente lo saca sin mover saldos', async ({ cmPage }) => {
+  await conFecha(cmPage);
+  await cargar(cmPage, { cuenta: 'Caja', fecha: '2027-01-15', confirm: true });
+  await chat(cmPage, 'undo_last', {});
+  expect(await saldos(cmPage)).toEqual(BASE);
+});
+
+for (const [caso, extra, esperado, caja] of [
+  ['gasto de un mes pasado: descuenta ya', { fecha: '2026-11-15' }, { date: '2026-11-15', pending: false }, 990],
+  ['gasto de ayer: descuenta ya', { fecha: '2026-12-09' }, { date: '2026-12-09', pending: false }, 990],
+  ['gasto sin fecha: hoy', {}, { date: '2026-12-10', pending: false }, 990],
+  ['ingreso de un mes futuro: entra ya, con fecha del día 1', { tipo: 'ingreso', fecha: '2027-01-15' }, { date: '2027-01-01', pending: false }, 1010],
+]) {
+  test(`J8 ${caso}`, async ({ cmPage }) => {
+    await conFecha(cmPage);
+    await cargar(cmPage, { cuenta: 'Caja', confirm: true, ...extra });
+    expect(await nuevo(cmPage)).toMatchObject(esperado);
+    expect(await saldos(cmPage)).toEqual({ caja, usd: 500, n: 3 });
+  });
+}
+
+test('J8 fecha inválida o de un mes que la pantalla no ofrece: no se carga y se avisa', async ({ cmPage }) => {
+  await conFecha(cmPage);
+  for (const fecha of ['2026-02-30', '15/12/2026', 'mañana', '2026-13-01', '2019-05-01', '2028-01-01']) {
+    for (const confirm of [false, true]) expect(await cargar(cmPage, { cuenta: 'Caja', fecha, confirm }), fecha).toMatch(/^No cargué nada/);
+  }
+  expect(await saldos(cmPage)).toEqual(BASE);
+});
+
 // ── Borrar un proyecto por chat: al confirmar va por id ──
 const arbol = (page) => page.evaluate(() => Proyectos.get('vida').map((n) => n.id));
 const proyecto = (page) => page.evaluate(() => { const a = Proyectos.get('vida'); a.length = 0; a.push({ id: 'a', label: 'Leer mucho', done: false, children: [] }); Proyectos.save('vida'); });

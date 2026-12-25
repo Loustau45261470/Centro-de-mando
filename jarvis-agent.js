@@ -721,7 +721,16 @@
       // escape al pintar, el dato viaja al estado y se sincroniza a todos los devices.
       const desc = (input.descripcion || '').toString().replace(/[<>]/g, '').trim().slice(0, 200);
       if (!desc) return 'Falta la descripción del movimiento.';
-      const date = (input.fecha || today).toString();
+      // Fecha, con las reglas de la pantalla de Finanzas: solo meses que Actividad ofrece, otro mes futuro cae en el día 1 y un gasto
+      // por venir queda pendiente (lo descuenta applyPendingScheduledExpenses cuando llega). chat-gasto-fecha-como-en-pantalla
+      let date = (input.fecha || today).toString().trim();
+      const fechaOk = /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(new Date(date + 'T12:00:00')) && new Date(date + 'T12:00:00').toISOString().slice(0, 10) === date;
+      if (!fechaOk) return `No cargué nada: la fecha "${input.fecha}" no es válida (formato YYYY-MM-DD).`;
+      const mes = date.slice(0, 7);
+      if (typeof getAvailableMonths === 'function' && !getAvailableMonths().includes(mes)) return `No cargué nada: Finanzas no deja cargar en ${mes} (solo meses con registros y hasta un año adelante).`;
+      if (mes > today.slice(0, 7)) date = mes + '-01';
+      const pendiente = tipo === 'expense' && date > today;
+      const aviso = pendiente ? ` Queda pendiente: se descuenta el ${date}.` : '';
       const norm = s => (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
       const pedida = input.moneda ? String(input.moneda).toUpperCase() : '';
@@ -759,11 +768,11 @@
         const accLabel = acc ? acc.name
           : (input.cuenta ? `sin coincidencia ("${input.cuenta}" no está entre tus cuentas)` : 'sin cuenta');
         const montoFmt = typeof fmtMoney === 'function' ? fmtMoney(monto, moneda) : monto;
-        return `Entendí: ${tipo === 'income' ? 'ingreso' : 'gasto'} de ${montoFmt} — "${desc}" el ${date}. Categoría: ${catLabel}. Cuenta: ${accLabel}. ¿Confirmás que lo cargue?`;
+        return `Entendí: ${tipo === 'income' ? 'ingreso' : 'gasto'} de ${montoFmt} — "${desc}" el ${date}. Categoría: ${catLabel}. Cuenta: ${accLabel}.${aviso} ¿Confirmás que lo cargue?`;
       }
 
-      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: moneda, accountId, category: categoryId };
-      if (accountId) {
+      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: moneda, accountId, category: categoryId, ...(pendiente ? { pending: true } : {}) };
+      if (accountId && !pendiente) {
         const acc = S.accounts.find(a => a.id === accountId);
         if (acc) { acc.balance += tipo === 'income' ? monto : -monto; if (typeof snapshotNW === 'function') snapshotNW(); }
       }
@@ -783,7 +792,7 @@
         },
       });
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_transaction', desc: `Agregó ${tipo === 'income' ? 'ingreso' : 'gasto'}: ${desc} (${monto})`, inverse: { type: 'delete_created', kind: 'transaction', id: txn.id, accountId, txnType: tipo, amount: monto } });
-      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}, en ${moneda}.`;
+      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}, en ${moneda}.${aviso}`;
     }
 
     if (name === 'add_reminder') {
