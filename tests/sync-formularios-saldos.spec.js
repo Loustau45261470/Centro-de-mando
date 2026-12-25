@@ -393,6 +393,47 @@ test.describe('ventana: compra con tarjeta', () => {
     await cuadra(cmPage);
   });
 
+  // Sacarla de la tarjeta con plata cambiada afuera: monto, descuento y reintegro que acá no se tocaron son los de ahora.
+  const mil = { amount: 1000 }, con10 = { amount: 900, discountPct: 10, amountOriginal: 1000 };
+  const reint = { amount: 1000, refund: { pct: 10, amount: 100, accountId: 'a1', txnId: '' } };
+  const sacar = async (page, cambio) => {
+    await page.selectOption('#txnAccount', 'a1');
+    await remoto(page, cambio);
+    await guardar(page);
+  };
+  // [gasto, descuento, total antes del descuento, [% de reintegro, monto, cuenta]]
+  const comun = (page) => leer(page, () => S.transactions.filter((t) => !t.refundOf)
+    .map((t) => [t.amount, t.discountPct || 0, t.amountOriginal || 0, t.refund ? [t.refund.pct, t.refund.amount, t.refund.accountId] : null]));
+  const casos = [
+    ['descuento puesto afuera', mil, (s) => { Object.assign(s.cardCharges[0], { amount: 900, discountPct: 10, amountOriginal: 1000 }); }, [900, 10, 1000, null], [9100, 5000]],
+    ['descuento quitado afuera', con10, (s) => { const c = s.cardCharges[0]; c.amount = 1000; delete c.discountPct; delete c.amountOriginal; }, [1000, 0, 0, null], [9000, 5000]],
+    ['reintegro puesto afuera', mil, () => { S.cardCharges[0].refund = { pct: 20, amount: 200, accountId: 'a2', txnId: '' }; _addRefund(S.cardCharges[0], 'Tele', '2026-12-10'); }, [1000, 0, 0, [20, 200, 'a2']], [9000, 5200]],
+    ['reintegro cambiado afuera', reint, () => { _removeRefundOf('ch1'); S.cardCharges[0].refund = { pct: 20, amount: 200, accountId: 'a2', txnId: '' }; _addRefund(S.cardCharges[0], 'Tele', '2026-12-10'); }, [1000, 0, 0, [20, 200, 'a2']], [9000, 5200]],
+    ['reintegro quitado afuera', reint, () => { _removeRefundOf('ch1'); delete S.cardCharges[0].refund; }, [1000, 0, 0, null], [9000, 5000]],
+    ['reintegro cambiado por descuento afuera', reint, () => { _removeRefundOf('ch1'); const c = S.cardCharges[0]; delete c.refund; Object.assign(c, { amount: 900, discountPct: 10, amountOriginal: 1000 }); }, [900, 10, 1000, null], [9100, 5000]],
+    ['sin cambios afuera, con reintegro', reint, () => {}, [1000, 0, 0, [10, 100, 'a1']], [9100, 5000]],
+    ['sin cambios afuera, con descuento', con10, () => {}, [900, 10, 1000, null], [9100, 5000]],
+  ];
+  for (const [nombre, extra, cambio, gasto, quedan] of casos) {
+    test(`sacarla de la tarjeta, ${nombre}: el gasto común sale con lo de ahora`, async ({ cmPage }) => {
+      await abrir(cmPage, extra);
+      await sacar(cmPage, cambio);
+      expect(await comun(cmPage)).toEqual([gasto]);
+      expect(await compras(cmPage)).toEqual([]);
+      expect(await saldos(cmPage)).toEqual(quedan);
+      await cuadra(cmPage);
+    });
+  }
+
+  test('sacarla de la tarjeta, monto cambiado acá y reintegro afuera: quedan los dos', async ({ cmPage }) => {
+    await abrir(cmPage, reint);
+    await cmPage.fill('#txnAmount', '2000');
+    await sacar(cmPage, () => { _removeRefundOf('ch1'); S.cardCharges[0].refund = { pct: 20, amount: 200, accountId: 'a2', txnId: '' }; _addRefund(S.cardCharges[0], 'Tele', '2026-12-10'); });
+    expect(await comun(cmPage)).toEqual([[2000, 0, 0, [20, 400, 'a2']]]);
+    expect(await saldos(cmPage)).toEqual([8000, 5400]);
+    await cuadra(cmPage);
+  });
+
   test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
     await abrir(cmPage);
     await cmPage.fill('#txnName', 'Lo escrito');

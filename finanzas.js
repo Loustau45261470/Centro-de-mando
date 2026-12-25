@@ -2581,7 +2581,19 @@ function _ceRefrescar(ch) {
   const mio = _ccReadCharge(), b = _ceForma(_ceEdit.base), m = _ceForma(mio), g = id => document.getElementById(id);
   if (m.name === b.name) g('txnName').value = ch.name || '';
   if (m.category === b.category && ch.category) fillTxnCategorySelect('txnCategory', ch.category);
-  if (m.monto === b.monto) g('txnAmount').value = montoTxt(ch.discountPct > 0 && ch.amountOriginal > 0 ? ch.amountOriginal : ch.amount);
+  // Monto, descuento y reintegro se combinan como al guardar dentro de la tarjeta (_ceCombinar) y se muestran juntos. descuento-junto-al-monto
+  // Se leen de los controles: sin tarjeta puede no admitirse reintegro (otro mes) y eso no cuenta como haber tocado el que traía.
+  const total = montoOpc('txnAmount') || 0, pct = _txnDiscountPct(), disc = pct > 0 && total > 0 && _ccTwoDecimals(total);
+  const conReintegro = disc && (_txnRefundAllowed() ? _txnDiscountKind() === 'refund' : !!(_ceEdit.base.refund && _ceEdit.base.refund.pct === pct));
+  const enPrecio = disc && !conReintegro;
+  const plata = { ...mio, amount: enPrecio ? _discountFinal(total, pct) : total, discountPct: enPrecio ? pct : undefined,
+    amountOriginal: enPrecio ? total : undefined, refund: conReintegro ? _refundFromForm(pct, total) : undefined };
+  const x = _ceCombinar(ch, plata), xf = _ceForma(x), pf = _ceForma(plata);
+  if (xf.monto === pf.monto && xf.reintegro === pf.reintegro) return;   // nada de plata cambió afuera: los controles quedan como están
+  const nuevoPct = x.refund ? x.refund.pct : x.discountPct || 0;
+  g('txnAmount').value = montoTxt(x.discountPct > 0 && x.amountOriginal > 0 ? x.amountOriginal : x.amount);
+  setTxnDiscount(nuevoPct);
+  if (nuevoPct) setTxnDiscKind(x.refund ? 'refund' : 'price', _refundSelectValue(x.refund));
 }
 
 function openEditCardCharge(id) {

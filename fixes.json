@@ -1807,6 +1807,13 @@
       "desc": "Guardar la ventana de un gasto cubierto que el otro equipo pasó a gasto común daba TypeError: ahora no guarda nada, no toca saldos y avisa.",
       "file": "finanzas.js",
       "marker": "ventana-gasto-cubierto-pasado-a-comun"
+    },
+    {
+      "id": "ventana-compra-sacada-descuento-junto-al-monto",
+      "fecha": "2026-12-25",
+      "desc": "Al sacar una compra de la tarjeta, el monto se refrescaba con lo de afuera pero el descuento y el reintegro no: se combinan y se muestran juntos.",
+      "file": "finanzas.js",
+      "marker": "descuento-junto-al-monto"
     }
   ]
 }
