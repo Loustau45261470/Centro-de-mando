@@ -106,6 +106,13 @@ function _lbRender() {
   body.scrollTop = top;
 }
 
+// Toques que no guardan un formulario (aplicado, favorita): lo que está a medio escribir queda, con la base con la que se abrió.
+function _lbRenderSinPerder() {
+  const bases = [_lbV.nota, _lbV.frase, _lbV.fp].filter(Boolean).map(x => [x, x.base]), aplBase = _lbV.aplBase;
+  cmRedibujarSinPerder(_lbBody(), _lbRender, '.nt-form, .lb-apl.is-edit');
+  bases.forEach(([x, base]) => { x.base = base; }); _lbV.aplBase = aplBase;
+}
+
 // ── Piezas visuales ────────────────────────────────────────────────────────
 function _lbChip(estado) {
   const e = _lbEstado(estado);
@@ -549,7 +556,7 @@ function _lbAct(a, el) {
       const f = l && (l.frases || []).find(x => x.id === el.dataset.id); if (!f) return;
       const quiero = el.getAttribute('aria-pressed') !== 'true';   // lo contrario de lo que se ve
       if (!!f.fav !== quiero) { if (quiero) f.fav = 1; else delete f.fav; _lbSave(); }
-      _lbRender(); break;
+      _lbRenderSinPerder(); break;
     }
     case 'frase-copiar': {
       const f = l && (l.frases || []).find(x => x.id === el.dataset.id); if (!f) return;
@@ -578,7 +585,7 @@ function _lbAct(a, el) {
       const f = _lbPropias().find(x => x.id === el.dataset.id); if (!f) return;
       const quiero = el.getAttribute('aria-pressed') !== 'true';   // lo contrario de lo que se ve
       if (!!f.fav !== quiero) { if (quiero) f.fav = 1; else delete f.fav; _lbSave(); }
-      _lbRender(); break;
+      _lbRenderSinPerder(); break;
     }
     case 'fp-borrar':
       if (!confirm('¿Seguro que querés borrar esta frase?')) return;
@@ -594,7 +601,7 @@ function _lbAct(a, el) {
       const it = l && (l.aplicar || []).find(x => x.id === el.dataset.id); if (!it) return;
       const quiero = el.getAttribute('aria-checked') !== 'true';   // casilla-para-aplicar-lo-que-se-ve
       if (!!it.ok !== quiero) { if (quiero) it.ok = 1; else delete it.ok; _lbSave(); }
-      _lbRender(); break;
+      _lbRenderSinPerder(); break;
     }
     case 'apl-editar': _lbV.aplEd = el.dataset.id; _lbV.conv = null; _lbRender(); _lbFocus('lb-a-ed'); break;
     case 'apl-cancelar': _lbV.aplEd = null; _lbRender(); break;

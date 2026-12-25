@@ -280,3 +280,124 @@ test.describe('mover una idea suelta en los dos equipos', () => {
     expect(d.items[0].notas.map((n) => n.titulo)).toEqual(['Idea suelta']);
   });
 });
+
+// ── U3b: tocar o posponer no borra lo que está a medio escribir ────────────
+test.describe('U3b libros: tocar «aplicado» o favorita', () => {
+  const tocar = (page, act) => page.locator(`${LIB} [data-act="${act}"]`).first().click();
+
+  test('ítem nuevo de «Para aplicar», con foco y cursor; después de agregarlo queda vacío', async ({ cmPage }) => {
+    await libros(cmPage, 'aplicar');
+    await cmPage.fill('#lb-a-nuevo', 'Algo a medias');
+    await cmPage.locator('#lb-a-nuevo').evaluate((e) => e.setSelectionRange(3, 3));
+    await cmPage.locator(`${LIB} [data-act="apl-ok"]`).dispatchEvent('click');   // como en el iPhone: el toque no saca el foco del campo
+    await expect(cmPage.locator('#lb-a-nuevo')).toHaveValue('Algo a medias');
+    await expect(cmPage.locator('#lb-a-nuevo')).toBeFocused();
+    expect(await cmPage.locator('#lb-a-nuevo').evaluate((e) => e.selectionStart)).toBe(3);
+    await tocar(cmPage, 'apl-nuevo');
+    await expect(cmPage.locator('#lb-a-nuevo')).toHaveValue('');
+    await tocar(cmPage, 'apl-ok');
+    await expect(cmPage.locator('#lb-a-nuevo')).toHaveValue('');
+  });
+
+  test('libro nuevo a medio cargar', async ({ cmPage }) => {
+    await libros(cmPage);
+    await cmPage.locator(`${LIB} .lb-addbtn`).click();
+    await cmPage.fill('#lb-nuevo-titulo', 'Título a medias');
+    await cmPage.selectOption('#lb-nuevo-estado', 'leido');
+    await tocar(cmPage, 'fp-fav');
+    await expect(cmPage.locator('#lb-nuevo-titulo')).toHaveValue('Título a medias');
+    await expect(cmPage.locator('#lb-nuevo-estado')).toHaveValue('leido');
+  });
+
+  test('frase suelta en edición: queda lo escrito, y al guardar no pisa lo que cambió el otro equipo', async ({ cmPage }) => {
+    await libros(cmPage);
+    await cmPage.evaluate(() => { S.frasesPropias.push({ id: 's2', texto: 'Suelta dos' }); Libros.open(); });
+    await cmPage.locator(`${LIB} [data-act="fp-editar"][data-id="s1"]`).click();
+    await cmPage.fill('#lb-fp-autor', 'Autor a medias');
+    await remoto(cmPage, (s) => { s.frasesPropias.find((f) => f.id === 's1').texto = 'Cambiada afuera'; });
+    await cmPage.locator(`${LIB} [data-act="fp-fav"][data-id="s2"]`).click();
+    await expect(cmPage.locator('#lb-fp-autor')).toHaveValue('Autor a medias');
+    await tocar(cmPage, 'fp-guardar');
+    expect(await leer(cmPage, () => S.frasesPropias.find((f) => f.id === 's1'))).toEqual({ id: 's1', texto: 'Cambiada afuera', autor: 'Autor a medias' });
+  });
+});
+
+test.describe('U3b negocios: tildar una tarea o marcar «Cobrado»', () => {
+  async function abrir(page, tab) {
+    await preparar(page, 'finanzas');
+    await page.evaluate(() => {
+      const f = Proyectos.newNode('Carpeta de ejemplo', true);
+      f.children.push(Object.assign(Proyectos.newNode('Tarea uno', false), { id: 't1' }));
+      Proyectos.get('finanzas').push(f); Proyectos.save('finanzas');
+      const mov = (id) => ({ id, fecha: '2026-12-05', tipo: 'credito_favor', concepto: 'Fiado ' + id, monto: 100, moneda: 'ARS', contraparte: '', vence: '', saldado: false, fechaSaldado: '', creado: 1 });
+      S.negocios = { sueltas: [], items: [{ id: 'n1', nombre: 'Negocio de ejemplo', estado: 'idea', creado: 1, notas: [], vinculo: { tab: 'finanzas', id: f.id }, eco: [mov('m1'), mov('m2')] }] };
+      Negocios.open();
+    });
+    await page.locator(`${NEG} .ng-card`).click();
+    await page.locator(`${NEG} #ng-tab-${tab}`).click();
+  }
+  const cobrar = (page, id) => page.locator(`${NEG} [data-act="mov-saldar"][data-id="${id}"]`).click();
+
+  test('tarea nueva a medio escribir; después de agregarla queda vacía', async ({ cmPage }) => {
+    await abrir(cmPage, 'tareas');
+    await cmPage.fill('#ng-t-nueva', 'Tarea a medias');
+    await cmPage.locator(`${NEG} [data-act="tarea-toggle"]`).first().click();
+    await expect(cmPage.locator('#ng-t-nueva')).toHaveValue('Tarea a medias');
+    await cmPage.locator(`${NEG} [data-act="tarea-nueva"]`).click();
+    await expect(cmPage.locator('#ng-t-nueva')).toHaveValue('');
+  });
+
+  test('movimiento nuevo a medio cargar', async ({ cmPage }) => {
+    await abrir(cmPage, 'economia');
+    await cmPage.locator(`${NEG} [data-act="mov-nuevo"]`).click();
+    await cmPage.selectOption('#ng-m-tipo', 'credito_contra');
+    await cmPage.fill('#ng-m-concepto', 'Compra a medias');
+    await cmPage.fill('#ng-m-monto', '250');
+    await cobrar(cmPage, 'm1');
+    await expect(cmPage.locator('#ng-m-tipo')).toHaveValue('credito_contra');
+    await expect(cmPage.locator('#ng-m-concepto')).toHaveValue('Compra a medias');
+    await expect(cmPage.locator('#ng-m-monto')).toHaveValue('250');
+    await expect(cmPage.locator('#ng-m-vence-wrap')).toBeVisible();
+  });
+
+  test('movimiento en edición: queda lo escrito, y al guardar no pisa lo que cambió el otro equipo', async ({ cmPage }) => {
+    await abrir(cmPage, 'economia');
+    await cmPage.locator(`${NEG} [data-act="mov-editar"][data-id="m1"]`).click();
+    await cmPage.fill('#ng-m-concepto', 'Concepto mío');
+    await remoto(cmPage, (s) => { s.negocios.items[0].eco[0].monto = 777; });
+    await cobrar(cmPage, 'm2');
+    await expect(cmPage.locator('#ng-m-concepto')).toHaveValue('Concepto mío');
+    await cmPage.locator(`${NEG} [data-act="mov-guardar"]`).click();
+    expect(await leer(cmPage, () => S.negocios.items[0].eco[0])).toMatchObject({ concepto: 'Concepto mío', monto: 777 });
+  });
+});
+
+test.describe('U3b principios: posponer con casillas o destino elegidos', () => {
+  async function abrir(page) {
+    await preparar(page, 'vida');
+    await page.evaluate(() => {
+      S.libros = { items: [{ id: 'b1', titulo: 'Libro de ejemplo', autor: '', cat: '', notas: [], aplicar: [], frases: [{ id: 'f1', texto: 'Frase uno' }, { id: 'f2', texto: 'Frase dos' }] }] };
+      S.principios = { principios: [{ id: 'p2', tipo: 'principio', enunciado: 'Dos', seccion: 'Vida', habitosIds: [] }], extras: {}, sembrado: true,
+        categorias: [{ id: 'c1', seccion: 'Vida', nombre: 'Uno' }, { id: 'c2', seccion: 'Vida', nombre: 'Dos' }],
+        objetivos: [{ id: 'o1', texto: 'Objetivo', horizonte: 'mensual', seccion: 'Vida', categoriaId: 'c1', estado: 'pendiente', principiosIds: [], habitosIds: [] }] };
+      Principios.abrir('principios');
+    });
+  }
+
+  test('casillas de «Importar desde Libros»', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.evaluate(() => { Principios.abrirImportar(); Principios.elegirLibro('b1'); });
+    await cmPage.locator('#principios-root input[value="frase|f2"]').check();
+    await cmPage.evaluate(() => Principios.posponer('p2'));
+    await expect(cmPage.locator('#principios-root input[value="frase|f2"]')).toBeChecked();
+    await expect(cmPage.locator('#principios-root input[value="frase|f1"]')).not.toBeChecked();
+  });
+
+  test('destino al borrar una categoría', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.evaluate(() => { Principios.sub('categorias'); Principios.borrarCategoria('c1'); });
+    await cmPage.selectOption('#pr-dest', 'c2');
+    await cmPage.evaluate(() => Principios.posponer('p2'));
+    await expect(cmPage.locator('#pr-dest')).toHaveValue('c2');
+  });
+});

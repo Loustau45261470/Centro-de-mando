@@ -1032,23 +1032,40 @@ function _prAvAbrir(abrir, sinFoco) {
 function _prAvAfuera(e) { if (_prAvAbierto && e.target.isConnected) {   // un botón que re-pinta el panel ya no está en el DOM: no cuenta como clic afuera
     const el = document.getElementById('pr-avisos'); if (el && !el.contains(e.target)) _prAvAbrir(false, true); } }
 function _prAvTecla(e) { if (e.key === 'Escape' && _prAvAbierto) { e.stopPropagation(); _prAvAbrir(false); } }
-// Posponer redibuja la ventana: lo que se estaba escribiendo (formulario, categoría nueva, cambio de nombre) se conserva.
-function _prRedibujarSinPerder() {
-  const root = _prRoot(); if (!root) return;
-  _prVuelca();
-  const tipeado = Array.from(root.querySelectorAll('input[id], textarea[id]')).filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]);
-  prRender();
-  tipeado.forEach(([id, v]) => { const e = document.getElementById(id); if (e) e.value = v; });
+// Redibuja sin perder lo que todavía no se guardó (la usan también Libros y Negocios, solo en toques que NO guardan un formulario):
+// lo escrito, tildado o elegido se repone, los formularios abiertos (`forms`) quedan tal cual (el mismo nodo) y vuelven foco y cursor.
+function cmRedibujarSinPerder(root, dibujar, forms) {
+  if (!root) return;
+  const lista = sel => Array.from(root.querySelectorAll(sel)), campos = () => lista('input, textarea, select');
+  const clave = e => e.id || (e.dataset.pr ? e.dataset.pr + '|' + e.value : '');
+  const cambiado = e => e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked
+    : e.tagName === 'SELECT' ? e.selectedIndex !== Math.max(0, Array.from(e.options).findIndex(o => o.defaultSelected))
+    : e.value !== e.defaultValue;
+  const activo = root.contains(document.activeElement) ? document.activeElement : null;
+  const foco = activo && clave(activo), desde = foco && activo.selectionStart, hasta = foco && activo.selectionEnd;
+  const abiertos = forms ? lista(forms) : [];
+  // los de data-chg se guardan solos: no son algo a medio escribir
+  const sueltos = campos().filter(e => clave(e) && !e.dataset.chg && !abiertos.some(f => f.contains(e)) && cambiado(e)).map(e => [clave(e), e.value, e.checked]);
+  dibujar();
+  if (forms) lista(forms).forEach((f, i) => { if (abiertos[i]) f.replaceWith(abiertos[i]); });
+  const ahora = new Map(campos().map(e => [clave(e), e]));
+  sueltos.forEach(([k, value, checked]) => {
+    const e = ahora.get(k); if (!e || e.disabled) return;
+    if (e.type === 'checkbox' || e.type === 'radio') e.checked = checked;
+    else if (e.tagName !== 'SELECT' || Array.from(e.options).some(o => o.value === value)) e.value = value;
+  });
+  const f = foco && ahora.get(foco);
+  if (f) { f.focus(); if (desde != null) f.setSelectionRange(desde, hasta); }
 }
 function _prSilenciarDias(id, n) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHasta = prSumarDias(_prHoyLocal(), n); delete p.silenciadoHastaTs; _prSave();
-  prChequearAvisos(); _prRedibujarSinPerder();
+  prChequearAvisos(); _prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender);
 }
 function _prSilenciarMin(id, min) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHastaTs = Date.now() + min * 60000; delete p.silenciadoHasta; _prSave();
-  prChequearAvisos(); _prRedibujarSinPerder();
+  prChequearAvisos(); _prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender);
 }
 Object.assign(Principios, {
   chequearAvisos: prChequearAvisos,
