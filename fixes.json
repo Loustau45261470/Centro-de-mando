@@ -1947,6 +1947,13 @@
       "desc": "Un repintado en pleno arrastre dejaba las escuchas del Sortable viejo (celular): se comían el arrastre siguiente.",
       "file": "app.js",
       "marker": "arrastre-cortado-suelta-escuchas"
+    },
+    {
+      "id": "soltar-habito-conserva",
+      "fecha": "2026-12-25",
+      "desc": "Al soltar un hábito la lista se rearmaba con lo que se veía: se perdía el alta del otro equipo y, tras un arrastre cortado, además se duplicaba un hábito.",
+      "file": "habitos.js",
+      "marker": "soltar-habito-conserva"
     }
   ]
 }

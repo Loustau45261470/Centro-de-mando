@@ -305,6 +305,7 @@ function renderHabitsCard(section) {
   if (!wrap) return;
   habitConciliarArchivados();   // tras un merge entre equipos puede haber un id en los dos lados (ver habitConciliarArchivados)
   const habits = _getHabits(section);
+  _sortableSoltar(wrap, '.habit-tabs');   // antes de rehacer las pestañas (ver app.js)
 
   if (!_habitActiveId[section] || !habits.find(h => h.id === _habitActiveId[section]))
     _habitActiveId[section] = habits[0]?.id || null;
@@ -361,24 +362,25 @@ function renderHabitsCard(section) {
   }, { passive: false });
 
   if (tabsEl && typeof Sortable !== 'undefined') {
-    const existing = Sortable.get(tabsEl);
-    if (existing) existing.destroy();
     Sortable.create(tabsEl, {
       animation: 150,
-      onEnd: () => {
+      onEnd: (ev) => {
         // Uses live state (not the render-time closure) to avoid re-entrant corruption.
         const cur = _getHabits(section);
-        const newArr = [];
-        tabsEl.querySelectorAll('.habit-tab-btn[data-id]').forEach(el => {
-          const h = cur.find(x => x.id === el.dataset.id);
-          if (h) newArr.push(h);
-        });
-        if (Array.isArray(S.habitTrackers)) {
-          S.habitTrackers = newArr;
-        } else {
-          S.habitTrackers[section] = newArr;
+        const de = el => cur.find(x => x.id === el.dataset.id);
+        const h = de(ev.item), cambio = !!h && !habits.includes(h);   // habits = lo pintado: si no está, S se reemplazó (otro equipo)
+        // Nunca se rearma la lista desde la pantalla: podía faltar un alta del otro equipo y se perdía. soltar-habito-conserva
+        if (h && !(cambio && ev.oldIndex === ev.newIndex)) {
+          let V = Array.from(ev.to.querySelectorAll('.habit-tab-btn[data-id]')).map(de).filter(Boolean);
+          if (cambio) V = _tlVecino(V, h);
+          const newArr = _tlOrdenNueva(cur.map(x => ({ g: x })), V, h);
+          if (Array.isArray(S.habitTrackers)) {
+            S.habitTrackers = newArr;
+          } else {
+            S.habitTrackers[section] = newArr;
+          }
+          saveState();
         }
-        saveState();
         setTimeout(() => renderHabitsCard(section), 0);
       }
     });
