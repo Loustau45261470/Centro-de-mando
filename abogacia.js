@@ -689,6 +689,17 @@ function openAddLawPlan() {
   openModal('modal-law-plan');
 }
 
+// Fila en la forma que se combina (ver _combinarEdicion). La fecha va entera. Materia y fecha se escriben distinto en S y en la ventana a
+// propósito: el resultado es igual al de la ventana solo cuando hay que escribirlo.
+const _lpDeS = e => ({ materia: JSON.stringify([e.subject, e.subjectId]), comision: e.comision || '', tipo: e.tipo || '',
+  fecha: JSON.stringify([e.target, e.fechaTipo, e.fecha, e.mes, e.hora, e.durMin, e.sem, e.anio]) });
+function _lpLeer() {
+  const v = id => document.getElementById(id).value;
+  return { materia: v('lawPlanSubject'), comision: v('lawPlanComision'), tipo: v('lawPlanTipo'),
+    fecha: JSON.stringify(['lawPlanFechaTipo', 'lawPlanFecha', 'lawPlanHora', 'lawPlanDur', 'lawPlanMes', 'lawPlanSem', 'lawPlanAnio'].map(v)) };
+}
+let _lpEdit = null;   // { orig, base } de la fila abierta
+
 function openEditLawPlan(id) {
   const e = S.lawPlan.find(e => e.id === id);
   if (!e) return;
@@ -698,6 +709,7 @@ function openEditLawPlan(id) {
   _lawPlanFillFecha(e);
   _lawPlanFillExtra(e);
   openModal('modal-law-plan');
+  _lpEdit = { orig: _lpDeS(e), base: _lpLeer() };
 }
 
 // Lee el editor → campos de fecha ('sin' con texto viejo intacto → { conservar: true }); null si falta un dato (ya avisó).
@@ -723,35 +735,35 @@ function _lawPlanLeerFecha() {
 function saveLawPlanEntry() {
   const id      = document.getElementById('lawPlanId').value;
   const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(document.getElementById('lawPlanSubject').value) : null;
-  const comision = document.getElementById('lawPlanComision').value;
-  const tipo     = document.getElementById('lawPlanTipo').value;
+  let comision = document.getElementById('lawPlanComision').value;
+  let tipo     = document.getElementById('lawPlanTipo').value;
   const subject = mat ? mat.name : (id ? _lawPlanSubjLegacy : '');   // fila vieja sin materia de la carrera: se conserva su texto
   if (!subject) { showToast('Elegí la materia'); return; }
   const campos = _lawPlanLeerFecha();
   if (!campos) return;
-  const target = campos.conservar ? null : _lawTargetDeCampos(campos);   // null = no tocar la fecha (texto viejo sin interpretar)
+  let target = campos.conservar ? null : _lawTargetDeCampos(campos);   // null = no tocar la fecha (texto viejo sin interpretar)
   let fila, fechaNueva = true;
   if (id) {
     fila = S.lawPlan.find(e => e.id === id);
-    if (fila) {
-      fechaNueva = target !== null && fila.target !== target;
-      fila.subject = subject;
-      if (mat) fila.subjectId = mat.id;
-    }
+    if (!fila) { showToast('Esta materia del plan se borró en el otro equipo', 5000); return; }   // ventana-plan-materias-solo-lo-cambiado
+    const mio = _lpLeer(), r = _combinarEdicion(_lpEdit.orig, _lpDeS(fila), _lpEdit.base, mio);   // solo lo cambiado en la ventana
+    const fechaMia = target !== null && r.fecha === mio.fecha;
+    fechaNueva = fechaMia && fila.target !== target;
+    if (r.materia === mio.materia) { fila.subject = subject; if (mat) fila.subjectId = mat.id; }
+    if (!fechaMia) target = null;
+    ({ comision, tipo } = r);
   } else {
     fila = { id: uid(), subject, subjectId: mat.id, target: 'Sin fecha' };
     S.lawPlan.push(fila);
   }
-  if (fila && target !== null) {
+  if (target !== null) {
     ['fechaTipo', 'fecha', 'mes', 'hora', 'durMin', 'sem', 'anio'].forEach(k => delete fila[k]);
     Object.assign(fila, campos, { target });
   }
-  if (fila) {
-    if (comision) fila.comision = comision; else delete fila.comision;
-    if (tipo) fila.tipo = tipo; else delete fila.tipo;
-    if (fechaNueva) delete fila.finalOff;   // cambiar la fecha vuelve a habilitar el final automático
-    if (window.Finales && Finales.alGuardarFila) Finales.alGuardarFila(fila.id, fechaNueva);
-  }
+  if (comision) fila.comision = comision; else delete fila.comision;
+  if (tipo) fila.tipo = tipo; else delete fila.tipo;
+  if (fechaNueva) delete fila.finalOff;   // cambiar la fecha vuelve a habilitar el final automático
+  if (window.Finales && Finales.alGuardarFila) Finales.alGuardarFila(fila.id, fechaNueva);
   saveState(); renderLawPlan(true); closeModal('modal-law-plan');
 }
 

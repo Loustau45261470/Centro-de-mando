@@ -270,3 +270,56 @@ test.describe('ventana: punto de avance', () => {
     expect(await lista(cmPage)).toEqual([{ ...punto(), label: 'Mar 26', real: 5 }]);
   });
 });
+
+test.describe('ventana: materia del plan', () => {
+  const fila = () => ({ id: 'r1', subject: 'Civil III', subjectId: 's1', target: '10 de marzo 2027', fechaTipo: 'exacta', fecha: '2027-03-10', comision: 'A', tipo: 'Final Oral' });
+  const lista = (page) => leer(page, () => S.lawPlan);
+  const guardar = (page) => page.locator('#modal-law-plan button', { hasText: 'Guardar' }).click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, 'conocimiento');
+    await cmPage.evaluate((f) => {
+      S.lawProgress = { years: [{ id: 'y1', label: '1er año', subjects: [{ id: 's1', name: 'Civil III' }, { id: 's2', name: 'Penal II' }] }] };
+      S.sgc = S.sgc || {}; S.sgc.finales = [];
+      S.lawPlan = [{ ...f, target: _lawTargetDeCampos(f) }];
+      openEditLawPlan('r1');
+    }, fila());
+  });
+  const target = (page, fecha) => page.evaluate((f) => _lawTargetDeCampos({ fechaTipo: 'exacta', fecha: f }), fecha);
+
+  test('comisión cambiada acá; fecha, tipo y materia cambiados afuera: quedan todos', async ({ cmPage }) => {
+    const t = await target(cmPage, '2027-07-05');
+    await cmPage.selectOption('#lawPlanComision', 'B');
+    await remoto(cmPage, (s) => { Object.assign(s.lawPlan[0], { subject: 'Penal II', subjectId: 's2', fecha: '2027-07-05', hora: '09:00', durMin: 90, tipo: 'Final Escrito', target: _lawTargetDeCampos({ fechaTipo: 'exacta', fecha: '2027-07-05' }) }); });
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([{ ...fila(), subject: 'Penal II', subjectId: 's2', fecha: '2027-07-05', hora: '09:00', durMin: 90, tipo: 'Final Escrito', target: t, comision: 'B' }]);
+    await cerrada(cmPage, 'modal-law-plan');
+  });
+
+  test('fecha cambiada acá; comisión y tipo cambiados afuera (sin tocarlos acá): quedan', async ({ cmPage }) => {
+    const t = await target(cmPage, '2027-04-20');
+    await cmPage.fill('#lawPlanFecha', '2027-04-20');
+    await remoto(cmPage, (s) => { s.lawPlan[0].comision = 'C'; delete s.lawPlan[0].tipo; });
+    await guardar(cmPage);
+    const { tipo, ...sin } = fila();
+    expect(await lista(cmPage)).toEqual([{ ...sin, fecha: '2027-04-20', target: t, comision: 'C' }]);
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no crea otra', async ({ cmPage }) => {
+    await cmPage.selectOption('#lawPlanComision', 'B');
+    await remoto(cmPage, (s) => { s.lawPlan = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Esta materia del plan se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-law-plan');
+    await expect(cmPage.locator('#lawPlanComision')).toHaveValue('B');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    const t = await target(cmPage, '2027-03-10');
+    await cmPage.selectOption('#lawPlanSubject', 's2');
+    await cmPage.selectOption('#lawPlanComision', '');
+    await guardar(cmPage);
+    const { comision, ...sin } = fila();
+    expect(await lista(cmPage)).toEqual([{ ...sin, subject: 'Penal II', subjectId: 's2', target: t }]);
+  });
+});

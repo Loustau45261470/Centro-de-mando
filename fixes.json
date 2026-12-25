@@ -1786,6 +1786,13 @@
       "desc": "Guardar «Editar Punto» (seguimiento de avance) pisaba fecha, etiqueta, real y esperado cambiados en el otro equipo y, si el punto se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
       "file": "abogacia.js",
       "marker": "ventana-punto-avance-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-plan-materias",
+      "fecha": "2026-12-25",
+      "desc": "Guardar «Editar Materia» (plan de materias) pisaba materia, fecha, comisión y tipo cambiados en el otro equipo y, si la fila se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
+      "file": "abogacia.js",
+      "marker": "ventana-plan-materias-solo-lo-cambiado"
     }
   ]
 }
