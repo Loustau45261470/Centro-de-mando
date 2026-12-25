@@ -163,3 +163,44 @@ test.describe('ventana: gasto cubierto por otra persona', () => {
     await cuadra(cmPage);
   });
 });
+
+test.describe('ventana: cuenta', () => {
+  const guardar = (page) => page.evaluate(() => saveEditAccount());
+  const a1 = (page) => leer(page, () => S.accounts.find((a) => a.id === 'a1'));
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(() => openEditAccount('a1'));
+  });
+
+  test('nombre cambiado acá; saldo, ícono y tipo cambiados afuera: quedan, sin marcar ajuste', async ({ cmPage }) => {
+    await cmPage.fill('#editAccName', 'Banco nuevo');
+    await remoto(cmPage, (s) => { Object.assign(s.accounts[0], { balance: 8000, icon: '🪙', type: 'invest' }); });
+    await guardar(cmPage);
+    expect(await a1(cmPage)).toEqual({ id: 'a1', name: 'Banco nuevo', type: 'invest', balance: 8000, currency: 'ARS', icon: '🪙' });
+  });
+
+  test('saldo corregido acá con nombre cambiado afuera: solo el saldo, con ajusteTs', async ({ cmPage }) => {
+    await cmPage.fill('#editAccBalance', '7000');
+    await remoto(cmPage, (s) => { s.accounts[0].name = 'Galicia'; });
+    await guardar(cmPage);
+    const a = await a1(cmPage);
+    expect([a.name, a.balance, typeof a.ajusteTs]).toEqual(['Galicia', 7000, 'number']);
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
+    await cmPage.fill('#editAccName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.accounts.shift(); });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Esta cuenta se borró en el otro equipo']);
+    expect(await leer(cmPage, () => S.accounts.map((a) => a.id))).toEqual(['a2']);
+    await abierta(cmPage, 'modal-edit-account');
+    await expect(cmPage.locator('#editAccName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#editAccName', 'Otro');
+    await guardar(cmPage);
+    expect(await a1(cmPage)).toEqual({ id: 'a1', name: 'Otro', type: 'bank', balance: 10000, currency: 'ARS', icon: '🏦' });
+    await cerrada(cmPage, 'modal-edit-account');
+  });
+});

@@ -5503,6 +5503,14 @@ function saveEditExercise() {
   saveState(); renderExercises(); closeModal('modal-edit-exercise');
 }
 
+// Cuenta en la forma que se combina (ver _combinarEdicion). El saldo va aparte: solo se escribe si se cambió en la ventana.
+const _accForma = (name, type, currency, icon) => ({ name, type, currency, icon });
+const _accDeS = a => _accForma(a.name, a.type, a.currency, a.icon || '');
+function _accLeer() {
+  const v = id => document.getElementById(id).value;
+  return _accForma(v('editAccName').trim(), v('editAccType'), v('editAccCurrency'), v('editAccIcon'));
+}
+let _accEdit = null;   // { orig, base } de la cuenta abierta
 function openEditAccount(id) {
   const acc = S.accounts.find(a => a.id === id);
   if (!acc) return;
@@ -5514,12 +5522,13 @@ function openEditAccount(id) {
   document.getElementById('editAccBalance').dataset.shown = String(acc.balance);   // saveEditAccount solo escribe el saldo si lo cambiaste
   document.getElementById('editAccCurrency').value = acc.currency;
   document.getElementById('editAccIcon').value     = acc.icon || '';
+  _accEdit = { orig: _accDeS(acc), base: _accLeer() };
   openModal('modal-edit-account');
 }
 function saveEditAccount() {
   const id = document.getElementById('editAccId').value;
   const acc = S.accounts.find(a => a.id === id);
-  if (!acc) return;
+  if (!acc) { showToast('Esta cuenta se borró en el otro equipo', 5000); return; }   // ventana-cuenta-solo-lo-cambiado
   // Saldo: vacío o igual al que se mostró = sin cambio (así no se pisa un pago o movimiento que entró con la ventana abierta).
   const balEl = document.getElementById('editAccBalance'), raw = String(balEl.value).trim(), shown = Number(balEl.dataset.shown);
   const cents = n => Math.round(n * 100);
@@ -5533,15 +5542,15 @@ function saveEditAccount() {
       newBalance = cents(n) / 100;
     }
   }
-  const name = document.getElementById('editAccName').value.trim();
-  if (name) acc.name = name;
-  acc.type     =  document.getElementById('editAccType').value;
+  const ed = _combinarEdicion(_accEdit.orig, _accDeS(acc), _accEdit.base, _accLeer());   // solo lo cambiado en la ventana
+  if (ed.name) acc.name = ed.name;
+  acc.type     =  ed.type;
   if (newBalance !== null) {
     if (cents(newBalance) !== cents(+acc.balance || 0)) acc.ajusteTs = Date.now();   // fijado a mano: al combinar equipos no se suma con otra corrección (_saldosCombinar)
     acc.balance = newBalance;
   }
-  acc.currency =  document.getElementById('editAccCurrency').value;
-  acc.icon     =  document.getElementById('editAccIcon').value || '🏦';
+  acc.currency =  ed.currency;
+  acc.icon     =  ed.icon || '🏦';
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-account');
 }
 

@@ -1730,6 +1730,13 @@
       "desc": "Lo mismo al editar un gasto que cubre otra persona. Prueba: tests/sync-formularios-saldos.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-gasto-cubierto-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-cuenta",
+      "fecha": "2026-12-24",
+      "desc": "Guardar «Editar cuenta» pisaba nombre, tipo, moneda e ícono cambiados en el otro equipo y, si la cuenta se había borrado, no avisaba. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "app.js",
+      "marker": "ventana-cuenta-solo-lo-cambiado"
     }
   ]
 }
