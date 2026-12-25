@@ -1687,6 +1687,7 @@ function _lugares(bosque) {
 }
 // movido-sin-trabar: si acomodar lo movido falla o no termina, vale la combinación de siempre (a lo sumo algo repetido).
 function _movidosCombinar(base, local, cloud, clave) {
+  if (_eq(local, cloud)) return cloud;
   try { const v = clave === 'goals' ? _conMudadas(base, local, cloud) : _movidosEnUnLugar(base, local, cloud, clave); if (v !== _SIN_TERMINAR) return v; } catch (e) { console.warn('[sync] movidos:', e && e.message); }
   _syncEv('movidos-sin-acomodar', { clave });
   return _merge3(base, local, cloud, clave);
@@ -1699,7 +1700,8 @@ function _conMudadas(base, local, cloud) {
   const ids = lados.map(s => new Map(Object.keys(s).flatMap(f => (Array.isArray(s[f]) ? s[f] : []).filter(g => g && g.id != null).map(g => [String(g.id), { f, g }]))));
   ids.forEach(m => m.forEach((v, id) => {
     if (!id.startsWith('mv:') || ids.some(o => o.has(id) && o.has(de(id)))) return;
-    const o = ids.map(x => x.get(de(id))).find(Boolean); if (o) originales.set(de(id), o);
+    const o = [ids[1], ids[2], ids[0]].map(x => x.get(de(id))).find(Boolean);   // primero la de un equipo: si dejó de repetirse, no se le devuelve la regla
+    if (o) originales.set(de(id), o);
   }));
   if (!originales.size) return _movidosEnUnLugar(base, local, cloud, 'goals');
   const cambiar = (s, f2) => Object.assign({}, s, ...Object.keys(s).filter(f => Array.isArray(s[f])).map(f => ({ [f]: s[f].map(g => (g && g.id != null ? f2(g, f) : g)) })));
@@ -4243,7 +4245,7 @@ function _planMoverMetas(from, to) {
   (S.goals[from] || []).filter(g => !g.done).forEach(g => {
     if (texts.has(g.text) || (g.repId && reps.has(g.repId))) return;
     const copy = { ...g, id: g.repId ? _idMudada(g.id, dest) : g.id, done: false };   // la común es la misma tarea: conserva su id
-    if (dest.some(x => x && x.id === copy.id)) return;
+    if (dest.some(x => x && x.id === copy.id)) copy.id = uid();   // ya estaba mañana con otro texto: quedan las dos
     const r = g.repId ? _grStore().find(x => x.id === g.repId) : null;
     if (r && (r.byDays || []).includes(new Date(to + 'T00:00:00').getDay())) copy.id = `rep:${r.id}:${to}`;
     else delete copy.repId;

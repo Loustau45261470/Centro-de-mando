@@ -78,3 +78,28 @@ const mover = (p, caso) => p.evaluate(caso => {
 ].forEach(([nombre, caso, queda]) => test(nombre, async ({ cmPage: p }) => {
   expect(await mover(p, caso)).toEqual([[queda], [queda], [queda], [queda]]);
 }));
+
+test('empujar: si la misma tarea ya está mañana con otro texto, quedan las dos', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    window.confirm = () => true; ['showFireEffect', 'showFailBanner', 'showToast'].forEach(f => { window[f] = () => {}; });
+    const hoy = getActiveDate(), man = getTomorrow();
+    S.goals = { [hoy]: [{ id: 't1', text: 'de hoy', done: false }], [man]: [{ id: 't1', text: 'de mañana', done: false }] };
+    pushRemaining();
+    return { textos: S.goals[man].map(g => g.text).sort(), ids: new Set(S.goals[man].map(g => g.id)).size, hoy: S.goals[hoy].length };
+  });
+  expect(r).toEqual({ textos: ['de hoy', 'de mañana'], ids: 2, hoy: 0 });
+});
+
+test('repetida movida: dejar de repetir en el otro equipo no revive el vínculo, y combinar otra vez no cambia nada', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    window._syncEv = () => {}; const c = o => JSON.parse(JSON.stringify(o)), g = (id, x) => Object.assign({ id, text: 'T', done: false }, x);
+    const b = { goals: { a: [g('rep:r1:a', { repId: 'r1' })] } }, movio = { goals: { a: [], b: [g('mv:rep:r1:a')] } };
+    const paro = { goals: { a: [g('rep:r1:a', { done: true })] } }, volvio = { goals: { a: [g('mv:rep:r1:a', { text: 'V' })] } };
+    const m1 = _mergeStates(c(b), c(movio), c(paro)), m2 = _mergeStates(c(b), c(paro), c(movio));
+    return { m1: m1.goals, m2: m2.goals, otra: _mergeStates(c(b), c(m1), c(m1)).goals, igual: _mergeStates(c(b), c(volvio), c(volvio)).goals };
+  });
+  const hecha = { a: [{ id: 'rep:r1:a', text: 'T', done: true }], b: [] };
+  const sinVacios = o => Object.assign({ b: [] }, o);
+  expect([r.m1, r.m2, r.otra].map(sinVacios)).toEqual([hecha, hecha, hecha]);
+  expect(r.igual).toEqual({ a: [{ id: 'mv:rep:r1:a', text: 'V', done: false }] });
+});
