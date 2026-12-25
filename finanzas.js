@@ -5576,6 +5576,14 @@ function _parseMoney2(raw) {
 }
 const _SEAS_MONEY_MSG = 'Escribí un monto mayor a 0, con hasta 2 decimales';
 
+const _seForma = (name, month, amount, category) => ({ name, month, amount, category });
+const _seDeS = s => _seForma(s.name, s.month, s.amount, s.category);
+function _seLeer() {
+  const v = id => document.getElementById(id).value;
+  return _seForma(v('seasonalName').trim(), +v('seasonalMonth'), _parseMoney2(v('seasonalAmount')), v('seasonalCat'));
+}
+let _seEdit = null;   // { orig, base } del estacional abierto
+
 function openSeasonal(id) {
   if (!Array.isArray(S.seasonals)) S.seasonals = [];
   const s = id ? S.seasonals.find(x => x.id === id) : null;
@@ -5587,6 +5595,7 @@ function openSeasonal(id) {
   fillBudgetCatSelect('seasonalCat', s ? s.category : BUDGET_EXPENSE_CATS[0]);
   document.getElementById('seasonalAmount').value = s ? montoTxt(s.amount) : '';
   document.getElementById('seasonalDel').style.display = s ? '' : 'none';
+  _seEdit = s ? { orig: _seDeS(s), base: _seLeer() } : null;
   openModal('modal-seasonal');
 }
 
@@ -5604,11 +5613,14 @@ function saveSeasonal() {
   if (!Array.isArray(S.seasonals)) S.seasonals = [];
   const idEl = document.getElementById('seasonalId');
   const cur = idEl.value ? S.seasonals.find(x => x.id === idEl.value) : null;
-  if (cur) Object.assign(cur, { name, month, amount, category });
+  if (idEl.value && !cur) { showToast('Este estacional se borró en el otro equipo', 5000); return; }   // ventana-estacional-solo-lo-cambiado
+  const mio = _seForma(name, month, amount, category);
+  if (cur) Object.assign(cur, _combinarEdicion(_seEdit.orig, _seDeS(cur), _seEdit.base, mio));
   else {
     const id = uid();
-    S.seasonals.push({ id, name, month, amount, category });
+    S.seasonals.push({ id, ...mio });
     idEl.value = id;   // un segundo clic guarda sobre este mismo, no crea otro
+    _seEdit = { orig: mio, base: mio };
   }
   _syncSeasonalLines(getActiveDate().slice(0, 7));
   saveState(); renderBudget(); closeModal('modal-seasonal');
