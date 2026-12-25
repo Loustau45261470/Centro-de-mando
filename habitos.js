@@ -1285,6 +1285,7 @@ function deleteHabit(id) {
   const habit = idx > -1 ? arr[idx] : null;
   const wasActive = _habitActiveId[section]===id;
   S.habitTrackers[section] = arr.filter(h => h.id!==id);
+  if (window.CMAnual) CMAnual.borrarGrupo('habitos', section + '|' + id);   // también sus días de años archivados
   if (wasActive)
     _habitActiveId[section] = S.habitTrackers[section][0]?.id||null;
   saveState(); closeModal('modal-habit'); renderHabitsCard(section);

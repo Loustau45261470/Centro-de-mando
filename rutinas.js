@@ -659,6 +659,7 @@ function deleteRoutineById(id, sinConfirmar) {
   if (!sinConfirmar && !confirm(`¿Borrar la rutina "${rtn.name}"? Se perderá el historial asociado.`)) return;
   S.routines = S.routines.filter(r => r.id !== id);
   delete S.routineLog[id];
+  if (window.CMAnual) CMAnual.borrarGrupo('routineLog', id);   // también sus sesiones de años archivados
   const _enPlan = window.PlanEntreno && S.planEntreno && PlanEntreno.usaRutina(S.planEntreno, id);
   if (_enPlan) S.planEntreno = PlanEntreno.limpiarRutinaBorrada(S.planEntreno, id);   // sus días del plan quedan sin asignar
   saveState(); renderRutinas(); closeModal('modal-edit-routine');

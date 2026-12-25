@@ -475,6 +475,7 @@ function deleteAccount(id) {
   if (!confirm('¿Eliminar esta cuenta?')) return;
   S.accounts=S.accounts.filter(a=>a.id!==id);
   S.accountHistory = (S.accountHistory || []).filter(h => h.accountId !== id);
+  if (window.CMAnual) CMAnual.borrarGrupo('accountHistory', id);   // también sus saldos de años archivados
   snapshotNW(); saveState(); renderFinanzasTab();
 }
 
