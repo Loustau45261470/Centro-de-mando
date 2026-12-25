@@ -312,4 +312,29 @@ test.describe('la vecina de arriba ya no vale: se usa la que sigue', () => {
     await soltar(cmPage, 'manana', 'C', 'B');
     expect((await porOrd(cmPage, MANANA)).filter((i) => i !== 'mA')).toEqual(['mC', 'mB']);
   });
+  for (const conOrden of [false, true]) {
+    test('plan de mañana: a la de arriba le cambiaron la prioridad en el otro equipo' + (conOrden ? ' (lista ya ordenada a mano)' : ''), async ({ cmPage }) => {
+      if (conOrden) await cmPage.evaluate((d) => { S.goals[d].forEach((g, k) => { g.ord = k + 1; }); renderGoals(); }, MANANA);
+      await remoto(cmPage, (s) => { const g = s.goals['2026-12-21'][0]; g.q = 'nn'; g.priority = 'low'; });
+      await soltar(cmPage, 'manana', 'C', 'B');
+      expect((await porOrd(cmPage, MANANA)).filter((i) => i !== 'mA')).toEqual(['mC', 'mB']);
+      expect(await cmPage.evaluate((d) => S.goals[d].find((g) => g.id === 'mC').priority, MANANA)).toBe('high');
+    });
+  }
+  for (const cual of ['tarjeta', 'manana']) {
+    const f = cual === 'tarjeta' ? HOY : MANANA, p = cual === 'tarjeta' ? 'g' : 'm';
+    test(cual + ': a la de arriba le sacaron la hora en el otro equipo', async ({ cmPage }) => {
+      await cmPage.evaluate((d) => { S.goals[d][0].time = '20:00'; renderGoals(); }, f);
+      await cmPage.evaluate(([d]) => T.remoto(`(s) => { delete s.goals['${d}'][0].time; s.goals['${d}'].push(s.goals['${d}'].shift()); }`), [f]);
+      await soltar(cmPage, cual, 'C', 'B');
+      expect((await porOrd(cmPage, f)).filter((i) => i !== p + 'A')).toEqual([p + 'C', p + 'B']);
+    });
+    test(cual + ': la única vecina cambió de hora: igual queda a su lado', async ({ cmPage }) => {
+      await cmPage.evaluate((d) => { S.goals[d].splice(1, 1); renderGoals(); }, f);
+      await cmPage.evaluate(([d]) => T.remoto(`(s) => { s.goals['${d}'][0].time = '20:00'; }`), [f]);
+      const l = LISTAS[cual], fila = (k) => l.lista + (cual === 'tarjeta' ? ' .mrd-item' : ' .goal-item') + '[data-idx="' + k + '"]';
+      await cmPage.evaluate(([sl, a, c]) => { const lista = document.querySelector(sl), item = document.querySelector(c); const o = Array.prototype.indexOf.call(lista.children, item); lista.insertBefore(item, document.querySelector(a)); Sortable.get(lista).options.onEnd({ item, from: lista, to: lista, oldIndex: o, newIndex: Array.prototype.indexOf.call(lista.children, item) }); }, [l.lista, fila(0), fila(1)]);
+      expect(await porOrd(cmPage, f)).toEqual([p + 'C', p + 'A']);
+    });
+  }
 });
