@@ -2108,6 +2108,13 @@
       "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
       "file": "app.js",
       "marker": "repetida-mudada-una-sola"
+    },
+    {
+      "id": "debo-id-fijo",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar el día en los dos equipos sin sincronizar creaba cada DEBO dos veces en las metas de mañana (ids al azar). Ahora el id sale del día y el texto. Prueba: tests/sync-menores.spec.js.",
+      "file": "foco.js",
+      "marker": "debo-id-fijo"
     }
   ]
 }
