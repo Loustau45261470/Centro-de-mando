@@ -1219,7 +1219,7 @@ const Finales = (() => {
     const v = id => document.getElementById(id)?.value || '', hora = v('fin-e-hora');
     return { materia: JSON.stringify([v('fin-e-materia-sel'), v('fin-e-materia')]), cuando: JSON.stringify([v('fin-e-fecha'), hora, hora ? v('fin-e-dur') : '']), tipo: v('fin-e-tipo') };
   }
-  let _finEd = null;   // { orig, base, done } del final abierto
+  let _finEd = null;   // { orig, base } del final abierto
 
   // `nota` = nota de la carrera; solo la lleva el final más reciente de esa materia (los anteriores no fueron la aprobación).
   function filaHist(f, nota) {
@@ -1255,7 +1255,7 @@ const Finales = (() => {
       <div style="${head}">Historial (${hist.length})</div>
       ${hist.length ? hist.map(f => filaHist(f, notaHist(f, hist))).join('') : '<div class="empty-state" style="padding:8px 0">Todavía no rendiste ningún final.</div>'}`;
     const abierto = _editId && ensureF().find(x => x.id === _editId);
-    if (abierto && document.getElementById('fin-e-fecha')) _finEd = { orig: finalDeS(abierto), base: finalLeer(), done: !!abierto.done };
+    if (abierto && document.getElementById('fin-e-fecha')) _finEd = { orig: finalDeS(abierto), base: finalLeer() };
   }
 
   // También repinta Progreso de carrera: su línea "Próximo final" sale de los finales activos.
@@ -1278,8 +1278,8 @@ const Finales = (() => {
     if (deAca('materia')) { f.materia = m.materia; f.subjectId = m.subjectId; if (m.codigo) f.codigo = m.codigo; else delete f.codigo; }
     if (deAca('cuando')) { f.fecha = fecha; delete f.fechaProg; }   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
     if (deAca('tipo')) f.tipo = tipo;
-    // Editar la fecha reactiva un final vencido/rendido. Rendido en el otro equipo sin tocar la fecha acá: queda rendido.
-    const reactivado = f.done && diasRest(f.fecha) >= 0 && (_finEd.done || mio.cuando !== _finEd.base.cuando);
+    // Cambiar la fecha reactiva un final vencido/rendido; corregir otro dato, no (aunque la fecha sea de hoy o futura). final-rendido-queda-rendido
+    const reactivado = f.done && diasRest(f.fecha) >= 0 && fecha !== JSON.parse(_finEd.base.cuando)[0];
     if (reactivado) { f.done = false; f.doneEl = null; delete f.aprobo; }
     // Final vinculado al Plan de Materias: la fila copia fecha y tipo; si tiene plan de estudio y cambió la fecha, se reacomoda.
     const movio = f.fecha !== fechaAntes;

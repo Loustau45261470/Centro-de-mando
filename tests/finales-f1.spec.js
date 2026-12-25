@@ -307,3 +307,19 @@ test('#27 la casilla de un final de texto libre pide la nota y deja elegir la ma
   expect(await sub(cmPage, 'a3')).toMatchObject({ done: false });
   expect(consoleErrors).toEqual([]);
 });
+
+// Rendido hoy (o marcado antes de la fecha): corregir otro dato no lo devuelve a pendiente; cambiarle la fecha, sí.
+for (const d of [0, 5]) {
+  test(`editar un final rendido con fecha ${d ? 'futura' : 'de hoy'} sin tocar la fecha lo deja rendido`, async ({ cmPage }) => {
+    await armar(cmPage, { finales: [F('f1', 'Beta', 'a2', d, { done: true, doneEl: '2000-01-01', aprobo: true })] });
+    const guardar = () => cmPage.evaluate(() => Finales.saveEdit('f1'));
+    await cmPage.evaluate(() => { Finales.open(); Finales.edit('f1'); });
+    await cmPage.selectOption('#fin-e-tipo', 'Final Oral');
+    await guardar();
+    expect(await final(cmPage, 'f1')).toMatchObject({ done: true, doneEl: '2000-01-01', aprobo: true, tipo: 'Final Oral' });
+    await cmPage.evaluate(() => Finales.edit('f1'));
+    await cmPage.fill('#fin-e-fecha', await cmPage.evaluate(() => __mas(9)));
+    await guardar();
+    expect(await final(cmPage, 'f1')).toMatchObject({ done: false, doneEl: null, tipo: 'Final Oral' });
+  });
+}

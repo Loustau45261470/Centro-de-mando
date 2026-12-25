@@ -1968,6 +1968,13 @@
       "desc": "Al soltar una tarea, si la de arriba había quedado hecha o en otra categoría en el otro equipo, la soltada se iba al final en vez de quedar en su lugar.",
       "file": "app.js",
       "marker": "vecina-que-sirve"
+    },
+    {
+      "id": "final-rendido-queda-rendido",
+      "fecha": "2026-12-25",
+      "desc": "Corregir el tipo o la materia de un final ya rendido con fecha de hoy o futura lo devolvía a pendiente aunque no se tocara la fecha.",
+      "file": "finales.js",
+      "marker": "final-rendido-queda-rendido"
     }
   ]
 }
