@@ -1989,6 +1989,13 @@
       "desc": "Compra que cubre otra persona: el mismo mes cobrado en los dos equipos quedaba duplicado en la compra, o con un solo cobro si el monto era igual. Ahora queda como un cobro después del otro.",
       "file": "app.js",
       "marker": "cobros-por-mes"
+    },
+    {
+      "id": "persona-nueva-saldo",
+      "fecha": "2026-12-25",
+      "desc": "Persona que cubre, recién creada en una edición que se descarta al combinar: no le queda deuda sin compra (saldo por registros)",
+      "file": "app.js",
+      "marker": "persona-nueva-saldo"
     }
   ]
 }

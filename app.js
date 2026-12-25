@@ -1484,7 +1484,7 @@ function _saldosEfectos(st, anios) {
   cada(st.coverCollections, c => cada(c.applied, x => { mover(c.accountId, x.amount, -1); mover(c.toAccountId, x.amount, 1); }));
   return { suma, mal };
 }
-// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados. No muta las entradas; si el saldo ya es
+// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados, y el de las personas recién creadas. No muta las entradas; si el saldo ya es
 // el que corresponde, `out` queda tal cual (sin conflicto, idéntico).
 function _saldosCombinar(base, local, cloud, out) {
   if (!local || !cloud || !Array.isArray(out.accounts)) return out;
@@ -1495,6 +1495,16 @@ function _saldosCombinar(base, local, cloud, out) {
   out.accounts.forEach((m, i) => {
     if (!m) return;
     const [b, l, c] = porId.map(x => x.get(m.id));
+    if (!b && m.type === 'prestamo' && Array.isArray(base && base.accounts) && (l || c)) {
+      // Persona recién creada: sus registros también pueden haber quedado distintos (la compra que la nombraba se descartó). persona-nueva-saldo
+      const lado = c || l, j = c ? 2 : 1;
+      if ([ef[j], ef[3]].some(e => e.mal.has(m.id)) || typeof lado.balance !== 'number' || !isFinite(lado.balance)) return;
+      const saldo = Math.round(lado.balance * 100) - (ef[j].suma.get(m.id) || 0) + (ef[3].suma.get(m.id) || 0);
+      if (saldo === Math.round(m.balance * 100)) return;
+      cuentas = cuentas || out.accounts.slice();
+      cuentas[i] = Object.assign({}, m, { balance: saldo / 100 });
+      return;
+    }
     if (!b || !l || !c) return;
     let cambio = null;
     if ([b, l, c].some(a => a.carteraGen || /^cartera:/.test(String(a.fuente || '')))) {
@@ -1537,7 +1547,8 @@ function _cobrosCombinar(base, local, cloud, out) {
   const esCub = x => !!(x && x.cover && Array.isArray(x.cover.periods)), unicos = x => !esCub(x) || new Set(x.cover.periods.map(q => q.month)).size === x.cover.periods.length;
   const forma = x => (esCub(x) ? JSON.stringify([x.cover.accountId, x.cover.periods.map(q => [q.month, q.amount])]) : '');
   const suma = (cs, id, month) => lista(cs).reduce((n, c) => n + lista(c.applied).reduce((m, x) => m + (x.chargeId === id && (month === undefined || x.month === month) ? cent(x.amount) : 0), 0), 0);
-  const lados = [base || {}, local, cloud], conBase = !!Object.keys(base || {}).length, tocadas = new Set(), ajustes = [];
+  const lados = [base || {}, local, cloud], conBase = !!Object.keys(base || {}).length, tocadas = new Set();
+  const suyos = (s, id) => lista(s && s.coverCollections).filter(q => lista(q.applied).some(x => x.chargeId === id));   // deshacer y volver a cobrar igual deja el mes como estaba, pero es un cambio
   let editada = false;
   LISTAS.forEach(k => {
     if (!Array.isArray(out[k])) return;
@@ -1545,14 +1556,13 @@ function _cobrosCombinar(base, local, cloud, out) {
     out[k] = out[k].map(it => {
       if (!it) return it;
       const [b, l, c] = porId.map(m => m.get(it.id));
-      if (!l || !c || !(esCub(l) || esCub(c)) || ![b, l, c].every(unicos) || (b && (_eq(l.cover, b.cover) || _eq(c.cover, b.cover)))) return esCub(it) ? clon(it) : it;
+      if (!l || !c || !(esCub(l) || esCub(c)) || ![b, l, c].every(unicos) || (b && [l, c].some((x, n) => _eq(x.cover, b.cover) && _eq(suyos(lados[n + 1], it.id), suyos(base, it.id))))) return esCub(it) ? clon(it) : it;
       // Editada: la compra es una sola pieza, entera de un lado. El que la cobró; los dos o ninguno: el que la editó, y si no la nube.
       const cobro = [l, c].map((x, n) => esCub(x) && suma(lados[n + 1].coverCollections, it.id) > 0), edito = [l, c].map(x => forma(x) !== forma(b || (x === l ? c : l)));
       const gana = !edito[0] && !edito[1] ? null : cobro[0] !== cobro[1] ? (cobro[0] ? l : c) : !cobro[0] && !edito[1] ? l : c;
       if (gana) {
-        const otra = gana === l ? c : l, n = gana === l ? 1 : 0;
+        const n = gana === l ? 1 : 0;
         if (edito[n] && cobro[1 - n]) editada = true;
-        if (esCub(otra)) ajustes.push({ id: otra.cover.accountId, monto: cent(otra.amount) - suma(lados[n + 1].coverCollections, it.id) });
         it = gana;
       }
       if (!esCub(it)) return it;
@@ -1572,11 +1582,6 @@ function _cobrosCombinar(base, local, cloud, out) {
   if (Array.isArray(out.coverCollections)) out.coverCollections = cobros;
   tocadas.forEach(id => compras.get(id).cover.periods.forEach(q => { q.collected = (q.collected + suma(cobros, id, q.month)) / 100; }));
   if (!conBase) return out;   // sin versión en común los saldos no se recalculan: no se mueve plata entre meses
-  // Persona recién creada en la edición descartada: su cuenta no está en los dos equipos y _saldosCombinar no la recalcula.
-  ajustes.forEach(({ id, monto }) => {
-    if (lados.every(s => lista(s.accounts).some(a => a.id === id))) return;
-    out.accounts = lista(out.accounts).map(a => (a.id === id ? Object.assign({}, a, { balance: (cent(a.balance) - monto) / 100 }) : a));
-  });
   if (editada) showToast('Editaste en un equipo una compra que en el otro ya se cobró: quedó como estaba. Para editarla, deshacé el cobro primero.', 9000);
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   cobros.filter(c => !deNube.has(c.id)).sort((a, b) => cmp(String(b.date), String(a.date)) || cmp(String(b.id), String(a.id))).map(c => {

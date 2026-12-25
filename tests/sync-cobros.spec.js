@@ -194,6 +194,30 @@ test('uno edita la compra y el otro la cobra: queda como estaba, con el cobro, y
   expect(malas.slice(0, 8)).toEqual([]);
 });
 
+test('persona recién creada en la edición descartada: no le queda deuda, ni al repetir la combinación', async ({ cmPage }) => {
+  await cmPage.evaluate(EDITAR);
+  const malas = await conApp(cmPage, () => {
+    const malas = [], tia = (m) => { const a = m.accounts.find((x) => x.name === 'A cobrar · Tía'); return a ? a.balance : 0; };
+    for (const id of ['c1', 'c2']) {
+      const b = R.base([id]), A = R.en(b, () => EDITA.personaNueva(_coverItemById(id))), B = R.en(b, () => R.cobro(40, 'b')), N = R.en(b, () => EDITA.noLaCubreNadie(_coverItemById(id)));
+      const m = _mergeStates(R.clon(b), R.clon(A), R.clon(B)), r = _mergeStates(R.clon(b), R.clon(A), R.clon(m)), q = _mergeStates(R.clon(b), R.clon(A), R.clon(N)), q2 = _mergeStates(R.clon(b), R.clon(A), R.clon(q));
+      malas.push([m, r, q, q2].map(tia).join(' '));
+    }
+    return malas;
+  });
+  expect(malas).toEqual(['0 0 0 0', '0 0 0 0']);
+});
+
+test('deshacer y volver a cobrar lo mismo, con el otro equipo que también deshizo: el mes queda cobrado', async ({ cmPage }) => {
+  const r = await conApp(cmPage, () => {
+    const b0 = R.base(['c1']), b = R.en(b0, () => R.cobro(400, 'b')), id = b.coverCollections[0].id;
+    const A = R.en(b, () => undoCoverCollection(id)), B = R.en(b, () => { undoCoverCollection(id); R.cobro(400, 'b'); });
+    return [_mergeStates(b, B, A), _mergeStates(b, A, B)].map((m) => [m.coverCollections.length, m.cardCharges[0].cover.periods.reduce((n, q) => n + q.collected, 0), m.coverCollections.flatMap((c) => c.applied).reduce((n, x) => n + x.amount, 0), Math.round(m.accounts[2].balance * 100) === R.falta(m)].join(' '));
+  });
+  expect(r[0]).toBe(r[1]);
+  expect(r[0]).toMatch(/^1 (\d+) \1 true$/);
+});
+
 test('secuencias largas al azar entre dos equipos: cobrar, deshacer, editar, borrar el extra y sincronizar', async ({ cmPage }) => {
   test.setTimeout(240000);
   await cmPage.evaluate(EDITAR);
@@ -201,21 +225,21 @@ test('secuencias largas al azar entre dos equipos: cobrar, deshacer, editar, bor
     let sem = +SEM; const az = (n) => { sem = (sem * 1103515245 + 12345) % 2147483648; return Math.floor(sem / 65536) % n; };
     const malas = []; let pasos = 0, edits = 0;
     for (let v = 0; v < 400; v++) {
-      const ini = R.base([['c1'], ['c2'], ['c1', 'c2']][az(3)]), eq = [0, 1].map(() => ({ base: R.clon(ini), s: R.clon(ini) })), hist = [], hechos = new Map(); let nube = R.clon(ini);
-      const sinc = (e) => { const m = _mergeStates(R.clon(e.base), R.clon(e.s), R.clon(nube)); nube = R.clon(m); e.s = R.clon(m); e.base = R.clon(m); };
+      const ini = R.base([['c1'], ['c2'], ['c1', 'c2']][az(3)]), eq = [0, 1].map(() => ({ base: R.clon(ini), s: R.clon(ini) })), hist = [], hechos = new Map(), plata = (m) => JSON.stringify([m.accounts.map((a) => [a.id, a.balance]), m.coverCollections.map((c) => c.applied)]); let nube = R.clon(ini), repite = 0;
+      const sinc = (e) => { const m = _mergeStates(R.clon(e.base), R.clon(e.s), R.clon(nube)), m2 = _mergeStates(R.clon(e.base), R.clon(e.s), R.clon(m)); const m3 = _mergeStates(R.clon(e.base), R.clon(m), R.clon(nube)); if (plata(m) !== plata(m2) || plata(m) !== plata(m3)) repite = 1; nube = R.clon(m); e.s = R.clon(m); e.base = R.clon(m); };
       for (let k = 5 + az(5); k--;) {
         const n = az(2), e = eq[n], q = az(9); pasos++;
         if (q < 4) { const x = [40, 100, 150, 250, 33.33][az(5)], cta = 'ab'[az(2)]; e.s = R.en(e.s, () => R.cobro(x, cta)); hist.push(n + ' cobra ' + x); }
         else if (q < 5) { const cs = e.s.coverCollections.filter((c) => c.applied.length); if (cs.length) { const id = cs[az(cs.length)].id; e.s = R.en(e.s, () => undoCoverCollection(id)); hechos.set(id, 1); hist.push(n + ' deshace'); } }
-        else if (q < 6) { const t = _coverItems; const c = e.s.cardCharges.concat(e.s.transactions.filter((x) => x.type === 'cover')).find((x) => x.cover && !x.cover.periods.some((y) => y.collected > 0)); const como = ['monto', 'unMes', 'persona', 'personaNueva'][az(4)]; if (c && c.amount === 400) { e.s = R.en(e.s, () => EDITA[como](_coverItemById(c.id))); edits++; hist.push(n + ' edita ' + como); } }
+        else if (q < 6) { const t = _coverItems; const c = e.s.cardCharges.concat(e.s.transactions.filter((x) => x.type === 'cover')).find((x) => x.cover && !x.cover.periods.some((y) => y.collected > 0)); const como = ['monto', 'unMes', 'persona', 'personaNueva', 'noLaCubreNadie'][az(5)]; if (c && c.amount === 400) { e.s = R.en(e.s, () => EDITA[como](_coverItemById(c.id))); edits++; hist.push(n + ' edita ' + como); } }
         else { sinc(e); hist.push(n + ' sincroniza'); }
       }
       sinc(eq[0]); sinc(eq[1]); sinc(eq[0]);
-      const m = eq[0].s, items = m.cardCharges.concat(m.transactions.filter((t) => t.type === 'cover')), mal = [];
-      if (JSON.stringify(eq[0].s) !== JSON.stringify(eq[1].s)) mal.push('distintos');
+      const m = eq[0].s, items = m.cardCharges.concat(m.transactions).filter((x) => x.cover), mal = [];
+      if (repite) mal.push('repetir cambia'); if (JSON.stringify(eq[0].s) !== JSON.stringify(eq[1].s)) mal.push('distintos');
       items.forEach((c) => { if (Math.abs(c.cover.periods.reduce((n, q) => n + q.amount, 0) - c.amount) > 0.001) mal.push('meses no suman'); c.cover.periods.forEach((q) => { if (q.collected > q.amount + 0.001) mal.push('mes excedido'); const s = m.coverCollections.flatMap((x) => x.applied).filter((x) => x.chargeId === c.id && x.month === q.month).reduce((n, x) => n + x.amount, 0); if (Math.abs(s - q.collected) > 0.001) mal.push('cobrado sin registro'); }); });
       m.accounts.filter((x) => x.type === 'prestamo').map((x) => x.id).forEach((a) => { const falta = items.filter((c) => c.cover.accountId === a).reduce((n, c) => n + c.cover.periods.reduce((w, q) => w + q.amount - q.collected, 0), 0); if (Math.abs(falta - m.accounts.find((x) => x.id === a).balance) > 0.001) mal.push('deuda de ' + a); });
-      const extra = m.transactions.filter((t) => t.coverCollectionId).reduce((n, t) => n + t.amount, 0), apl = m.coverCollections.flatMap((x) => x.applied).reduce((n, x) => n + x.amount, 0), gasto = m.transactions.filter((t) => t.type === 'cover').reduce((n, t) => n + t.amount, 0) - ini.transactions.reduce((n, t) => n + t.amount, 0);
+      const extra = m.transactions.filter((t) => t.coverCollectionId).reduce((n, t) => n + t.amount, 0), apl = m.coverCollections.flatMap((x) => x.applied).reduce((n, x) => n + x.amount, 0), gasto = m.transactions.filter((t) => !t.coverCollectionId).reduce((n, t) => n + t.amount, 0) - ini.transactions.reduce((n, t) => n + t.amount, 0);
       if (Math.abs(m.accounts[0].balance + m.accounts[1].balance - 2000 - extra - apl + gasto) > 0.001) mal.push('cuentas');
       m.coverCollections.forEach((c) => { if (hechos.has(c.id)) mal.push('reapareció'); });
       if (mal.length) malas.push(v + ' [' + [...new Set(mal)].join(', ') + '] ' + hist.join(' · '));
