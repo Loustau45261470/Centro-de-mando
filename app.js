@@ -1375,6 +1375,7 @@ function _mergeTexto(base, local, cloud, ruta) {
 // Días que se borran enteros al quedar vacíos (comidas, planificador): si un equipo vació el día y el otro lo tocó sin verlo, queda
 // lo que tocó, sin revivir lo borrado. Antes se perdía. dia-vaciado-en-un-equipo
 const _DIA_QUE_SE_VACIA = /^(comidas\.registro\.[^.]+(\.[^.]+){0,2}|dayPlan\.[^.]+)$/;
+let _aniosFuera = new Set();   // años archivados en alguno de los lados: ahí un día falta porque se archivó, no porque lo vaciaron
 function _soloTocado(base, v, niveles) {
   if (_eq(base, v)) return undefined;
   if (Array.isArray(v) && Array.isArray(base) && _idsUnicos(v) && _idsUnicos(base)) {
@@ -1392,7 +1393,8 @@ function _merge3(base, local, cloud, ruta) {
   if (_eq(local, base)) return cloud;
   if (_eq(cloud, base)) return local;
   if ((local === undefined || cloud === undefined) && ruta !== undefined && _DIA_QUE_SE_VACIA.test(ruta)) {
-    return _soloTocado(base, local === undefined ? cloud : local, ruta.startsWith('dayPlan') ? 2 : 5 - ruta.split('.').length);
+    const queda = local === undefined ? cloud : local;
+    return ruta.startsWith('dayPlan') && _aniosFuera.has(ruta.slice(8, 12)) ? queda : _soloTocado(base, queda, ruta.startsWith('dayPlan') ? 2 : 5 - ruta.split('.').length);
   }
   if (_esObj(local) && _esObj(cloud)) {
     const b = _esObj(base) ? base : {};
@@ -1674,6 +1676,7 @@ function _historialCombinar(base, local, cloud, out) {
 
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
+  _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
   keys.forEach(k => {

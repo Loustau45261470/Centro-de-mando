@@ -31,3 +31,12 @@ test('volver a combinar no cambia nada', async ({ cmPage: p }) => {
   expect(await combinar(p, base, otro, esperado)).toEqual([esperado, esperado]);
   expect(await combinar(p, uno, esperado, esperado)).toEqual([esperado, esperado]);
 });
+
+test('el día falta porque ese año se archivó, no porque lo vaciaron: queda entero', async ({ cmPage: p }) => {
+  const v = [{ id: 'v1', name: 'Uno' }, { id: 'v2', name: 'Dos' }], n3 = { id: 'n3', name: 'Tres' }, dia = '2025-11-10';
+  const base = plan({ [dia]: { tasks: v } }), editado = plan({ [dia]: { tasks: v.concat(n3) } });
+  const archivado = await p.evaluate(b => { const o = JSON.parse(JSON.stringify(b)); o.dayPlan = { x: 1 }; o._archivo = { anios: [2025] }; return { o, reconoce: _anualAnios(o).map(String) }; }, base);
+  expect(archivado.reconoce).toEqual(['2025']);
+  const r = await combinar(p, base, archivado.o, editado);
+  expect(r.map(o => o.dayPlan[dia].tasks.map(t => t.id))).toEqual([['v1', 'v2', 'n3'], ['v1', 'v2', 'n3']]);
+});
