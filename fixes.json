@@ -1695,6 +1695,13 @@
       "desc": "Editar un gasto fijo del presupuesto escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado decía guardado y no guardaba nada. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios-plata.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-gasto-fijo-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-gasto-reservado",
+      "fecha": "2026-12-24",
+      "desc": "Editar un gasto reservado escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado decía guardado y no guardaba nada. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios-plata.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-gasto-reservado-solo-lo-cambiado"
     }
   ]
 }

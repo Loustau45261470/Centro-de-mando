@@ -5515,6 +5515,14 @@ function deleteBudgetFixed(id) {
   saveState(); renderBudget(); closeModal('modal-budget-fixed');
 }
 
+const _brForma = (name, category, amount) => ({ name, category, amount });
+const _brDeS = it => _brForma(it.name, it.category, it.amount);
+function _brLeer() {
+  const v = id => document.getElementById(id).value;
+  return _brForma(v('budgetReservedName').trim(), v('budgetReservedCat'), montoOpc('budgetReservedAmount') || 0);
+}
+let _brEdit = null;   // { mes, orig, base } del gasto reservado abierto
+
 function openBudgetReserved(id) {
   const b = S.budgets[budgetActiveMonth];
   const it = id && b ? b.reserved.find(x => x.id === id) : null;
@@ -5524,23 +5532,26 @@ function openBudgetReserved(id) {
   fillBudgetCatSelect('budgetReservedCat', it ? it.category : BUDGET_EXPENSE_CATS[0]);
   document.getElementById('budgetReservedAmount').value = it ? montoTxt(it.amount) : '';
   document.getElementById('budgetReservedDel').style.display = it ? '' : 'none';
+  _brEdit = it ? { mes: budgetActiveMonth, orig: _brDeS(it), base: _brLeer() } : null;
   openModal('modal-budget-reserved');
 }
 
 function saveBudgetReserved() {
   if (montoMalo(['budgetReservedAmount'])) return;
-  const name = document.getElementById('budgetReservedName').value.trim();
-  if (!name) { showToast('Escribe el nombre'); return; }
-  ensureBudgetMonth(budgetActiveMonth);
-  const b = S.budgets[budgetActiveMonth];
+  const data = _brLeer();
+  if (!data.name) { showToast('Escribe el nombre'); return; }
   const id = document.getElementById('budgetReservedId').value;
-  const data = {
-    name,
-    category: document.getElementById('budgetReservedCat').value,
-    amount: montoOpc('budgetReservedAmount') || 0,
-  };
-  if (id) { const it = b.reserved.find(x => x.id === id); if (it) Object.assign(it, data); }
-  else { b.reserved.push({ id: uid(), ...data }); }
+  let b;
+  if (id) {
+    b = S.budgets[_brEdit.mes];
+    const it = b && b.reserved.find(x => x.id === id);
+    if (!it) { showToast('Este gasto reservado se borró en el otro equipo', 5000); return; }   // ventana-gasto-reservado-solo-lo-cambiado
+    Object.assign(it, _combinarEdicion(_brEdit.orig, _brDeS(it), _brEdit.base, data));
+  } else {
+    ensureBudgetMonth(budgetActiveMonth);
+    b = S.budgets[budgetActiveMonth];
+    b.reserved.push({ id: uid(), ...data });
+  }
   _touchBudget(b);
   saveState(); renderBudget(); closeModal('modal-budget-reserved');
   showToast('Gasto reservado guardado');

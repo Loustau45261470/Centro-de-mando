@@ -78,3 +78,42 @@ test.describe('ventana: gasto fijo', () => {
     expect(await toasts(cmPage)).toEqual(['Ítem fijo guardado', 'Ítem fijo guardado']);
   });
 });
+
+test.describe('ventana: gasto reservado', () => {
+  const guardar = (page) => guardarEn(page, 'modal-budget-reserved');
+  const lista = (page) => leer(page, () => S.budgets['2026-12'].reserved);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, { budgets: { '2026-12': mesDe({ reserved: [reservado('r1', 'Seguro', 500), reservado('r2', 'Luz', 80)] }) } });
+    await cmPage.evaluate(() => openBudgetReserved('r1'));
+  });
+
+  test('nombre cambiado acá; monto, categoría y orden cambiados afuera (y otro mes elegido): quedan todos', async ({ cmPage }) => {
+    await cmPage.fill('#budgetReservedName', 'Seguro auto');
+    await remoto(cmPage, (s) => { const r = s.budgets['2026-12'].reserved; r[0].amount = 700; r[0].category = 'other'; r.reverse(); });
+    await cmPage.evaluate(() => { budgetActiveMonth = '2027-01'; });
+    await guardar(cmPage);
+    expect((await lista(cmPage)).find((x) => x.id === 'r1')).toEqual({ ...reservado('r1', 'Seguro auto', 700), category: 'other' });
+    await cerrada(cmPage, 'modal-budget-reserved');
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea ni pisa otro', async ({ cmPage }) => {
+    await cmPage.fill('#budgetReservedAmount', '999');
+    await remoto(cmPage, (s) => { s.budgets['2026-12'].reserved.shift(); });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este gasto reservado se borró en el otro equipo']);
+    expect(await lista(cmPage)).toEqual([reservado('r2', 'Luz', 80)]);
+    await abierta(cmPage, 'modal-budget-reserved');
+    await expect(cmPage.locator('#budgetReservedAmount')).toHaveValue('999');
+  });
+
+  test('sin cambios afuera guarda como siempre, y el alta sigue agregando', async ({ cmPage }) => {
+    await cmPage.fill('#budgetReservedAmount', '1.250,5');
+    await guardar(cmPage);
+    await cmPage.evaluate(() => openBudgetReserved());
+    await cmPage.fill('#budgetReservedName', 'Gas');
+    await guardar(cmPage);
+    const l = await lista(cmPage);
+    expect(l.slice(0, 2)).toEqual([reservado('r1', 'Seguro', 1250.5), reservado('r2', 'Luz', 80)]);
+    expect(l.map((x) => x.name)).toEqual(['Seguro', 'Luz', 'Gas']);
+  });
+});
