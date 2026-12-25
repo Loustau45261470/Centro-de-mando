@@ -51,3 +51,30 @@ test('una tarea movida en un equipo y tocada en el otro queda en un solo día, c
   expect(r.sinMudanza[0], 'sin nada movido, igual que antes').toBe(r.sinMudanza[1]);
   expect(consoleErrors).toEqual([]);
 });
+
+// Con las funciones de la app: cada caso, en los dos sentidos.
+const mover = (p, caso) => p.evaluate(caso => {
+  window.confirm = () => true; window.showToast = () => {}; window._syncEv = () => {};
+  ['showFireEffect', 'showFailBanner'].forEach(f => { window[f] = () => {}; });
+  const c = o => JSON.parse(JSON.stringify(o)), hoy = getActiveDate(), man = getTomorrow(), rep = 'rep:r1:' + hoy;
+  // La regla cae solo hoy: mañana no genera su propia instancia.
+  const b = { goals: { [hoy]: [caso.rep ? { id: rep, repId: 'r1', text: 'T', done: false, priority: 'vj' } : { id: 'g1', text: 'T', done: false, priority: 'vj' }] },
+    goalRepeats: caso.rep ? [{ id: 'r1', text: 'T', q: 'vj', priority: 'vj', byDays: [new Date(hoy + 'T00:00:00').getDay()], startDate: hoy, skips: [] }] : [] };
+  const equipo = f => { S.goals = c(b.goals); S.goalRepeats = c(b.goalRepeats); f(); return c({ goals: S.goals, goalRepeats: S.goalRepeats }); };
+  const mueve = () => (caso.empuja ? pushRemaining() : _tareaMoverUndo(hoy, S.goals[hoy][0].id, man, false));
+  const x = equipo(mueve), y = equipo({ tilda: () => toggleGoal(hoy, 0), edita: () => { S.goals[hoy][0].text = 'T2'; }, mueve }[caso.otro]);
+  const ver = m => ['hoy', 'man'].flatMap((n, i) => (m.goals[[hoy, man][i]] || []).map(g => n + ' ' + g.text + (g.done ? ' hecha' : '') + (g.repId ? ' rep' : '')));
+  const m = _mergeStates(c(b), c(x), c(y));
+  return [m, _mergeStates(c(b), c(y), c(x)), _mergeStates(c(b), c(m), c(m)), _mergeStates(c(b), c(x), c(m))].map(ver);
+}, caso);
+[
+  ['tarea común: «Empujar restantes» y tildada en el otro', { empuja: 1, otro: 'tilda' }, 'hoy T hecha'],
+  ['tarea común: «Empujar restantes» y editada en el otro', { empuja: 1, otro: 'edita' }, 'man T2'],
+  ['tarea común: «Empujar restantes» en los dos', { empuja: 1, otro: 'mueve' }, 'man T'],
+  ['repetida movida solo esta vez y tildada en el otro', { rep: 1, otro: 'tilda' }, 'hoy T hecha rep'],
+  ['repetida movida solo esta vez y editada en el otro', { rep: 1, otro: 'edita' }, 'man T2'],
+  ['repetida: «Empujar restantes» y tildada en el otro', { rep: 1, empuja: 1, otro: 'tilda' }, 'hoy T hecha rep'],
+  ['repetida: «Empujar restantes» en los dos', { rep: 1, empuja: 1, otro: 'mueve' }, 'man T'],
+].forEach(([nombre, caso, queda]) => test(nombre, async ({ cmPage: p }) => {
+  expect(await mover(p, caso)).toEqual([[queda], [queda], [queda], [queda]]);
+}));

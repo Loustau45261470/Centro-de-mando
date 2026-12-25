@@ -2073,6 +2073,13 @@
       "desc": "Acomodar lo movido en un equipo y editado en el otro tiene un tope de vueltas y un respaldo: si falla, la combinación sigue como antes y la sync no se traba.",
       "file": "app.js",
       "marker": "movido-sin-trabar"
+    },
+    {
+      "id": "repetida-mudada-una-sola",
+      "fecha": "2026-12-25",
+      "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
+      "file": "app.js",
+      "marker": "repetida-mudada-una-sola"
     }
   ]
 }

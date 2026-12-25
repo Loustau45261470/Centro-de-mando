@@ -421,7 +421,7 @@ for (const primero of [true, false]) {
       const msg = JARVIS_BRAIN.execute('undo_last', {}).msg;
       return { antes, hoy: S.goals[hoy].map((g) => [g.id, g.text]).sort(), man: S.goals[man].length, msg };
     }, primero);
-    expect(r).toEqual({ antes: [['g1'], ['g1', 'g2']], hoy: [['g1', 'Leer 10'], ['g2', 'Correr']], man: 0, msg: 'Moved 1 goals back, sir.' });
+    expect(r).toEqual({ antes: [[], ['g1', 'g2']], hoy: [['g1', 'Leer 10'], ['g2', 'Correr']], man: 0, msg: 'Moved 2 goals back, sir.' });
   });
 }
 

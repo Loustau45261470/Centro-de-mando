@@ -234,7 +234,7 @@ test.describe('app', () => {
       const idx = (f, id) => S.goals[f].findIndex((g) => g.id === id);
       toggleGoal(d.hoy, idx(d.hoy, 'h1'));
       toggleGoal(d.ayer, idx(d.ayer, 'a1'));                 // arrastrada hecha: pasa a hoy
-      pendConfirmar(d.ayer, 'a2');                           // después pushRemaining la copia con otro id
+      pendConfirmar(d.ayer, 'a2');                           // después pushRemaining la pasa a mañana con su mismo id
       _tareaMoverUndo(d.ayer, 'a3', d.pas, false);
       pendDescartar(d.ayer, 'a4');
       deleteGoal(d.hoy, idx(d.hoy, 'h2'));
@@ -268,8 +268,8 @@ test.describe('app', () => {
     for (const id of ['a4', 'h2', 'h5']) expect(todas.map((g) => g.id), id).not.toContain(id);
     expect(await eventos(p)).toEqual([]);
     const libro = await bajas(p);
-    for (const id of ['a1', 'a3', 'h1', 'm1']) expect(libro, 'mover de día no es baja').not.toContain('goals|' + id);
-    expect(libro).toEqual(expect.arrayContaining(['goals|a4', 'goals|h2', 'goals|a2', 'goals|h5', 'monthlyGoals|vida|2026-12|11', 'proyectos|P', 'proyectos|I',
+    for (const id of ['a1', 'a2', 'a3', 'h1', 'm1']) expect(libro, 'mover de día no es baja').not.toContain('goals|' + id);
+    expect(libro).toEqual(expect.arrayContaining(['goals|a4', 'goals|h2', 'goals|h5', 'monthlyGoals|vida|2026-12|11', 'proyectos|P', 'proyectos|I',
       'quarterlyObjectives|t1-2027|2', 'qPeriodos|p-x', 'quarterlyObjectives|p-x|1']));
     expect(libro).not.toContain('proyectos|C');
     expect(consoleErrors).toEqual([]);

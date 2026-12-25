@@ -1687,11 +1687,31 @@ function _lugares(bosque) {
 }
 // movido-sin-trabar: si acomodar lo movido falla o no termina, vale la combinación de siempre (a lo sumo algo repetido).
 function _movidosCombinar(base, local, cloud, clave) {
-  try { const v = _movidosEnUnLugar(base, local, cloud, clave); if (v !== _SIN_TERMINAR) return v; } catch (e) { console.warn('[sync] movidos:', e && e.message); }
+  try { const v = clave === 'goals' ? _conMudadas(base, local, cloud) : _movidosEnUnLugar(base, local, cloud, clave); if (v !== _SIN_TERMINAR) return v; } catch (e) { console.warn('[sync] movidos:', e && e.message); }
   _syncEv('movidos-sin-acomodar', { clave });
   return _merge3(base, local, cloud, clave);
 }
 const _SIN_TERMINAR = {};
+// Repetidas pasadas de día (id 'mv:<original>'): si el otro equipo todavía tiene la original, se combinan como una misma tarea.
+// Si queda en su día vuelve a ser la original, con su regla. repetida-mudada-una-sola
+function _conMudadas(base, local, cloud) {
+  const lados = [base, local, cloud].map(s => (_esObj(s) ? s : {})), de = id => String(id).slice(3), originales = new Map();
+  const ids = lados.map(s => new Map(Object.keys(s).flatMap(f => (Array.isArray(s[f]) ? s[f] : []).filter(g => g && g.id != null).map(g => [String(g.id), { f, g }]))));
+  ids.forEach(m => m.forEach((v, id) => {
+    if (!id.startsWith('mv:') || ids.some(o => o.has(id) && o.has(de(id)))) return;
+    const o = ids.map(x => x.get(de(id))).find(Boolean); if (o) originales.set(de(id), o);
+  }));
+  if (!originales.size) return _movidosEnUnLugar(base, local, cloud, 'goals');
+  const cambiar = (s, f2) => Object.assign({}, s, ...Object.keys(s).filter(f => Array.isArray(s[f])).map(f => ({ [f]: s[f].map(g => (g && g.id != null ? f2(g, f) : g)) })));
+  const [b, l, c] = lados.map(s => cambiar(s, g => (String(g.id).startsWith('mv:') && originales.has(de(g.id)) ? Object.assign({}, g, { id: de(g.id) }) : g)));
+  const v = _movidosEnUnLugar(b, l, c, 'goals');
+  if (v === _SIN_TERMINAR) return v;
+  return cambiar(v, (g, f) => {
+    const o = originales.get(String(g.id)); if (!o) return g;
+    if (f === o.f) return Object.assign({}, g, o.g.repId ? { repId: o.g.repId } : {});
+    const m = Object.assign({}, g, { id: 'mv:' + g.id }); delete m.repId; return m;
+  });
+}
 function _movidosEnUnLugar(base, local, cloud, clave) {
   const nConf = _confColl ? _confColl.length : 0, nDob = _confColl && _confColl.dobles ? _confColl.dobles.length : 0;
   const hoy = _merge3(base, local, cloud, clave);
@@ -4210,6 +4230,9 @@ function addGoal(when) {
   // [SUPABASE] await supabase.from('goals').insert({ date, text, done: false, priority, user_id });
 }
 
+// Una repetida que se pasa de día deja su regla y queda como tarea común. El id apunta a la original para que, al combinar dos
+// equipos, se la reconozca como la misma (_conMudadas).
+function _idMudada(id, dest) { const m = 'mv:' + id; return (dest || []).some(x => x && x.id === m) ? uid() : m; }
 // Qué metas pendientes de 'from' se copiarían a 'to' (sin duplicar por texto ni por regla repetitiva). No toca nada.
 // Una instancia de regla conserva su vínculo solo si la regla cae en 'to'; si no, pasa a ser una tarea común.
 function _planMoverMetas(from, to) {
@@ -4219,7 +4242,8 @@ function _planMoverMetas(from, to) {
   const add = [];
   (S.goals[from] || []).filter(g => !g.done).forEach(g => {
     if (texts.has(g.text) || (g.repId && reps.has(g.repId))) return;
-    const copy = { ...g, id: uid(), done: false };
+    const copy = { ...g, id: g.repId ? _idMudada(g.id, dest) : g.id, done: false };   // la común es la misma tarea: conserva su id
+    if (dest.some(x => x && x.id === copy.id)) return;
     const r = g.repId ? _grStore().find(x => x.id === g.repId) : null;
     if (r && (r.byDays || []).includes(new Date(to + 'T00:00:00').getDay())) copy.id = `rep:${r.id}:${to}`;
     else delete copy.repId;
@@ -4381,7 +4405,7 @@ function _tareaMover(date, id, dest, hecha) {
     if (r && !(r.skips || []).includes(date)) u.skip = { id: r.id, fecha: date };
     _grSkip(g.repId, date);
     src.splice(idx, 1);
-    m = { ...g, id: uid() }; delete m.repId;
+    m = { ...g, id: _idMudada(g.id, S.goals[dest]) }; delete m.repId;
     if (!S.goals[dest]) S.goals[dest] = [];
     S.goals[dest].push(m);
   } else {
