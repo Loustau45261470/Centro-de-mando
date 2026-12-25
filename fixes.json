@@ -1578,6 +1578,34 @@
       "marker": "// linaje-queda-visto"
     },
     {
+      "id": "formato-safari",
+      "fecha": "2026-12-25",
+      "desc": "Editor de notas en iPhone/Safari: negrita, cursiva, subrayado, color y letra no se aplicaban (beforeinput frenaba el execCommand propio)",
+      "file": "notas-editor.js",
+      "marker": "formato-safari"
+    },
+    {
+      "id": "toque-safari",
+      "fecha": "2026-12-25",
+      "desc": "Editor de notas en iPhone: tocar un botón de la barra no hacía nada (pointerdown prevenido anula el toque)",
+      "file": "notas-editor.js",
+      "marker": "toque-safari"
+    },
+    {
+      "id": "negrita-iphone",
+      "fecha": "2026-12-25",
+      "desc": "La negrita de las notas casi no se distinguía en el iPhone",
+      "file": "notas-editor.css",
+      "marker": "negrita-iphone"
+    },
+    {
+      "id": "vacio-safari",
+      "fecha": "2026-12-25",
+      "desc": "Editor de notas en iPhone: al insertar un título o una cita con «/», lo escrito quedaba afuera",
+      "file": "notas-editor.js",
+      "marker": "vacio-safari"
+    },
+    {
       "id": "deshacer-repuesto-doble",
       "fecha": "2026-12-24",
       "desc": "T24: si lo borrado ya había vuelto por el otro equipo, Deshacer lo reponía otra vez y movía el saldo de nuevo (movimientos y reintegros, deseos, hábitos, alta por voz, repartos, cierre del año). Ahora se busca por id en S; el registro y su saldo van juntos: se repone o se quita solo si corresponde, y lo que ya volvió o ya no está no toca plata (el saldo combinado ya lo cuenta). Se decide registro por registro. Prueba: tests/sync-deshacer.spec.js.",
