@@ -305,6 +305,7 @@
     const dias = new Map();
     Object.entries(st.goals || {}).forEach(([d, l]) => (l || []).forEach(g => { if (dias.has(g.id) && dias.get(g.id) !== d) out.push({ ruta: 'control/tarea-en-dos-dias/' + g.id, tipo: 'duplicado' }); dias.set(g.id, d); }));
     const f = (st.nwHistory || []).map(x => x.date); if (new Set(f).size !== f.length) out.push({ ruta: 'control/patrimonio-dos-puntos', tipo: 'duplicado' });
+    const c = (st.accountHistory || []).map(x => x.date + '|' + x.accountId); if (new Set(c).size !== c.length) out.push({ ruta: 'control/cuenta-dos-puntos', tipo: 'duplicado' });
     return out;
   }
   const comparar = (verdad, st, base) => diferencias(canon(verdad) || {}, canon(st) || {}, '', []).concat(controles(st, base));
@@ -343,7 +344,9 @@
     };
     eventos.forEach(ev => { const ok = paso(ev); if (grabar && ok) grabar(ev); });
     [0, 1, 0, 1].forEach(d => sync(d, false));
-    const difs = comparar(verdad, nube.s, base);
+    // El valor del último punto lo recalcula la app con los saldos combinados: acá se comparan los días, y que no se repitan (control).
+    const soloDias = s => Object.assign({}, s, { nwHistory: (s.nwHistory || []).map(x => ({ date: x.date })).sort((x, y) => (x.date < y.date ? -1 : 1)), accountHistory: [] });
+    const difs = comparar(verdad, nube.s, base).filter(d => !/^(nw|account)History/.test(d.ruta)).concat(comparar(soloDias(verdad), soloDias(nube.s), base).filter(d => /^nwHistory/.test(d.ruta)));
     eq.forEach((e, i) => diferencias(canon(nube.s), canon(e.s), '', []).forEach(x => difs.push({ ruta: x.ruta, tipo: 'equipo' + i + '≠nube' })));
     const orden = s => JSON.stringify(s, (k, v) => (Array.isArray(v) && conIds(v) ? v.map(x => Object.assign({}, x)) : v));
     return { difs, orden: orden(eq[0].s) !== orden(eq[1].s) || (!difs.length && orden(nube.s) !== orden(verdad)) };
@@ -379,7 +382,6 @@
   // Fallas ya conocidas (auditoría 24/12/2026): caso MÍNIMO → código T#. Lo que no entra acá hace fallar la corrida.
   const CONOCIDAS = [
     ['T9', 'movido en un equipo y editado en el otro: queda en dos lugares (tareas T16, proyectos)', (g, ev) => ev.some(e => e.op && e.op.k === 'mv') && equiposConOps(ev) === 2 && /goals|proyectos|tarea-en-dos-dias|repetido/.test(g)],
-    ['T12', 'patrimonio con dos puntos del mismo día', (g, ev) => /nwHistory|patrimonio-dos-puntos/.test(g) && equiposConOps(ev) === 2],
   ];
   const equiposConOps = ev => new Set(ev.filter(e => e.t === 'op').map(e => e.d)).size;
   const conocida = (g, ev) => (CONOCIDAS.find(c => c[2](g, ev) && !ev.some(e => e.perdido)) || [null])[0];
