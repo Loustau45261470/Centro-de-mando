@@ -378,7 +378,6 @@
 
   // Fallas ya conocidas (auditoría 24/12/2026): caso MÍNIMO → código T#. Lo que no entra acá hace fallar la corrida.
   const CONOCIDAS = [
-    ['T7', 'día vaciado en un equipo y editado en el otro: se pierde lo agregado o vuelve lo destildado', (g, ev) => /^(falta|sobra) comidas\/registro/.test(g) && ev.some(e => e.op && e.op.vacia) && equiposConOps(ev) === 2],
     ['T9', 'movido en un equipo y editado en el otro: queda en dos lugares (tareas T16, proyectos)', (g, ev) => ev.some(e => e.op && e.op.k === 'mv') && equiposConOps(ev) === 2 && /goals|proyectos|tarea-en-dos-dias|repetido/.test(g)],
     ['T12', 'patrimonio con dos puntos del mismo día', (g, ev) => /nwHistory|patrimonio-dos-puntos/.test(g) && equiposConOps(ev) === 2],
   ];

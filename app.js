@@ -1372,10 +1372,28 @@ function _mergeTexto(base, local, cloud, ruta) {
   if (doble && _confColl) { _confColl.push(ruta); (_confColl.dobles = _confColl.dobles || []).push(ruta); }
   return out.join('\n');
 }
+// Días que se borran enteros al quedar vacíos (comidas, planificador): si un equipo vació el día y el otro lo tocó sin verlo, queda
+// lo que tocó, sin revivir lo borrado. Antes se perdía. dia-vaciado-en-un-equipo
+const _DIA_QUE_SE_VACIA = /^(comidas\.registro\.[^.]+(\.[^.]+){0,2}|dayPlan\.[^.]+)$/;
+function _soloTocado(base, v, niveles) {
+  if (_eq(base, v)) return undefined;
+  if (Array.isArray(v) && Array.isArray(base) && _idsUnicos(v) && _idsUnicos(base)) {
+    const antes = new Map(base.map(x => [String(x.id), x])), r = v.filter(x => !_eq(x, antes.get(String(x.id))));
+    return r.length ? r : undefined;
+  }
+  if (!niveles || !_esObj(v) || !_esObj(base)) return v;
+  const out = {};
+  Object.keys(v).forEach(k => { const x = _soloTocado(base[k], v[k], niveles - 1); if (x !== undefined) out[k] = x; });
+  return Object.keys(out).length ? out : undefined;
+}
+
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
   if (_eq(local, base)) return cloud;
   if (_eq(cloud, base)) return local;
+  if ((local === undefined || cloud === undefined) && ruta !== undefined && _DIA_QUE_SE_VACIA.test(ruta)) {
+    return _soloTocado(base, local === undefined ? cloud : local, ruta.startsWith('dayPlan') ? 2 : 5 - ruta.split('.').length);
+  }
   if (_esObj(local) && _esObj(cloud)) {
     const b = _esObj(base) ? base : {};
     const out = {};

@@ -2024,6 +2024,13 @@
       "desc": "Si los dos equipos registraban el patrimonio el mismo día con valores distintos, el historial quedaba con dos puntos y el gráfico por cuenta los sumaba. Al combinar queda uno por día (y por cuenta) y el del último día se recalcula con los saldos combinados.",
       "file": "app.js",
       "marker": "historial-un-punto-por-dia"
+    },
+    {
+      "id": "dia-vaciado-en-un-equipo",
+      "fecha": "2026-12-25",
+      "desc": "Si un equipo destildaba lo único cargado de un día y el otro, sin verlo, agregaba una comida (o una tarea del planificador) ese día, lo agregado se perdía. Ahora queda lo tocado y no revive lo borrado.",
+      "file": "app.js",
+      "marker": "dia-vaciado-en-un-equipo"
     }
   ]
 }
