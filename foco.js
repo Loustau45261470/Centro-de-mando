@@ -350,42 +350,86 @@ function _foPregIdx(ds, pregunta) {
   let h = 0; for (const c of ds) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return h % FO_PREGUNTAS.length;
 }
+// Lo que el formulario toma del cierre guardado de ese día (o vacío).
+function _foCampos(ds) {
+  const r = _foData().dias[ds] || {};
+  const deb = (Array.isArray(r.debo) ? r.debo : []).slice(0, FO_DEBO_MAX).map(x => ({ texto: String((x && x.texto) || ''), hora: String((x && x.hora) || ''), goalId: (x && x.goalId) || '' }));
+  return { atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
+    repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: _foTresDebo(deb),
+    pi: _foPregIdx(ds, r.pregunta), respuesta: r.respuesta || '' };
+}
+function _foTresDebo(l) { while (l.length < FO_DEBO_MAX) l.push({ texto: '', hora: '', goalId: '' }); return l; }
 function _foDraftHoy() {
   const hoy = _foHoy();
   if (!_foDraft || _foDraft.ds !== hoy) {
-    const r = _foData().dias[hoy] || {};
-    const deb = (Array.isArray(r.debo) ? r.debo : []).slice(0, FO_DEBO_MAX).map(x => ({ texto: String((x && x.texto) || ''), hora: String((x && x.hora) || ''), goalId: (x && x.goalId) || '' }));
-    while (deb.length < FO_DEBO_MAX) deb.push({ texto: '', hora: '', goalId: '' });
-    _foDraft = { ds: hoy, paso: 1, sel: null, aviso: '', hecho: false,
-      atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
-      repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: deb,
-      pi: _foPregIdx(hoy, r.pregunta), respuesta: r.respuesta || '' };
+    // base = lo guardado que el borrador tiene a la vista; sirve para saber qué tocó el usuario (_foRebasar).
+    _foDraft = Object.assign({ ds: hoy, paso: 1, sel: null, aviso: '', hecho: false, choque: [], base: _foCampos(hoy) }, _foCampos(hoy));
     _foDraftLeer(_foDraft);
   }
   return _foDraft;
+}
+// borrador-no-pisa: si el cierre guardado cambió (llegó el del otro equipo), lo que no se tocó toma lo nuevo y lo tocado queda.
+// Solo se llama antes de redibujar o de guardar: nunca con la pantalla mostrando valores viejos que se vuelvan a volcar.
+function _foRebasar(dr) {
+  const base = dr.base, hay = _foCampos(dr.ds), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (igual(base, hay)) return;
+  const choque = c => { if (!dr.choque.includes(c)) dr.choque.push(c); };
+  ['atencion', 'energia'].forEach(k => { if (dr[k] === base[k]) dr[k] = hay[k]; });
+  [['notaTmp', 'nota'], ['respuesta', 'respuesta']].forEach(([k, nom]) => {
+    if (dr[k] === base[k]) { dr[k] = hay[k]; if (k === 'respuesta') dr.pi = hay.pi; }   // la pregunta viaja con su respuesta
+    else if (hay[k] && hay[k] !== base[k] && hay[k] !== dr[k]) choque(nom);
+  });
+  ['repetir', 'noRepetir'].forEach(k => {   // se suman las dos listas; sale solo lo que se sacó acá
+    const en = (l, t) => l.some(x => foNorm(x) === foNorm(t));
+    dr[k] = foLimpiarLista(hay[k].filter(t => en(dr[k], t) || !en(base[k], t)).concat(dr[k].filter(t => !en(base[k], t))));
+  });
+  if (igual(hay.debo, base.debo)) { dr.base = hay; return; }   // las DEBO no cambiaron afuera: los renglones quedan como están
+  if (igual(dr.debo, base.debo)) { dr.debo = hay.debo.map(x => Object.assign({}, x)); dr.base = hay; return; }
+  const llenas = l => l.filter(x => x.texto.trim());
+  const par = (l, x) => l.find(y => x.goalId && y.goalId === x.goalId) || l.find(y => foNorm(y.texto) === foNorm(x.texto));
+  const antes = llenas(base.debo), mias = llenas(dr.debo), otras = llenas(hay.debo);
+  const distinta = (a, b) => a.texto !== b.texto || a.hora !== b.hora;
+  const tocadas = mias.filter(m => { const b = par(antes, m); return !b || distinta(m, b); });
+  const quitadas = [], res = [], deAca = new Set();
+  const poner = x => { const c = Object.assign({}, x); res.push(c); deAca.add(c); };
+  otras.forEach(o => {
+    const m = par(mias, o), b = par(antes, o);
+    if (b && !m) { quitadas.push(o); return; }
+    if (m && tocadas.includes(m)) { if (b && distinta(o, b) && distinta(o, m)) choque('una DEBO'); poner(Object.assign({}, m, { goalId: m.goalId || o.goalId })); tocadas.splice(tocadas.indexOf(m), 1); }
+    else res.push(o);
+  });
+  tocadas.forEach(poner);
+  // Con más de 3 entran primero las de acá. La que queda afuera no está «a la vista»: sale de la base y su meta no se toca.
+  let libres = FO_DEBO_MAX - deAca.size;
+  const entran = res.filter(x => deAca.has(x) || libres-- > 0);
+  if (entran.length < res.length) choque('las DEBO que no entraron (siguen en las metas de mañana)');
+  const vistas = otras.filter(o => quitadas.includes(o) || par(entran, o));
+  dr.debo = _foTresDebo(entran.map(x => ({ texto: x.texto, hora: x.hora, goalId: x.goalId })));
+  dr.base = Object.assign({}, hay, { debo: _foTresDebo(vistas.map(x => Object.assign({}, x))) });
 }
 // Lo tipeado a mitad del cierre sobrevive a recargar la página: copia local en este dispositivo (no pasa por el sync; se borra al cerrar el día).
 const FO_DRAFT_KEY = 'cm_fo_draft';
 function _foDraftGuardar() {
   try {
     const dr = _foDraft; if (!dr || dr.hecho) return;
-    localStorage.setItem(FO_DRAFT_KEY, JSON.stringify({ ds: dr.ds, t: Date.now(), paso: dr.paso, atencion: dr.atencion, energia: dr.energia, notaTmp: dr.notaTmp, repetir: dr.repetir, noRepetir: dr.noRepetir, debo: dr.debo, pi: dr.pi, respuesta: dr.respuesta }));
+    localStorage.setItem(FO_DRAFT_KEY, JSON.stringify({ ds: dr.ds, t: Date.now(), paso: dr.paso, atencion: dr.atencion, energia: dr.energia, notaTmp: dr.notaTmp, repetir: dr.repetir, noRepetir: dr.noRepetir, debo: dr.debo, pi: dr.pi, respuesta: dr.respuesta, base: dr.base, choque: dr.choque }));
   } catch (e) {}
 }
 function _foDraftBorrar() { try { localStorage.removeItem(FO_DRAFT_KEY); } catch (e) {} }
 function _foDraftLeer(dr) {
   try {
     const x = JSON.parse(localStorage.getItem(FO_DRAFT_KEY) || 'null'); if (!x || x.ds !== dr.ds) return;
-    // Si el día se cerró (en este u otro dispositivo) después del borrador, el borrador es viejo: manda lo guardado.
-    const r = _foData().dias[dr.ds]; if (r && +r.cerradoEn > (+x.t || 0)) { _foDraftBorrar(); return; }
+    // Un borrador sin base (formato anterior) con el día cerrado después es viejo: manda lo guardado. Con base, se combina (_foRebasar).
+    const conBase = x.base && ['debo', 'repetir', 'noRepetir'].every(k => Array.isArray(x.base[k]));
+    const r = _foData().dias[dr.ds]; if (!conBase && r && +r.cerradoEn > (+x.t || 0)) { _foDraftBorrar(); return; }
+    if (conBase) { dr.base = x.base; dr.choque = Array.isArray(x.choque) ? x.choque : []; }
     dr.paso = Math.max(1, Math.min(4, Math.round(+x.paso) || 1));
     dr.atencion = foNum15(x.atencion); dr.energia = foNum15(x.energia);
     dr.notaTmp = String(x.notaTmp || '').slice(0, 5000); dr.respuesta = String(x.respuesta || '').slice(0, 200);
     dr.repetir = foLimpiarLista(x.repetir); dr.noRepetir = foLimpiarLista(x.noRepetir);
     if (Number.isInteger(x.pi) && x.pi >= 0 && x.pi < FO_PREGUNTAS.length) dr.pi = x.pi;
     const deb = (Array.isArray(x.debo) ? x.debo : []).slice(0, FO_DEBO_MAX).map(y => ({ texto: String((y && y.texto) || '').slice(0, 90), hora: String((y && y.hora) || '').slice(0, 5), goalId: String((y && y.goalId) || '') }));
-    while (deb.length < FO_DEBO_MAX) deb.push({ texto: '', hora: '', goalId: '' });
-    dr.debo = deb;
+    dr.debo = _foTresDebo(deb);
   } catch (e) {}
 }
 function _foFechaCorta(ds) { const d = foParse(ds); return d.getDate() + '/' + (d.getMonth() + 1); }
@@ -723,6 +767,7 @@ function foAbrirCierre() {
     overlay._foBuilt = true;
   }
   if (_foDraft && _foDraft.hecho) _foDraft = null;   // un cierre ya hecho se reabre desde lo guardado
+  _foRebasar(_foDraftHoy());
   document.body.appendChild(overlay);   // queda por encima de otra ventana abierta (Principios)
   _foCierreRender(true); CMOverlay.open(overlay);
 }
@@ -811,17 +856,18 @@ const Foco = {
   guardarDia() {
     _foCierreVuelca();
     const dr = _foDraftHoy();
+    _foRebasar(dr);
     if (dr.atencion == null || dr.energia == null) { dr.paso = 4; _foCierreRender(false); _foToast('Elegí atención y energía'); return; }
     const debo = dr.debo.map(x => ({ texto: x.texto.trim(), hora: foHoraValida(x.hora), goalId: x.goalId })).filter(x => x.texto);
     if (debo.some(x => x.hora === null)) { dr.paso = 3; _foCierreRender(true); _foToast('La hora va así: 08:30'); return; }
-    const d = _foData(), prev = d.dias[dr.ds], uid_ = () => (typeof uid === 'function' ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    const d = _foData(), uid_ = () => (typeof uid === 'function' ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     // Las DEBO pasan a metas de mañana (S.goals[mañana], con debo:true): reeditar el cierre actualiza las mismas, no las duplica.
-    const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, prev && prev.debo, uid_) : debo;
+    const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, dr.base.debo, uid_) : debo;
     foGuardarDia(d, dr.ds, dr.atencion, dr.energia, dr.notaTmp, { repetir: dr.repetir, noRepetir: dr.noRepetir, debo: conMeta, pregunta: FO_PREGUNTAS[dr.pi], respuesta: dr.respuesta });
     dr.debo.forEach(x => { x.goalId = (conMeta.find(c => foNorm(c.texto) === foNorm(x.texto)) || {}).goalId || ''; });
     _foSave(); if (typeof renderGoals === 'function') renderGoals(); _foRefrescarAviso();
     if (typeof prRender === 'function') prRender();
-    dr.hecho = true; _foDraftBorrar(); _foCierreRender(false); _foToast('Cierre guardado');
+    dr.hecho = true; _foDraftBorrar(); _foCierreRender(false); _foToast('Cierre guardado' + (dr.choque.length ? '. El otro equipo tenía otra versión de: ' + dr.choque.join(', ') + '. Quedó la de acá' : ''));
     const quieta = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     setTimeout(() => { if (_foDraft === dr && typeof CMOverlay !== 'undefined') { CMOverlay.close('ov-foco-cierre'); _foDraft = null; } }, quieta ? 400 : 1500);
   },

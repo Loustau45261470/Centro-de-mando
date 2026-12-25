@@ -1996,6 +1996,13 @@
       "desc": "Persona que cubre, recién creada en una edición que se descarta al combinar: no le queda deuda sin compra (saldo por registros)",
       "file": "app.js",
       "marker": "persona-nueva-saldo"
+    },
+    {
+      "id": "borrador-cierre-no-pisa",
+      "fecha": "2026-12-25",
+      "desc": "Cierre del día: un borrador abierto en este equipo ya no pisa el cierre que llegó del otro ni borra sus DEBO de mañana. Solo se escribe lo que se tocó.",
+      "file": "foco.js",
+      "marker": "borrador-no-pisa"
     }
   ]
 }
