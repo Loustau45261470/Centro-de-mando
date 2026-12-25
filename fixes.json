@@ -1800,6 +1800,13 @@
       "desc": "Guardar el formulario de edición de un final pisaba materia, fecha, hora y tipo cambiados en el otro equipo (también en su fila del plan), reactivaba un final rendido allá y, si se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
       "file": "finales.js",
       "marker": "ventana-final-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-gasto-cubierto-pasado-a-comun",
+      "fecha": "2026-12-25",
+      "desc": "Guardar la ventana de un gasto cubierto que el otro equipo pasó a gasto común daba TypeError: ahora no guarda nada, no toca saldos y avisa.",
+      "file": "finanzas.js",
+      "marker": "ventana-gasto-cubierto-pasado-a-comun"
     }
   ]
 }

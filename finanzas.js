@@ -3074,11 +3074,15 @@ function _coverAcctHint() {
 // Gasto cubierto en la forma que se combina; «quién» va en una sola pieza (cuenta a cobrar + nombre).
 const _ctForma = (name, amount, accountId, who) => ({ name, amount, accountId, quien: JSON.stringify({ accountId: who.accountId, who: who.who }) });
 let _ctEdit = null;   // { orig, base } del gasto cubierto abierto
+const _CT_CAMBIADO = 'Este gasto cambió en el otro equipo: cerrá la ventana y volvé a abrirlo';
+// El otro equipo lo pasó a gasto común (o a otra cosa): ya no hay cubierto que editar.
+const _ctYaNoCubierto = t => !!t && (t.type !== 'cover' || !t.cover);
 function _saveCoverTxn({ name, amount, accountId }) {
   const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const idx = _coverTxnEditId ? S.transactions.findIndex(t => t && t.id === _coverTxnEditId) : -1;
   const old = idx > -1 ? S.transactions[idx] : null;
   if (_coverTxnEditId && !old) { showToast('Este gasto se borró en el otro equipo', 5000); return; }   // ventana-gasto-cubierto-solo-lo-cambiado
+  if (_ctYaNoCubierto(old)) { showToast(_CT_CAMBIADO, 5000); return; }   // ventana-gasto-cubierto-pasado-a-comun
   if (old && _coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
   if (!old && (txnActiveMonth || curMK) !== curMK) { showToast('Un gasto que cubre otra persona se carga en el mes en curso.', 5000); return; }
   const date = old ? old.date : getActiveDate();
@@ -3115,6 +3119,7 @@ function _coverTxnToNormal() {
   const g = (id) => document.getElementById(id);
   const old = S.transactions.find(t => t && t.id === _coverTxnEditId);
   if (!old) { showToast('Este gasto se borró en el otro equipo', 5000); return; }
+  if (_ctYaNoCubierto(old)) { showToast(_CT_CAMBIADO, 5000); return; }
   if (_coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
   if (_txnPayCardId() || (typeof repUiOn === 'function' && repUiOn('txnRep'))) { showToast('Para pasarlo a una tarjeta o repartirlo en meses, borrá este gasto y cargalo de nuevo.', 5500); return; }
   if (g('ccChCover').checked) { showToast('Un gasto que cubre otra persona sale de una cuenta en pesos: elegí una o destildá «la cubre otra persona».', 5500); return; }

@@ -108,6 +108,23 @@ test.describe('ventana: movimiento', () => {
     await cuadra(cmPage);
   });
 
+  test('pasado a gasto cubierto afuera: no guarda ni mueve saldos, abre la ventana de gasto cubierto', async ({ cmPage }) => {
+    await cmPage.fill('#editTxnAmount', '250');
+    await remoto(cmPage, (s) => {
+      s.accounts.push({ id: 'p1', name: 'A cobrar · Papá', type: 'prestamo', balance: 0, currency: 'ARS', icon: '🤝' });
+      const t = S.transactions[0];
+      Object.assign(t, { type: 'cover', category: '', cover: { accountId: 'p1', who: 'Papá', periods: [{ month: '2026-12', amount: 100, collected: 0 }] } });
+      _coverApply(t);
+    });
+    const antes = await leer(cmPage, () => [S.accounts, S.transactions]);
+    await guardar(cmPage);
+    expect(await leer(cmPage, () => [S.accounts, S.transactions])).toEqual(antes);
+    await cuadra(cmPage);
+    await cerrada(cmPage, 'modal-edit-txn');
+    await abierta(cmPage, 'modal-add-txn');
+    await expect(cmPage.locator('#txnAmount')).toHaveValue('100');
+  });
+
   test('«Repartir en meses» con el monto cambiado afuera: reparte el monto de ahora', async ({ cmPage }) => {
     await cmPage.check('#editRepOn');
     await cmPage.fill('#editTxnName', 'Súper del mes');
@@ -133,6 +150,23 @@ test.describe('ventana: gasto cubierto por otra persona', () => {
       openEditTxn('g1');
     });
   });
+
+  const AVISO_CAMBIADO = 'Este gasto cambió en el otro equipo: cerrá la ventana y volvé a abrirlo';
+  for (const destildado of [false, true]) {
+    test(`pasado a gasto común afuera, casilla ${destildado ? 'destildada' : 'tildada'}: avisa y no guarda nada`, async ({ cmPage }) => {
+      await cmPage.fill('#txnName', 'Lo escrito');
+      if (destildado) await cmPage.uncheck('#ccChCover');
+      await remoto(cmPage, () => { const t = S.transactions[0]; _coverRevert(t); t.type = 'expense'; delete t.cover; });
+      const antes = await leer(cmPage, () => [S.accounts, S.transactions]);
+      await guardar(cmPage);
+      expect(await toasts(cmPage)).toEqual([AVISO_CAMBIADO]);
+      expect(await leer(cmPage, () => [S.accounts, S.transactions])).toEqual(antes);
+      expect(await aCobrar(cmPage)).toBe(0);
+      await cuadra(cmPage);
+      await abierta(cmPage, 'modal-add-txn');
+      await expect(cmPage.locator('#txnName')).toHaveValue('Lo escrito');
+    });
+  }
 
   test('nombre cambiado acá; monto y cuenta cambiados afuera: quedan y todo cuadra', async ({ cmPage }) => {
     await cmPage.fill('#txnName', 'Nafta ruta');
