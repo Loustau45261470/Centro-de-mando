@@ -1779,6 +1779,13 @@
       "desc": "Editar un gasto cubierto y destildar «la cubre otra persona» (o elegir tarjeta o «Repartir en meses») caía en el alta: quedaban el cubierto y uno nuevo, y la cuenta bajaba dos veces. Ahora ese mismo gasto pasa a común; tarjeta y reparto se frenan con aviso. Ya pasaba en f731f1f. Prueba: tests/sync-formularios-saldos.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-gasto-cubierto-destildado"
+    },
+    {
+      "id": "ventana-punto-avance",
+      "fecha": "2026-12-25",
+      "desc": "Guardar «Editar Punto» (seguimiento de avance) pisaba fecha, etiqueta, real y esperado cambiados en el otro equipo y, si el punto se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios.spec.js.",
+      "file": "abogacia.js",
+      "marker": "ventana-punto-avance-solo-lo-cambiado"
     }
   ]
 }

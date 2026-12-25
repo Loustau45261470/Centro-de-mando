@@ -229,3 +229,44 @@ test.describe('ventana: cursada', () => {
     expect((await lista(cmPage))[0]).toEqual(item({ repeat: 'none' }));
   });
 });
+
+test.describe('ventana: punto de avance', () => {
+  const punto = () => ({ id: 'h1', date: '10/03/26', label: 'Marzo', real: null, expected: 4 });
+  const lista = (page) => leer(page, () => S.lawMilestones);
+  const guardar = (page) => page.locator('#modal-law-milestone button', { hasText: 'Guardar' }).click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, 'conocimiento');
+    await cmPage.evaluate((p) => { S.lawMilestones = [p]; openEditMilestone('h1'); }, punto());
+  });
+
+  test('esperado cambiado acá; fecha, etiqueta y real cambiados afuera y lista corrida: quedan todos', async ({ cmPage }) => {
+    await cmPage.fill('#lmExpected', '6');
+    await remoto(cmPage, (s) => { Object.assign(s.lawMilestones[0], { date: '15/04/26', label: 'Abr 26', real: 3 }); s.lawMilestones.unshift({ id: 'h0', date: '01/01/26', label: 'Ene 26', real: null, expected: 1 }); });
+    await guardar(cmPage);
+    expect((await lista(cmPage)).find((m) => m.id === 'h1')).toEqual({ id: 'h1', date: '15/04/26', label: 'Abr 26', real: 3, expected: 6 });
+    await cerrada(cmPage, 'modal-law-milestone');
+  });
+
+  test('fecha cambiada acá; esperado y real cambiados afuera: la etiqueta sigue a mi fecha', async ({ cmPage }) => {
+    await cmPage.fill('#lmDate', '2026-06-20');
+    await remoto(cmPage, (s) => { Object.assign(s.lawMilestones[0], { real: 2, expected: 9 }); });
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([{ id: 'h1', date: '20/06/26', label: 'Jun 26', real: 2, expected: 9 }]);
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea otro', async ({ cmPage }) => {
+    await cmPage.fill('#lmExpected', '7');
+    await remoto(cmPage, (s) => { s.lawMilestones = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este punto se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-law-milestone');
+    await expect(cmPage.locator('#lmExpected')).toHaveValue('7');
+  });
+
+  test('sin cambios afuera guarda como siempre (la etiqueta se rehace de la fecha)', async ({ cmPage }) => {
+    await cmPage.fill('#lmReal', '5');
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([{ ...punto(), label: 'Mar 26', real: 5 }]);
+  });
+});

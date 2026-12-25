@@ -492,6 +492,16 @@ function openAddMilestone() {
   openModal('modal-law-milestone');
 }
 
+// Punto en la forma que se combina (ver _combinarEdicion). La etiqueta sale de la fecha: van en una sola pieza.
+const _lmForma = (date, label, real, expected) => ({ fecha: JSON.stringify([date, label]), real, expected });
+function _lmLeer() {
+  const v = id => document.getElementById(id).value;
+  const iso = v('lmDate'), date = _msDateFromISO(iso), real = v('lmReal').trim();
+  const label = date ? _etiquetaMes(+iso.slice(5, 7), +iso.slice(0, 4)) : '';   // se deriva de la fecha; las etiquetas viejas escritas a mano se muestran igual hasta que se guarda ese punto
+  return _lmForma(date, label, real === '' ? null : parseInt(real) || 0, parseInt(v('lmExpected').trim()) || 0);
+}
+let _lmEdit = null;   // { orig, base } del punto abierto
+
 function openEditMilestone(id) {
   const m = S.lawMilestones.find(m => m.id === id);
   if (!m) return;
@@ -501,23 +511,22 @@ function openEditMilestone(id) {
   document.getElementById('lmReal').value     = m.real !== null ? m.real : '';
   document.getElementById('lmExpected').value = m.expected;
   openModal('modal-law-milestone');
+  _lmEdit = { orig: _lmForma(m.date, m.label, m.real, m.expected), base: _lmLeer() };
 }
 
 function saveMilestone() {
-  const id       = document.getElementById('lmId').value;
-  const iso      = document.getElementById('lmDate').value;
-  const date     = _msDateFromISO(iso);
-  const label    = date ? _etiquetaMes(+iso.slice(5, 7), +iso.slice(0, 4)) : '';   // se deriva de la fecha; las etiquetas viejas escritas a mano se muestran igual hasta que se guarda ese punto
-  const realRaw  = document.getElementById('lmReal').value.trim();
-  const expRaw   = document.getElementById('lmExpected').value.trim();
+  const id   = document.getElementById('lmId').value;
+  const mio  = _lmLeer();
+  const [date, label] = JSON.parse(mio.fecha);
   if (!date) { showToast('Elegí la fecha del punto'); return; }
-  const real     = realRaw === '' ? null : parseInt(realRaw) || 0;
-  const expected = parseInt(expRaw) || 0;
   if (id) {
     const m = S.lawMilestones.find(m => m.id === id);
-    if (m) Object.assign(m, { date, label, real, expected });
+    if (!m) { showToast('Este punto se borró en el otro equipo', 5000); return; }   // ventana-punto-avance-solo-lo-cambiado
+    const r = _combinarEdicion(_lmEdit.orig, _lmForma(m.date, m.label, m.real, m.expected), _lmEdit.base, mio);   // solo lo cambiado en la ventana
+    const [d, l] = JSON.parse(r.fecha);
+    Object.assign(m, { date: d, label: l, real: r.real, expected: r.expected });
   } else {
-    S.lawMilestones.push({ id: uid(), date, label, real, expected });
+    S.lawMilestones.push({ id: uid(), date, label, real: mio.real, expected: mio.expected });
     S.lawMilestones.sort((a, b) => _parseMilestoneDate(a.date) - _parseMilestoneDate(b.date));
   }
   saveState(); renderLawMilestones(); closeModal('modal-law-milestone');
