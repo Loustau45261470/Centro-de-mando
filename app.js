@@ -1624,6 +1624,32 @@ function _cobrosCombinar(base, local, cloud, out) {
   });
   return out;
 }
+// Historial de patrimonio y de saldos: un punto por día (y por cuenta). Sus puntos no tienen id, así que al combinar quedaban los
+// de los dos equipos y el gráfico los sumaba. El último día se recalcula con los saldos ya combinados; en los anteriores queda
+// el primero (el de la nube). historial-un-punto-por-dia
+function _historialCombinar(base, local, cloud, out) {
+  if (!local || !cloud) return out;
+  const cambiaronLosDos = k => Array.isArray(out[k]) && out[k].length && !_eq(local[k], base[k]) && !_eq(cloud[k], base[k]);
+  const unoPorDia = (lista, clave) => {
+    const vistos = new Set();
+    return lista.filter(h => { if (!h || !h.date) return true; const k = clave(h); return !vistos.has(k) && vistos.add(k); })
+      .sort((a, b) => String(a && a.date).localeCompare(String(b && b.date)));
+  };
+  const ultimo = lista => lista.reduce((m, h) => h && h.date > m ? h.date : m, '');
+  if (cambiaronLosDos('nwHistory')) {
+    const lista = unoPorDia(out.nwHistory, h => h.date), dia = ultimo(lista), antes = S;
+    let valor = NaN;
+    try { S = out; valor = calcNetWorth(); } catch (e) {} finally { S = antes; }   // misma cuenta que en pantalla, sobre lo combinado
+    out.nwHistory = lista.map(h => h && h.date === dia && isFinite(valor) && h.value !== valor ? Object.assign({}, h, { value: valor, c: 1 }) : h);
+  }
+  if (cambiaronLosDos('accountHistory')) {
+    const lista = unoPorDia(out.accountHistory, h => h.date + '|' + h.accountId), dia = ultimo(lista);
+    const saldo = new Map((out.accounts || []).filter(Boolean).map(a => [a.id, a.balance]));
+    out.accountHistory = lista.map(h => h && h.date === dia && saldo.has(h.accountId) && h.balance !== saldo.get(h.accountId) ? Object.assign({}, h, { balance: saldo.get(h.accountId) }) : h);
+  }
+  return out;
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   const out = { ...(cloud || {}) };
@@ -1638,7 +1664,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
-  return _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
+  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en

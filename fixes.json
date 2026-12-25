@@ -2017,6 +2017,13 @@
       "desc": "Efectivo IOL creada en los dos equipos a la vez: queda el saldo de la lectura más nueva",
       "file": "app.js",
       "marker": "iol-creada-en-los-dos"
+    },
+    {
+      "id": "historial-un-punto-por-dia",
+      "fecha": "2026-12-25",
+      "desc": "Si los dos equipos registraban el patrimonio el mismo día con valores distintos, el historial quedaba con dos puntos y el gráfico por cuenta los sumaba. Al combinar queda uno por día (y por cuenta) y el del último día se recalcula con los saldos combinados.",
+      "file": "app.js",
+      "marker": "historial-un-punto-por-dia"
     }
   ]
 }
