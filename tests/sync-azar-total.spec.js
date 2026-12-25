@@ -185,7 +185,14 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   const rnd = ET.azar(semilla), tr = [], usadas = {}, vaciados = new Set();   // días de comidas de los que alguien borró algo (T7)
   // Comida tildada en los dos equipos y con cantidad en uno solo: queda la cantidad y está bien. Por comida: qué puso cada uno.
   const tildes = new Map();
+  // Un equipo borra algo y el otro lo edita DESPUÉS sin haber visto el borrado: la edición gana y vuelve (_merge3, a propósito). Solo ese
+  // orden: si la edición fue antes del borrado, que vuelva se sigue viendo como falla.
+  const borro = new Map(), editoTrasBorrado = new Set();
   const anotar = (o, lado) => (o.ops || [o]).forEach(x => {
+    const ids = x.p.map(q => q && typeof q === 'object' ? String(q.id) : null), ult = ids[ids.length - 1];
+    if (x.k === 'del' && ult) borro.set(ult, lado);
+    else if (x.k === 'add' && ult) borro.delete(ult);
+    else ids.forEach(id => { if (id && borro.has(id) && borro.get(id) !== lado) editoTrasBorrado.add(id); });
     if (x.p[0] !== 'comidas') return;
     const k = x.p.slice(0, 5).join('/');
     if (x.k === 'del') { vaciados.add(x.p[2]); tildes.delete(k); return; }
@@ -234,12 +241,15 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   let difs = revisar(n, 'nube').concat(revisar(v, 'pantalla'));
   difs = difs.filter(d => !(d.ruta.startsWith('control/saldo'))  || !difs.some(x => x !== d && /balance/.test(x.ruta)));
   // Conocidas acá: T7 (día de comidas vaciado en un equipo y tocado en el otro).
-  const T7 = d => d.ruta.startsWith('comidas/registro') && [...vaciados].some(f => d.ruta.includes(f));
+  // Si no quedó ningún día, la diferencia sale en la raíz del registro: vale solo si todos los días que faltan son de esos.
+  const T7 = d => (d.ruta.startsWith('comidas/registro') && [...vaciados].some(f => d.ruta.includes(f)))
+    || (d.ruta === 'comidas/registro' && d.tipo === 'falta' && !!d.esp && Object.keys(d.esp).every(f => vaciados.has(f)));
+  const edicionGana = d => d.tipo === 'sobra' && editoTrasBorrado.has((d.ruta.match(/\/#([^/]+)$/) || [])[1]);
   const conocidas = difs.filter(T7);
   const cantidad = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && d.esp === null && typeof d.hay === 'number' && ((t.pc === null && t.yo === d.hay) || (t.yo === null && t.pc === d.hay)); };
   // Los dos cargaron la misma comida sin verse, con cantidades distintas: queda una de las dos, la misma en la nube y en la pantalla.
   const empate = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && typeof t.pc === 'number' && typeof t.yo === 'number' && [t.pc, t.yo].includes(d.esp) && [t.pc, t.yo].includes(d.hay) && difs.filter(x => x.ruta === d.ruta && x.hay === d.hay).length === 2; };
-  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d));
+  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d) && !edicionGana(d));
   console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
   nuevas.slice(0, 12).forEach(d => console.log(`[B${semilla}] NUEVA ${d.donde}: ${JSON.stringify(d).slice(0, 300)}`));
   if (consoleErrors.length) console.log(`[B${semilla}] consola: ${consoleErrors.slice(0, 3).join(' | ').slice(0, 500)}`);
