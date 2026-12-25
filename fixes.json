@@ -1835,6 +1835,27 @@
       "desc": "Un fondo pasado acá a condición por hábito u objetivo quedaba con monto mensual 0 si el otro equipo lo había pasado a «por día»: se conserva el monto de la ventana.",
       "file": "finanzas.js",
       "marker": "fondo-mensual-nunca-en-cero"
+    },
+    {
+      "id": "cartel-reemplazar-programa-final-de-ahora",
+      "fecha": "2026-12-25",
+      "desc": "El cartel «Reemplazar el programa» aplicaba sobre el final tomado antes de abrirse: con un cambio del otro equipo en el medio, aceptar no hacía nada. Ahora se busca por id al aceptar.",
+      "file": "finales.js",
+      "marker": "unidades-cartel-final-de-ahora"
+    },
+    {
+      "id": "cartel-quitar-programa-final-de-ahora",
+      "fecha": "2026-12-25",
+      "desc": "El cartel «Quitar el programa» borraba las unidades de un objeto que ya no estaba en S. Ahora se busca por id al aceptar.",
+      "file": "finales.js",
+      "marker": "quitar-programa-final-de-ahora"
+    },
+    {
+      "id": "unidades-deshacer-solo-lo-propio",
+      "fecha": "2026-12-25",
+      "desc": "«Deshacer» del programa por unidades reponía la lista entera de antes: borraba lo marcado en el otro equipo y resucitaba un programa quitado.",
+      "file": "finales.js",
+      "marker": "unidades-deshacer-solo-lo-propio"
     }
   ]
 }

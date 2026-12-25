@@ -379,7 +379,7 @@ const Finales = (() => {
   const esDeHoy = (f, u) => !!u.dia && (u.dia === hoy() || (u.dia < hoy() && f.undoPas === hoy()));
   const clonU = f => JSON.parse(JSON.stringify(f.unidades || []));
   const repasoDe = f => (Number.isInteger(f.repasoDias) && f.repasoDias >= 0 ? Math.min(f.repasoDias, 9) : U_REPASO_DEF);
-  let _avisoU = null;   // { fid, titulo, detalle, snap } — último aviso (con «Deshacer»); solo en memoria
+  let _avisoU = null;   // { fid, titulo, detalle, snap, hecho } — último aviso (con «Deshacer»); solo en memoria
   let _u = null;        // estado de la ventana: { fid, vista:'carga'|'revision'|'plan', borrador, msg, leyendo, nombre }
 
   // Días de estudio desde hoy hasta el día antes del final (hoy incluido si es día del plan, aunque la hora ya pasó).
@@ -435,7 +435,7 @@ const Finales = (() => {
       u.dia = d.dia;
       partes.push('U' + u.n + (d.dia ? ' pasó al ' + fmtDiaU(d.dia) : ' queda para el último repaso'));
     });
-    _avisoU = { fid: f.id, titulo: atr.length === 1 ? 'Quedó 1 unidad sin marcar' : 'Quedaron ' + atr.length + ' unidades sin marcar', detalle: partes.join(' · '), snap, pas: true };
+    _avisoU = { hecho: clonU(f), fid: f.id, titulo: atr.length === 1 ? 'Quedó 1 unidad sin marcar' : 'Quedaron ' + atr.length + ' unidades sin marcar', detalle: partes.join(' · '), snap, pas: true };
     return _avisoU.titulo;
   }
   // Día de estudio sin unidad nueva (más días que unidades): repasa lo ya programado antes, o adelanta la próxima. '' si no aplica.
@@ -479,12 +479,22 @@ const Finales = (() => {
       u.hist.push({ dia: hoy(), e: 'rp' }); u.rep = true; u.dia = d.dia;
       _avisoU = { fid, titulo: d.dia ? `U${u.n} pasa al ${fmtDiaU(d.dia)}` : `U${u.n} queda para el último repaso`, detalle: d.aviso || 'Es el próximo día con menos carga antes del repaso general', snap };
     }
+    _avisoU.hecho = clonU(f);
     uRefrescar(f);
     if (desde === 'pomo' && window.Pomodoro && Pomodoro.render) Pomodoro.render();
   }
   function uDeshacer() {
-    const a = _avisoU, f = a && ensureF().find(x => x.id === a.fid); if (!f) return;
-    f.unidades = a.snap; if (a.pas) f.undoPas = hoy(); _avisoU = null;
+    const a = _avisoU; if (!a) return;
+    const f = ensureF().find(x => x.id === a.fid);
+    // Campo por campo sobre las unidades de ahora: lo que marcó el otro equipo no se pisa ni se resucita lo que quitó (unidades-deshacer-solo-lo-propio).
+    let n = 0;
+    ((f && f.unidades) || []).forEach(u => {
+      const antes = a.snap.find(x => x.id === u.id), hecho = a.hecho.find(x => x.id === u.id);
+      if (antes && hecho && _revertirCampos(u, antes, hecho)) n++;
+    });
+    _avisoU = null;
+    if (!n) { notify('No quedaba nada por deshacer'); if (_u && f && !hayU(f)) _u.vista = 'carga'; renderPrincipal(); uRender(); return; }
+    if (a.pas) f.undoPas = hoy();
     uRefrescar(f);
     if (window.Pomodoro && Pomodoro.render) Pomodoro.render();
   }
@@ -696,7 +706,11 @@ const Finales = (() => {
     const f = uFinal(); if (!_u || !f) return;
     const nuevas = _u.borrador.filter(x => !x.borrada && x.titulo.trim());
     if (!nuevas.length) { notify('Agregá al menos una unidad'); return; }
+    const fid = f.id;
     const aplicar = () => {
+      // El cartel no frena la página: S pudo reemplazarse con el otro equipo, se busca de nuevo al aceptar (unidades-cartel-final-de-ahora).
+      const f = ensureF().find(x => x.id === fid);
+      if (!f || !f.plan) { notify(f ? 'El plan de estudio de este final se borró en el otro equipo' : 'Este final se borró en el otro equipo'); uCerrar(); return; }
       f.unidades = nuevas.map((x, i) => ({ id: uid8() + i, n: i + 1, titulo: limpiarTitulo(x.titulo) || x.titulo.trim(), estado: 'pend', dia: null, rep: false, hist: [] }));
       const a = repartirUnidades(f);
       _avisoU = null; if (_u) { _u.vista = 'plan'; _u.msg = ''; }
@@ -707,8 +721,12 @@ const Finales = (() => {
     else aplicar();
   }
   function uBorrarTodo() {
-    const f = uFinal(); if (!f) return;
-    confirmar({ titulo: 'Quitar el programa', texto: 'Se borran las unidades de este final. El plan de estudio por horas queda como está.', okTxt: 'Quitar', peligro: true, alOk: () => { delete f.unidades; _avisoU = null; uBloques(f, true); if (_u) _u.vista = 'carga'; saveState(); refrescarPlanner(); renderPrincipal(); uRender(); } });
+    const fid = uFinal()?.id; if (!fid) return;
+    confirmar({ titulo: 'Quitar el programa', texto: 'Se borran las unidades de este final. El plan de estudio por horas queda como está.', okTxt: 'Quitar', peligro: true, alOk: () => {
+      const f = ensureF().find(x => x.id === fid);   // el de ahora, no el de cuando se abrió el cartel (quitar-programa-final-de-ahora)
+      if (!f) { notify('Este final se borró en el otro equipo'); uCerrar(); return; }
+      delete f.unidades; _avisoU = null; uBloques(f, true); if (_u) _u.vista = 'carga'; saveState(); refrescarPlanner(); renderPrincipal(); uRender();
+    } });
   }
   function uEditarPlan() { const id = _u && _u.fid; uCerrar(); if (id) planAbrir(id); }
 

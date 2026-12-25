@@ -1,0 +1,128 @@
+// Carteles, hojas de opciones y «Deshacer» que no frenan la página: si mientras están abiertos entra un cambio del otro equipo (S se
+// reemplaza entero), al aceptar se actúa sobre lo que hay ahora; si se borró afuera, avisa y no guarda. Datos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+const FECHA = '2026-12-20';
+
+// T.remoto(cambio): S queda como después de combinar con el otro equipo, con _mergeStates de verdad.
+async function preparar(page) {
+  await page.clock.setFixedTime(new Date(2026, 11, 20, 12, 0));
+  // El arranque deja un guardado en espera: se cancela y se aísla la sync antes de reemplazar los datos de ejemplo.
+  await page.waitForFunction(() => {
+    if (!_estadoCargado || _fbSaveInProgress) return false;
+    clearTimeout(_fbSaveTid); _fbSaveTid = null;
+    window._fbSave = () => {}; window._fbDoSave = async () => {};
+    return true;
+  });
+  await page.evaluate((hoy) => {
+    const clon = (o) => JSON.parse(JSON.stringify(o));
+    const toasts = [];
+    let guardados = 0;
+    window.saveState = () => { guardados++; }; window.confirm = () => true; window.showToast = (m) => toasts.push(String(m));
+    window.getActiveDate = () => hoy;
+    window.T = {
+      toasts,
+      guardados: () => guardados,
+      remoto: (cambio) => { const base = clon(S), otro = clon(S); (0, eval)('(' + cambio + ')')(otro); S = clon(_mergeStates(base, clon(S), otro)); },
+    };
+  }, FECHA);
+}
+const remoto = (page, fn) => page.evaluate((f) => T.remoto(f), String(fn));
+const toasts = (page) => page.evaluate(() => T.toasts.join(' | '));
+const guardados = (page) => page.evaluate(() => T.guardados());
+const leer = (page, fn) => page.evaluate((f) => JSON.parse(JSON.stringify((0, eval)('(' + f + ')')() ?? null)), String(fn));
+
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+test.describe('final: programa por unidades', () => {
+  const final = (page) => leer(page, () => S.sgc.finales.find((f) => f.id === 'f1'));
+  const estados = async (page) => (await final(page)).unidades.map((u) => u.estado);
+
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((hoy) => {
+      const u = (n, estado) => ({ id: 'u' + n, n, titulo: 'Tema ' + n, estado, dia: hoy, rep: false, hist: [] });
+      S.sgc = S.sgc || {};
+      S.sgc.finales = [{ id: 'f1', materia: 'Materia inventada', fecha: '2027-01-10', tipo: 'Final Oral', done: false, doneEl: null,
+        plan: { horasSemana: 6, dias: [0, 1, 2, 3, 4, 5, 6], hora: '18:00', creado: hoy, totalHoras: 10 }, unidades: [u(1, 'pend'), u(2, 'pend'), u(3, 'pend')] }];
+      S.pomodoroHistory = []; S.dayPlan = {};
+      Finales.uAbrir('f1');
+    }, FECHA);
+  });
+
+  const reemplazar = async (page) => {
+    await page.evaluate(() => { S.sgc.finales[0].unidades[0].estado = 'ok'; Finales.uCambiarPrograma(); Finales.uAMano(); Finales.uAgregar(); Finales.uEditar(0, 'Programa nuevo'); Finales.uConfirmar(); });
+    await expect(page.locator('#modal-confirmar')).toHaveClass(/open/);
+  };
+  const quitar = async (page) => {
+    await page.evaluate(() => Finales.uBorrarTodo());
+    await expect(page.locator('#modal-confirmar')).toHaveClass(/open/);
+  };
+  const aceptar = (page) => page.locator('#fin-confirmar-ok').click();
+
+  test('reemplazar: al aceptar cambia las unidades del final de ahora', async ({ cmPage }) => {
+    await reemplazar(cmPage);
+    await remoto(cmPage, (s) => { s.sgc.finales[0].tipo = 'Final Escrito'; });
+    await aceptar(cmPage);
+    const f = await final(cmPage);
+    expect(f.unidades.map((u) => u.titulo)).toEqual(['Programa nuevo']);
+    expect(f.tipo).toBe('Final Escrito');
+  });
+
+  test('reemplazar: final borrado afuera, avisa y no guarda', async ({ cmPage }) => {
+    await reemplazar(cmPage);
+    await remoto(cmPage, (s) => { s.sgc.finales = []; });
+    const antes = await guardados(cmPage);
+    await aceptar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este final se borró en el otro equipo');
+    expect(await guardados(cmPage)).toBe(antes);
+    expect(await leer(cmPage, () => S.sgc.finales)).toEqual([]);
+  });
+
+  test('reemplazar: plan de estudio borrado afuera, avisa y no guarda', async ({ cmPage }) => {
+    await reemplazar(cmPage);
+    await remoto(cmPage, (s) => { delete s.sgc.finales[0].plan; });
+    const antes = await guardados(cmPage);
+    await aceptar(cmPage);
+    expect(await toasts(cmPage)).toContain('El plan de estudio de este final se borró en el otro equipo');
+    expect(await guardados(cmPage)).toBe(antes);
+    expect((await final(cmPage)).unidades).toHaveLength(3);
+  });
+
+  test('quitar el programa: al aceptar lo quita del final de ahora', async ({ cmPage }) => {
+    await quitar(cmPage);
+    await remoto(cmPage, (s) => { s.sgc.finales[0].tipo = 'Final Escrito'; });
+    await aceptar(cmPage);
+    const f = await final(cmPage);
+    expect(f.unidades).toBeUndefined();
+    expect(f.tipo).toBe('Final Escrito');
+  });
+
+  test('quitar el programa: final borrado afuera, avisa y no guarda', async ({ cmPage }) => {
+    await quitar(cmPage);
+    await remoto(cmPage, (s) => { s.sgc.finales = []; });
+    const antes = await guardados(cmPage);
+    await aceptar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este final se borró en el otro equipo');
+    expect(await guardados(cmPage)).toBe(antes);
+  });
+
+  test('deshacer una marca no borra la que puso el otro equipo', async ({ cmPage }) => {
+    await cmPage.evaluate(() => Finales.uMarcar('f1', 'u1', 'ok'));
+    await remoto(cmPage, (s) => { const u = s.sgc.finales[0].unidades[1]; u.estado = 'ok'; u.hist.push({ dia: '2026-12-20', e: 'ok' }); });
+    await cmPage.evaluate(() => Finales.uDeshacer());
+    expect(await estados(cmPage)).toEqual(['pend', 'ok', 'pend']);
+    expect((await final(cmPage)).unidades[1].hist).toHaveLength(1);
+  });
+
+  test('deshacer: programa quitado afuera, no lo resucita', async ({ cmPage }) => {
+    await cmPage.evaluate(() => Finales.uMarcar('f1', 'u1', 'ok'));
+    await remoto(cmPage, (s) => { delete s.sgc.finales[0].unidades; });
+    const antes = await guardados(cmPage);
+    await cmPage.evaluate(() => Finales.uDeshacer());
+    expect((await final(cmPage)).unidades).toBeUndefined();
+    expect(await guardados(cmPage)).toBe(antes);
+    expect(await toasts(cmPage)).toContain('No quedaba nada por deshacer');
+  });
+});
