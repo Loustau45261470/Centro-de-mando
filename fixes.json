@@ -2052,6 +2052,20 @@
       "desc": "La red de bajas no cubría fondos de compra, sus compras, flujos de Rendimiento, estacionales, rutinas ni alimentos: si desaparecían sin borrarlos no volvían. El fondo vuelve con sus meses ya evaluados, así pfCatchUp no vuelve a debitar.",
       "file": "red-bajas.js",
       "marker": "sin ellos pfCatchUp los evaluaría de nuevo"
+    },
+    {
+      "id": "tarea-en-dos-dias",
+      "fecha": "2026-12-25",
+      "desc": "T16: una tarea movida en un equipo y completada, editada o movida en el otro quedaba en dos días. Queda una sola por id, con los cambios de los dos: donde se completó; si no, donde se movió; si la movieron los dos, donde dice la nube. Prueba: tests/sync-tarea-dos-dias.spec.js.",
+      "file": "app.js",
+      "marker": "function _movidosCombinar("
+    },
+    {
+      "id": "proyecto-movido-en-dos-lugares",
+      "fecha": "2026-12-25",
+      "desc": "T9: un proyecto o carpeta (con su rama) movido en un equipo y tocado en el otro quedaba en dos lugares; metiendo una carpeta dentro de la otra, las dos se duplicaban. Queda una sola vez, sin ciclos y sin perder nada. Prueba: tests/sync-proyecto-movido.spec.js.",
+      "file": "app.js",
+      "marker": "k === 'goals' || k === 'proyectos' ? _movidosCombinar"
     }
   ]
 }

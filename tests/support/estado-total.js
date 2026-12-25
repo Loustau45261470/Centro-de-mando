@@ -337,9 +337,19 @@
       if (ev.t === 'sync') { sync(ev.d, ev.perdido); return true; }
       const e = eq[ev.d], ll = llaves(ev.op);
       if (cambios.some(c => !e.visto.has(c.n) && c.ll.some(a => ll.some(b => chocan(a, b))))) return false;
-      if (!aplicar(e.s, ev.op)) return false;
-      aplicarVerdad(verdad, ev.op);
-      const n = cambios.length; cambios.push({ n, ll }); e.visto.add(n);
+      const op = ev.op, enArbol = op.p && (op.p[0] === 'goals' || op.p[0] === 'proyectos');
+      const completa = enArbol && op.k === 'edit' && op.p[op.p.length - 1] === 'done' && op.v === true && leer(e.s, op.p) === false;
+      if (!aplicar(e.s, op)) return false;
+      // Regla de la app (T16/T9): mudado en un equipo y completado en el otro sin verse, queda DONDE SE COMPLETÓ. La verdad no es
+      // «se aplican las dos»: la mudanza se descarta (si vino después) o se deshace (si vino antes).
+      const dato = {};
+      if (enArbol && op.k === 'mv') Object.assign(dato, { mudado: op.p[op.p.length - 1].id, a: op.a });
+      if (completa) Object.assign(dato, { hecho: op.p[op.p.length - 2].id });
+      const sinVer = cambios.filter(c => !e.visto.has(c.n));
+      if (!(dato.mudado && sinVer.some(c => c.hecho === dato.mudado))) aplicarVerdad(verdad, op);
+      const mudanza = dato.hecho && sinVer.find(c => c.mudado === dato.hecho);
+      if (mudanza) aplicarVerdad(verdad, { k: 'mv', p: mudanza.a.concat({ id: dato.hecho }), a: op.p.slice(0, -2) });
+      const n = cambios.length; cambios.push(Object.assign({ n, ll }, dato)); e.visto.add(n);
       return true;
     };
     eventos.forEach(ev => { const ok = paso(ev); if (grabar && ok) grabar(ev); });
@@ -381,9 +391,7 @@
 
   // Fallas ya conocidas (auditoría 24/12/2026): caso MÍNIMO → código T#. Lo que no entra acá hace fallar la corrida.
   const CONOCIDAS = [
-    ['T9', 'movido en un equipo y editado en el otro: queda en dos lugares (tareas T16, proyectos)', (g, ev) => ev.some(e => e.op && e.op.k === 'mv') && equiposConOps(ev) === 2 && /goals|proyectos|tarea-en-dos-dias|repetido/.test(g)],
   ];
-  const equiposConOps = ev => new Set(ev.filter(e => e.t === 'op').map(e => e.d)).size;
   const conocida = (g, ev) => (CONOCIDAS.find(c => c[2](g, ev) && !ev.some(e => e.perdido)) || [null])[0];
 
   function nivelA(semillas, opc) {

@@ -1674,6 +1674,91 @@ function _historialCombinar(base, local, cloud, out) {
   return out;
 }
 
+// ── Lo movido en un equipo y tocado en el otro (T16 tareas del día, T9 proyectos) ──
+// La combinación trabaja lista por lista, así que una tarea pasada a otro día, o un proyecto (con su rama) llevado a otra carpeta o
+// sección, quedaba en dos lugares. Cuando pasa, se saca de las tres versiones, se combina aparte (con su ancestro) y va a un solo
+// lugar: donde se completó; si no, donde se movió; si lo movieron los dos, donde dice la nube. Sin eso, el resultado es el de _merge3.
+// Dónde está cada id de { día o sección: [items con children] }. p = 'r:<día o sección>' o 'n:<id de la carpeta>'.
+function _lugares(bosque) {
+  const m = new Map();
+  const andar = (lista, p) => { if (Array.isArray(lista)) lista.forEach((n, i) => { if (!n || n.id == null) return; const id = String(n.id); if (!m.has(id)) m.set(id, []); m.get(id).push({ n, p, lista, i }); andar(n.children, 'n:' + id); }); };
+  Object.keys(bosque || {}).forEach(k => andar(bosque[k], 'r:' + k));
+  return m;
+}
+function _movidosCombinar(base, local, cloud, clave) {
+  const nConf = _confColl ? _confColl.length : 0, nDob = _confColl && _confColl.dobles ? _confColl.dobles.length : 0;
+  const hoy = _merge3(base, local, cloud, clave);
+  if (!_esObj(local) || !_esObj(cloud) || !_esObj(hoy)) return hoy;
+  const mB = _lugares(base), mL = _lugares(local), mC = _lugares(cloud);
+  const unico = id => (mL.get(id) || []).length === 1 && (mC.get(id) || []).length === 1;   // si ya venía repetido en un equipo, no se toca
+  const repetidos = (bosque, ya) => [..._lugares(bosque)].filter(([id, v]) => v.length > 1 && !ya.has(id) && unico(id)).map(([id]) => id);
+  const mover = new Set(repetidos(hoy, new Set()));
+  // Los dos lo movieron al mismo lugar: quedaba una sola copia, pero combinada sin ancestro y lo que cambió un equipo se perdía.
+  mL.forEach((v, id) => { if (unico(id) && mB.has(id) && v[0].p === mC.get(id)[0].p && mB.get(id)[0].p !== v[0].p && !_eq(v[0].n, mC.get(id)[0].n)) mover.add(id); });
+  if (!mover.size) return hoy;
+  const nube = new Set(), aLaRaiz = new Set();   // ciclo (cada uno metió una carpeta dentro de la otra): manda la nube
+  const sinCambio = new Set();   // carpetas borradas en la nube que en el resultado quedaban iguales que antes: el borrado vale
+  const hecha = (x, id) => mB.has(id) && !!x.n.done && !mB.get(id)[0].n.done;   // sin ancestro no se sabe quién la completó: manda la nube
+  const lado = id => {
+    const l = mL.get(id)[0], c = mC.get(id)[0];
+    if (nube.has(id) || l.p === c.p) return mC;
+    if (hecha(l, id) !== hecha(c, id)) return hecha(l, id) ? mL : mC;
+    return mB.has(id) && mB.get(id)[0].p === c.p ? mL : mC;
+  };
+  const seccion = (m, id) => { let p = m.get(id)[0].p; while (p[0] === 'n') p = m.get(p.slice(2))[0].p; return p.slice(2); };
+  const destino = id => (aLaRaiz.has(id) ? 'r:' + seccion(mC, id) : lado(id).get(id)[0].p);
+  const podar = lista => lista.filter(n => !(n && n.id != null && mover.has(String(n.id)))).map(n => { if (n && Array.isArray(n.children)) n.children = podar(n.children); return n; });
+  const sin = bosque => { const o = JSON.parse(JSON.stringify(bosque || {})); Object.keys(o).forEach(k => { if (Array.isArray(o[k])) o[k] = podar(o[k]); }); return o; };
+  const rama = (m, id) => { if (!m.has(id)) return undefined; const x = JSON.parse(JSON.stringify(m.get(id)[0].n)); if (Array.isArray(x.children)) x.children = podar(x.children); return x; };
+  for (;;) {   // cada vuelta que se repite agrega algo a mover, sinCambio, nube o aLaRaiz: termina
+    if (_confColl) { _confColl.length = nConf; if (nDob) _confColl.dobles.length = nDob; else delete _confColl.dobles; }   // conflictos: solo los de la vuelta que vale
+    const sb = sin(base), sl = sin(local), sc = sin(cloud), bases = new Map([...mover].map(id => [id, rama(mB, id)]));
+    const enBase = _lugares(sb);
+    bases.forEach(x => { if (x) _lugares({ '': [x] }).forEach((v, id) => enBase.set(id, v)); });
+    // Carpeta que un equipo borró y el otro cambió (le entró, le salió o editó algo): se queda, como en _merge3. Sin lo movido
+    // adentro puede parecer sin cambios, así que se la marca (solo en la copia del ancestro: no llega al resultado).
+    const marcadas = [];
+    enBase.forEach((v, id) => {
+      if (mover.has(id) || sinCambio.has(id) || mL.has(id) === mC.has(id)) return;
+      if (!_eq((mL.has(id) ? mL : mC).get(id)[0].n, mB.get(id)[0].n)) { v[0].n._tocada = 1; marcadas.push(id); }
+    });
+    const out = _merge3(sb, sl, sc, clave);
+    const ramas = [...mover].map(id => ({ id, n: _merge3(bases.get(id), rama(mL, id), rama(mC, id), clave + '.' + id) }));
+    const mas = repetidos(Object.assign({}, out, { _ramas: ramas.map(r => r.n) }), mover);
+    if (mas.length) { mas.forEach(id => mover.add(id)); continue; }
+    const nodos = new Map(), padre = new Map();
+    [out, ...ramas.map(r => ({ '': [r.n] }))].forEach(bosque => _lugares(bosque).forEach((v, id) => { nodos.set(id, v[0].n); padre.set(id, v[0].p); }));
+    ramas.forEach(r => padre.set(r.id, destino(r.id)));
+    let ciclo = null;
+    for (let k = 0; k < ramas.length && !ciclo; k++) {
+      const visto = [];
+      for (let id = ramas[k].id; id != null && !ciclo; id = padre.has(id) && padre.get(id)[0] === 'n' ? padre.get(id).slice(2) : null) {
+        if (visto.includes(id)) ciclo = visto.slice(visto.indexOf(id)); else visto.push(id);
+      }
+    }
+    if (ciclo) {
+      const suyos = ciclo.filter(id => mover.has(id)), faltan = suyos.filter(id => !nube.has(id));
+      if (faltan.length) faltan.forEach(id => nube.add(id)); else aLaRaiz.add(suyos[0]);
+      continue;
+    }
+    // Cada uno en su lugar, detrás del mismo vecino que tenía.
+    ramas.sort((x, y) => lado(x.id).get(x.id)[0].i - lado(y.id).get(y.id)[0].i).forEach(({ id, n }) => {
+      const p = padre.get(id), carpeta = p[0] === 'n' && nodos.get(p.slice(2)), suyo = lado(id).get(id)[0];
+      let lista;
+      if (carpeta) lista = carpeta.children || (carpeta.children = []);
+      else { const k = p[0] === 'r' ? p.slice(2) : seccion(lado(id), id); lista = Array.isArray(out[k]) ? out[k] : (out[k] = []); }
+      let pos = 0;
+      for (let j = suyo.i - 1; j >= 0; j--) { const k = lista.findIndex(x => x && suyo.lista[j] && String(x.id) === String(suyo.lista[j].id)); if (k >= 0) { pos = k + 1; break; } }
+      lista.splice(pos, 0, n);
+    });
+    // Si la carpeta que borró la nube quedó igual que antes (lo que le entró terminó en otro lado), repetir la combinación la
+    // borraría: se borra ahora.
+    const queda = _lugares(out), vanas = marcadas.filter(id => !mC.has(id) && queda.has(id) && _eq(queda.get(id)[0].n, mB.get(id)[0].n));
+    if (vanas.length) { vanas.forEach(id => sinCambio.add(id)); continue; }
+    return out;
+  }
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -1687,7 +1772,7 @@ function _mergeStatesIn(base, local, cloud) {
     // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
     // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
-    else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }

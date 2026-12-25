@@ -1,0 +1,53 @@
+// T16: la misma tarea quedaba en dos días si un equipo la movía y el otro, atrasado, la completaba o la movía a otro día
+// (la combinación trabaja fecha por fecha). Queda una sola: donde se completó; si no, donde se movió; si la movieron los dos, la nube.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+test('una tarea movida en un equipo y tocada en el otro queda en un solo día, con los cambios de los dos', async ({ cmPage: page, consoleErrors }) => {
+  const r = await page.evaluate(() => {
+    const A = '2026-12-20', B = '2026-12-21', C = '2026-12-22';
+    const t = (mas) => Object.assign({ id: 't1', text: 'Tarea', done: false }, mas), otra = { id: 'o', text: 'Otra', done: false };
+    const base = { goals: { [A]: [t(), otra] } };
+    const ver = g => Object.keys(g).sort().flatMap(d => g[d].filter(x => x.id === 't1').map(x => [d, x.done, x.text]));
+    const m = (l, n, b) => ver(_mergeStates(b || base, { goals: l }, { goals: n }).goals);
+    const dos = (l, n) => [m(l, n), m(n, l)];   // en los dos sentidos
+    const movida = x => ({ [A]: [otra], [B]: [t(x)] }), quieta = x => ({ [A]: [t(x), otra] });
+    const congelar = o => { Object.values(o).forEach(v => v && typeof v === 'object' && congelar(v)); return Object.freeze(o); };
+    return {
+      movidaYHecha: dos(movida(), quieta({ done: true })),
+      dosMovidas: m(movida(), { [A]: [otra], [C]: [t()] }),
+      movidaYEditada: dos(movida(), quieta({ text: 'Nueva' })),
+      movidaYHechaAlla: m(movida({ done: true }), { [A]: [otra], [C]: [t({ text: 'Nueva' })] }),
+      mismoDiaUnaHecha: dos(movida(), movida({ done: true })),
+      mismoDiaCadaUnoLoSuyo: dos(movida({ text: 'Nueva' }), movida({ done: true })),
+      movidaYBorrada: dos(movida(), { [A]: [otra] }),
+      borradaConElDia: dos({ [B]: [t()] }, {}),
+      sinAncestro: ver(_mergeStates(null, { goals: movida({ done: true }) }, { goals: quieta() }).goals),
+      yaRepetida: m({ [A]: [t(), otra], [B]: [t()], [C]: [] }, { [A]: [t(), otra], [B]: [t({ text: 'X' })] }, { goals: { [A]: [t(), otra], [B]: [t()] } }),
+      resto: (() => { const l = congelar(movida()), n = congelar({ [A]: [t({ done: true }), otra, { id: 'z', text: 'Alta' }] });
+        return _mergeStates(base, { goals: l }, { goals: n }).goals[A].map(x => x.id); })(),
+      // Se perdió la confirmación o se volvió a combinar: el resultado combinado contra la misma nube no cambia.
+      repetir: [[movida(), quieta({ text: 'Nueva' })], [movida(), quieta({ done: true })], [movida(), { [A]: [otra], [C]: [t({ done: true })] }]].map(([l, n]) => {
+        const r1 = _mergeStates(base, { goals: l }, { goals: n }), r2 = _mergeStates(base, r1, { goals: n });
+        return JSON.stringify(ver(r1.goals)) === JSON.stringify(ver(r2.goals));
+      }),
+      sinMudanza: (() => { const l = { [A]: [t({ text: 'L' }), otra, { id: 'l', text: 'alta' }] }, n = { [A]: [otra, t({ done: true })] };
+        return [JSON.stringify(_mergeStates(base, { goals: l }, { goals: n }).goals), JSON.stringify(_merge3(base.goals, l, n, 'goals'))]; })(),
+    };
+  });
+  const hecha = [['2026-12-20', true, 'Tarea']], editada = [['2026-12-21', false, 'Nueva']], enB = [['2026-12-21', false, 'Tarea']];
+  expect(r.movidaYHecha).toEqual([hecha, hecha]);
+  expect(r.dosMovidas).toEqual([['2026-12-22', false, 'Tarea']]);
+  expect(r.movidaYEditada).toEqual([editada, editada]);
+  expect(r.movidaYHechaAlla).toEqual([['2026-12-21', true, 'Nueva']]);
+  expect(r.mismoDiaUnaHecha).toEqual([[['2026-12-21', true, 'Tarea']], [['2026-12-21', true, 'Tarea']]]);
+  expect(r.mismoDiaCadaUnoLoSuyo).toEqual([[['2026-12-21', true, 'Nueva']], [['2026-12-21', true, 'Nueva']]]);
+  expect(r.movidaYBorrada, 'mover es editar: le gana al borrado').toEqual([enB, enB]);
+  expect(r.borradaConElDia).toEqual([enB, enB]);
+  expect(r.sinAncestro, 'sin ancestro no se sabe quién cambió: donde dice la nube').toEqual([['2026-12-20', false, 'Tarea']]);
+  expect(r.yaRepetida.map(x => x[0]), 'si ya estaba en dos días en un equipo, no se toca').toEqual(['2026-12-20', '2026-12-21']);
+  expect(r.resto).toEqual(['t1', 'o', 'z']);
+  expect(r.repetir).toEqual([true, true, true]);
+  expect(r.sinMudanza[0], 'sin nada movido, igual que antes').toBe(r.sinMudanza[1]);
+  expect(consoleErrors).toEqual([]);
+});
