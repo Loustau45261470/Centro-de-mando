@@ -99,3 +99,27 @@ test('si registra uno solo, sus puntos quedan como estaban', async ({ cmPage: p 
   });
   expect(r).toEqual([true, true]);
 });
+
+test('uno pasa plata de Acciones (su total no cambia) y el otro lee Cartera: el punto de hoy es el combinado', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const con = H.base(); con.accounts.push({ id: 'a', name: 'Acciones', type: 'invest', balance: 700, currency: 'ARS', fuente: 'cartera:acciones', carteraGen: '2026-12-25T10:00:00Z' });
+    const b = H.gastar(con, 'antes', 'e', 50), x = H.clon(b), y = H.clon(b), punto = (e, id, v) => { e.accountHistory.find(h => h.date === '2026-12-25' && h.accountId === id).balance = v; };
+    x.moves = [{ id: 'mv', date: '2026-12-25', from: 'a', to: 'u', amount: 100 }];
+    x.accounts[2].balance = 600; x.accounts[0].balance = 1100; punto(x, 'a', 600); punto(x, 'u', 1100);
+    y.accounts[2].balance = 750; y.accounts[2].carteraGen = '2026-12-25T15:00:00Z'; punto(y, 'a', 750); y.nwHistory[1].value += 50;
+    const m = H.combinar(b, x, y);
+    return [m, H.combinar(b, y, x), H.combinar(b, m, m), H.combinar(b, x, m)].map(o => { const v = H.ver(o); return { coincide: v.total.length === 1 && v.total[0] === v.saldos.reduce((s, n) => s + n, 0), cuentas: v.cuentas }; });
+  });
+  const esperado = { coincide: true, cuentas: [[1100], [450]] };
+  expect(r).toEqual([esperado, esperado, esperado, esperado]);
+});
+
+test('cuenta creada en un equipo un día antes: también tiene su punto en el último día', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const b = H.base(), con = H.clon(b); con.accounts.push({ id: 'mp', name: 'MP', type: 'bank', balance: 1009, currency: 'ARS' });
+    const x = H.gastar(con, 'x', 'mp', 10, '2026-12-24'), y = H.gastar(b, 'y', 'u', 200);
+    return [H.combinar(b, x, y), H.combinar(b, y, x)].map(m => ({ total: H.ver(m).total, mp: m.accountHistory.filter(h => h.accountId === 'mp').map(h => h.date + ' ' + h.balance) }));
+  });
+  const esperado = { total: [2299], mp: ['2026-12-24 999', '2026-12-25 999'] };
+  expect(r).toEqual([esperado, esperado]);
+});
