@@ -24,6 +24,7 @@ const COM_UNIDADES = { g: 'Gramos (g)', u: 'Unidades (u)' };
 let _comEditId = null;       // alimento en edición (null = alta)
 let _comBibAbierta = false;  // la biblioteca (details) recuerda si estaba abierta entre renders
 let _comSaveT = null;
+let _comAbierto = null;      // { orig, base } del alimento en edición (ver comGuardarAlimento)
 
 function comEnsure() {
   if (!S.comidas || typeof S.comidas !== 'object' || Array.isArray(S.comidas)) S.comidas = { alimentos: [], registro: {} };
@@ -162,6 +163,15 @@ function _comTextoDia(ds) {
 }
 
 // ── Modal de alta/edición de alimento ──
+// ventana-alimento-solo-lo-cambiado: al guardar se aplica solo lo que se cambió en la ventana, sobre el alimento de ahora.
+const _comForma = (nombre, unidad, sana, comidas) => ({ nombre, unidad, sana, comidas });
+const _comDeS = a => _comForma(a.nombre, a.unidad, typeof a.sana === 'boolean' ? a.sana : null, [...(a.comidas || [])]);
+function _comLeer() {
+  const v = id => document.querySelector('#' + id + ' .com-chip[aria-pressed="true"]');
+  const sn = v('comAlimSana');
+  return _comForma(document.getElementById('comAlimNombre').value.trim(), v('comAlimUnidad')?.dataset.v || '', sn ? sn.dataset.v === 'true' : null,
+    [...document.querySelectorAll('#comAlimComidas .com-chip[aria-pressed="true"]')].map(b => b.dataset.v));
+}
 function comAbrirAlimento(id) {
   comEnsure();
   _comEditId = id || null;
@@ -171,6 +181,7 @@ function comAbrirAlimento(id) {
   document.querySelectorAll('#comAlimUnidad .com-chip').forEach(b => b.setAttribute('aria-pressed', String(!!a && a.unidad === b.dataset.v)));
   document.querySelectorAll('#comAlimSana .com-chip').forEach(b => b.setAttribute('aria-pressed', String(!!a && typeof a.sana === 'boolean' && String(a.sana) === b.dataset.v)));
   document.querySelectorAll('#comAlimComidas .com-chip').forEach(b => b.setAttribute('aria-pressed', String(!!a && Array.isArray(a.comidas) && a.comidas.includes(b.dataset.v))));
+  _comAbierto = a ? { orig: _comDeS(a), base: _comLeer() } : null;
   openModal('modal-comida-alimento');
 }
 function comChipUnidad(btn) {
@@ -193,11 +204,11 @@ function comGuardarAlimento() {
   comEnsure();
   if (_comEditId) {
     const a = S.comidas.alimentos.find(x => x.id === _comEditId);
-    if (a) {
-      if (a.unidad !== u.dataset.v && comUsado(a.id) && !confirm('Este alimento ya tiene registros: las cantidades cargadas van a pasar a leerse en la unidad nueva. ¿Seguir?')) return;
-      a.nombre = nombre; a.unidad = u.dataset.v; a.comidas = comidas;
-      if (sn) a.sana = sn.dataset.v === 'true';
-    }
+    if (!a) { showToast('Este alimento se borró en el otro equipo', 5000); return; }
+    const c = _combinarEdicion(_comAbierto.orig, _comDeS(a), _comAbierto.base, _comLeer());
+    if (a.unidad !== c.unidad && comUsado(a.id) && !confirm('Este alimento ya tiene registros: las cantidades cargadas van a pasar a leerse en la unidad nueva. ¿Seguir?')) return;
+    a.nombre = c.nombre; a.unidad = c.unidad; a.comidas = c.comidas.length ? c.comidas : comidas;
+    if (c.sana !== null) a.sana = c.sana;
   } else {
     S.comidas.alimentos.push({ id: uid(), nombre, unidad: u.dataset.v, sana: sn.dataset.v === 'true', comidas });
   }

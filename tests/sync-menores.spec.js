@@ -74,3 +74,34 @@ test('T34: registros viejos con id al azar se reconocen y una meta renombrada no
   expect(r.textos).toEqual(['Correr', 'Gym']);
   expect(r.ids).toBe(r.total);
 });
+
+// ── T35: «Editar alimento» abierto mientras llega un cambio del otro equipo ──
+const PREPARAR_ALIMENTO = async (page) => {
+  await page.evaluate(() => {
+    S.comidas = { alimentos: [{ id: 'a1', nombre: 'Avena', unidad: 'g', sana: true, comidas: ['desayuno'] }], registro: {} };
+    comAbrirAlimento('a1');
+  });
+  await expect(page.locator('#modal-comida-alimento')).toHaveClass(/open/);
+};
+const alimentos = (page) => page.evaluate(() => T.clon(S.comidas.alimentos));
+
+test('T35: guardar escribe solo lo cambiado en la ventana', async ({ cmPage: page }) => {
+  await PREPARAR_ALIMENTO(page);
+  await page.locator('#comAlimComidas .com-chip[data-v="cena"]').click();
+  await page.evaluate(() => T.remoto((s) => Object.assign(s.comidas.alimentos[0], { nombre: 'Avena integral', unidad: 'u', sana: false, comidas: ['desayuno', 'merienda'] })));
+  await page.evaluate(() => comGuardarAlimento());
+  const [a] = await alimentos(page);
+  expect({ ...a, comidas: [...a.comidas].sort() }).toEqual({ id: 'a1', nombre: 'Avena integral', unidad: 'u', sana: false, comidas: ['cena', 'desayuno', 'merienda'] });
+  await expect(page.locator('#modal-comida-alimento')).not.toHaveClass(/open/);
+});
+
+test('T35: si se borró en el otro equipo, avisa y la ventana queda abierta', async ({ cmPage: page }) => {
+  await PREPARAR_ALIMENTO(page);
+  await page.locator('#comAlimNombre').fill('Avena fina');
+  await page.evaluate(() => T.remoto((s) => { s.comidas.alimentos = []; }));
+  await page.evaluate(() => comGuardarAlimento());
+  expect(await alimentos(page)).toEqual([]);
+  expect(await page.evaluate(() => T.toasts)).toContain('Este alimento se borró en el otro equipo');
+  await expect(page.locator('#modal-comida-alimento')).toHaveClass(/open/);
+  await expect(page.locator('#comAlimNombre')).toHaveValue('Avena fina');
+});

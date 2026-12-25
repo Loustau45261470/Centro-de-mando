@@ -2115,6 +2115,13 @@
       "desc": "Cerrar el día en los dos equipos sin sincronizar creaba cada DEBO dos veces en las metas de mañana (ids al azar). Ahora el id sale del día y el texto. Prueba: tests/sync-menores.spec.js.",
       "file": "foco.js",
       "marker": "debo-id-fijo"
+    },
+    {
+      "id": "ventana-alimento",
+      "fecha": "2026-12-25",
+      "desc": "Guardar «Editar alimento» escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado cerraba sin guardar ni avisar. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-menores.spec.js.",
+      "file": "comidas.js",
+      "marker": "ventana-alimento-solo-lo-cambiado"
     }
   ]
 }
