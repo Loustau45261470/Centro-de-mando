@@ -967,7 +967,10 @@ const Tenencias = (() => {
       try { const j = await res.json(); if (j && j.message) msg = j.message; } catch (_) { /* body no-JSON, nos quedamos con el status */ }
       throw new Error(msg);
     }
-    return res.json();
+    const d = await res.json();
+    if (d && d.generado) _ultimoGenerado = d.generado;
+    if (d && res.headers.get('x-cartera-fuente') === 'cache') d.deCache = true;   // p. ej. IOL falló y el Worker sirve lo guardado
+    return d;
   }
 
   function leerEstatico() {
@@ -1004,6 +1007,7 @@ const Tenencias = (() => {
     _actualizando = true;
     pintarBoton(body);
     try {
+      const inicio = Date.now();
       const [d, est] = await Promise.all([
         fetchWorker({ fresh: true }),
         _estatico ? Promise.resolve(_estatico) : estaticoOpcional(leerEstatico()),
@@ -1012,7 +1016,7 @@ const Tenencias = (() => {
       _errorVivo = null;
       if (_ctx && _ctx.body === body) render(body, fusionarEstatico(d, est), 'live-fresh');
       // Patrimonio: las cuentas vinculadas (Acciones/Bonos) toman el total real de la cartera (finanzas.js).
-      try { if (typeof syncCuentasDesdeCartera === 'function') syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado, { manual: true }); } catch (e) { console.warn('[tenencias] sync patrimonio:', e); }
+      try { aplicarLectura(d, inicio); } catch (e) { console.warn('[tenencias] sync patrimonio:', e); }
     } catch (e) {
       console.warn('[tenencias] No se pudo forzar la actualización:', e && e.message ? e.message : e);
       showToast('No se pudo actualizar: ' + mensajeError(e), 5000);
@@ -1083,7 +1087,7 @@ const Tenencias = (() => {
     try {
       if (navigator.webdriver) return;   // los tests no deben pegarle al Worker real (los specs de esto lo desactivan)
       const hoy = getActiveDate();
-      if (localStorage.getItem(CLAVE_VENTA)) return leerTrasVenta();   // venta sin confirmar: lectura fresca en lugar de la diaria
+      if (ventaPendiente()) return leerTrasVenta();   // venta sin confirmar: lectura fresca en lugar de la diaria
       if (localStorage.getItem(CLAVE_DIA) === hoy) return;
       const d = await fetchWorker();
       if (!d || !Array.isArray(d.tenencias)) return;
@@ -1092,28 +1096,55 @@ const Tenencias = (() => {
   }
 
   // venta-sin-red: una venta a mano deja las cuentas vinculadas esperando una lectura de IOL. Queda anotada en este dispositivo (y sin la
-  // marca del día) hasta aplicar una lectura hecha después de la venta; se reintenta al volver la conexión, al volver a la app y al abrirla.
-  const CLAVE_VENTA = 'cdm_carteraVentaPend';   // hora (ms) de la última venta sin confirmar
-  const MARGEN_VENTA_MS = 60000;                // la caché del Worker puede dar una lectura apenas anterior
+  // marca del día) hasta que una lectura la confirme; se reintenta al volver la conexión, al volver a la app y al abrirla.
+  const CLAVE_VENTA = 'cdm_carteraVentaPend';   // {t: hora de la última venta, g: última lectura vista al vender, f: cuentas IOL de las ventas}
+  const ESPERA_CACHE_MS = 35000;                // venta-pedido-35s: la caché del Worker dura 30 s; un pedido anterior puede no ver la venta
+  const VENCE_VENTA_MS = 3 * 86400000;          // pasado esto se descarta, para no pedir para siempre
   const ESPERA_AL_VOLVER_MS = 60000;            // volver a la app es frecuente: no insiste si recién se intentó
-  let _refresco = null, _repetir = false, _ultimoIntento = 0;
+  const TOTAL_DE = { 'cartera:acciones': 'acciones', 'cartera:bonos': 'bonos', 'cartera:efectivo': 'efectivoARS', 'cartera:efectivo-usd': 'efectivoUSD' };
+  let _refresco = null, _repetir = false, _ultimoIntento = 0, _repaso = 0, _ultimoGenerado = '';
+
+  function ventaPendiente() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(CLAVE_VENTA)); } catch (_) { /* ilegible: se descarta */ }
+    if (v && v.t && Date.now() - v.t <= VENCE_VENTA_MS) return v;
+    localStorage.removeItem(CLAVE_VENTA);
+    return null;
+  }
+
+  // Aplica a Patrimonio una lectura en vivo pedida a la hora `inicio` (reloj de este equipo). Con una venta pendiente: si falta el total de
+  // una cuenta de la venta no se aplica nada (quedaría a medias), y solo la confirma una lectura pedida con la caché ya vencida (o con la
+  // hora guardada en el futuro: cambió el reloj), que venga de IOL, distinta de la que había al vender y con total para cada cuenta vinculada.
+  function aplicarLectura(d, inicio) {
+    const v = ventaPendiente();
+    const tot = totalesPorGrupo(d);
+    const falta = fuente => tot[TOTAL_DE[fuente]] == null;
+    if (v && (v.f || []).some(falta)) return;
+    if (syncCuentasDesdeCartera(tot, d.generado, { manual: true }) === false || !v || window._ventanaEspera) return;
+    const cacheVencida = v.t > Date.now() || inicio - v.t >= ESPERA_CACHE_MS;
+    const incompleta = (S.accounts || []).some(a => TOTAL_DE[a.fuente] && falta(a.fuente));
+    if (!cacheVencida || d.deCache || d.generado === v.g || incompleta) return;
+    localStorage.removeItem(CLAVE_VENTA);
+    localStorage.setItem(CLAVE_DIA, getActiveDate());
+  }
 
   // Cartera fresca (?fresh=1, el mismo camino que «Actualizar») solo para dejar los saldos de Patrimonio al día; silencioso ante errores.
   // Un solo pedido en vuelo: lo que llegue mientras tanto (otra venta, volvió la conexión) da a lo sumo una pasada más.
   function leerTrasVenta() {
+    if (window._ventanaEspera) return Promise.resolve();   // otra ventana tiene el Centro: esta no puede guardar
     if (_refresco) { _repetir = true; return _refresco; }
-    const venta = localStorage.getItem(CLAVE_VENTA);
-    if (!venta || !_estadoCargado) return Promise.resolve();
+    const v = ventaPendiente();
+    if (!v || !_estadoCargado) return Promise.resolve();
     localStorage.removeItem(CLAVE_DIA);
-    _ultimoIntento = Date.now();
+    const inicio = _ultimoIntento = Date.now();
+    // Si este pedido sale antes de que venza la caché del Worker, queda programada una sola pasada para cuando venza.
+    clearTimeout(_repaso);
+    const resta = v.t + ESPERA_CACHE_MS - inicio;
+    if (resta > 0 && resta <= ESPERA_CACHE_MS) _repaso = setTimeout(leerTrasVenta, resta + 500);
     _refresco = (async () => {
       try {
         const d = await fetchWorker({ fresh: true });
-        if (!d || !Array.isArray(d.tenencias) || syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado, { manual: true }) === false) return;
-        if (localStorage.getItem(CLAVE_VENTA) === venta && Date.parse(d.generado) >= venta - MARGEN_VENTA_MS) {
-          localStorage.removeItem(CLAVE_VENTA);
-          localStorage.setItem(CLAVE_DIA, getActiveDate());
-        }
+        if (d && Array.isArray(d.tenencias) && !window._ventanaEspera) aplicarLectura(d, inicio);
       } catch (e) { console.warn('[tenencias] refresco tras la venta:', e && e.message ? e.message : e); }
     })().finally(() => {
       _refresco = null;
@@ -1124,8 +1155,13 @@ const Tenencias = (() => {
     return _refresco;
   }
 
+  // La llama registrarVentaCartera después de anotar el movimiento «Venta …» entre las dos cuentas.
   function refrescarPatrimonio() {
-    localStorage.setItem(CLAVE_VENTA, String(Date.now()));
+    const previa = ventaPendiente();
+    const mov = [...(S.moves || [])].reverse().find(m => String(m.note).startsWith('Venta '));
+    const cuentas = mov ? [mov.from, mov.to].map(id => (S.accounts.find(a => a.id === id) || {}).fuente).filter(f => TOTAL_DE[f]) : [];
+    const f = [...new Set([...((previa && previa.f) || []), ...cuentas])];
+    localStorage.setItem(CLAVE_VENTA, JSON.stringify({ t: Date.now(), g: _ultimoGenerado, f }));
     return leerTrasVenta();
   }
 
