@@ -1497,12 +1497,12 @@ function _saldosCombinar(base, local, cloud, out) {
     const [b, l, c] = porId.map(x => x.get(m.id));
     if (!b && m.type === 'prestamo' && Array.isArray(base && base.accounts) && (l || c)) {
       // Persona recién creada: sus registros también pueden haber quedado distintos (la compra que la nombraba se descartó). persona-nueva-saldo
-      const lado = c || l, j = c ? 2 : 1;
+      const lado = !c || (l && l.ajusteTs && (!c.ajusteTs || l.ajusteTs > c.ajusteTs)) ? l : c, j = lado === l ? 1 : 2;   // en los dos: la corregida a mano más nueva, y si no la nube
       if ([ef[j], ef[3]].some(e => e.mal.has(m.id)) || typeof lado.balance !== 'number' || !isFinite(lado.balance)) return;
       const saldo = Math.round(lado.balance * 100) - (ef[j].suma.get(m.id) || 0) + (ef[3].suma.get(m.id) || 0);
-      if (saldo === Math.round(m.balance * 100)) return;
+      if (saldo === Math.round(m.balance * 100) && m.ajusteTs === lado.ajusteTs) return;
       cuentas = cuentas || out.accounts.slice();
-      cuentas[i] = Object.assign({}, m, { balance: saldo / 100 });
+      cuentas[i] = Object.assign({}, m, { balance: saldo / 100 }, lado.ajusteTs ? { ajusteTs: lado.ajusteTs } : {});
       return;
     }
     if (!b || !l || !c) return;
@@ -1553,13 +1553,18 @@ function _cobrosCombinar(base, local, cloud, out) {
   LISTAS.forEach(k => {
     if (!Array.isArray(out[k])) return;
     const porId = lados.map(s => new Map(lista(s[k]).map(x => [x.id, x])));
+    // Borrada en uno y con un cobro nuevo en el otro: no se borra. Si lo cobrado dio lo mismo que antes, la compra parece sin tocar y se iba, con el cobro suelto.
+    const estan = new Set(lista(out[k]).map(x => x.id)), deBase = new Set(lista(base && base.coverCollections).map(q => q.id));
+    const vuelven = [1, 2].flatMap(n => lista(lados[n][k]).filter(x => esCub(x) && porId[0].has(x.id) && !porId[3 - n].has(x.id) && !estan.has(x.id) && suyos(lados[n], x.id).some(q => !deBase.has(q.id))));
+    if (vuelven.length) out[k] = out[k].concat(vuelven);
     out[k] = out[k].map(it => {
       if (!it) return it;
       const [b, l, c] = porId.map(m => m.get(it.id));
-      if (!l || !c || !(esCub(l) || esCub(c)) || ![b, l, c].every(unicos) || (b && [l, c].some((x, n) => _eq(x.cover, b.cover) && _eq(suyos(lados[n + 1], it.id), suyos(base, it.id))))) return esCub(it) ? clon(it) : it;
+      const borrada = !!b && !l !== !c;   // la borró uno y quedó por lo que hizo el otro: el que la borró pudo deshacer cobros antes
+      if ((!borrada && (!l || !c)) || !(esCub(l) || esCub(c)) || ![b, l, c].every(unicos) || (b && !borrada && [l, c].some((x, n) => _eq(x.cover, b.cover) && _eq(suyos(lados[n + 1], it.id), suyos(base, it.id))))) return esCub(it) ? clon(it) : it;
       // Editada: la compra es una sola pieza, entera de un lado. El que la cobró; los dos o ninguno: el que la editó, y si no la nube.
-      const cobro = [l, c].map((x, n) => esCub(x) && suma(lados[n + 1].coverCollections, it.id) > 0), edito = [l, c].map(x => forma(x) !== forma(b || (x === l ? c : l)));
-      const gana = !edito[0] && !edito[1] ? null : cobro[0] !== cobro[1] ? (cobro[0] ? l : c) : !cobro[0] && !edito[1] ? l : c;
+      const cobro = [l, c].map((x, n) => esCub(x) && suma(lados[n + 1].coverCollections, it.id) > 0), edito = [l, c].map(x => !!x && forma(x) !== forma(b || (x === l ? c : l)));
+      const gana = borrada ? l || c : !edito[0] && !edito[1] ? null : cobro[0] !== cobro[1] ? (cobro[0] ? l : c) : !cobro[0] && !edito[1] ? l : c;
       if (gana) {
         const n = gana === l ? 1 : 0;
         if (edito[n] && cobro[1 - n]) editada = true;

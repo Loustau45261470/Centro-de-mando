@@ -218,12 +218,49 @@ test('deshacer y volver a cobrar lo mismo, con el otro equipo que también deshi
   expect(r[0]).toMatch(/^1 (\d+) \1 true$/);
 });
 
+test('uno deshace un cobro y borra la compra, el otro la cobra: vuelve con lo cobrado que tiene registro', async ({ cmPage }) => {
+  const malas = await conApp(cmPage, () => {
+    const malas = [];
+    for (const id of ['c1', 'c2']) {
+      const b = R.en(R.base([id]), () => R.cobro(40, 'b')), cid = b.coverCollections[0].id;
+      const A = R.en(b, () => R.cobro(30, 'a')), B = R.en(b, () => { undoCoverCollection(cid); S.cardCharges = S.cardCharges.filter((c) => c.id !== id); const t = S.transactions.find((x) => x.id === id); if (t) { S.accounts[0].balance += t.amount; S.transactions = S.transactions.filter((x) => x !== t); } S.accounts[2].balance -= 400; });
+      [[A, B], [B, A]].forEach(([l, c], o) => { const m = _mergeStates(R.clon(b), R.clon(l), R.clon(c)), it = m.cardCharges.concat(m.transactions).find((x) => x.id === id), cob = it.cover.periods.reduce((n, q) => n + q.collected, 0); if (cob !== 30 || m.accounts[2].balance !== 370) malas.push([id, o, cob, m.accounts[2].balance].join(' ')); });
+    }
+    return malas;
+  });
+  expect(malas).toEqual([]);
+});
+
+test('uno deshace y borra la compra, el otro deshace y vuelve a cobrar lo mismo: la compra queda, con su cobro', async ({ cmPage }) => {
+  const malas = await conApp(cmPage, () => {
+    const malas = [];
+    for (const id of ['c1', 'c2']) {
+      const b = R.en(R.base([id]), () => R.cobro(40, 'b')), cid = b.coverCollections[0].id;
+      const A = R.en(b, () => { undoCoverCollection(cid); R.cobro(40, 'a'); }), B = R.en(b, () => { undoCoverCollection(cid); const x = _coverItemById(id); _coverRevert(x); if (x.type === 'cover') { S.accounts[0].balance += x.amount; S.transactions = S.transactions.filter((y) => y !== x); } else S.cardCharges = S.cardCharges.filter((y) => y !== x); });
+      [[A, B], [B, A]].forEach(([l, c], o) => { const m = _mergeStates(R.clon(b), R.clon(l), R.clon(c)); if (R.ver(m) !== R.ver(A)) malas.push([id, o, R.ver(m), 'en vez de', R.ver(A)].join(' ')); });
+      const solo = _mergeStates(R.clon(b), R.clon(B), R.clon(b)); if (solo.cardCharges.concat(solo.transactions).some((x) => x.id === id)) malas.push(id + ' no se pudo borrar');
+    }
+    return malas;
+  });
+  expect(malas).toEqual([]);
+});
+
+test('persona recién creada, corregida a mano mientras la nube ya la tenía: queda la corrección más nueva', async ({ cmPage }) => {
+  const r = await conApp(cmPage, () => {
+    const b = R.base(['c1']), con = (balance, ajusteTs, tx) => { const s = R.clon(b); s.accounts.push(Object.assign({ id: 'n', name: 'A cobrar · Tía', type: 'prestamo', currency: 'ARS', balance }, ajusteTs ? { ajusteTs } : {})); if (tx) s.transactions.push({ id: 'g', date: '2026-10-05', name: 'g', type: 'expense', amount: 50, currency: 'ARS', accountId: 'n' }); return s; };
+    const ve = (l, c) => { const n = _mergeStates(R.clon(b), R.clon(l), R.clon(c)).accounts.find((x) => x.id === 'n'); return n.balance + ' ' + (n.ajusteTs || '-'); };
+    const N = con(700), M = con(900, 20, 1), V = con(300, 10);
+    return [ve(M, N), ve(N, M), ve(M, V), ve(V, M), ve(con(650, 0, 1), N)];
+  });
+  expect(r).toEqual(['900 20', '900 20', '900 20', '900 20', '650 -']);
+});
+
 test('secuencias largas al azar entre dos equipos: cobrar, deshacer, editar, borrar el extra y sincronizar', async ({ cmPage }) => {
   test.setTimeout(240000);
   await cmPage.evaluate(EDITAR);
   const r = await conApp(cmPage, async (SEM) => {
     let sem = +SEM; const az = (n) => { sem = (sem * 1103515245 + 12345) % 2147483648; return Math.floor(sem / 65536) % n; };
-    const malas = []; let pasos = 0, edits = 0;
+    const malas = []; let pasos = 0, edits = 0, borradas = 0;
     for (let v = 0; v < 400; v++) {
       const ini = R.base([['c1'], ['c2'], ['c1', 'c2']][az(3)]), eq = [0, 1].map(() => ({ base: R.clon(ini), s: R.clon(ini) })), hist = [], hechos = new Map(), plata = (m) => JSON.stringify([m.accounts.map((a) => [a.id, a.balance]), m.coverCollections.map((c) => c.applied)]); let nube = R.clon(ini), repite = 0;
       const sinc = (e) => { const m = _mergeStates(R.clon(e.base), R.clon(e.s), R.clon(nube)), m2 = _mergeStates(R.clon(e.base), R.clon(e.s), R.clon(m)); const m3 = _mergeStates(R.clon(e.base), R.clon(m), R.clon(nube)); if (plata(m) !== plata(m2) || plata(m) !== plata(m3)) repite = 1; nube = R.clon(m); e.s = R.clon(m); e.base = R.clon(m); };
@@ -232,6 +269,7 @@ test('secuencias largas al azar entre dos equipos: cobrar, deshacer, editar, bor
         if (q < 4) { const x = [40, 100, 150, 250, 33.33][az(5)], cta = 'ab'[az(2)]; e.s = R.en(e.s, () => R.cobro(x, cta)); hist.push(n + ' cobra ' + x); }
         else if (q < 5) { const cs = e.s.coverCollections.filter((c) => c.applied.length); if (cs.length) { const id = cs[az(cs.length)].id; e.s = R.en(e.s, () => undoCoverCollection(id)); hechos.set(id, 1); hist.push(n + ' deshace'); } }
         else if (q < 6) { const t = _coverItems; const c = e.s.cardCharges.concat(e.s.transactions.filter((x) => x.type === 'cover')).find((x) => x.cover && !x.cover.periods.some((y) => y.collected > 0)); const como = ['monto', 'unMes', 'persona', 'personaNueva', 'noLaCubreNadie'][az(5)]; if (c && c.amount === 400) { e.s = R.en(e.s, () => EDITA[como](_coverItemById(c.id))); edits++; hist.push(n + ' edita ' + como); } }
+        else if (q < 7 && az(4) === 0) { const c = e.s.cardCharges.concat(e.s.transactions).find((x) => x.cover && !x.cover.periods.some((y) => y.collected > 0)); if (c) { e.s = R.en(e.s, () => { const x = _coverItemById(c.id); _coverRevert(x); if (x.type === 'cover') { S.accounts[0].balance += x.amount; S.transactions = S.transactions.filter((y) => y !== x); } else S.cardCharges = S.cardCharges.filter((y) => y !== x); }); borradas++; hist.push(n + ' borra ' + c.id); } }
         else { sinc(e); hist.push(n + ' sincroniza'); }
       }
       sinc(eq[0]); sinc(eq[1]); sinc(eq[0]);
@@ -245,9 +283,10 @@ test('secuencias largas al azar entre dos equipos: cobrar, deshacer, editar, bor
       if (mal.length) malas.push(v + ' [' + [...new Set(mal)].join(', ') + '] ' + hist.join(' · '));
       if (v % 20 === 0) await new Promise((ok) => setTimeout(ok, 0));
     }
-    return { malas: malas.slice(0, 12), total: malas.length, pasos, edits };
+    return { malas: malas.slice(0, 12), total: malas.length, pasos, edits, borradas };
   }, process.env.SEMC || 715);   // SEMC=<semilla> prueba otras secuencias
-  console.log('SECUENCIAS', JSON.stringify({ total: r.total, pasos: r.pasos, edits: r.edits }));
+  console.log('SECUENCIAS', JSON.stringify({ total: r.total, pasos: r.pasos, edits: r.edits, borradas: r.borradas }));
   expect(r.malas).toEqual([]);
   expect(r.edits).toBeGreaterThan(80);
+  expect(r.borradas).toBeGreaterThan(20);
 });
