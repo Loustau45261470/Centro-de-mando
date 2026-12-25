@@ -1275,8 +1275,9 @@ const Finales = (() => {
     // Solo lo cambiado en la ventana; lo demás (acá y en la fila del plan), como está ahora.
     const mio = finalLeer(), r = _combinarEdicion(_finEd.orig, finalDeS(f), _finEd.base, mio);
     const deAca = k => r[k] === mio[k];
+    const cuandoAca = mio.cuando !== _finEd.base.cuando;   // sin tocar fecha ni hora no se escriben: un aprobado antes de fecha perdía la programada. final-fecha-sin-tocar
     if (deAca('materia')) { f.materia = m.materia; f.subjectId = m.subjectId; if (m.codigo) f.codigo = m.codigo; else delete f.codigo; }
-    if (deAca('cuando')) { f.fecha = fecha; delete f.fechaProg; }   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
+    if (cuandoAca) { f.fecha = fecha; delete f.fechaProg; }   // la fecha la eligió el usuario: ya no hay fecha previa que restaurar
     if (deAca('tipo')) f.tipo = tipo;
     // Cambiar la fecha reactiva un final vencido/rendido; corregir otro dato, no (aunque la fecha sea de hoy o futura). final-rendido-queda-rendido
     const reactivado = f.done && diasRest(f.fecha) >= 0 && fecha !== JSON.parse(_finEd.base.cuando)[0];
@@ -1286,7 +1287,7 @@ const Finales = (() => {
     const fila = filaDe(f);
     if (fila) {
       // Misma forma que el modal del plan: fechaTipo/fecha/hora/durMin + target derivado (la hora no se pierde al editar acá).
-      if (deAca('cuando') && typeof _lawTargetDeCampos === 'function') {
+      if (cuandoAca && typeof _lawTargetDeCampos === 'function') {
         // Sin campo de hora en la ventana (se vinculó afuera después de abrirla): se conserva la de la fila.
         const campo = document.getElementById('fin-e-hora');
         const hora = campo ? campo.value : fila.hora || '';

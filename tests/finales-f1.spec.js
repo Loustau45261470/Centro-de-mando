@@ -323,3 +323,16 @@ for (const d of [0, 5]) {
     expect(await final(cmPage, 'f1')).toMatchObject({ done: false, doneEl: null, tipo: 'Final Oral' });
   });
 }
+
+test('aprobado antes de la fecha: guardar la edición sin tocar la fecha conserva la programada y la fila del plan', async ({ cmPage }) => {
+  await armar(cmPage, { filas: [{ id: 'r1', subject: 'Beta', subjectId: 'a2', n: 20 }] });
+  await cmPage.evaluate(() => { const r = S.lawPlan[0]; Object.assign(r, { fechaTipo: 'exacta', fecha: __mas(20), hora: '10:00', durMin: 120, tipo: 'Final Escrito' }); renderLawPlan(); });
+  const id = await cmPage.evaluate(() => Finales.activoDeFila('r1').id);
+  await cmPage.evaluate(() => Correlativas.aprobarMateria('a2', 9));
+  const antes = await cmPage.evaluate(() => JSON.stringify([S.sgc.finales, S.lawPlan]));
+  expect(await final(cmPage, id)).toMatchObject({ done: true, fechaProg: await cmPage.evaluate(() => __mas(20)) });
+  await cmPage.evaluate((i) => { Finales.open(); Finales.edit(i); Finales.saveEdit(i); }, id);
+  expect(await cmPage.evaluate(() => JSON.stringify([S.sgc.finales, S.lawPlan]))).toBe(antes);
+  await cmPage.evaluate(() => Correlativas.desaprobarMateria('a2'));
+  expect(await final(cmPage, id)).toMatchObject({ done: false, fecha: await cmPage.evaluate(() => __mas(20)) });
+});

@@ -1975,6 +1975,13 @@
       "desc": "Corregir el tipo o la materia de un final ya rendido con fecha de hoy o futura lo devolvía a pendiente aunque no se tocara la fecha.",
       "file": "finales.js",
       "marker": "final-rendido-queda-rendido"
+    },
+    {
+      "id": "final-fecha-sin-tocar",
+      "fecha": "2026-12-25",
+      "desc": "Guardar la edición de un final aprobado antes de su fecha, sin tocar la fecha, borraba la fecha programada y la hora de la fila del plan.",
+      "file": "finales.js",
+      "marker": "final-fecha-sin-tocar"
     }
   ]
 }
