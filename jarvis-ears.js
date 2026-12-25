@@ -605,7 +605,7 @@
     } else if (parsed.action && parsed.action !== 'none' && window.JARVIS_BRAIN) {
       const res = JARVIS_BRAIN.execute(parsed.action, Object.assign({}, parsed.args || {}, { _source: 'voice' }));
       if (res && res.confirm_required) {
-        _pendingConfirm = { action: parsed.action, args: parsed.args || {}, ts: Date.now() };
+        _pendingConfirm = { action: parsed.action, args: Object.assign({}, parsed.args || {}, res.confirmArgs), ts: Date.now() };   // con el id de lo elegido
         en = res.msg || 'Shall I proceed, sir?'; codeEN = true;
       } else if (res && Array.isArray(res.segments)) {
         // Plantilla fija ya armada en código (report_balance/report_goals_today/report_habits):

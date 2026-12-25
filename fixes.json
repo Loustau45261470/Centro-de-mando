@@ -2150,6 +2150,13 @@
       "desc": "El chat guardaba su copia en memoria del historial entera sobre S.agentChat: pisaba lo que había escrito (o limpiado) el otro equipo. Ahora al guardar parte de lo que hay en S y agrega solo los mensajes nuevos. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-agent.js",
       "marker": "chat-agrega-solo-lo-nuevo"
+    },
+    {
+      "id": "borrar-por-voz-el-elegido",
+      "fecha": "2026-12-25",
+      "desc": "Al confirmar un borrado por voz se volvía a buscar por texto: con un cambio del otro equipo en el medio se borraba otra cosa (movía plata). Ahora al preguntar se guarda el id (jarvis-ears.js) y se borra ese; si ya no existe, avisa y no borra nada. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-por-voz-el-elegido"
     }
   ]
 }

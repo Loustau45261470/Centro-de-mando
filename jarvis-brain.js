@@ -36,6 +36,15 @@
     return best;
   }
 
+  // Lo que se va a borrar: al preguntar se busca por texto; al confirmar (a._id) se toma ESE id, aunque entretanto haya llegado algo
+  // que coincida mejor. Si ya no existe no se borra nada. borrar-por-voz-el-elegido
+  function _elegido(list, a, key) {
+    if (a._id == null) return _find(list, a.search, key);
+    const idx = (list || []).findIndex(x => x && x.id === a._id);
+    return idx < 0 ? null : { item: list[idx], idx };
+  }
+  const _preguntar = (item, summary, msg) => ({ ok: false, confirm_required: true, summary, msg, confirmArgs: { _id: item.id } });
+
   // Busca un nodo de proyecto/tarea por label en todas las secciones (mismo algoritmo que PROY_VOICE:
   // mejor match = label más corto que contiene la query). Usado para capturar refs ANTES de mutar
   // (auditoría/inverse) sin duplicar la mutación real, que sigue haciendo PROY_VOICE.
@@ -53,6 +62,16 @@
       })(tree, null);
     });
     return best;
+  }
+
+  function _projectNodeById(id) {
+    let res = null;
+    TABS.forEach(tab => {
+      (function walk(nodes, parentId) {
+        (nodes || []).forEach(n => { if (n.id === id) res = { tab, node: n, parentId }; walk(n.children, n.id); });
+      })(window.Proyectos.get(tab) || [], null);
+    });
+    return res;
   }
 
   // Busca un hábito por nombre en todas las secciones (mismo algoritmo que PROY_VOICE.markHabit).
@@ -655,10 +674,10 @@
         }
         case 'delete_daily_goal': {
           const td = _today(), tm = (typeof getTomorrow === 'function' ? getTomorrow() : td);
-          let date = td, f = _find(S.goals[td] || [], a.search, 'text');
-          if (!f) { f = _find(S.goals[tm] || [], a.search, 'text'); if (f) date = tm; }
+          let date = td, f = _elegido(S.goals[td] || [], a, 'text');
+          if (!f) { f = _elegido(S.goals[tm] || [], a, 'text'); if (f) date = tm; }
           if (!f) return { ok: false, msg: "I couldn't find that goal, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the goal '${f.item.text}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the goal '${f.item.text}', sir?`);
           const inverso = borrarMeta(date, f.idx);
           _logAudit(a, action, `Borró meta diaria: ${inverso.item.text}`, inverso);
           return { ok: true };
@@ -686,9 +705,9 @@
         case 'delete_quarterly': {
           const p = _activePeriod();
           if (!p) return { ok: false, msg: 'No quarter set up yet, sir.' };
-          const f = _find(p.objectives, a.search, 'text');
+          const f = _elegido(p.objectives, a, 'text');
           if (!f) return { ok: false, msg: "I couldn't find that objective, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the quarterly objective '${f.item.text}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the quarterly objective '${f.item.text}', sir?`);
           const clone = _clone(f.item);
           if (typeof deleteQObj === 'function') deleteQObj(p.id, f.item.id);
           else { p.objectives.splice(f.idx, 1); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); }
@@ -858,9 +877,9 @@
         }
         case 'delete_reminder': {
           for (const tab of TABS) {
-            const f = _find((S.reminders && S.reminders[tab]) || [], a.search, 'title');
+            const f = _elegido((S.reminders && S.reminders[tab]) || [], a, 'title');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.title, msg: `Shall I delete the reminder '${f.item.title}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.title, `Shall I delete the reminder '${f.item.title}', sir?`);
               const clone = _clone(f.item);
               if (typeof deleteReminder === 'function') deleteReminder(tab, f.item.id);
               else { S.reminders[tab].splice(f.idx, 1); saveState(); if (typeof renderReminders === 'function') renderReminders(tab); }
@@ -871,21 +890,21 @@
           return { ok: false, msg: "I couldn't find that reminder, sir." };
         }
         case 'delete_wishlist': {
-          const f = _find(S.wishlist || [], a.search, 'name');
+          const f = _elegido(S.wishlist || [], a, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that wishlist item, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the wishlist item '${f.item.name}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the wishlist item '${f.item.name}', sir?`);
           const clone = _clone(f.item);
           S.wishlist.splice(f.idx, 1); saveState(); if (typeof renderWishlist === 'function') renderWishlist();
           _logAudit(a, action, `Borró objetivo de adquisición: ${clone.name}`, { type: 'restore_wishlist', item: clone });
           return { ok: true };
         }
         case 'delete_transaction': {
-          const f = _find(S.transactions || [], a.search, 'name');
+          const f = _elegido(S.transactions || [], a, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that transaction, sir." };
           // Atados a una compra con tarjeta, un reintegro, un reparto o un gasto que cubre otra persona (type 'cover', mueve también
           // su cuenta «A cobrar»): borrarlos sueltos descuadra la tarjeta o las cuentas.
           if (f.item.cardChargeId || f.item.refundOf || f.item.refund || f.item.repartoId || f.item.type === 'cover') return { ok: false, msg: `'${f.item.name}' is tied to a card purchase, a refund, a split expense or a cost someone else covers, sir: please delete it from Finanzas so the card and the accounts stay right.` };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the transaction '${f.item.name}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the transaction '${f.item.name}', sir?`);
           const clone = _clone(f.item);
           const txn = f.item;
           // un gasto programado (pending) todavía no salió de la cuenta: no hay nada que devolver
@@ -898,9 +917,9 @@
         }
         case 'delete_habit': {
           for (const sec of TABS) {
-            const f = _find((S.habitTrackers && S.habitTrackers[sec]) || [], a.search, 'name');
+            const f = _elegido((S.habitTrackers && S.habitTrackers[sec]) || [], a, 'name');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the habit '${f.item.name}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the habit '${f.item.name}', sir?`);
               const clone = _clone(f.item);
               S.habitTrackers[sec] = S.habitTrackers[sec].filter(h => h.id !== f.item.id);
               if (typeof _habitActiveId !== 'undefined' && _habitActiveId[sec] === f.item.id) _habitActiveId[sec] = (S.habitTrackers[sec][0] || {}).id || null;
@@ -912,13 +931,14 @@
           return { ok: false, msg: "I couldn't find that habit, sir." };
         }
         case 'delete_project': {
-          if (!window.PROY_VOICE || !PROY_VOICE.deleteProject) return { ok: false, msg: 'Projects unavailable, sir.' };
-          const found = _findProjectNode(a.search || a.name || '');
+          if (!window.PROY_VOICE || !PROY_VOICE.deleteProject || !window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' };
+          const found = a._id == null ? _findProjectNode(a.search || a.name || '') : _projectNodeById(a._id);
           if (!found) return { ok: false, msg: "I couldn't find that project, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: found.node.label, msg: `Shall I delete the project '${found.node.label}', sir?` };
-          const clone = _clone(found.node);
-          const r = PROY_VOICE.deleteProject(a.search || a.name || '');
-          if (!r) return { ok: false, msg: "I couldn't find that project, sir." };
+          if (!a.confirm) return _preguntar(found.node, found.node.label, `Shall I delete the project '${found.node.label}', sir?`);
+          const clone = _clone(found.node), r = found.node.label;
+          if (typeof showToast === 'function') showToast(`🎙️ [diag] Voz borró proyecto: "${r}"`, 8000);
+          window.Proyectos.removeById(found.tab, found.node.id);   // por id: PROY_VOICE.deleteProject vuelve a buscar por texto
+          if (window.JARVIS) try { JARVIS.onDeleteProject(); } catch (e) {}
           _logAudit(a, action, `Borró proyecto: ${r}`, { type: 'restore_project', tab: found.tab, parentId: found.parentId, node: clone });
           return { ok: true };
         }
@@ -929,9 +949,9 @@
           const secs2 = TABS.includes(sec1) ? [sec1] : TABS;
           for (const s of secs2) {
             const m = _mgSection(s);
-            const f = _find((m && m[mk3]) || [], a.search, 'text');
+            const f = _elegido((m && m[mk3]) || [], a, 'text');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the monthly goal '${f.item.text}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the monthly goal '${f.item.text}', sir?`);
               const clone = _clone(f.item);
               m[mk3].splice(f.idx, 1); saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(s); if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(s); } catch (e) {}
               _logAudit(a, action, `Borró meta mensual: ${clone.text}`, { type: 'restore_monthly_goal', section: s, month: mk3, item: clone });

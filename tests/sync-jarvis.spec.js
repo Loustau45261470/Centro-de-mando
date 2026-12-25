@@ -88,7 +88,48 @@ const plata = (page) => page.evaluate(() => {
 });
 const fotoPlata = (page) => page.evaluate(() => ({ t: S.transactions.map((x) => x.id).sort(), caja: S.accounts[0].balance }));
 
+for (const [caso, cambio, esperado] of [
+  ['el otro equipo cargó uno que coincide mejor', (o) => { o.transactions.push({ id: 't2', date: o.transactions[0].date, name: 'Alquiler', type: 'expense', amount: 50, currency: 'ARS', accountId: 'c1', category: '' }); o.accounts[0].balance -= 50; }, { t: ['t2'], caja: 1250, dicho: 'Done, sir.' }],
+  ['el otro equipo borró el elegido y queda otro parecido', (o) => { o.transactions = [{ id: 't3', date: o.transactions[0].date, name: 'Alquiler cochera', type: 'expense', amount: 80, currency: 'ARS', accountId: 'c1', category: '' }]; o.accounts[0].balance += 220; }, { t: ['t3'], caja: 1220, dicho: "I couldn't find that transaction, sir." }],
+]) {
+  test(`J6 borrar un movimiento por voz: ${caso}`, async ({ cmPage }) => {
+    await preparar(cmPage);
+    await plata(cmPage);
+    await escuchar(cmPage, 'delete_transaction', { search: 'alquiler' });
+    await oir(cmPage, 'jarvis borrá el movimiento del alquiler');
+    await expect.poll(() => dicho(cmPage)).toBe("Shall I delete the transaction 'Alquiler depto', sir?");
+    await cmPage.evaluate((f) => T.remoto(f), String(cambio));
+    await oir(cmPage, 'sí');
+    await oir(cmPage, 'sí');   // un segundo «sí» no vuelve a mover plata
+    await expect.poll(() => cmPage.evaluate(() => window.__dicho.includes('Done, sir.') || window.__dicho.some((x) => /couldn't find that transaction/.test(x)))).toBe(true);
+    expect({ ...(await fotoPlata(cmPage)), dicho: await cmPage.evaluate(() => window.__dicho[2]) }).toEqual(esperado);
+  });
+}
+
 // Los demás borrados por voz usan la misma confirmación: se borra el id elegido.
+for (const [accion, armar, cambio, quedan] of [
+  ['delete_daily_goal', () => { S.goals = { [getActiveDate()]: [{ id: 'a', text: 'Leer mucho', done: false }] }; }, (o) => { Object.values(o.goals)[0].push({ id: 'b', text: 'Leer', done: false }); }, () => S.goals[getActiveDate()].map((x) => x.id)],
+  ['delete_quarterly', () => { S.quarterlyObjectives = { activePeriod: 'p', periods: [{ id: 'p', label: 'T4', flat: true, objectives: [{ id: 'a', text: 'Leer mucho', done: false }] }] }; }, (o) => { o.quarterlyObjectives.periods[0].objectives.push({ id: 'b', text: 'Leer', done: false }); }, () => S.quarterlyObjectives.periods[0].objectives.map((x) => x.id)],
+  ['delete_reminder', () => { S.reminders = { vida: [{ id: 'a', title: 'Leer mucho' }] }; }, (o) => { o.reminders.vida.push({ id: 'b', title: 'Leer' }); }, () => S.reminders.vida.map((x) => x.id)],
+  ['delete_wishlist', () => { S.wishlist = [{ id: 'a', name: 'Leer mucho', amount: 1, currency: 'ARS' }]; }, (o) => { o.wishlist.push({ id: 'b', name: 'Leer', amount: 1, currency: 'ARS' }); }, () => S.wishlist.map((x) => x.id)],
+  ['delete_habit', () => { S.habitTrackers = { vida: [{ id: 'a', name: 'Leer mucho', days: {} }] }; }, (o) => { o.habitTrackers.vida.push({ id: 'b', name: 'Leer', days: {} }); }, () => S.habitTrackers.vida.map((x) => x.id)],
+  ['delete_monthly_goal', () => { _mgSection('vida')[getActiveDate().slice(0, 7)] = [{ id: 'a', text: 'Leer mucho', done: false }]; }, (o) => { Object.values(o.monthlyGoals.vida)[0].push({ id: 'b', text: 'Leer', done: false }); }, () => _mgSection('vida')[getActiveDate().slice(0, 7)].map((x) => x.id)],
+  ['delete_project', () => { const a = Proyectos.get('vida'); a.length = 0; a.push({ id: 'a', label: 'Leer mucho', done: false, children: [] }); Proyectos.save('vida'); }, null, () => Proyectos.get('vida').map((x) => x.id)],
+]) {
+  test(`J6 ${accion} por voz: al confirmar se borra lo elegido, aunque haya aparecido algo que coincide mejor`, async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(armar);
+    await escuchar(cmPage, accion, { search: 'leer' });
+    await oir(cmPage, 'jarvis borrá eso de leer');
+    await expect.poll(() => dicho(cmPage)).toMatch(/^Shall I delete .*'Leer mucho', sir\?$/);
+    if (cambio) await cmPage.evaluate((f) => T.remoto(f), String(cambio));
+    else await cmPage.evaluate(() => { Proyectos.get('vida').push({ id: 'b', label: 'Leer', done: false, children: [] }); Proyectos.save('vida'); });
+    await oir(cmPage, 'sí');
+    await expect.poll(() => dicho(cmPage)).toBe('Done, sir.');
+    expect(await cmPage.evaluate(quedan)).toEqual(['b']);
+  });
+}
+
 // ── Historial del chat ──
 async function abrirChat(page, historia) {
   await page.route('https://api.groq.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: 'respuesta' } }] }) }));
