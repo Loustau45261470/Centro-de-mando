@@ -407,3 +407,102 @@ test('voz, baja de hábito y de proyecto anidado: lo que ya volvió no se duplic
   expect(r).toEqual({ habito: [[], ['h1'], ['h1'], true], proyecto: [[], ['hi'], ['hi'], true] });
 });
 
+
+for (const primero of [true, false]) {
+  test(`voz, cierre del día: la meta que ya volvió a hoy no queda dos veces (${primero ? 'el otro' : 'este equipo'} guardó primero)`, async ({ cmPage }) => {
+    const r = await cmPage.evaluate((primero) => {
+      localStorage.removeItem('jarvis_audit_v1');
+      const hoy = getActiveDate(), man = getTomorrow();
+      S.goals = { [hoy]: [{ id: 'g1', text: 'Leer', done: false }, { id: 'g2', text: 'Correr', done: false }] };
+      const base = T.clon(S);
+      JARVIS_BRAIN.execute('close_day', { confirm: true });
+      T.remoto(base, (o) => { o.goals[hoy][0].text = 'Leer 10'; }, primero);
+      const antes = [(S.goals[hoy] || []).map((g) => g.id), S.goals[man].map((g) => g.id)];
+      const msg = JARVIS_BRAIN.execute('undo_last', {}).msg;
+      return { antes, hoy: S.goals[hoy].map((g) => [g.id, g.text]).sort(), man: S.goals[man].length, msg };
+    }, primero);
+    expect(r).toEqual({ antes: [['g1'], ['g1', 'g2']], hoy: [['g1', 'Leer 10'], ['g2', 'Correr']], man: 0, msg: 'Moved 1 goals back, sir.' });
+  });
+}
+
+// ── Lo último lo hizo el chat: se deshace eso, no una acción anterior ──
+test('chat, gasto: «undo» saca el gasto y deja la meta anterior; el siguiente saca la meta', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    T.plata(); S.goals = {};
+    const metas = () => (S.goals[getActiveDate()] || []).map((g) => g.text);
+    await decir('add_daily_goal', { text: 'Anterior' });
+    JARVIS_AGENT.exec('add_transaction', { tipo: 'gasto', monto: 10, descripcion: 'Café', cuenta: 'Caja', confirm: true });
+    const cargado = T.saldo();
+    await deshacer();
+    const uno = [T.saldo(), S.transactions.map((t) => t.id), metas()];
+    await deshacer();
+    return { cargado, uno, dos: [T.saldo(), metas()] };
+  });
+  expect(r).toEqual({ cargado: 890, uno: [900, ['t1'], ['Anterior']], dos: [900, []] });
+});
+
+test('chat, meta: «undo» revierte el alta, el completado y el borrado, de a uno', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    S.goals = {};
+    const metas = () => (S.goals[getActiveDate()] || []).map((g) => [g.text, g.done, !!g.enProceso]);
+    await decir('add_daily_goal', { text: 'Anterior' });
+    JARVIS_AGENT.exec('add_goal', { text: 'Del chat', when: 'today' });
+    S.goals[getActiveDate()][1].enProceso = true;
+    JARVIS_AGENT.exec('complete_goal', { search: 'Del chat' });
+    JARVIS_AGENT.exec('delete_goal', { search: 'Del chat' });
+    const pasos = [metas()];
+    for (let i = 0; i < 3; i++) { await deshacer(); pasos.push(metas()); }
+    return pasos;
+  });
+  const ant = ['Anterior', false, false];
+  expect(r).toEqual([[ant], [ant, ['Del chat', true, false]], [ant, ['Del chat', false, true]], [ant]]);
+});
+
+test('chat, proyecto y tarea: «undo» saca la tarea y después el proyecto', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    S.goals = {};
+    const arbol = () => Proyectos.get('vida').map((n) => [n.label, (n.children || []).map((h) => h.label)]);
+    Proyectos.get('vida').length = 0; Proyectos.save('vida');
+    await decir('add_daily_goal', { text: 'Anterior' });
+    JARVIS_AGENT.exec('add_project', { tab: 'vida', label: 'Mudanza' });
+    JARVIS_AGENT.exec('add_project_task', { tab: 'vida', project_name: 'Mudanza', task_label: 'Embalar' });
+    const pasos = [arbol()];
+    for (let i = 0; i < 2; i++) { await deshacer(); pasos.push(arbol()); }
+    return { pasos, metas: S.goals[getActiveDate()].map((g) => g.text) };
+  });
+  expect(r).toEqual({ pasos: [[['Mudanza', ['Embalar']]], [['Mudanza', []]], []], metas: ['Anterior'] });
+});
+
+for (const [caso, hacer] of [
+  ['editar un proyecto', () => JARVIS_AGENT.exec('update_project', { tab: 'vida', search: 'Mudanza', new_label: 'Mudanza 2' })],
+  ['bienestar por chat', () => JARVIS_AGENT.exec('set_wellness', { energy: 4 })],
+  ['bienestar por voz', () => JARVIS_BRAIN.execute('set_wellness', { metric: 'energia', value: 4 })],
+]) {
+  test(`«undo» después de ${caso}: avisa que no se puede y no deshace otra cosa`, async ({ cmPage }) => {
+    const r = await VOZ(cmPage, `async (decir, deshacer) => {
+      S.goals = {}; S.sleepLog = {};
+      Proyectos.get('vida').length = 0; Proyectos.get('vida').push({ id: 'pa', label: 'Mudanza', done: false, children: [] }); Proyectos.save('vida');
+      await decir('add_daily_goal', { text: 'Anterior' });
+      (${hacer})();
+      const foto = () => JSON.stringify([S.goals, S.sleepLog, Proyectos.get('vida')]);
+      const antes = foto(), uno = await deshacer(), dos = await deshacer();
+      return { msgs: [uno, dos], igual: foto() === antes };
+    }`);
+    const msg = "I can't undo that last one, sir.";
+    expect(r).toEqual({ msgs: [msg, msg], igual: true });
+  });
+}
+
+test('chat: una llamada que no cambia datos no traba el «undo»', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    S.goals = {}; S.sleepLog = {};
+    Proyectos.get('vida').length = 0; Proyectos.get('vida').push({ id: 'pa', label: 'Mudanza', done: false, children: [] }); Proyectos.save('vida');
+    await decir('add_daily_goal', { text: 'Anterior' });
+    JARVIS_AGENT.exec('update_project', { tab: 'vida', search: 'Mudanza' });
+    JARVIS_AGENT.exec('set_wellness', {});
+    await decir('log_sleep', {});
+    await deshacer();
+    return (S.goals[getActiveDate()] || []).length;
+  });
+  expect(r).toBe(0);
+});

@@ -562,10 +562,11 @@
       if (!S.goals[date]) S.goals[date] = [];
       const q = ['ui','un','ni','nn'].includes(input.q) ? input.q : null;
       const qPrio = { ui: 'high', un: 'medium', ni: 'medium', nn: 'low' };
-      S.goals[date].push({ id: uid(), text: input.text, done: false, priority: input.priority || (q ? qPrio[q] : 'medium'), ...(q ? { q } : {}), time: null });
+      const id = uid();
+      S.goals[date].push({ id, text: input.text, done: false, priority: input.priority || (q ? qPrio[q] : 'medium'), ...(q ? { q } : {}), time: null });
       saveState();
       if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_goal', desc: `Agregó meta: ${input.text}`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_goal', desc: `Agregó meta: ${input.text}`, inverse: { type: 'delete_created', kind: 'daily_goal', date, id } });
       return `Meta "${input.text}" agregada para ${input.when === 'tomorrow' ? 'mañana' : 'hoy'}.`;
     }
 
@@ -575,10 +576,11 @@
       const g = list.find(x => x.id === input.search || x.text.toLowerCase().includes(s));
       if (!g) return `No encontré ninguna meta que coincida con "${input.search}".`;
       if (g.done) return `"${g.text}" ya estaba completada.`;
+      const eraProceso = CMDeadlines.tareaEnProceso(g);
       g.done = true; delete g.enProceso;   // hecha le gana a «en proceso»
       saveState();
       if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'complete_goal', desc: `Completó meta: ${g.text}`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'complete_goal', desc: `Completó meta: ${g.text}`, inverse: { type: 'toggle_back', kind: 'daily_goal', date: today, id: g.id, prevValue: false, ...(eraProceso ? { prevEnProceso: true } : {}) } });
       return `"${g.text}" marcada como completada ✅`;
     }
 
@@ -588,10 +590,11 @@
       const idx = list.findIndex(x => x.id === input.search || x.text.toLowerCase().includes(s));
       if (idx === -1) return `No encontré ninguna meta que coincida con "${input.search}".`;
       const label = list[idx].text;
+      const clone = _clone(list[idx]);
       list.splice(idx, 1);
       saveState();
       if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: { type: 'restore_goal', date: today, item: clone } });
       return `Meta "${label}" eliminada.`;
     }
 
@@ -603,7 +606,7 @@
       n.description = input.description || '';
       tree.push(n);
       window.Proyectos.save(input.tab);
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_project', desc: `Creó proyecto: ${input.label} (${input.tab})`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_project', desc: `Creó proyecto: ${input.label} (${input.tab})`, inverse: { type: 'delete_created', kind: 'project', tab: input.tab, id: n.id } });
       return `Proyecto "${input.label}" creado en ${input.tab}.`;
     }
 
@@ -612,10 +615,11 @@
       const parent = _findProjNode(input.tab, input.project_name);
       if (!parent) return `No encontré "${input.project_name}" en ${input.tab}.`;
       if (!parent.children) parent.children = [];
-      parent.children.push(window.Proyectos.newNode(input.task_label, false));
+      const task = window.Proyectos.newNode(input.task_label, false);
+      parent.children.push(task);
       parent.open = true;
       window.Proyectos.save(input.tab);
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_project_task', desc: `Agregó tarea: ${input.task_label} a ${parent.label}`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_project_task', desc: `Agregó tarea: ${input.task_label} a ${parent.label}`, inverse: { type: 'delete_created', kind: 'project', tab: input.tab, id: task.id } });
       return `Tarea "${input.task_label}" agregada a "${parent.label}".`;
     }
 
@@ -628,7 +632,8 @@
       if (input.description !== undefined) node.description = input.description;
       if (input.notes       !== undefined) node.notes       = input.notes;
       window.Proyectos.save(input.tab);
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'update_project', desc: `Actualizó proyecto: ${old}`, inverse: null });
+      // Sin campos no cambió nada: no se registra, para no trabar el «undo».
+      if (input.new_label || input.description !== undefined || input.notes !== undefined) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'update_project', desc: `Actualizó proyecto: ${old}`, inverse: null });
       return `Proyecto "${old}" actualizado.`;
     }
 
@@ -686,7 +691,7 @@
       }
       saveState();
       if (typeof renderSleepTracker === 'function') renderSleepTracker();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'set_wellness', desc: `Actualizó bienestar: ${done.join(', ')}`, inverse: null });
+      if (done.length) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'set_wellness', desc: `Actualizó bienestar: ${done.join(', ')}`, inverse: null });
       return `Bienestar actualizado: ${done.join(', ')}.`;
     }
 
@@ -752,7 +757,7 @@
           if (typeof renderFinanzasTab === 'function') renderFinanzasTab();
         },
       });
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_transaction', desc: `Agregó ${tipo === 'income' ? 'ingreso' : 'gasto'}: ${desc} (${monto})`, inverse: null });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_transaction', desc: `Agregó ${tipo === 'income' ? 'ingreso' : 'gasto'}: ${desc} (${monto})`, inverse: { type: 'delete_created', kind: 'transaction', id: txn.id, accountId, txnType: tipo, amount: monto } });
       return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}.`;
     }
 

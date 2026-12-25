@@ -426,10 +426,11 @@
         case 'move_goals_back': {
           if (!S.goals[inv.toDate]) S.goals[inv.toDate] = [];
           if (!S.goals[inv.fromDate]) S.goals[inv.fromDate] = [];
-          const moved = [];
+          const moved = [], enOrigen = new Set(S.goals[inv.fromDate].map(g => g.id));
           S.goals[inv.toDate] = S.goals[inv.toDate].filter(g => {
-            if ((inv.ids || []).includes(g.id)) { moved.push(g); return false; }
-            return true;
+            if (!(inv.ids || []).includes(g.id)) return true;
+            if (!enOrigen.has(g.id)) moved.push(g);   // la que ya volvió al origen (la editó el otro equipo) se queda esa (voz-deshacer-cierre-sin-repetir)
+            return false;
           });
           S.goals[inv.fromDate] = S.goals[inv.fromDate].concat(moved);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
@@ -800,7 +801,7 @@
           if (a.waketime) S.sleepLog[date].waketime = a.waketime;
           if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1) && typeof renderHabitsCard === 'function') ['vida', 'salud', 'conocimiento'].forEach(sec => renderHabitsCard(sec));
           saveState(); if (typeof renderSleepTracker === 'function') renderSleepTracker();
-          _logAudit(a, action, `Registró sueño (${date})`, null);
+          if (a.hours != null || a.bedtime || a.waketime) _logAudit(a, action, `Registró sueño (${date})`, null);
           return { ok: true };
         }
         case 'set_wellness': {
@@ -985,9 +986,10 @@
         case 'undo_last': {
           const log = auditLog();
           let idx = -1;
-          for (let i = log.length - 1; i >= 0; i--) { if (log[i] && log[i].inverse && !log[i].undone) { idx = i; break; } }
+          for (let i = log.length - 1; i >= 0; i--) { if (log[i] && !log[i].undone) { idx = i; break; } }
           if (idx === -1) return { ok: false, msg: 'Nothing to undo, sir.' };
           const entry = log[idx];
+          if (!entry.inverse) return { ok: false, msg: "I can't undo that last one, sir." };   // nunca se deshace en su lugar una acción anterior (voz-deshacer-solo-lo-ultimo)
           const r = _applyInverse(entry.inverse);
           if (!r.ok) return { ok: false, msg: r.msg || "I couldn't undo that, sir." };
           entry.undone = true;

@@ -1611,6 +1611,20 @@
       "desc": "«Undo» por voz: los restore_* reponían sin mirar (duplicado y saldo doble) y deshacer un alta devolvía el saldo aunque el movimiento ya no estuviera. Ahora miran por id; el movimiento sale o vuelve junto con su saldo. Prueba: tests/sync-deshacer.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "voz-deshacer-ya-esta"
+    },
+    {
+      "id": "deshacer-voz-cierre-sin-repetir",
+      "fecha": "2026-12-24",
+      "desc": "«Undo» del cierre del día: si el otro equipo editó una meta movida, quedaba en los dos días y deshacer dejaba dos con el mismo id en hoy. Ahora se conserva la del día de origen y se saca la otra. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-cierre-sin-repetir"
+    },
+    {
+      "id": "deshacer-voz-solo-lo-ultimo",
+      "fecha": "2026-12-24",
+      "desc": "«Undo» salteaba las entradas sin inversa (lo hecho por el chat) y deshacía una acción anterior. Ahora el chat guarda su inversa y, si lo último no se puede deshacer, avisa y no toca nada. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-solo-lo-ultimo"
     }
   ]
 }
