@@ -3109,6 +3109,30 @@ function _saveCoverTxn({ name, amount, accountId }) {
   saveState(); renderFinanzasTab();
   showToast(old ? 'Gasto actualizado' : `Gasto guardado: lo cubre ${_coverWho(t)}`);
 }
+// Editar un gasto cubierto y destildar «la cubre otra persona»: ESE gasto pasa a común, con el mismo id y fecha. ventana-gasto-cubierto-destildado
+// Primero se crea el común (si el formulario tiene un error, el cubierto no se toca) y recién después se saca el cubierto.
+function _coverTxnToNormal() {
+  const g = (id) => document.getElementById(id);
+  const old = S.transactions.find(t => t && t.id === _coverTxnEditId);
+  if (!old) { showToast('Este gasto se borró en el otro equipo', 5000); return; }
+  if (_coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
+  if (_txnPayCardId() || (typeof repUiOn === 'function' && repUiOn('txnRep'))) { showToast('Para pasarlo a una tarjeta o repartirlo en meses, borrá este gasto y cargalo de nuevo.', 5500); return; }
+  if (g('ccChCover').checked) { showToast('Un gasto que cubre otra persona sale de una cuenta en pesos: elegí una o destildá «la cubre otra persona».', 5500); return; }
+  const ed = _combinarEdicion(_ctEdit.orig, _ctForma(old.name, old.amount, old.accountId, old.cover), _ctEdit.base,
+    _ctForma(g('txnName').value.trim(), montoOpc('txnAmount') || 0, g('txnAccount').value, _coverWhoRead()));   // solo lo cambiado en la ventana
+  if (ed.accountId && !S.accounts.some(a => a.id === ed.accountId)) { showToast('La cuenta de este gasto se borró: elegí otra', 5000); return; }
+  g('txnName').value = ed.name;
+  g('txnAmount').value = montoTxt(ed.amount);
+  if (g('txnAccount').value !== ed.accountId) fillTxnPaymentSelect(ed.accountId);
+  addTransaction(old.date, old.id);
+  if (!S.transactions.some(t => t !== old && t.id === old.id)) return;   // no se guardó: el cubierto queda como estaba
+  const acc = S.accounts.find(a => a.id === old.accountId);
+  if (acc) acc.balance = _ccRound(acc.balance + old.amount);
+  _coverRevert(old);
+  S.transactions = S.transactions.filter(t => t !== old);
+  snapshotNW(); saveState(); renderFinanzasTab();
+  showToast('Gasto actualizado: ya no lo cubre otra persona', 4000);
+}
 function _openEditCoverTxn(txn) {
   if (_coverCollectedAny(txn)) {
     showToast(_COVER_TXN_EDIT_MSG, 5500);
@@ -6675,9 +6699,11 @@ function _txnCurrencyErr(accountId, currency) {
   return `"${acc.name}" es una cuenta en ${acc.currency} y el movimiento está en ${currency}: elegí la misma moneda o otra cuenta`;
 }
 
-// forcedDate: la usa _cardChargeToTxn (compra que deja la tarjeta): conserva la fecha de la compra y nunca queda pendiente.
-function addTransaction(forcedDate) {
+// forcedDate: la usan _cardChargeToTxn (compra que deja la tarjeta) y _coverTxnToNormal (gasto que deja de estar cubierto, que además
+// pasa su id): conserva la fecha original y nunca queda pendiente.
+function addTransaction(forcedDate, forcedId) {
   if (montoMalo(['txnAmount', ...(_coverOn() && _txnPayCardId() ? document.querySelectorAll('#ccCoverRows .cc-cover-a') : [])])) return;   // también las filas de «compra cubierta»
+  if (!forcedDate && _coverTxnEditId && (_txnPayCardId() || !_coverOn())) return _coverTxnToNormal();   // editando un gasto cubierto nunca se da de alta otro
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
   if (!forcedDate && (_txnEditChargeId || _txnPayCardId())) return _saveTxnCardCharge();
   const name=document.getElementById('txnName').value.trim();
@@ -6716,7 +6742,7 @@ function addTransaction(forcedDate) {
     const acc=S.accounts.find(a=>a.id===accountId);
     if (acc) { acc.balance += type==='income'?amount:-amount; snapshotNW(); }
   }
-  const txn = { id:uid(), date, name, type, amount, currency, accountId, category };
+  const txn = { id:forcedId||uid(), date, name, type, amount, currency, accountId, category };
   if (pending) txn.pending = true;
   if (pct && !refund) { txn.discountPct = pct; txn.amountOriginal = total; }
   if (refund) txn.refund = _refundFromForm(pct, total);

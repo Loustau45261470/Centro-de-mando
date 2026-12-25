@@ -162,6 +162,70 @@ test.describe('ventana: gasto cubierto por otra persona', () => {
     expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[9850, 5000], 150]);
     await cuadra(cmPage);
   });
+
+  // Destildar «la cubre otra persona» convierte ESE gasto en uno común (antes caía en el alta y quedaban los dos).
+  const movs = (page) => leer(page, () => S.transactions.map((t) => [t.id, t.type, t.name, t.amount, t.accountId, !!t.cover, t.date]));
+
+  test('destildado: queda un solo gasto común, con el mismo id y fecha, y la deuda se va', async ({ cmPage }) => {
+    await cmPage.uncheck('#ccChCover');
+    await guardar(cmPage);
+    expect(await movs(cmPage)).toEqual([['g1', 'expense', 'Nafta', 100, 'a1', false, '2026-12-10']]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[9900, 5000], 0]);
+    await cerrada(cmPage, 'modal-add-txn');
+    await cuadra(cmPage);
+  });
+
+  test('destildado con monto y cuenta cambiados afuera: usa los de ahora', async ({ cmPage }) => {
+    await cmPage.uncheck('#ccChCover');
+    await cmPage.fill('#txnName', 'Nafta mía');
+    await remoto(cmPage, () => { const t = S.transactions[0]; T.editar('g1', { amount: 400, accountId: 'a2', cover: { ...t.cover, periods: [{ month: '2026-12', amount: 400, collected: 0 }] } }); });
+    await guardar(cmPage);
+    expect(await movs(cmPage)).toEqual([['g1', 'expense', 'Nafta mía', 400, 'a2', false, '2026-12-10']]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[10000, 4600], 0]);
+    await cuadra(cmPage);
+  });
+
+  test('destildado y borrado afuera: avisa y no lo recrea', async ({ cmPage }) => {
+    await cmPage.uncheck('#ccChCover');
+    await remoto(cmPage, () => T.borrar('g1'));
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este gasto se borró en el otro equipo']);
+    expect(await movs(cmPage)).toEqual([]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[10000, 5000], 0]);
+    await abierta(cmPage, 'modal-add-txn');
+  });
+
+  test('destildado con un dato que no pasa: el gasto cubierto queda como estaba', async ({ cmPage }) => {
+    await cmPage.uncheck('#ccChCover');
+    await cmPage.fill('#txnName', '');
+    await guardar(cmPage);
+    expect(await movs(cmPage)).toEqual([['g1', 'cover', 'Nafta', 100, 'a1', true, '2026-12-10']]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[9900, 5000], 100]);
+    await cuadra(cmPage);
+  });
+
+  test('«Repartir en meses» o pasarlo a una tarjeta desde esta ventana: no crea un segundo registro', async ({ cmPage }) => {
+    await cmPage.uncheck('#ccChCover');
+    await cmPage.check('#txnRepOn');
+    await guardar(cmPage);
+    await cmPage.evaluate(() => {
+      S.cards = [{ id: 'c1', name: 'Visa', limit: 100000, used: 0, closingDay: 25, dueDay: 5 }];
+      closeModal('modal-add-txn'); openEditTxn('g1');
+      fillTxnPaymentSelect('card:c1'); onTxnPaymentChange();
+    });
+    await guardar(cmPage);
+    // Con la casilla tildada, pasar a dólares tampoco convierte ni duplica.
+    await cmPage.evaluate(() => {
+      S.accounts.push({ id: 'u1', name: 'Dólares', type: 'bank', balance: 0, currency: 'USD', icon: '💵' });
+      closeModal('modal-add-txn'); openEditTxn('g1');
+      fillTxnPaymentSelect('u1'); document.getElementById('txnCurrency').value = 'USD'; onTxnPaymentChange();
+    });
+    await guardar(cmPage);
+    expect(await movs(cmPage)).toEqual([['g1', 'cover', 'Nafta', 100, 'a1', true, '2026-12-10']]);
+    expect(await leer(cmPage, () => [S.repartos.length, S.cardCharges.length])).toEqual([0, 0]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[9900, 5000], 100]);
+    await cuadra(cmPage);
+  });
 });
 
 test.describe('ventana: cuenta', () => {
