@@ -3146,8 +3146,15 @@ function _ghSetMode(mode) {
   document.getElementById('ghObligRow').hidden = mode === 'none';
 }
 function _ghSetFranja(f) { document.querySelectorAll('#ghFranjaSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === f)); }
-// Posición actual de la tarea `g`, tomada antes de que S pudiera reemplazarse (sin id: por el texto). -1 si ya no está en esa fecha.
-function _goalPos(date, g) { return (S.goals[date] || []).findIndex(x => g.id ? x.id === g.id : !x.id && x.text === g.text); }
+// Posición actual de la tarea `g`, tomada antes de que S pudiera reemplazarse. -1 si ya no está en esa fecha.
+// Si S no cambió, es el mismo objeto; si cambió, por id; las viejas sin id, por contenido idéntico y si no por el texto. tarea-elegida-sin-id
+function _goalPos(date, g) {
+  const arr = S.goals[date] || [], i = arr.indexOf(g);
+  if (i >= 0) return i;
+  if (g.id) return arr.findIndex(x => x.id === g.id);
+  const igual = JSON.stringify(g), j = arr.findIndex(x => !x.id && JSON.stringify(x) === igual);
+  return j >= 0 ? j : arr.findIndex(x => !x.id && x.text === g.text);
+}
 function openGoalHora(date, idx) {
   const g = (S.goals[date] || [])[idx]; if (!g) return;
   _ghEdit = { date, g };
@@ -4283,16 +4290,17 @@ function ensureGoalRepeats() {
   if (changed) saveState();
   return changed;
 }
-let _grEdit = null;   // { date, gid }
+let _grEdit = null;   // { date, g }
 function _grTarget() {
   if (!_grEdit) return null;
   const arr = S.goals[_grEdit.date] || [];
-  const idx = arr.findIndex(g => g.id === _grEdit.gid);
+  const idx = _goalPos(_grEdit.date, _grEdit.g);   // repetir-tarea-elegida
+  if (idx < 0) showToast('Esta tarea se borró en el otro equipo', 5000);
   return idx < 0 ? null : { g: arr[idx], idx, arr };
 }
 function openGoalRepeat(date, idx) {
   const g = (S.goals[date] || [])[idx]; if (!g) return;
-  _grEdit = { date, gid: g.id };
+  _grEdit = { date, g };
   const r = g.repId ? _grFind(g.repId) : null;
   document.getElementById('goalRepText').textContent = g.text;
   _grFillDays('goalRepDays', r ? r.byDays : []);

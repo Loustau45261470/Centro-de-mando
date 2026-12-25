@@ -230,6 +230,35 @@ test.describe('lista de tareas: opciones y horario de una fila', () => {
   };
   const guardar = (page) => page.evaluate(() => saveGoalHora());
 
+  test('tareas viejas sin identificador y con el mismo texto: el menú y el horario actúan sobre la elegida', async ({ cmPage }) => {
+    const poner = () => cmPage.evaluate((hoy) => { S.goals[hoy] = [{ text: 'Llamar', done: false, priority: 2, q: 'ui' }, { text: 'Llamar', done: false, priority: 2, q: 'ni' }]; renderGoals(); }, FECHA);
+    const cuadrantes = () => leer(cmPage, () => S.goals['2026-12-20'].map((g) => g.q + (g.time ? ' ' + g.time : '')));
+    await poner(); await menu(cmPage); await opcion(cmPage, 'eliminar');
+    expect(await cuadrantes()).toEqual(['ui']);
+    await poner(); await horario(cmPage); await guardar(cmPage);
+    expect(await cuadrantes()).toEqual(['ui', 'ni 15:30']);
+    await poner(); await menu(cmPage); await remoto(cmPage, (s) => { s.goals['2026-12-20'].shift(); }); await opcion(cmPage, 'eliminar');
+    expect(await cuadrantes()).toEqual([]);
+  });
+
+  test('«Repetir» sobre una tarea vieja sin identificador la aplica a esa y no a la primera', async ({ cmPage }) => {
+    await cmPage.evaluate((hoy) => { S.goals[hoy] = ['Alfa', 'Beta'].map((text) => ({ text, done: false, priority: 2, q: 'ni' })); openGoalRepeat(hoy, 1); }, FECHA);
+    await cmPage.locator('#goalRepDays button[data-v="0"]').click();
+    await cmPage.evaluate(() => saveGoalRepeat());
+    expect(await leer(cmPage, () => [S.goalRepeats.map((r) => r.text), S.goals['2026-12-20'].map((g) => !!g.repId)])).toEqual([['Beta'], [false, true]]);
+  });
+
+  test('«Repetir» con la tarea borrada afuera: avisa y no guarda', async ({ cmPage }) => {
+    await cmPage.evaluate((hoy) => openGoalRepeat(hoy, 1), FECHA);
+    await cmPage.locator('#goalRepDays button[data-v="0"]').click();
+    await remoto(cmPage, (s) => { s.goals['2026-12-20'].splice(1, 1); });
+    const antes = await guardados(cmPage);
+    await cmPage.evaluate(() => saveGoalRepeat());
+    expect(await toasts(cmPage)).toContain('Esta tarea se borró en el otro equipo');
+    expect(await guardados(cmPage)).toBe(antes);
+    expect(await leer(cmPage, () => S.goalRepeats)).toEqual([]);
+  });
+
   test('el horario se guarda en la tarea de la ventana aunque la lista se haya corrido', async ({ cmPage }) => {
     await horario(cmPage);
     await remoto(cmPage, sacarPrimera);

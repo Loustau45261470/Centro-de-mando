@@ -1905,6 +1905,20 @@
       "desc": "La ventana del programa de un final se rompía si el otro equipo borraba su plan de estudio con la ventana abierta: ahora se cierra.",
       "file": "finales.js",
       "marker": "programa-sin-plan-se-cierra"
+    },
+    {
+      "id": "carteles-tarea-elegida-sin-id",
+      "fecha": "2026-12-25",
+      "desc": "El menú y el horario de una tarea vieja sin id actuaban sobre la primera con el mismo texto (lo introdujo b6c5796, nunca publicado).",
+      "file": "app.js",
+      "marker": "tarea-elegida-sin-id"
+    },
+    {
+      "id": "carteles-repetir-tarea-elegida",
+      "fecha": "2026-12-25",
+      "desc": "«Repetir» sobre una tarea vieja sin id ponía la repetición en la primera sin id de la lista, y con la tarea borrada en el otro equipo se cerraba sin avisar.",
+      "file": "app.js",
+      "marker": "repetir-tarea-elegida"
     }
   ]
 }
