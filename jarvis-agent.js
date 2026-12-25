@@ -590,11 +590,9 @@
       const idx = list.findIndex(x => x.id === input.search || x.text.toLowerCase().includes(s));
       if (idx === -1) return `No encontré ninguna meta que coincida con "${input.search}".`;
       const label = list[idx].text;
-      const clone = _clone(list[idx]);
-      list.splice(idx, 1);
-      saveState();
-      if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: { type: 'restore_goal', date: today, item: clone, idx } });
+      // El mismo camino que la pantalla: una repetida queda salteada ese día y no reaparece.
+      if (window.JARVIS_BRAIN) { const inverse = JARVIS_BRAIN.borrarMeta(today, idx); JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse }); }
+      else deleteGoal(today, idx);
       return `Meta "${label}" eliminada.`;
     }
 

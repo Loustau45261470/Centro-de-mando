@@ -2136,6 +2136,13 @@
       "desc": "El cierre del día por voz pasaba a mañana la instancia de una repetida sin saltear su día: se volvía a crear hoy. Ahora usa el mismo camino que «Empujar pendientes» y «undo» devuelve la regla. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "cierre-por-voz-mueve-repetidas"
+    },
+    {
+      "id": "borrar-meta-como-en-pantalla",
+      "fecha": "2026-12-25",
+      "desc": "Borrar por voz o por chat una tarea que se repite la sacaba con splice, sin saltear ese día, y volvía a aparecer (igual con las que vienen de un proyecto). Ahora usan deleteGoal, el mismo camino que la pantalla, y «undo» lo revierte. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-meta-como-en-pantalla"
     }
   ]
 }

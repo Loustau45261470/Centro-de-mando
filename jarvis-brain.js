@@ -414,6 +414,16 @@
   }
   function _clone(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
 
+  // Borra una meta por el mismo camino que la pantalla (deleteGoal: saltea la repetición de ese día y descarta la que viene de un
+  // proyecto) y devuelve lo necesario para deshacerlo. borrar-meta-como-en-pantalla
+  function borrarMeta(date, idx) {
+    const g = S.goals[date][idx], item = _clone(g);
+    const regla = g.repId && (S.goalRepeats || []).find(r => r.id === g.repId);
+    const skip = regla && !(regla.skips || []).includes(date) ? { id: regla.id, fecha: date } : null;
+    deleteGoal(date, idx);
+    return { type: 'restore_goal', date, item, idx, ...(skip ? { skip } : {}), ...(item.fromTask ? { dismissed: item.fromTask } : {}) };
+  }
+
   /* ── Deshacer: aplica el inverse guardado en una entrada de audit ── */
   // Deshacer un borrado o un cierre le devuelve a la regla el día que se le había salteado.
   function _sinSaltear(s) { const r = (S.goalRepeats || []).find(x => x.id === s.id); if (r) r.skips = (r.skips || []).filter(d => d !== s.fecha); }
@@ -450,6 +460,8 @@
           if (!S.goals[inv.date]) S.goals[inv.date] = [];
           if (Object.values(S.goals).some(l => _esta(l, inv.item))) return _yaEsta('goal', inv.item.text);   // también si la movieron de día
           S.goals[inv.date].splice(inv.idx == null ? S.goals[inv.date].length : inv.idx, 0, inv.item);   // a su lugar; splice acota al largo (voz-deshacer-meta-en-su-lugar)
+          if (inv.skip) _sinSaltear(inv.skip);
+          if (inv.dismissed && (S.goalsDismissed || {})[inv.date]) S.goalsDismissed[inv.date] = S.goalsDismissed[inv.date].filter(x => x !== inv.dismissed);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Restored the goal '${inv.item.text}', sir.` };
         }
@@ -647,9 +659,8 @@
           if (!f) { f = _find(S.goals[tm] || [], a.search, 'text'); if (f) date = tm; }
           if (!f) return { ok: false, msg: "I couldn't find that goal, sir." };
           if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the goal '${f.item.text}', sir?` };
-          const clone = _clone(f.item);
-          S.goals[date].splice(f.idx, 1); saveState(); if (typeof renderGoals === 'function') renderGoals();
-          _logAudit(a, action, `Borró meta diaria: ${clone.text}`, { type: 'restore_goal', date, item: clone, idx: f.idx });
+          const inverso = borrarMeta(date, f.idx);
+          _logAudit(a, action, `Borró meta diaria: ${inverso.item.text}`, inverso);
           return { ok: true };
         }
         case 'toggle_quarterly': {
@@ -1183,5 +1194,5 @@
     }
   }
 
-  window.JARVIS_BRAIN = { snapshot, execute, ACTIONS_HELP, audit, auditLog, query };
+  window.JARVIS_BRAIN = { snapshot, execute, ACTIONS_HELP, audit, auditLog, query, borrarMeta };
 })();

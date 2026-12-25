@@ -51,6 +51,20 @@ test('J2 cierre del día, repetida que mañana no toca: pasa como tarea común y
   expect(await fotoRep(cmPage)).toEqual({ hoy: [['g2', null], ['rep:r1:HOY', 'r1']], man: [], skips: [] });
 });
 
+for (const [quien, borrar] of [
+  ['voz', (page) => voz(page, 'delete_daily_goal', { search: 'Leer', confirm: true })],
+  ['chat', (page) => chat(page, 'delete_goal', { search: 'Leer' })],
+]) {
+  test(`J3 borrar una repetida por ${quien}: no vuelve, mañana queda y «undo» la repone`, async ({ cmPage }) => {
+    await preparar(cmPage);
+    await conRegla(cmPage, { manana: true });
+    await borrar(cmPage);
+    expect(await fotoRep(cmPage)).toEqual({ hoy: [['g2', null]], man: [['rep:r1:MAN', 'r1']], skips: ['HOY'] });
+    await voz(cmPage, 'undo_last');
+    expect(await fotoRep(cmPage)).toEqual(ORIGINAL);
+  });
+}
+
 // ── Borrar por voz, con la confirmación hablada de verdad (jarvis-ears): reconocimiento y modelo simulados ──
 async function escuchar(page, accion, args) {
   await page.route('https://api.groq.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ action: accion, args, reply: 'ok', say_en: 'ok' }) } }] }) }));
