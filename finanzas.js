@@ -88,7 +88,8 @@ function syncCuentasDesdeCartera(totales, generado, opts) {
       acc = S.accounts.find(a => !a.fuente && nombres.includes(norm(a.name)));
       if (!acc) {
         if (!crear || crear.auto === false || !(+totales[k] > 0)) return;   // la de dólares no se crea sola: el patrimonio suma saldos sin convertir moneda
-        acc = { id: uid(), name: crear.name, type: 'invest', balance: 0, currency: cur, icon: crear.icon, fuente };
+        // iol-cuenta-id-fijo: el id sale de la fuente; si dos equipos la crean antes de sincronizar, al combinar queda una sola.
+        acc = { id: fuente.replace(':', '-'), name: crear.name, type: 'invest', balance: 0, currency: cur, icon: crear.icon, fuente };
         S.accounts.push(acc); cambioVinculo = true;
       } else { acc.fuente = fuente; cambioVinculo = true; }
     }

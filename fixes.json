@@ -2003,6 +2003,13 @@
       "desc": "Cierre del día: un borrador abierto en este equipo ya no pisa el cierre que llegó del otro ni borra sus DEBO de mañana. Solo se escribe lo que se tocó.",
       "file": "foco.js",
       "marker": "borrador-no-pisa"
+    },
+    {
+      "id": "iol-cuenta-id-fijo",
+      "fecha": "2026-12-25",
+      "desc": "Efectivo IOL: si dos equipos creaban la cuenta antes de sincronizar quedaban dos y el efectivo se sumaba dos veces. El id ahora sale de la fuente.",
+      "file": "finanzas.js",
+      "marker": "iol-cuenta-id-fijo"
     }
   ]
 }
