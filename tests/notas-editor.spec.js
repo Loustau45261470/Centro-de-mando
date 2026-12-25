@@ -117,6 +117,62 @@ test('barra al seleccionar, con mouse: negrita, color, letra y estilo', async ({
   await expect.poll(() => valor(page)).toMatch(/^## palabra /);
 });
 
+test('Safari (iPhone) avisa con beforeinput antes de cumplir execCommand: el formato propio no se frena', async ({ cmPage: page }) => {
+  await page.evaluate(() => {   // Chrome no lo hace: se imita
+    const real = document.execCommand.bind(document), tipo = { bold: 'formatBold', italic: 'formatItalic', underline: 'formatUnderline', foreColor: 'formatFontColor', fontName: 'formatFontName' };
+    document.execCommand = (c, ...r) => !tipo[c] || document.querySelector('.ne-hoja').dispatchEvent(new InputEvent('beforeinput', { inputType: tipo[c], bubbles: true, cancelable: true })) ? real(c, ...r) : true;
+  });
+  await nueva(page);
+  await tipear(page, 'palabra suelta');
+  await elegir(page, 6);
+  const bub = page.locator('.ne-bub.on');
+  await bub.locator('[data-ne-cmd="bold"]').click();
+  await vale(page, 'palabra **suelta**');
+  await bub.locator('[data-ne-pop="color"]').click();
+  await page.locator('.ne-pop.on [data-ne-col="ambar"]').click();
+  await expect.poll(() => valor(page)).toContain('{ambar:');
+});
+
+test('tras insertar un título o una cita no quedan textos vacíos sueltos (Safari escribía afuera)', async ({ cmPage: page }) => {
+  await nueva(page);
+  for (const [nombre, caja, texto] of [['tit', 'h1', '# T'], ['cita', 'blockquote > div', '> T']]) {
+    await page.evaluate(() => { const h = document.querySelector('.ne-hoja'); h.innerHTML = '<p><br></p>'; h.focus(); getSelection().collapse(h.firstChild, 0); });
+    await menu(page, nombre);
+    expect(await page.evaluate((c) => { const x = document.querySelector('.ne-hoja ' + c); return [x.contains(getSelection().anchorNode), [...x.childNodes].filter((n) => n.nodeType === 3 && !n.nodeValue).length]; }, caja)).toEqual([true, 0]);
+    await tipear(page, 'T');
+    await vale(page, texto);
+  }
+});
+
+test('el color se ve también adentro de una negrita', async ({ cmPage: page }) => {
+  await editar(page, 'x {ambar:**uno**} y **a {ambar:dos} b**');
+  expect(await page.evaluate(() => [...document.querySelectorAll('.ne-hoja font')].map((f) => getComputedStyle(f.firstElementChild || f).color))).toEqual(['rgb(251, 191, 36)', 'rgb(251, 191, 36)']);
+});
+
+test.describe('toque', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('con el dedo: los botones de la barra y el «+» andan y no se pierde la selección', async ({ cmPage: page }) => {
+    await nueva(page);
+    await tipear(page, 'palabra suelta');
+    await elegir(page, 6);
+    const bub = page.locator('.ne-bub.on'), elegido = () => page.evaluate(() => getSelection().toString());
+    expect(await page.evaluate(() => { const e = new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, cancelable: true }); document.querySelector('.ne-bub [data-ne-cmd="bold"]').dispatchEvent(e); return e.defaultPrevented; })).toBe(false);
+    await bub.locator('[data-ne-cmd="bold"]').tap();
+    await vale(page, 'palabra **suelta**');
+    await expect(bub.locator('[data-ne-cmd="bold"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(await elegido()).toBe('suelta');
+    await bub.locator('[data-ne-pop="color"]').tap();
+    await page.locator('.ne-pop.on [data-ne-col="ambar"]').tap();
+    await expect.poll(() => valor(page)).toContain('{ambar:');
+    expect(await elegido()).toBe('suelta');
+    await tecla(page, 'ArrowRight');
+    await page.locator('.ne-fab.on').tap();
+    await page.locator('.ne-slash.on .ne-it').first().tap();
+    await expect(page.locator('.ne-slash.on')).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement === document.querySelector('.ne-hoja'))).toBe(true);
+  });
+});
+
 test('formatos que la sintaxis no puede guardar juntos: se avisa y no se aplica', async ({ cmPage: page }) => {
   await editar(page, '**uno dos tres**');
   await page.locator(HOJA + ' p').click();

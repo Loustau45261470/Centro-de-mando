@@ -738,7 +738,9 @@ function neMontar(ta) {
       }
     }
     hoja.focus({ preventScroll: true });
-    if (marca && marca[0].isConnected && marca[2].isConnected && destino.contains(marca[0])) {
+    // Al borrar el «/título» queda un texto vacío: Safari escribía afuera del título o de la cita. vacio-safari
+    if (!destino.textContent) { destino.textContent = ''; destino.appendChild(document.createElement('br')); poner(destino); }
+    else if (marca && marca[0].isConnected && marca[2].isConnected && destino.contains(marca[0])) {
       const x = document.createRange(); x.setStart(marca[0], marca[1]); x.setEnd(marca[2], marca[3]); sel().removeAllRanges(); sel().addRange(x);
     } else poner(destino, true);
     return destino;
@@ -952,7 +954,10 @@ function neMontar(ta) {
   hoja.addEventListener('beforeinput', cuidado(e => {
     const t = e.inputType;
     if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); if (t === 'historyUndo') deshacer(); else rehacer(); return; }
-    if (t.startsWith('format')) { e.preventDefault(); const c = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline' }[t]; if (c && !enComando) formato(c); return; }
+    if (t.startsWith('format')) {
+      if (enComando) return;   // Safari también avisa por el execCommand propio: frenarlo dejaba el iPhone sin formato. formato-safari
+      e.preventDefault(); const c = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline' }[t]; if (c) formato(c); return;
+    }
     if (t === 'insertFromDrop' || t === 'insertFromPaste') { e.preventDefault(); return; }
     if (enComando) return;
     antes();
@@ -997,7 +1002,7 @@ function neMontar(ta) {
   }));
 
   // ── barras: conservan la selección ──
-  capa.addEventListener('pointerdown', e => e.preventDefault());
+  capa.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') e.preventDefault(); });   // con el dedo, Safari anula el toque entero: alcanza con mousedown. toque-safari
   capa.addEventListener('mousedown', e => e.preventDefault());
   capa.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrarPop(); cerrarMenu(); hoja.focus({ preventScroll: true }); if (rangoGuardado) { sel().removeAllRanges(); sel().addRange(rangoGuardado); } } });
   capa.addEventListener('click', cuidado(e => {

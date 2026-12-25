@@ -38,7 +38,9 @@
 .ne-hoja h2::before { content: ''; display: inline-block; margin-right: 10px; vertical-align: -.08em; width: 4px; height: .85em; border-radius: 2px; background: var(--ne-c); box-shadow: 0 0 10px var(--ne-c); }
 .ne-hoja h3 { font-size: 17.5px; color: color-mix(in srgb, var(--ne-c) 45%, #fff); }
 .ne-hoja b, .ne-hoja strong { font-weight: 700; color: #fff; }
-.ne-hoja font[color] :is(b, strong), .ne-hoja :is(b, strong) font[color] { color: inherit; }
+.ne-hoja font[color] :is(b, strong) { color: inherit; }
+/* iPhone: con Geist la negrita casi no se distinguía (Safari no engrosa la letra); un trazo del mismo color la marca. negrita-iphone */
+@supports (-webkit-touch-callout: none) { :is(.ne-hoja, .rn-content) :is(b, strong) { -webkit-text-stroke: .04em currentColor; } }
 .ne-hoja u { text-decoration-color: var(--ne-c); text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
 .ne-hoja font[face="Newsreader"] { font-family: 'Newsreader', Georgia, serif; font-size: 1.08em; }
 .ne-hoja font[face="Instrument Serif"] { font-family: 'Instrument Serif', Georgia, serif; font-size: 1.2em; }
