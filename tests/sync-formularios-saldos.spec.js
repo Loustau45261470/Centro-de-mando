@@ -9,6 +9,14 @@ const HOY = '2026-12-20';
 // T.remoto(cambio): el otro equipo hace `cambio` sobre su copia (con las funciones de la app, sobre S) y S queda combinado con
 // _mergeStates de verdad (se reemplaza entero). T.descuadre(): cuentas cuyo saldo dejó de ser inicial + efectos.
 async function preparar(page) {
+  // El arranque deja un guardado en espera (2 s). Si sale a mitad de la prueba, la red de bajas ve que faltan los datos de ejemplo que acá
+  // se reemplazan y los repone. Con la carga terminada y ningún guardado en vuelo, se cancela el que espera y se aísla la sync.
+  await page.waitForFunction(() => {
+    if (!_estadoCargado || _fbSaveInProgress) return false;
+    clearTimeout(_fbSaveTid); _fbSaveTid = null;
+    window._fbSave = () => {}; window._fbDoSave = async () => {};
+    return true;
+  });
   await page.click('.nav-btn[data-tab="finanzas"]');
   await page.evaluate((hoy) => {
     const clon = (o) => JSON.parse(JSON.stringify(o));
@@ -172,6 +180,7 @@ test.describe('ventana: gasto cubierto por otra persona', () => {
     await cmPage.fill('#txnName', 'Nafta ruta');
     await remoto(cmPage, () => { const t = S.transactions[0]; T.editar('g1', { amount: 400, accountId: 'a2', cover: { ...t.cover, periods: [{ month: '2026-12', amount: 400, collected: 0 }] } }); });
     await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Gasto actualizado']);   // si no guardó, que se vea el motivo
     const t = await g1(cmPage);
     expect([t.name, t.amount, t.accountId, t.cover.periods[0].amount]).toEqual(['Nafta ruta', 400, 'a2', 400]);
     expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[10000, 4600], 400]);
