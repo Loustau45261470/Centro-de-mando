@@ -187,13 +187,66 @@ test('J5 la bienvenida de un chat vacío no queda metida en medio del historial 
 });
 
 // ── Moneda del gasto cargado por chat ──
-test('J7 gasto en pesos contra una cuenta en dólares: no se carga y se avisa', async ({ cmPage }) => {
-  await plata(cmPage);
-  const gasto = { tipo: 'gasto', monto: 100, descripcion: 'Nafta', cuenta: 'Dolares' };
-  const previa = await chat(cmPage, 'add_transaction', gasto);
-  const hecho = await chat(cmPage, 'add_transaction', { ...gasto, confirm: true });
-  expect(await cmPage.evaluate(() => [S.accounts[1].balance, S.transactions.length])).toEqual([500, 1]);
-  for (const r of [previa, hecho]) expect(r).toContain('"Dolares" es una cuenta en USD y el movimiento está en ARS');
-  await chat(cmPage, 'add_transaction', { ...gasto, cuenta: 'Caja', confirm: true });
-  expect(await cmPage.evaluate(() => [S.accounts[0].balance, S.transactions.length])).toEqual([900, 2]);
+const cargar = (page, extra) => chat(page, 'add_transaction', { tipo: 'gasto', monto: 10, descripcion: 'Nafta', ...extra });
+const saldos = (page) => page.evaluate(() => ({ caja: S.accounts[0].balance, usd: S.accounts[1].balance, n: S.transactions.length }));
+const nuevo = (page) => page.evaluate(() => { const t = S.transactions[0]; return { amount: t.amount, currency: t.currency, date: t.date, accountId: t.accountId, pending: !!t.pending }; });
+const SIN_TOCAR = { caja: 1000, usd: 500, n: 1 };
+
+test('J7 la herramienta declara moneda (ARS o USD), opcional, y dice cuándo mandarla', async ({ cmPage }) => {
+  const t = await cmPage.evaluate(() => JARVIS_AGENT.tools.find((x) => x.name === 'add_transaction').input_schema);
+  expect(t.properties.moneda.enum).toEqual(['ARS', 'USD']);
+  expect(t.properties.moneda.description).toMatch(/dólares/);
+  expect(t.required).toEqual(['monto', 'descripcion', 'tipo']);
 });
+
+test('J7 10 USD en la cuenta en dólares: descuenta 10 una vez, queda en USD y «undo» devuelve lo mismo', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await plata(cmPage);
+  const gasto = { cuenta: 'Dolares', moneda: 'USD' };
+  expect(await cargar(cmPage, gasto)).toContain('¿Confirmás');
+  expect(await saldos(cmPage)).toEqual(SIN_TOCAR);
+  await cargar(cmPage, { ...gasto, confirm: true });
+  expect(await saldos(cmPage)).toEqual({ caja: 1000, usd: 490, n: 2 });
+  expect(await nuevo(cmPage)).toMatchObject({ amount: 10, currency: 'USD', accountId: 'u1', pending: false });
+  await chat(cmPage, 'undo_last', {});
+  expect(await saldos(cmPage)).toEqual(SIN_TOCAR);
+});
+
+for (const [caso, extra, aviso] of [
+  ['pesos contra la cuenta en dólares', { cuenta: 'Dolares', moneda: 'ARS' }, '"Dolares" es una cuenta en USD y el movimiento está en ARS'],
+  ['dólares contra la cuenta en pesos', { cuenta: 'Caja', moneda: 'USD' }, '"Caja" es una cuenta en ARS y el movimiento está en USD'],
+  ['sin moneda contra la cuenta en dólares', { cuenta: 'Dolares' }, 'pesos o dólares'],
+]) {
+  test(`J7 gasto en ${caso}: no se carga y se avisa`, async ({ cmPage }) => {
+    await plata(cmPage);
+    for (const confirm of [false, true]) expect(await cargar(cmPage, { ...extra, confirm })).toContain(aviso);
+    expect(await saldos(cmPage)).toEqual(SIN_TOCAR);
+  });
+}
+
+test('J7 cuenta en pesos sin moneda: igual que siempre', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await plata(cmPage);
+  await cargar(cmPage, { cuenta: 'Caja', confirm: true });
+  expect(await saldos(cmPage)).toEqual({ caja: 990, usd: 500, n: 2 });
+  expect(await nuevo(cmPage)).toMatchObject({ currency: 'ARS', accountId: 'c1' });
+  await chat(cmPage, 'undo_last', {});
+  expect(await saldos(cmPage)).toEqual(SIN_TOCAR);
+});
+
+// ── Fecha del movimiento cargado por chat: igual que la pantalla de Finanzas ──
+// Hoy es 10/12/2026; hay un movimiento en noviembre para que ese mes exista en Actividad.
+const conFecha = async (page) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 10, 12, 0));
+  await preparar(page);
+  await plata(page);
+  await page.evaluate(() => { S.transactions.push({ id: 'n1', date: '2026-11-02', name: 'Viejo', type: 'expense', amount: 1, currency: 'ARS', accountId: 'c1', category: '' }); });
+};
+const BASE = { caja: 1000, usd: 500, n: 2 };
+const llega = (page, y, m, d) => page.clock.setFixedTime(new Date(y, m, d, 12, 0)).then(() => page.evaluate(() => { applyPendingScheduledExpenses(); applyPendingScheduledExpenses(); }));
+
+// ── Borrar un proyecto por chat: al confirmar va por id ──
+const arbol = (page) => page.evaluate(() => Proyectos.get('vida').map((n) => n.id));
+const proyecto = (page) => page.evaluate(() => { const a = Proyectos.get('vida'); a.length = 0; a.push({ id: 'a', label: 'Leer mucho', done: false, children: [] }); Proyectos.save('vida'); });
+const otroProyecto = (page) => page.evaluate(() => { Proyectos.get('vida').unshift({ id: 'b', label: 'Leer', done: false, children: [] }); Proyectos.save('vida'); });
+const borrarP = (page, extra) => chat(page, 'delete_project', { tab: 'vida', search: 'leer', ...extra });

@@ -486,6 +486,7 @@
         type: 'object',
         properties: {
           monto:       { type: 'number', description: 'Monto del movimiento, positivo' },
+          moneda:      { type: 'string', enum: ['ARS','USD'], description: 'Moneda del monto. Mandala siempre que el usuario nombre la moneda o la conteste (pesos → ARS; dólares, USD, u$s → USD). Si no la dijo, omitila, no la adivines: se toman pesos, y si la cuenta es en dólares la tool no carga y hay que preguntarle.' },
           descripcion: { type: 'string', description: 'Descripción o comercio' },
           tipo:        { type: 'string', enum: ['gasto','ingreso'] },
           categoria:   { type: 'string', description: 'Nombre de la categoría tal como la tiene el usuario (opcional, no inventar una nueva)' },
@@ -723,6 +724,9 @@
       const date = (input.fecha || today).toString();
       const norm = s => (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
+      const pedida = input.moneda ? String(input.moneda).toUpperCase() : '';
+      if (pedida && pedida !== 'ARS' && pedida !== 'USD') return `No cargué nada: no reconozco la moneda "${input.moneda}" (pesos ARS o dólares USD).`;
+
       // Categoría y cuenta se resuelven SOLO contra lo que el usuario ya tiene cargado — nunca se inventa una nueva (ver MUST DO del ticket).
       if (typeof ensureTxnCategories === 'function') ensureTxnCategories();
       let categoryId = '';
@@ -740,8 +744,12 @@
         const found = exact || S.accounts.find(a => norm(a.name).includes(q) || q.includes(norm(a.name)));
         if (found) accountId = found.id;
       }
-      // El chat carga en pesos: igual que el formulario de Finanzas, no entra contra una cuenta en otra moneda (ni se convierte).
-      const errMoneda = typeof _txnCurrencyErr === 'function' ? _txnCurrencyErr(accountId, 'ARS') : null;   // chat-gasto-moneda-de-la-cuenta
+      // Sin moneda son pesos, salvo que la cuenta sea de otra: ahí no se asume nada. chat-moneda-declarada
+      const cta = accountId ? S.accounts.find(a => a.id === accountId) : null;
+      if (!pedida && cta && cta.currency && cta.currency !== 'ARS') return `No cargué nada: "${cta.name}" es una cuenta en ${cta.currency} y no sé si el monto son pesos o dólares. Preguntale al usuario y volvé a llamar con moneda.`;
+      const moneda = pedida || 'ARS';
+      // Igual que el formulario de Finanzas: no entra contra una cuenta en otra moneda (ni se convierte).
+      const errMoneda = typeof _txnCurrencyErr === 'function' ? _txnCurrencyErr(accountId, moneda) : null;   // chat-gasto-moneda-de-la-cuenta
       if (errMoneda) return `No cargué nada: ${errMoneda}.`;
 
       if (!input.confirm) {
@@ -750,11 +758,11 @@
         const acc = accountId ? S.accounts.find(a => a.id === accountId) : null;
         const accLabel = acc ? acc.name
           : (input.cuenta ? `sin coincidencia ("${input.cuenta}" no está entre tus cuentas)` : 'sin cuenta');
-        const montoFmt = typeof fmtMoney === 'function' ? fmtMoney(monto, 'ARS') : monto;
+        const montoFmt = typeof fmtMoney === 'function' ? fmtMoney(monto, moneda) : monto;
         return `Entendí: ${tipo === 'income' ? 'ingreso' : 'gasto'} de ${montoFmt} — "${desc}" el ${date}. Categoría: ${catLabel}. Cuenta: ${accLabel}. ¿Confirmás que lo cargue?`;
       }
 
-      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: 'ARS', accountId, category: categoryId };
+      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: moneda, accountId, category: categoryId };
       if (accountId) {
         const acc = S.accounts.find(a => a.id === accountId);
         if (acc) { acc.balance += tipo === 'income' ? monto : -monto; if (typeof snapshotNW === 'function') snapshotNW(); }
@@ -775,7 +783,7 @@
         },
       });
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_transaction', desc: `Agregó ${tipo === 'income' ? 'ingreso' : 'gasto'}: ${desc} (${monto})`, inverse: { type: 'delete_created', kind: 'transaction', id: txn.id, accountId, txnType: tipo, amount: monto } });
-      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}.`;
+      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}, en ${moneda}.`;
     }
 
     if (name === 'add_reminder') {
