@@ -1982,6 +1982,13 @@
       "desc": "Guardar la edición de un final aprobado antes de su fecha, sin tocar la fecha, borraba la fecha programada y la hora de la fila del plan.",
       "file": "finales.js",
       "marker": "final-fecha-sin-tocar"
+    },
+    {
+      "id": "cobros-por-mes",
+      "fecha": "2026-12-25",
+      "desc": "Compra que cubre otra persona: el mismo mes cobrado en los dos equipos quedaba duplicado en la compra, o con un solo cobro si el monto era igual.",
+      "file": "app.js",
+      "marker": "cobros-por-mes"
     }
   ]
 }

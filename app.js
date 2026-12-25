@@ -1522,6 +1522,43 @@ function _saldosCombinar(base, local, cloud, out) {
   if (cuentas) out.accounts = cuentas;
   return out;
 }
+// Cobros de compras que cubre otra persona, registrados en los dos equipos. Los meses de `cover.periods` no tienen id: combinados como lista,
+// el mismo mes cobrado en los dos quedaba dos veces (o con un solo cobro si el monto era igual). Se combinan por mes, y lo cobrado de cada
+// mes = cobros que quedaron (coverCollections) + resto (lo de antes, sin su registro), igual que los saldos. No muta las entradas. cobros-por-mes
+function _cobrosCombinar(base, local, cloud, out) {
+  if (!local || !cloud) return out;
+  const LISTAS = ['cardCharges', 'transactions'], lados = [base || {}, local, cloud, out], cent = n => Math.round((+n || 0) * 100);
+  const items = lados.map(s => new Map(LISTAS.flatMap(k => (Array.isArray(s[k]) ? s[k] : [])).filter(x => x && x.cover && Array.isArray(x.cover.periods)).map(x => [x.id, x.cover.periods])));
+  const cobrado = lados.map(s => {
+    const m = new Map();
+    (Array.isArray(s.coverCollections) ? s.coverCollections : []).forEach(c => ((c && c.applied) || []).forEach(x => { const k = x.chargeId + '|' + x.month; m.set(k, (m.get(k) || 0) + cent(x.amount)); }));
+    return m;
+  });
+  const porMes = ps => new Map(ps.map(x => [x.month, x])), unicos = ps => porMes(ps).size === ps.length;
+  LISTAS.forEach(k => {
+    if (!Array.isArray(out[k])) return;
+    let lista = null;
+    out[k].forEach((it, i) => {
+      if (!it || !it.cover || !Array.isArray(it.cover.periods)) return;
+      const pb = items[0].get(it.id) || [], pl = items[1].get(it.id), pc = items[2].get(it.id);
+      if (!pl || !pc || ![pb, pl, pc].every(unicos)) return;
+      const conId = ps => ps.map(x => Object.assign({ id: x.month }, x));
+      const [b, l, c] = [pb, pl, pc].map(porMes);
+      const nuevos = _merge3(conId(pb), conId(pl), conId(pc)).map(({ id, ...x }) => {
+        const de = [b, l, c].map(m => m.get(x.month));
+        if (!de[1] || !de[2]) return x;
+        const resto = de.map((y, j) => (y ? cent(y.collected) - (cobrado[j].get(it.id + '|' + x.month) || 0) : null)), [rb, rl, rc] = resto;
+        const total = (rl === rc || rb === null || rc === rb ? rl : rl === rb ? rc : rc + rl - rb) + (cobrado[3].get(it.id + '|' + x.month) || 0);
+        return total === cent(x.collected) ? x : Object.assign({}, x, { collected: total / 100 });
+      });
+      if (_eq(nuevos, it.cover.periods)) return;
+      lista = lista || out[k].slice();
+      lista[i] = Object.assign({}, it, { cover: Object.assign({}, it.cover, { periods: nuevos }) });
+    });
+    if (lista) out[k] = lista;
+  });
+  return out;
+}
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   const out = { ...(cloud || {}) };
@@ -1536,7 +1573,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = _merge3(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
-  return _saldosCombinar(base, local, cloud, out);   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
+  return _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en
