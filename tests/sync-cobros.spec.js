@@ -160,3 +160,40 @@ test('cobró uno solo, o nadie: igual que sin este paso; y combinar no toca los 
   });
   expect(r).toEqual([]);
 });
+
+test('deshacer un cobro ya sincronizado antes de recibir la combinación del otro equipo: no reaparece', async ({ cmPage }) => {
+  const malas = await conApp(cmPage, () => {
+    const malas = [];
+    for (const [x, y] of [[250, 250], [100, 100], [300, 40], [500, 500]]) for (let n = 0; n < 6; n++) {   // ids al azar: varias vueltas
+      const b = R.base(['c1', 'c2']), A = R.en(b, () => R.cobro(x, 'a')), B = R.en(b, () => R.cobro(y, 'b'));
+      const nube = _mergeStates(R.clon(b), R.clon(B), R.clon(A)), id = A.coverCollections[0].id;   // A ya estaba en la nube; B combina y guarda
+      if (JSON.stringify(nube.coverCollections.find((c) => c.id === id)) !== JSON.stringify(A.coverCollections[0])) malas.push(x + ' ' + y + ' cambió el cobro ya guardado');
+      const A2 = R.en(A, () => undoCoverCollection(id)), m = _mergeStates(R.clon(A), R.clon(A2), R.clon(nube));
+      if (m.coverCollections.some((c) => c.id === id) || Math.round(m.accounts[2].balance * 100) !== R.falta(m) || m.accounts[0].balance !== 1000 || m.accounts[1].balance !== 1000 + y) malas.push(x + ' ' + y + ' → ' + R.ver(m));
+    }
+    return malas;
+  });
+  expect(malas).toEqual([]);
+});
+
+test('repetir la combinación contra la versión de antes (confirmación perdida) no suma nada dos veces', async ({ cmPage }) => {
+  const malas = await conApp(cmPage, () => {
+    const malas = [];
+    for (const cuales of [['c1'], ['c1', 'c2']]) for (const [x, y] of [[100, 100], [250, 250], [500, 500], [120, 700], [60, 40]]) {
+      const b = R.base(cuales), A = R.en(b, () => R.cobro(x, 'a')), B = R.en(b, () => { R.cobro(y, 'b'); R.cobro(30, 'a'); }), m = _mergeStates(R.clon(b), R.clon(B), R.clon(A));
+      for (const [nom, r] of [['B', _mergeStates(R.clon(b), R.clon(B), R.clon(m))], ['A', _mergeStates(R.clon(b), R.clon(A), R.clon(m))], ['al revés', _mergeStates(R.clon(b), R.clon(m), R.clon(B))]]) if (R.ver(r) !== R.ver(m)) malas.push([cuales, x, y, nom].join(' ') + ' → ' + R.ver(r) + ' en vez de ' + R.ver(m));
+    }
+    return malas;
+  });
+  expect(malas.slice(0, 8)).toEqual([]);
+});
+
+test('cambiar la persona en un equipo mientras el otro cobra: avisa que hay que revisar', async ({ cmPage }) => {
+  const r = await conApp(cmPage, () => {
+    const b = R.base(['c1', 'c2']), avisos = []; window.showToast = (m) => avisos.push(m);
+    const A = R.en(b, () => { const c = _coverItemById('c1'); _coverRevert(c); c.cover.accountId = 'm'; c.cover.who = 'Mamá'; _coverApply(c); }), B = R.en(b, () => R.cobro(250, 'b'));
+    avisos.length = 0; _mergeStates(R.clon(b), R.clon(A), R.clon(b)); const solo = avisos.length; _mergeStates(R.clon(b), R.clon(A), R.clon(B));
+    return { solo, avisos };
+  });
+  expect(r).toEqual({ solo: 0, avisos: ['Una compra cambió de persona mientras el otro equipo la cobraba: revisá los saldos «A cobrar»'] });
+});

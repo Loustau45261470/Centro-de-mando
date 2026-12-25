@@ -1541,6 +1541,18 @@ function _cobrosCombinar(base, local, cloud, out) {
   LISTAS.forEach(k => { if (Array.isArray(out[k])) out[k] = out[k].map(x => (esCub(x) ? clon(x) : x)); });
   const cobros = lista(out.coverCollections).map(clon), compras = new Map(LISTAS.flatMap(k => lista(out[k])).filter(esCub).map(x => [x.id, x]));
   if (Array.isArray(out.coverCollections)) out.coverCollections = cobros;
+  // A qué meses fue un cobro (y su ingreso extra) es una sola pieza: si está distinto en los dos lados, uno ya lo acomodó. Vale el de la nube,
+  // salvo que este equipo ya conozca todos los cobros de la nube y alguno más (el que combinó fue este y no llegó a guardar).
+  const deNube = new Map(lista(cloud.coverCollections).filter(Boolean).map(c => [c.id, c])), deAca = new Map(lista(local.coverCollections).filter(Boolean).map(c => [c.id, c])), deAntes = new Map(lista(base && base.coverCollections).filter(Boolean).map(c => [c.id, c]));
+  const combinoAca = deAca.size > deNube.size && [...deNube.keys()].every(id => deAca.has(id));
+  cobros.forEach(c => {
+    const n = c && deNube.get(c.id), l = c && deAca.get(c.id), b = c && deAntes.get(c.id);
+    if (!n || !l || _eq(n.applied, l.applied)) return;
+    if (!combinoAca) { if (!(b && _eq(n.applied, b.applied))) c.applied = clon(lista(n.applied)); return; }
+    c.applied = clon(lista(l.applied));
+    const t = lista(local.transactions).find(x => x && x.id === l.extraTxnId);
+    if (t) out.transactions = lista(out.transactions).map(x => (x && x.id === t.id ? t : x));
+  });
   const suma = (cs, id, month) => lista(cs).reduce((n, c) => n + lista(c && c.applied).reduce((m, x) => m + (x.chargeId === id && x.month === month ? cent(x.amount) : 0), 0), 0);
   tocadas.forEach(id => {
     const [b, l, c] = porId.map(m => m.get(id)), forma = x => JSON.stringify(x.cover.periods.map(q => [q.month, q.amount]));
@@ -1552,12 +1564,16 @@ function _cobrosCombinar(base, local, cloud, out) {
     });
   });
   if (!Object.keys(base || {}).length) return out;   // sin versión en común los saldos no se recalculan: no se mueve plata entre meses
-  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0), orden = cobros.filter(Boolean).sort((a, b) => cmp(String(a.date), String(b.date)) || cmp(String(a.id), String(b.id)));
+  // Los que ya están en la nube van primero: se acomodan los propios. Tocar uno ya guardado hacía reaparecer el que el otro equipo deshacía.
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0), orden = cobros.filter(Boolean).sort((a, b) => cmp(!deNube.has(a.id), !deNube.has(b.id)) || cmp(String(a.date), String(b.date)) || cmp(String(a.id), String(b.id)));
   // Le cambiaron la persona a la compra mientras el otro la cobraba: el cobro va a la cuenta de la persona nueva.
+  let cruzada = false;   // con un cobro repartido entre compras de dos personas, o una persona recién creada, los saldos no se pueden acomodar solos: avisa
   orden.forEach(c => {
     const cs = lista(c.applied).map(x => compras.get(x.chargeId)), a = cs[0] && cs[0].cover.accountId;
+    if (cs.some(x => x && tocadas.has(x.id) && x.cover.accountId !== c.accountId)) cruzada = true;
     if (a && a !== c.accountId && cs.every(x => x && x.cover.accountId === a) && cs.some(x => tocadas.has(x.id))) c.accountId = a;
   });
+  if (cruzada) showToast('Una compra cambió de persona mientras el otro equipo la cobraba: revisá los saldos «A cobrar»', 9000);
   // Lo que no entra en su mes sale del último cobro.
   const sueltos = orden.slice().reverse().map(c => {
     let sobra = 0;
