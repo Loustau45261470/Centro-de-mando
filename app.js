@@ -1677,7 +1677,7 @@ function _historialCombinar(base, local, cloud, out) {
 // ── Lo movido en un equipo y tocado en el otro (T16 tareas del día, T9 proyectos) ──
 // La combinación trabaja lista por lista, así que una tarea pasada a otro día, o un proyecto (con su rama) llevado a otra carpeta o
 // sección, quedaba en dos lugares. Cuando pasa, se saca de las tres versiones, se combina aparte (con su ancestro) y va a un solo
-// lugar: donde se completó; si no, donde se movió; si lo movieron los dos, donde dice la nube. Sin eso, el resultado es el de _merge3.
+// lugar: donde se completó (solo tareas del día: ahí el lugar es la fecha); si no, donde se movió; si lo movieron los dos, donde dice la nube. Sin eso, el resultado es el de _merge3.
 // Dónde está cada id de { día o sección: [items con children] }. p = 'r:<día o sección>' o 'n:<id de la carpeta>'.
 function _lugares(bosque) {
   const m = new Map();
@@ -1685,7 +1685,14 @@ function _lugares(bosque) {
   Object.keys(bosque || {}).forEach(k => andar(bosque[k], 'r:' + k));
   return m;
 }
+// movido-sin-trabar: si acomodar lo movido falla o no termina, vale la combinación de siempre (a lo sumo algo repetido).
 function _movidosCombinar(base, local, cloud, clave) {
+  try { const v = _movidosEnUnLugar(base, local, cloud, clave); if (v !== _SIN_TERMINAR) return v; } catch (e) { console.warn('[sync] movidos:', e && e.message); }
+  _syncEv('movidos-sin-acomodar', { clave });
+  return _merge3(base, local, cloud, clave);
+}
+const _SIN_TERMINAR = {};
+function _movidosEnUnLugar(base, local, cloud, clave) {
   const nConf = _confColl ? _confColl.length : 0, nDob = _confColl && _confColl.dobles ? _confColl.dobles.length : 0;
   const hoy = _merge3(base, local, cloud, clave);
   if (!_esObj(local) || !_esObj(cloud) || !_esObj(hoy)) return hoy;
@@ -1698,7 +1705,7 @@ function _movidosCombinar(base, local, cloud, clave) {
   if (!mover.size) return hoy;
   const nube = new Set(), aLaRaiz = new Set();   // ciclo (cada uno metió una carpeta dentro de la otra): manda la nube
   const sinCambio = new Set();   // carpetas borradas en la nube que en el resultado quedaban iguales que antes: el borrado vale
-  const hecha = (x, id) => mB.has(id) && !!x.n.done && !mB.get(id)[0].n.done;   // sin ancestro no se sabe quién la completó: manda la nube
+  const hecha = (x, id) => clave === 'goals' && mB.has(id) && !!x.n.done && !mB.get(id)[0].n.done;   // sin ancestro no se sabe quién la completó: manda la nube
   const lado = id => {
     const l = mL.get(id)[0], c = mC.get(id)[0];
     if (nube.has(id) || l.p === c.p) return mC;
@@ -1710,7 +1717,7 @@ function _movidosCombinar(base, local, cloud, clave) {
   const podar = lista => lista.filter(n => !(n && n.id != null && mover.has(String(n.id)))).map(n => { if (n && Array.isArray(n.children)) n.children = podar(n.children); return n; });
   const sin = bosque => { const o = JSON.parse(JSON.stringify(bosque || {})); Object.keys(o).forEach(k => { if (Array.isArray(o[k])) o[k] = podar(o[k]); }); return o; };
   const rama = (m, id) => { if (!m.has(id)) return undefined; const x = JSON.parse(JSON.stringify(m.get(id)[0].n)); if (Array.isArray(x.children)) x.children = podar(x.children); return x; };
-  for (;;) {   // cada vuelta que se repite agrega algo a mover, sinCambio, nube o aLaRaiz: termina
+  for (let vuelta = 0; vuelta < 300; vuelta++) {   // cada vuelta que se repite agrega algo a mover, sinCambio, nube o aLaRaiz: termina
     if (_confColl) { _confColl.length = nConf; if (nDob) _confColl.dobles.length = nDob; else delete _confColl.dobles; }   // conflictos: solo los de la vuelta que vale
     const sb = sin(base), sl = sin(local), sc = sin(cloud), bases = new Map([...mover].map(id => [id, rama(mB, id)]));
     const enBase = _lugares(sb);
@@ -1757,6 +1764,7 @@ function _movidosCombinar(base, local, cloud, clave) {
     if (vanas.length) { vanas.forEach(id => sinCambio.add(id)); continue; }
     return out;
   }
+  return _SIN_TERMINAR;
 }
 
 function _mergeStatesIn(base, local, cloud) {

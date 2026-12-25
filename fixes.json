@@ -2066,6 +2066,13 @@
       "desc": "T9: un proyecto o carpeta (con su rama) movido en un equipo y tocado en el otro quedaba en dos lugares; metiendo una carpeta dentro de la otra, las dos se duplicaban. Queda una sola vez, sin ciclos y sin perder nada. Prueba: tests/sync-proyecto-movido.spec.js.",
       "file": "app.js",
       "marker": "k === 'goals' || k === 'proyectos' ? _movidosCombinar"
+    },
+    {
+      "id": "movido-sin-trabar",
+      "fecha": "2026-12-25",
+      "desc": "Acomodar lo movido en un equipo y editado en el otro tiene un tope de vueltas y un respaldo: si falla, la combinación sigue como antes y la sync no se traba.",
+      "file": "app.js",
+      "marker": "movido-sin-trabar"
     }
   ]
 }

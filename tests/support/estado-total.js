@@ -337,10 +337,10 @@
       if (ev.t === 'sync') { sync(ev.d, ev.perdido); return true; }
       const e = eq[ev.d], ll = llaves(ev.op);
       if (cambios.some(c => !e.visto.has(c.n) && c.ll.some(a => ll.some(b => chocan(a, b))))) return false;
-      const op = ev.op, enArbol = op.p && (op.p[0] === 'goals' || op.p[0] === 'proyectos');
+      const op = ev.op, enArbol = op.p && op.p[0] === 'goals';
       const completa = enArbol && op.k === 'edit' && op.p[op.p.length - 1] === 'done' && op.v === true && leer(e.s, op.p) === false;
       if (!aplicar(e.s, op)) return false;
-      // Regla de la app (T16/T9): mudado en un equipo y completado en el otro sin verse, queda DONDE SE COMPLETÓ. La verdad no es
+      // Regla de la app (T16, solo tareas del día): mudada en un equipo y completada en el otro sin verse, queda DONDE SE COMPLETÓ. La verdad no es
       // «se aplican las dos»: la mudanza se descarta (si vino después) o se deshace (si vino antes).
       const dato = {};
       if (enArbol && op.k === 'mv') Object.assign(dato, { mudado: op.p[op.p.length - 1].id, a: op.a });

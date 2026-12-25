@@ -40,8 +40,8 @@ test('mover un proyecto y tocarlo en el otro equipo deja uno solo, con los cambi
   expect(r.dosMovidos, 'los dos lo movieron: donde dice la nube').toEqual(['salud/S', 'salud/S/x=X2', 'salud/S/x/h', 'vida/A', 'vida/B'].sort());
   const juntos = ['salud/S', 'vida/A', 'vida/B', 'vida/B/x=X2 ✓', 'vida/B/x/h'].sort();
   expect(r.mismoDestino).toEqual([juntos, juntos]);
-  const hecho = ['salud/S', 'vida/A', 'vida/A/x ✓', 'vida/A/x/h', 'vida/B'].sort();
-  expect(r.hecho, 'donde se completó').toEqual([hecho, hecho]);
+  const hecho = ['salud/S', 'vida/A', 'vida/B', 'vida/B/x ✓', 'vida/B/x/h'].sort();
+  expect(r.hecho, 'completado en uno y movido en el otro: en la carpeta nueva y hecho').toEqual([hecho, hecho]);
   const suelto = ['salud/S', 'vida/A', 'vida/B', 'vida/B/x=X2', 'vida/h'].sort();
   expect(r.seSacaUnHijo).toEqual([suelto, suelto]);
   expect(consoleErrors).toEqual([]);
@@ -178,4 +178,16 @@ test('miles de mudanzas al azar: ningún id repetido ni perdido, los cambios de 
   expect(r.fallas).toEqual([]);
   expect(r.casos).toBe(4000);
   expect(consoleErrors).toEqual([]);
+});
+
+test('si acomodar lo movido falla, la sync sigue con la combinación de siempre', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const n = (id, children) => ({ id, label: id, children: children || [] }), ev = [];
+    const b = { proyectos: { vida: [n('A', [n('x')]), n('B')] } }, l = { proyectos: { vida: [n('A'), n('B', [n('x')])] } }, c = JSON.parse(JSON.stringify(b));
+    c.proyectos.vida[0].children[0].label = 'X2';
+    window._syncEv = t => ev.push(t); window._lugares = () => { throw new Error('prueba'); };
+    const m = _mergeStates(b, l, c);
+    return { ev, hayX: JSON.stringify(m).includes('X2') };
+  });
+  expect(r).toEqual({ ev: ['movidos-sin-acomodar'], hayX: true });
 });
