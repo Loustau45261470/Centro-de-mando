@@ -1639,6 +1639,20 @@
       "desc": "«Undo» de algo que el otro equipo borró fallaba siempre y trababa las acciones anteriores. Ahora avisa y consume la entrada. Prueba: tests/sync-deshacer.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "voz-deshacer-ya-no-existe"
+    },
+    {
+      "id": "meta-anual-ventana-no-pisa",
+      "fecha": "2026-12-24",
+      "desc": "Guardar la edición de una meta del año escribía las copias de hitos y mediciones hechas al abrir: pisaba lo que el otro equipo cambió con la ventana abierta. Ahora solo aplica lo cambiado en la ventana; si la meta se borró afuera, avisa y la ventana queda abierta. Prueba: tests/sync-metas.spec.js.",
+      "file": "objetivos.js",
+      "marker": "edicion-solo-lo-cambiado"
+    },
+    {
+      "id": "meta-mes-por-id",
+      "fecha": "2026-12-24",
+      "desc": "Tildar y borrar metas del mes iban por posición: con la lista cambiada por el otro equipo se tocaba otra meta. Ahora van por id. Prueba: tests/sync-metas.spec.js.",
+      "file": "objetivos.js",
+      "marker": "meta-mes-por-id"
     }
   ]
 }

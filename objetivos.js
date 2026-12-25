@@ -622,16 +622,18 @@ function _refreshMonthly(sec) {
   if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(sec); } catch (e) {}
 }
 
-function toggleMonthlyGoal(tabName, monthKey, idx) {
-  const goals = getMonthlyGoals(tabName, monthKey);
-  if (!goals[idx]) return;
+// Los botones mandan el id (texto): si la lista cambió en el otro equipo, esa posición ya es otra meta. meta-mes-por-id (un número = posición)
+const _mgPos = (goals, ref) => typeof ref === 'string' ? goals.findIndex(g => String(g.id) === ref) : ref;
+function toggleMonthlyGoal(tabName, monthKey, ref) {
+  const goals = getMonthlyGoals(tabName, monthKey), idx = _mgPos(goals, ref);
+  if (!goals[idx]) return _refreshMonthly(tabName);
   goals[idx].done = !goals[idx].done;
   saveState(); _refreshMonthly(tabName);
 }
 
-function deleteMonthlyGoal(tabName, monthKey, idx) {
-  const goals = getMonthlyGoals(tabName, monthKey);
-  if (!goals[idx]) return;
+function deleteMonthlyGoal(tabName, monthKey, ref) {
+  const goals = getMonthlyGoals(tabName, monthKey), idx = _mgPos(goals, ref);
+  if (!goals[idx]) return _refreshMonthly(tabName);
   goals.splice(idx, 1);
   saveState(); _refreshMonthly(tabName);
 }
@@ -871,6 +873,7 @@ function renderQObjForTab(tabName) {
   } else {
     const monthKey = activeView;
     const goals = getMonthlyGoals(tabName, monthKey);
+    if (goals.some(g => g.id == null)) { goals.forEach(g => { if (g.id == null) g.id = _idObj(); }); saveState(); }   // sin id los botones no tienen a qué apuntar (como renderPendientes)
     const mn = parseInt(monthKey.split('-')[1]) - 1;
     const yr = monthKey.split('-')[0];
     const totalM = goals.length;
@@ -888,8 +891,8 @@ function renderQObjForTab(tabName) {
     const goalsHTML = goals.length
       ? goals.map((g, i) => `<div class="monthly-goal-item${g.done?' done':''}">
           <div class="mg-body"><span class="mg-text">${escHtml(g.text)}</span>${qobjLinkHTML(monthKey, g.link, g.text, false, _qobjAltaDe(g))}</div>          <button class="mg-del" onclick="openEditMonthlyGoal('${tabName}','${monthKey}',${i})" title="Editar">✎</button>
-          <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}',${i})">✕</button>
-          <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}',${i})" aria-label="Marcar meta mensual">
+          <button class="mg-del" onclick="deleteMonthlyGoal('${tabName}','${monthKey}','${g.id}')">✕</button>
+          <input type="checkbox" ${g.done?'checked':''} onchange="toggleMonthlyGoal('${tabName}','${monthKey}','${g.id}')" aria-label="Marcar meta mensual">
         </div>`).join('')
       : `<div class="empty-state" style="font-size:var(--fs-12-5);padding:14px 0;text-align:center">Sin metas para ${_MONTH_SHORT[mn]} ${yr}</div>`;
 
@@ -2179,6 +2182,29 @@ function toggleAnnualMilestone(id, mid) {
 }
 
 // ── Crear / editar / borrar ──────────────────────────────────────
+// Guardar una ventana de edición sin pisar lo que el otro equipo cambió mientras estaba abierta. edicion-solo-lo-cambiado
+//   orig = el dato en S al abrir · ahora = el dato en S hoy (misma forma) · base = lo que mostraba la ventana al abrir · mio = lo que muestra al guardar.
+// Se aplica lo que cambió de base a mio; el mismo dato cambiado en los dos: gana mio. Listas por id (lo quitado acá se va aunque el otro lo haya tocado).
+function _combinarEdicion(orig, ahora, base, mio) {
+  if (_eq(orig, ahora)) return mio;
+  const r = _merge3(base, ahora, mio);   // mio va en el lugar de «nube»: es el que gana
+  Object.keys(mio).forEach(k => {
+    if (!Array.isArray(base[k]) || !Array.isArray(r[k])) return;
+    const quedan = new Set(mio[k].map(x => String(x.id))), quitados = new Set(base[k].map(x => String(x.id)).filter(id => !quedan.has(id)));
+    r[k] = r[k].filter(x => !quitados.has(String(x.id)));
+  });
+  return r;
+}
+// La meta en la forma que se combina. Cada medición es una sola pieza (`def`): mezclar campos de dos enlaces distintos la rompe.
+const _agoalForma = (text, area, why, milestones, links) => ({ text, area, why, milestones, ...(links ? { meds: links.map(l => ({ id: l.id, def: JSON.stringify(_annSinId(l)) })) } : {}) });
+const _agoalDeS = g => _agoalForma(g.text, g.area, g.why || '', g.milestones || [], g.links);
+// Lo que dice la ventana (al abrir es la base; al guardar, lo propio).
+function _agoalLeer(links) {
+  const v = id => document.getElementById(id).value;
+  const hitos = _agoalHitos.filter(h => (h.text || '').trim()).map(h => ({ id: h.id || _annNewId('h'), text: h.text.trim(), date: h.date, done: !!h.done }));
+  return _agoalForma(v('agoal-text').trim(), v('agoal-area'), v('agoal-why').trim(), hitos, links);
+}
+let _agoalOrig = null, _agoalBase = null;
 let _agoalEditId = null, _agoalYear = null, _agoalArea = null, _agoalHitos = [];
 const _agoalPickArea = () => _agoalArea === 'general' ? 'vida' : _agoalArea;   // una meta general se mide con los hábitos de Vida
 
@@ -2202,6 +2228,8 @@ function _openAnnualGoalModal(year, area, g) {
   _agoalRenderMeds();
   document.getElementById('agoal-save-btn').textContent = g ? 'Guardar' : 'Agregar';
   _agoalRenderHitos();
+  _agoalOrig = g ? JSON.parse(JSON.stringify(_agoalDeS(g))) : null;   // copia: tildar un hito muta el objeto de S
+  _agoalBase = g ? _agoalLeer(_agoalMeds.map((m, i) => m.kind ? { ...(qobjReadLinkFromPicker(_agoalPref(i), _agoalPickArea()) || m.link), id: m.id } : null).filter(Boolean)) : null;
   openModal('modal-annual-goal');
 }
 // Mediciones de la ventana: [{ id, kind, link }] en memoria; el DOM se relee (_agoalSnapshot) antes de cada redibujo. La primera usa el prefijo 'agoal-link' de siempre.
@@ -2249,10 +2277,7 @@ function _agoalHitoAdd() { _agoalHitos.push({ id: _annNewId('h'), text: '', date
 function _agoalHitoDel(i) { _agoalHitos.splice(i, 1); _agoalRenderHitos(); }
 
 function saveAnnualGoal() {
-  const text = document.getElementById('agoal-text').value.trim();
-  if (!text || !_agoalYear) return;
-  const area = document.getElementById('agoal-area').value;
-  const why = document.getElementById('agoal-why').value.trim();
+  if (!document.getElementById('agoal-text').value.trim() || !_agoalYear) return;
   const hitos = _agoalHitos.filter(h => (h.text || '').trim());
   if (hitos.some(h => !/^\d{4}-\d{2}-\d{2}$/.test(h.date || ''))) { showToast('Poné la fecha de cada hito.', 3000); return; }
   _agoalSnapshot();
@@ -2263,14 +2288,20 @@ function saveAnnualGoal() {
     if (!m.link) { showToast(`Completá la medición ${i + 1}.`, 3000); return; }
     links.push({ ...m.link, id: m.id });
   }
-  const link = links.length ? _annSinId(links[0]) : null;   // g.link = links[0]: un dispositivo con la versión vieja sigue mostrando algo
-  const milestones = hitos.map(h => ({ id: h.id || _annNewId('h'), text: h.text.trim(), date: h.date, done: !!h.done }));
+  const mio = _agoalLeer(links);
   const f = _agoalEditId ? _annFind(_agoalEditId) : null;
+  if (_agoalEditId && !f) { showToast('Esta meta se borró en el otro equipo', 5000); return; }   // la ventana queda abierta: lo escrito no se pierde
+  const { text, area, why, milestones, meds } = f ? _combinarEdicion(_agoalOrig, _agoalDeS(f.goal), _agoalBase, mio) : mio;
+  const enlaces = {};
+  if (meds) {   // sin meds: meta vieja (solo g.link) cuyas mediciones no se tocaron acá
+    enlaces.links = meds.map(m => ({ ...JSON.parse(m.def), id: m.id }));
+    enlaces.link = enlaces.links.length ? _annSinId(enlaces.links[0]) : null;   // g.link = links[0]: un dispositivo con la versión vieja sigue mostrando algo
+  }
   if (f) {
-    Object.assign(f.goal, { text, area, why, link, links, milestones });
+    Object.assign(f.goal, { text, area, why, ...enlaces, milestones });
   } else {
     const list = _annList(_agoalYear);
-    list.push({ id: _annNewId('a'), text, area, why, link, links, done: false, milestones, creado: getActiveDate() });   // creado: desde ahí cuenta (ALTA-1)
+    list.push({ id: _annNewId('a'), text, area, why, ...enlaces, done: false, milestones, creado: getActiveDate() });   // creado: desde ahí cuenta (ALTA-1)
   }
   saveState(); closeModal('modal-annual-goal'); renderQuarterlyObjectives(); _annRefrescarAvisos();
 }
