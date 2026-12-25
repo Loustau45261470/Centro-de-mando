@@ -2045,6 +2045,13 @@
       "desc": "La venta pendiente se daba por leída antes de tiempo (lectura previa o cacheada, sin efectivo, ventana en espera) o nunca (reloj adelantado). Solo confirma un pedido hecho 35 s después de la venta, con el reloj del equipo, completo y de IOL.",
       "file": "tenencias.js",
       "marker": "venta-pedido-35s"
+    },
+    {
+      "id": "red-bajas-fondos",
+      "fecha": "2026-12-25",
+      "desc": "La red de bajas no cubría fondos de compra, sus compras, flujos de Rendimiento, estacionales, rutinas ni alimentos: si desaparecían sin borrarlos no volvían. El fondo vuelve con sus meses ya evaluados, así pfCatchUp no vuelve a debitar.",
+      "file": "red-bajas.js",
+      "marker": "sin ellos pfCatchUp los evaluaría de nuevo"
     }
   ]
 }

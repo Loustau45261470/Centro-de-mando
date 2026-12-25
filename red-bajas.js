@@ -20,15 +20,17 @@ const CMRedBajas = (() => {
   // archivar o cambiar de año no es borrar. Ítems sin id: se ignoran. Fuera a propósito: las listas con tope automático (capturas, jarvisMemory).
   // PRINCIPALES (plata y cursada): el vigilante nunca les saca la copia para hacerle lugar a las demás.
   const PRINCIPALES = ['cardPayments', 'cardCharges', 'cardDues', 'cards', 'accounts', 'accountTypes', 'transactions', 'moves',
-    'subscriptions', 'orders', 'repartos', 'carteraTx', 'coverCollections', 'finObjectives', 'cursada', 'negocios', 'negociosEco'];
+    'subscriptions', 'orders', 'repartos', 'carteraTx', 'coverCollections', 'finObjectives', 'cursada', 'negocios', 'negociosEco',
+    'purchaseFunds', 'purchaseFundSpends', 'rendimientoFlujos'];
   const COLECCIONES = PRINCIPALES.concat(['notas', 'notasSalud', 'estudioMaterias', 'estudioPaginas', 'goalRepeats', 'planRecurring',
     'frasesPropias', 'registros', 'registroRespuestas', 'aprendizajes', 'wishlist', 'fichero', 'lawPlan', 'reminders', 'habitTrackers',
     'annualGoals', 'routineLog', 'libros', 'librosNotas', 'librosFrases', 'librosAplicar', 'negociosSueltas', 'negociosNotas',
-    'principios', 'principiosObjetivos', 'finales', 'ideas', 'goals', 'proyectos', 'monthlyGoals', 'qPeriodos', 'quarterlyObjectives']);
+    'principios', 'principiosObjetivos', 'finales', 'ideas', 'goals', 'proyectos', 'monthlyGoals', 'qPeriodos', 'quarterlyObjectives',
+    'seasonals', 'routines', 'alimentos']);
   // Listas que no cuelgan de la raíz con el nombre de su clave.
   const RUTAS = { libros: ['libros', 'items'], negocios: ['negocios', 'items'], negociosSueltas: ['negocios', 'sueltas'],
     principios: ['principios', 'principios'], principiosObjetivos: ['principios', 'objetivos'], finales: ['sgc', 'finales'], ideas: ['mapaIdeas', 'notes'],
-    qPeriodos: ['quarterlyObjectives', 'periods'] };
+    qPeriodos: ['quarterlyObjectives', 'periods'], alimentos: ['comidas', 'alimentos'] };
   // Listas de adentro de cada registro, { campo: clave }. PADRE es lo mismo al revés.
   const HIJAS = { libros: { notas: 'librosNotas', frases: 'librosFrases', aplicar: 'librosAplicar' }, negocios: { notas: 'negociosNotas', eco: 'negociosEco' },
     qPeriodos: { objectives: 'quarterlyObjectives' } };
@@ -66,6 +68,9 @@ const CMRedBajas = (() => {
     goals: ['tarea del día', 'tareas del día'], proyectos: ['proyecto o tarea de proyecto', 'proyectos o tareas de proyecto'],
     monthlyGoals: ['meta del mes', 'metas del mes'], qPeriodos: ['trimestre de metas', 'trimestres de metas'],
     quarterlyObjectives: ['meta trimestral', 'metas trimestrales'],
+    purchaseFunds: ['fondo de compra', 'fondos de compra'], purchaseFundSpends: ['compra de un fondo', 'compras de fondos'],
+    rendimientoFlujos: ['aporte, retiro o cobro de inversiones', 'aportes, retiros o cobros de inversiones'],
+    seasonals: ['gasto estacional', 'gastos estacionales'], routines: ['rutina', 'rutinas'], alimentos: ['alimento', 'alimentos'],
   };
   const DIAS_LIBRO = 30;
 
@@ -160,7 +165,10 @@ const CMRedBajas = (() => {
     listas(estado).forEach(([clave, lista, , pre]) => lista.forEach(x => {
       if (!conId(x) || (clave === 'routineLog' && DE_MUESTRA.test(x.id))) return;
       const k = clave + '|' + pre + idDe(clave, x);
-      if (!out.has(k)) out.set(k, solo(clave, x));
+      if (out.has(k)) return;
+      // La copia de un fondo lleva sus meses (`_log`), para que también vuelvan si se recupera desde el panel (ver armar).
+      const log = clave === 'purchaseFunds' && estado.purchaseFundLog && estado.purchaseFundLog[x.id];
+      out.set(k, log ? Object.assign({}, x, { _log: log }) : solo(clave, x));
     }));
     return out;
   }
@@ -194,6 +202,8 @@ const CMRedBajas = (() => {
     ids(nube).forEach((reg, k) => {
       if (hay.has(k) || borrado(k)) return;
       const i = k.indexOf('|'), clave = k.slice(0, i);
+      // Compra de un fondo borrado acá (la sumó otro equipo): tampoco vuelve.
+      if (clave === 'purchaseFundSpends' && !hay.has('purchaseFunds|' + reg.fundId) && borrado('purchaseFunds|' + reg.fundId)) return;
       if (clave === 'proyectos' && !en) en = rutas(nube);
       // Se sube hasta el primer contenedor que sigue estando.
       for (let p = padre(k, en && en[k]); p && !hay.has(p); p = padre(p, en && en[p])) if (borrado(p)) return;
@@ -280,6 +290,13 @@ const CMRedBajas = (() => {
         return final;
       });
     });
+    // El fondo vuelve con sus meses ya evaluados: sin ellos pfCatchUp los evaluaría de nuevo y podría volver a debitar.
+    faltan.forEach(f => {
+      const de = f.clave === 'purchaseFunds' && nube.purchaseFundLog && nube.purchaseFundLog[f.id];
+      if (!de) return;
+      const log = out.purchaseFundLog || {};
+      out = Object.assign({}, out, { purchaseFundLog: Object.assign({}, log, { [f.id]: Object.assign(JSON.parse(JSON.stringify(de)), log[f.id]) }) });
+    });
     return out;
   }
 
@@ -312,6 +329,7 @@ const CMRedBajas = (() => {
     if (arbol.length) out.proyectos = armarArbol(arbol);
     entradas.filter(e => !esArbol(e)).sort((a, b) => !!padre(a[0]) - !!padre(b[0])).forEach(([k, reg, en]) => {   // padres primero
       const partes = k.split('|'), [clave, id] = partes, copia = JSON.parse(JSON.stringify(reg)), p = PADRE[clave];
+      if (clave === 'purchaseFunds' && copia._log) { (out.purchaseFundLog || (out.purchaseFundLog = {}))[id] = copia._log; delete copia._log; }
       const enClave = clave === 'routineLog' || clave === 'monthlyGoals';   // la lista sale de la propia clave
       if (!p) { listaEn(enClave ? partes.slice(0, -1) : en ? en.split('.') : RUTAS[clave] || clave.split('.')).push(copia); return; }
       const lista = listaEn(RUTAS[p]), campo = Object.keys(HIJAS[p]).find(c => HIJAS[p][c] === clave);
