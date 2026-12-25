@@ -32,6 +32,9 @@
   let apiKey  = localStorage.getItem(KEY_STORE) || '';
   let apiHist = [];   // full API message history (role + content)
   let displayLog = []; // mensajes visibles {role, text} para re-render al restaurar
+  // Lo agregado en este equipo que todavía no se guardó: al guardar se suma a lo que haya en S en ese momento. chat-agrega-solo-lo-nuevo
+  let apiNuevos = [], logNuevos = [];
+  function _sumarApi(m) { apiHist.push(m); apiNuevos.push(m); }
   let busy    = false;
   let _persistWarned = false; // toast de error de guardado, una sola vez por sesión
 
@@ -71,6 +74,7 @@
   window.agentClear = function () {
     apiHist = [];
     displayLog = [];
+    apiNuevos = []; logNuevos = [];
     localStorage.removeItem(HIST_STORE);
     if (typeof S !== 'undefined' && S) {
       S.agentChat = { apiHist: [], displayLog: [], updatedAt: Date.now() };
@@ -91,7 +95,7 @@
     if (!text) return;
     inp.value = ''; inp.style.height = 'auto';
     _addMsg('user', text);
-    apiHist.push({ role: 'user', content: text });
+    _sumarApi({ role: 'user', content: text });
     const model = _pickModel(text);
     await _run(model);
   };
@@ -109,7 +113,7 @@
   }
   function _welcome() {
     if (document.getElementById('agent-messages').children.length) return;
-    _addMsg('assistant', 'Hola, Señor. Soy tu asistente integrado en el dashboard.\n\nPuedo ayudarte a:\n• Crear, editar o eliminar proyectos\n• Agregar o completar tareas\n• Registrar tu bienestar\n• Responder preguntas sobre tus datos\n\n¿En qué te ayudo?');
+    _addMsg('assistant', 'Hola, Señor. Soy tu asistente integrado en el dashboard.\n\nPuedo ayudarte a:\n• Crear, editar o eliminar proyectos\n• Agregar o completar tareas\n• Registrar tu bienestar\n• Responder preguntas sobre tus datos\n\n¿En qué te ayudo?', undefined, true);
   }
   function _renderMsg(role, text, model) {
     const el = document.createElement('div');
@@ -123,12 +127,19 @@
     document.getElementById('agent-messages').appendChild(el);
     _scrollBottom();
   }
-  function _addMsg(role, text, model) {
-    displayLog.push({ role, text, model });
+  function _addMsg(role, text, model, saludo) {
+    const m = { role, text, model, ...(saludo ? { saludo } : {}) };
+    displayLog.push(m); logNuevos.push(m);
     _renderMsg(role, text, model);
   }
   function _persist() {
     try {
+      // Se parte de lo guardado AHORA (el otro equipo pudo escribir o limpiar el chat) y se le agrega solo lo nuevo; la bienvenida
+      // no se mete en medio de un historial que ya existe.
+      const g = (typeof S !== 'undefined' && S && S.agentChat) || JSON.parse(localStorage.getItem(HIST_STORE) || 'null') || {};
+      const previo = g.displayLog || [];
+      displayLog = previo.concat(previo.length ? logNuevos.filter(m => !m.saludo) : logNuevos);
+      apiHist = _sanitizeApiHist(g.apiHist || []).concat(apiNuevos);
       if (displayLog.length > HIST_CAP) displayLog = displayLog.slice(-HIST_CAP);
       if (apiHist.length > HIST_CAP) {
         // Recortar a un historial válido: debe empezar en un mensaje 'user' de texto
@@ -140,9 +151,10 @@
       const updatedAt = Date.now();
       localStorage.setItem(HIST_STORE, JSON.stringify({ apiHist, displayLog, updatedAt }));
       if (typeof S !== 'undefined' && S) {
-        S.agentChat = { apiHist, displayLog, updatedAt };
+        S.agentChat = { apiHist: apiHist.slice(), displayLog: displayLog.slice(), updatedAt };   // copias: S no comparte listas con la memoria
         if (typeof saveState === 'function') saveState();
       }
+      apiNuevos = []; logNuevos = [];
     } catch (e) {
       console.warn('[agent] persist:', e);
       if (!_persistWarned) {
@@ -173,8 +185,8 @@
         saved = cloudSaved || localSaved;
       }
       if (!saved || !Array.isArray(saved.displayLog) || !saved.displayLog.length) return false;
-      apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []);
-      displayLog = saved.displayLog;
+      apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []).slice();
+      displayLog = saved.displayLog.slice();
       document.getElementById('agent-messages').innerHTML = '';
       displayLog.forEach(m => _renderMsg(m.role, m.text, m.model));
       return true;
@@ -984,7 +996,7 @@ Instrucciones:
       // tool-use loop
       while (data.stop_reason === 'tool_use') {
         // add assistant turn (may include tool_use blocks)
-        apiHist.push({ role: 'assistant', content: data.content });
+        _sumarApi({ role: 'assistant', content: data.content });
 
         const results = [];
         for (const blk of data.content) {
@@ -1004,14 +1016,14 @@ Instrucciones:
         }
         // Este push debe correr SIEMPRE que hubo bloques tool_use (incluso si _exec tiró),
         // para que el historial nunca quede con un tool_use sin su tool_result (400 en toda llamada futura).
-        apiHist.push({ role: 'user', content: results });
+        _sumarApi({ role: 'user', content: results });
         data = await _call(apiHist, model);
       }
 
       // final text
       const txt = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
       if (txt) {
-        apiHist.push({ role: 'assistant', content: txt });
+        _sumarApi({ role: 'assistant', content: txt });
         _hideTyping();
         _addMsg('assistant', txt, model);
       } else {

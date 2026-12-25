@@ -2143,6 +2143,13 @@
       "desc": "Borrar por voz o por chat una tarea que se repite la sacaba con splice, sin saltear ese día, y volvía a aparecer (igual con las que vienen de un proyecto). Ahora usan deleteGoal, el mismo camino que la pantalla, y «undo» lo revierte. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "borrar-meta-como-en-pantalla"
+    },
+    {
+      "id": "chat-agrega-solo-lo-nuevo",
+      "fecha": "2026-12-25",
+      "desc": "El chat guardaba su copia en memoria del historial entera sobre S.agentChat: pisaba lo que había escrito (o limpiado) el otro equipo. Ahora al guardar parte de lo que hay en S y agrega solo los mensajes nuevos. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-agrega-solo-lo-nuevo"
     }
   ]
 }

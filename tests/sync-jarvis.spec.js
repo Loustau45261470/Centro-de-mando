@@ -110,4 +110,39 @@ const historial = (page) => page.evaluate(() => ({ log: S.agentChat.displayLog.m
 const delOtro = (page, u, a) => page.evaluate(([u, a]) => T.remoto(`(o) => { const h = o.agentChat; h.apiHist.push({ role: 'user', content: '${u}' }, { role: 'assistant', content: '${a}' }); h.displayLog.push({ role: 'user', text: '${u}' }, { role: 'assistant', text: '${a}' }); h.updatedAt += 1; }`), [u, a]);
 const todos = (lista) => ({ log: lista, api: lista });
 
+test('J5 el chat agrega lo suyo sobre lo que escribió el otro equipo', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await abrirChat(cmPage, ['p1', 'r1']);
+  await delOtro(cmPage, 'p2', 'r2');
+  await enviar(cmPage, 'p3');
+  expect(await historial(cmPage)).toEqual(todos(['p1', 'r1', 'p2', 'r2', 'p3', 'respuesta']));
+  await delOtro(cmPage, 'p4', 'r4');
+  await enviar(cmPage, 'p5');
+  expect(await historial(cmPage)).toEqual(todos(['p1', 'r1', 'p2', 'r2', 'p3', 'respuesta', 'p4', 'r4', 'p5', 'respuesta']));
+});
+
+test('J5 si el otro equipo limpió el chat, lo viejo no vuelve', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await abrirChat(cmPage, ['p1', 'r1']);
+  await cmPage.evaluate(() => T.remoto((o) => { o.agentChat = { apiHist: [], displayLog: [], updatedAt: o.agentChat.updatedAt + 1 }; }));
+  await enviar(cmPage, 'p2');
+  expect(await historial(cmPage)).toEqual(todos(['p2', 'respuesta']));
+});
+
+test('J5 sin cambios del otro equipo no se repite ningún mensaje', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await abrirChat(cmPage, ['p1', 'r1']);
+  await enviar(cmPage, 'p2');
+  await enviar(cmPage, 'p3');
+  expect(await historial(cmPage)).toEqual(todos(['p1', 'r1', 'p2', 'respuesta', 'p3', 'respuesta']));
+});
+
+test('J5 la bienvenida de un chat vacío no queda metida en medio del historial del otro equipo', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await abrirChat(cmPage, []);
+  await cmPage.evaluate(() => { S.agentChat = { apiHist: [{ role: 'user', content: 'p1' }], displayLog: [{ role: 'user', text: 'p1' }], updatedAt: Date.now() }; });
+  await enviar(cmPage, 'p2');
+  expect((await historial(cmPage)).log).toEqual(['p1', 'p2', 'respuesta']);
+});
+
 // ── Moneda del gasto cargado por chat ──
