@@ -1828,6 +1828,13 @@
       "desc": "Un fondo pasado a «por día» en el otro equipo quedaba con monto mensual si acá se cambiaba el monto: un fondo diario tiene siempre monthlyAmount 0.",
       "file": "finanzas.js",
       "marker": "fondo-diario-sin-monto-mensual"
+    },
+    {
+      "id": "ventana-fondo-mensual-nunca-en-cero",
+      "fecha": "2026-12-25",
+      "desc": "Un fondo pasado acá a condición por hábito u objetivo quedaba con monto mensual 0 si el otro equipo lo había pasado a «por día»: se conserva el monto de la ventana.",
+      "file": "finanzas.js",
+      "marker": "fondo-mensual-nunca-en-cero"
     }
   ]
 }

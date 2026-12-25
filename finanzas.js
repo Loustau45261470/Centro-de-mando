@@ -4252,6 +4252,7 @@ function saveFund() {
     const { cond, ...ed } = _combinarEdicion(_pfEdit.orig, _pfForma(f), _pfEdit.base, _pfForma(mio));   // solo lo cambiado en la ventana
     Object.assign(f, ed, { condition: JSON.parse(cond) });
     if (f.condition && f.condition.type === 'diario') f.monthlyAmount = 0;   // como en _pfLeer, aunque la condición y el monto vengan de equipos distintos. fondo-diario-sin-monto-mensual
+    else if (!(f.monthlyAmount > 0)) f.monthlyAmount = mio.monthlyAmount;   // al revés: la condición es la de acá y el 0 venía del «por día» del otro equipo. fondo-mensual-nunca-en-cero
   } else {
     S.purchaseFunds.push({ id:uid(), ...mio, createdMonth: _pfMonthKey(new Date()) });
   }

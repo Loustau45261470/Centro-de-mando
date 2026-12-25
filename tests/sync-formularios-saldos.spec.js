@@ -529,6 +529,16 @@ test.describe('ventana: fondo', () => {
     await cmPage.evaluate((f) => { S.purchaseFunds = [{ ...f }]; openFundModal('f1'); }, fondo);
   });
 
+  test('condición por hábito puesta acá y «por día» afuera: queda por hábito con su monto mensual', async ({ cmPage }) => {
+    await cmPage.evaluate(() => {
+      document.getElementById('fundCondType').value = 'habito'; pfToggleCondFields();
+      const sel = document.getElementById('fundHabitSel'); sel.add(new Option('Correr', 'salud|h9')); sel.value = 'salud|h9';
+    });
+    await remoto(cmPage, (s) => { Object.assign(s.purchaseFunds[0], { monthlyAmount: 0, condition: { type: 'diario', section: 'salud', habitId: 'h8', perDay: 50, milestones: [] } }); });
+    await guardar(cmPage);
+    const f = (await fondos(cmPage))[0];
+    expect([f.condition.type, f.monthlyAmount]).toEqual(['habito', fondo.monthlyAmount]);
+  });
   test('nombre cambiado acá; monto, cuenta y condición cambiados afuera: quedan', async ({ cmPage }) => {
     await cmPage.fill('#fundName', 'Viaje largo');
     const condition = { type: 'habito', section: 'salud', habitId: 'h9', threshold: 60 };
