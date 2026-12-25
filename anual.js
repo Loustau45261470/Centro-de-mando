@@ -790,7 +790,8 @@ window.CMAnual = (() => {
   // ¿Se puede leer la nube? Su archivo está (cargado o en reserva) o es el mismo que ya decía el ancestro.
   function puedeCombinar(base, nube, c) {
     c = c || mejores();
-    return aniosDe(nube).every(a => verEn(c, a) >= verDe(nube, a) || (aniosDe(base).includes(a) && verDe(base, a) >= verDe(nube, a)));
+    // Sin versión anotada (un archivo real siempre la lleva, desde 1) no hay archivo que esperar.
+    return aniosDe(nube).every(a => !verDe(nube, a) || verEn(c, a) >= verDe(nube, a) || (aniosDe(base).includes(a) && verDe(base, a) >= verDe(nube, a)));
   }
   const tengo = o => { const c = mejores(); return aniosDe(o).every(a => verEn(c, a) >= verDe(o, a)); };
   // Listas de la sección _archivo: queda lo que está en los dos lados o lo que sumó uno; lo que un lado sacó del ancestro se va.
