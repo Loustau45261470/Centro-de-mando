@@ -4,7 +4,8 @@
 // Config editable (estudio / descanso / ciclos, tope 6) persistida en
 // localStorage. Ciclos automáticos: estudio → descanso → … → estudio (sin
 // descanso tras el último). Aviso al fin de cada bloque: beep + toast + voz.
-// El Pomodoro en curso se guarda en S.pomodoroRun (sobrevive a recargas y a iOS matando la app); se pausa al cerrar.
+// El Pomodoro en curso se guarda en S.pomodoroRun (sobrevive a recargas y a iOS matando la app); se pausa al cerrar
+// solo en el equipo que lo inició o reanudó (el que solo lo mira cierra sin tocar nada).
 // Con dos equipos manda S.pomodoroRun: antes de avanzar o actuar se mira si el otro lo cambió (ver alDia).
 // Cada sesión puede llevar la materia del plan de carrera (subjectId + nombre);
 // `horasPorMateria` suma las horas estudiadas por materia en un rango de fechas.
@@ -36,6 +37,9 @@ const Pomodoro = (() => {
   let runMateria = '';         // y su nombre
   let run = null;              // Pomodoro en curso, persistido en S.pomodoroRun (ver «Pomodoro en curso, persistido»)
   let visto = '';              // cómo dejó este equipo S.pomodoroRun (huella); null = todavía sin guardar
+  const MIO_KEY = 'cdm_pomodoro_mio';   // id de la sesión que ESTE equipo inició o reanudó (no va en S: es por equipo)
+  let mio = '';                // el mismo dato en memoria, por si localStorage está lleno
+  let abierta = false;         // la ventana del Pomodoro está abierta en este equipo
   let resetAsk = null;         // minutos pendientes de decidir al tocar «Reiniciar» (null = sin pregunta)
   let editMatId = null;        // sesión de la bitácora cuya materia se está editando
   let cargando = false;        // formulario «+ Cargar estudio» abierto
@@ -189,6 +193,14 @@ const Pomodoro = (() => {
     if (id(local) && id(local) !== id(base)) return local;
     return null;
   }
+  // ── Dueño de la sesión ──
+  // `conDueno` lo pone start(): sin él la sesión es de una versión anterior, no se sabe de quién es y se trata como propia.
+  function marcarMio(id) { mio = id; try { localStorage.setItem(MIO_KEY, id); } catch (e) {} }
+  function esMio(r) { // pomodoro-solo-el-dueno
+    if (!r) return false;
+    if (!r.conDueno || r.id === mio) return true;
+    try { return localStorage.getItem(MIO_KEY) === r.id; } catch (e) { return false; }
+  }
   function aplicarRun() {
     if (!run) return;
     phase = run.fase; cycle = run.cycle; paused = run.pausadoRestante != null; phaseEndsAt = run.faseFin;
@@ -327,7 +339,7 @@ const Pomodoro = (() => {
   function stopTick() { if (timer) { clearInterval(timer); timer = null; } }
 
   function tick() {
-    if (alDia() || paused) return;
+    if (alDia() || paused || (!abierta && !esMio(run))) return;   // cerrada y solo mirando: no avanza, no anota ni agenda avisos
     syncRemaining();
     if (remaining <= 0) { avanzar(true); return; }
     render();
@@ -390,8 +402,9 @@ const Pomodoro = (() => {
     run = {
       id: uid(), study: cfg.study, brk: cfg.brk, cycles: cfg.cycles, cycle: 1, fase: 'study',
       faseInicio: now, faseFin: now + cfg.study * 60000, pausadoRestante: null, pausadoEn: null,
-      materiaId: sid || null, materia: sid ? ((planMaterias().find(m => m.id === sid) || {}).name || '') : '', bloques: 0, minutos: 0,
+      materiaId: sid || null, materia: sid ? ((planMaterias().find(m => m.id === sid) || {}).name || '') : '', bloques: 0, minutos: 0, conDueno: true,
     };
+    marcarMio(run.id);
     aplicarRun();
     persistRun();   // el hábito pasa a «parcial» recién cuando hay minutos guardados
     startTick(); render();
@@ -407,6 +420,7 @@ const Pomodoro = (() => {
     if (!paused) { avanzar(true); if (!run) return; pausar(); }
     else {
       resetAsk = null;
+      marcarMio(run.id);
       run.faseFin = Date.now() + run.pausadoRestante * 1000; run.pausadoRestante = null; run.pausadoEn = null;
       paused = false; phaseEndsAt = run.faseFin; syncRemaining(); persistRun();
       if (!timer) startTick();
@@ -439,11 +453,13 @@ const Pomodoro = (() => {
   function resetSeguir() { if (paused) togglePause(); else { resetAsk = null; render(); } }
   // Al cerrar el overlay: cortar el intervalo (no dejar timer corriendo en background).
   function pauseOnHide() {
+    abierta = false;
     alDia();
-    if (run && (phase === 'study' || phase === 'break') && !paused) { avanzar(true); if (run) { pausar(); render(); } }
+    if (run && !esMio(run)) cancelPush();   // solo miraba: no pausa ni guarda, y no deja agendado un aviso propio
+    else if (run && (phase === 'study' || phase === 'break') && !paused) { avanzar(true); if (run) { pausar(); render(); } }
     stopTick();
   }
-  function onShow() { recuperar(); if ((phase === 'study' || phase === 'break') && !timer) startTick(); render(); renderHistory(); }
+  function onShow() { abierta = true; recuperar(); if ((phase === 'study' || phase === 'break') && !timer) startTick(); render(); renderHistory(); }
   // Al volver a la pestaña: recalcular al toque en vez de esperar al próximo tick
   // (que el navegador puede demorar bastante si venía de estar en segundo plano). También recupera un run guardado.
   document.addEventListener('visibilitychange', () => {

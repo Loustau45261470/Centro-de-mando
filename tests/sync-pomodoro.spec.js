@@ -1,11 +1,13 @@
 // Pomodoro con dos equipos: lo que se hace en el otro (finalizar, descartar, pausar, reanudar, empezar otro) se respeta acá
 // antes de avanzar nada propio; iniciar no pisa uno en curso; un equipo solo no pierde el suyo por una copia vieja. Reloj simulado.
 'use strict';
-const { test, expect } = require('./support/fixtures');
+const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
 
-async function preparar(page, ciclos = 1) {
-  await page.clock.install({ time: new Date(2026, 11, 3, 15, 0, 0) });
-  await page.clock.pauseAt(new Date(2026, 11, 3, 15, 0, 1));
+async function preparar(page, ciclos = 1, { reloj = true } = {}) {
+  if (reloj) {
+    await page.clock.install({ time: new Date(2026, 11, 3, 15, 0, 0) });
+    await page.clock.pauseAt(new Date(2026, 11, 3, 15, 0, 1));
+  }
   await page.evaluate((n) => {
     S.pomodoroHistory = [];
     S.pomodoroRun = null;
@@ -228,5 +230,112 @@ test.describe('un equipo solo no pierde su Pomodoro', () => {
     expect(await combinar(cmPage, R('r1'), null, enBreak)).toBeNull();
     expect(await combinar(cmPage, R('r1'), enBreak, null)).toBeNull();
     expect(await combinar(cmPage, R('r1'), R('r1', { pausadoRestante: 100, pausadoEn: 5000 }), null)).toBeNull();
+  });
+});
+
+// Cerrar la ventana pausa solo en el equipo que inició o reanudó la sesión; el que solo la mira cierra y no toca nada.
+test.describe('cerrar la ventana', () => {
+  const cerrar = (page) => page.click('#ov-sesion-estudio .cm-ov-close');
+  const abrir = (page) => page.evaluate(() => openSesionEstudioOverlay());
+  const volverALaApp = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // La sesión que inició «A», como llega a «B»: con dato de dueño y sin marca en este equipo.
+  const deA = (n) => {
+    const t = Date.now();
+    n.pomodoroRun = { id: 'deA', study: 25, brk: 5, cycles: 2, cycle: 1, fase: 'study', faseInicio: t, faseFin: t + 25 * 60000, pausadoRestante: null, pausadoEn: null, materiaId: null, materia: '', bloques: 0, minutos: 0, conDueno: true };
+  };
+  async function mirando(page) {
+    await preparar(page);
+    await llega(page, deA);
+    await page.clock.fastForward('00:02');
+    await abrir(page);
+  }
+
+  test('B solo mira y cierra: no pausa, no guarda, y el bloque que anota A queda una sola vez', async ({ cmPage }) => {
+    await mirando(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    const antes = (await ver(cmPage)).run;
+    await cerrar(cmPage);
+    expect(await ver(cmPage)).toEqual({ run: antes, hist: [], habito: [] });
+    expect(antes.pausadoRestante).toBeNull();
+    await cmPage.clock.fastForward('30:00');   // cerrada, B no avanza ni anota nada por su cuenta
+    await volverALaApp(cmPage);
+    expect(await ver(cmPage)).toEqual({ run: antes, hist: [], habito: [] });
+    await llega(cmPage, (n) => {
+      n.pomodoroHistory.push({ id: 'pm-deA-1', date: '2026-12-03', minutes: 25, full: true, ts: n.pomodoroRun.faseFin });
+      n.pomodoroRun = null;
+    });
+    await abrir(cmPage);
+    await cmPage.clock.fastForward('00:02');
+    expect((await ver(cmPage)).hist).toHaveLength(1);
+  });
+
+  test('B cierra y reabre después del fin sin noticias de A: se anota con el mismo id y no se duplica', async ({ cmPage }) => {
+    await mirando(cmPage);
+    await cerrar(cmPage);
+    await cmPage.clock.fastForward('26:00');
+    for (let i = 0; i < 2; i++) {
+      await abrir(cmPage);
+      await cmPage.clock.fastForward('00:02');
+      await cerrar(cmPage);
+    }
+    expect((await ver(cmPage)).hist).toEqual([{ id: 'pm-deA-1', minutes: 25, full: true }]);
+  });
+
+  test('B solo mira: al cerrar da de baja su aviso al celular y no vuelve a agendar', async ({ cmPage }) => {
+    await mirando(cmPage);
+    await cmPage.evaluate(() => {
+      window.__agendados = []; window.__bajas = [];
+      window._schedulePushAlarm = (id) => window.__agendados.push(id);
+      window._cancelPushAlarm = (id) => window.__bajas.push(id);
+    });
+    await cmPage.clock.fastForward('26:00');   // mirando, pasa a descanso: agenda el suyo (como antes)
+    expect(await cmPage.evaluate(() => window.__agendados)).toEqual(['pomo-d']);
+    await cmPage.evaluate(() => { window.__agendados = []; window.__bajas = []; });
+    await cerrar(cmPage);
+    expect(await cmPage.evaluate(() => window.__bajas)).toEqual(['pomo-e', 'pomo-d']);
+    await cmPage.clock.fastForward('10:00');
+    await volverALaApp(cmPage);
+    expect(await cmPage.evaluate(() => window.__agendados)).toEqual([]);
+    expect((await ver(cmPage)).run.pausadoRestante).toBeNull();
+  });
+
+  const sePauso = async (page) => expect((await ver(page)).run.pausadoRestante).toBeGreaterThan(0);
+
+  test('A, que la inició, cierra: se pausa', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await cerrar(cmPage);
+    await sePauso(cmPage);
+  });
+
+  test('B la pausa y la reanuda: pasa a ser suya y al cerrar se pausa', async ({ cmPage }) => {
+    await mirando(cmPage);
+    await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');
+    await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');
+    await cerrar(cmPage);
+    await sePauso(cmPage);
+  });
+
+  test('sesión empezada con una versión anterior (sin dato de dueño): se pausa como antes', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await llega(cmPage, otraSesion);
+    await abrir(cmPage);
+    await cerrar(cmPage);
+    await sePauso(cmPage);
+  });
+
+  // Sin reloj simulado: recargar con el reloj detenido tarda muchísimo y acá no hace falta mover el tiempo.
+  test('A recarga la app y cierra: se pausa igual', async ({ cmPage }) => {
+    await preparar(cmPage, 1, { reloj: false });
+    await iniciar(cmPage);
+    await cmPage.reload();
+    await waitForBoot(cmPage);
+    if (await cmPage.locator('#login-user').waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) await completeLoginOverlay(cmPage);
+    await expect.poll(() => cmPage.evaluate(() => _estadoCargado === true && !!S.pomodoroRun)).toBe(true);
+    await abrir(cmPage);
+    await cmPage.waitForFunction(() => document.querySelector('#ov-pomodoro .pomo-run'));
+    await cerrar(cmPage);
+    await expect.poll(() => cmPage.evaluate(() => S.pomodoroRun && S.pomodoroRun.pausadoRestante)).toBeGreaterThan(0);
   });
 });

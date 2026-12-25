@@ -2122,6 +2122,13 @@
       "desc": "Al combinar dos equipos, cerrar la sesion anterior en la nube borraba una sesion nueva iniciada sin senal, y avanzarla en un lado revivia una ya cerrada en el otro.",
       "file": "app.js",
       "marker": "pomodoro-sesion-al-combinar"
+    },
+    {
+      "id": "pomodoro-solo-el-dueno",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar la ventana del Pomodoro en un equipo que solo lo estaba mirando lo pausaba en los dos. Ahora pausa solo el equipo que lo inicio o reanudo (marca en localStorage); el que mira cierra sin guardar, no avanza cerrado y da de baja su aviso.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-solo-el-dueno"
     }
   ]
 }
