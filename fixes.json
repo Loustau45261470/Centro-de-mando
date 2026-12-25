@@ -2108,6 +2108,55 @@
       "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
       "file": "app.js",
       "marker": "repetida-mudada-una-sola"
+    },
+    {
+      "id": "anual-combinar-vistas-completas",
+      "fecha": "2026-12-25",
+      "desc": "Con un año archivado, el equipo que abría con su copia vieja le ganaba al archivo y revertía lo corregido en el otro (100 volvía a pisar 999), y lo editado o borrado sin señal mientras el otro archivaba se perdía o revivía. Dos diarios ya no se comparan crudos: cada uno se completa con la versión de archivo con la que se armó y se combinan así. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "app.js",
+      "marker": "anual-vistas-completas"
+    },
+    {
+      "id": "anual-archivo-antes-de-aplicar",
+      "fecha": "2026-12-25",
+      "desc": "Con la app abierta llegaba en vivo la versión con el año archivado y no se bajaba el archivo: el año desaparecía de la pantalla, o volvía entero al documento principal al guardar. Primero se baja el archivo y recién ahí se aplica o se combina. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "app.js",
+      "marker": "anual-archivo-antes-de-aplicar"
+    },
+    {
+      "id": "anual-conciliar-lo-confirmado",
+      "fecha": "2026-12-25",
+      "desc": "Conciliar y archivar parten del último estado confirmado por la nube y exigen, en la misma transacción, que siga siendo ese: un equipo atrasado no puede escribir en el archivo de un año. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "conciliar-sobre-lo-confirmado"
+    },
+    {
+      "id": "anual-borrado-de-grupo",
+      "fecha": "2026-12-25",
+      "desc": "Borrar un hábito, una rutina o una cuenta con más de 20 registros archivados chocaba con el freno de borrado masivo: volvían todos, junto con otros borrados legítimos. El borrado explícito se anota como un solo borrado del grupo; el freno sigue igual para el resto. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "borrado-de-grupo"
+    },
+    {
+      "id": "anual-copia-inicial",
+      "fecha": "2026-12-25",
+      "desc": "Cada año archivado guarda aparte una copia del primer archivo que después no se reescribe (inicial_archive_<año>); el _bak solo guarda la versión anterior. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "copia-inicial-del-ano"
+    },
+    {
+      "id": "anual-aviso-versiones",
+      "fecha": "2026-12-25",
+      "desc": "La pantalla de versiones anteriores avisa que lo de los años archivados queda como está hoy: no vuelve al recuperar una versión. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "historial-versiones.js",
+      "marker": "hv-anios"
+    },
+    {
+      "id": "anual-borrado-mientras-se-archiva",
+      "fecha": "2026-12-25",
+      "desc": "Lo que el otro equipo borraba en los segundos entre que se escribe el archivo del año y sube el documento principal volvía a aparecer en los dos: la nube ya no lo traía, pero el archivo recién escrito sí. Se anota como borrado. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "borrado-mientras-se-archiva"
     }
   ]
 }
