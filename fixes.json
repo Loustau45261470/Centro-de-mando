@@ -2157,6 +2157,13 @@
       "desc": "Al confirmar un borrado por voz se volvía a buscar por texto: con un cambio del otro equipo en el medio se borraba otra cosa (movía plata). Ahora al preguntar se guarda el id (jarvis-ears.js) y se borra ese; si ya no existe, avisa y no borra nada. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "borrar-por-voz-el-elegido"
+    },
+    {
+      "id": "chat-gasto-moneda-de-la-cuenta",
+      "fecha": "2026-12-25",
+      "desc": "Un gasto cargado por chat (siempre en pesos) contra una cuenta en dólares descontaba el número crudo del saldo en dólares. Ahora se valida con _txnCurrencyErr, igual que el formulario de Finanzas: no se carga y se avisa. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-gasto-moneda-de-la-cuenta"
     }
   ]
 }

@@ -187,3 +187,13 @@ test('J5 la bienvenida de un chat vacío no queda metida en medio del historial 
 });
 
 // ── Moneda del gasto cargado por chat ──
+test('J7 gasto en pesos contra una cuenta en dólares: no se carga y se avisa', async ({ cmPage }) => {
+  await plata(cmPage);
+  const gasto = { tipo: 'gasto', monto: 100, descripcion: 'Nafta', cuenta: 'Dolares' };
+  const previa = await chat(cmPage, 'add_transaction', gasto);
+  const hecho = await chat(cmPage, 'add_transaction', { ...gasto, confirm: true });
+  expect(await cmPage.evaluate(() => [S.accounts[1].balance, S.transactions.length])).toEqual([500, 1]);
+  for (const r of [previa, hecho]) expect(r).toContain('"Dolares" es una cuenta en USD y el movimiento está en ARS');
+  await chat(cmPage, 'add_transaction', { ...gasto, cuenta: 'Caja', confirm: true });
+  expect(await cmPage.evaluate(() => [S.accounts[0].balance, S.transactions.length])).toEqual([900, 2]);
+});
