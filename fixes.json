@@ -1688,6 +1688,13 @@
       "desc": "Editar un ítem de la cursada escribía la copia de la fila sobre lo cambiado en el otro equipo (clase dada, hecha); si se había borrado se cerraba sin aviso. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
       "file": "cursada.js",
       "marker": "ventana-cursada-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-gasto-fijo",
+      "fecha": "2026-12-24",
+      "desc": "Editar un gasto fijo del presupuesto escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado decía guardado y no guardaba nada. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios-plata.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-gasto-fijo-solo-lo-cambiado"
     }
   ]
 }

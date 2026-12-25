@@ -5450,6 +5450,16 @@ function fillBudgetCatSelect(elId, selected) {
   }).join('');
 }
 
+// Gasto fijo en la forma que se combina (ver _combinarEdicion): lo que muestra la ventana y lo mismo tomado de S.
+const _bfForma = (name, category, unit, v1, v2, v3) => ({ name, category, unit, v1, v2, v3 });
+const _bfDeS = it => _bfForma(it.name, it.category, it.unit, it.v1, it.v2, it.v3);
+function _bfLeer() {
+  const v = id => document.getElementById(id).value;
+  return _bfForma(v('budgetFixedName').trim(), v('budgetFixedCat'), v('budgetFixedUnit'),
+    montoOpc('budgetFixedV1') || 0, montoOpc('budgetFixedV2') || 0, montoOpc('budgetFixedV3') || 0);
+}
+let _bfEdit = null;   // { mes, orig, base } del ítem abierto
+
 function openBudgetFixed(id) {
   const b = S.budgets[budgetActiveMonth];
   const it = id && b ? b.fixed.find(x => x.id === id) : null;
@@ -5462,6 +5472,7 @@ function openBudgetFixed(id) {
   document.getElementById('budgetFixedV2').value = it ? montoTxt(it.v2) : '';
   document.getElementById('budgetFixedV3').value = it ? montoTxt(it.v3) : '';
   document.getElementById('budgetFixedDel').style.display = it ? '' : 'none';
+  _bfEdit = it ? { mes: budgetActiveMonth, orig: _bfDeS(it), base: _bfLeer() } : null;
   updateBudgetFixedPreview();
   openModal('modal-budget-fixed');
 }
@@ -5477,21 +5488,20 @@ function updateBudgetFixedPreview() {
 
 function saveBudgetFixed() {
   if (montoMalo(['budgetFixedV1', 'budgetFixedV2', 'budgetFixedV3'])) return;
-  const name = document.getElementById('budgetFixedName').value.trim();
-  if (!name) { showToast('Escribe el nombre'); return; }
-  ensureBudgetMonth(budgetActiveMonth);
-  const b = S.budgets[budgetActiveMonth];
+  const data = _bfLeer();
+  if (!data.name) { showToast('Escribe el nombre'); return; }
   const id = document.getElementById('budgetFixedId').value;
-  const data = {
-    name,
-    category: document.getElementById('budgetFixedCat').value,
-    unit: document.getElementById('budgetFixedUnit').value,
-    v1: montoOpc('budgetFixedV1') || 0,
-    v2: montoOpc('budgetFixedV2') || 0,
-    v3: montoOpc('budgetFixedV3') || 0,
-  };
-  if (id) { const it = b.fixed.find(x => x.id === id); if (it) Object.assign(it, data); }
-  else { b.fixed.push({ id: uid(), ...data }); }
+  let b;
+  if (id) {
+    b = S.budgets[_bfEdit.mes];   // el mes en que se abrió, aunque ahora se esté mirando otro
+    const it = b && b.fixed.find(x => x.id === id);
+    if (!it) { showToast('Este gasto fijo se borró en el otro equipo', 5000); return; }   // ventana-gasto-fijo-solo-lo-cambiado
+    Object.assign(it, _combinarEdicion(_bfEdit.orig, _bfDeS(it), _bfEdit.base, data));
+  } else {
+    ensureBudgetMonth(budgetActiveMonth);
+    b = S.budgets[budgetActiveMonth];
+    b.fixed.push({ id: uid(), ...data });
+  }
   _touchBudget(b);
   saveState(); renderBudget(); closeModal('modal-budget-fixed');
   showToast('Ítem fijo guardado');

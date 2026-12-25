@@ -1,0 +1,80 @@
+// Ventanas de edición del presupuesto cuando entra un cambio del otro equipo con la ventana abierta: se aplica solo lo que se cambió
+// en la ventana, y si el registro se borró afuera se avisa sin cerrar ni crear otro. Datos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+const HOY = '2026-12-20';
+const fijo = (id, name, v3) => ({ id, name, category: 'home', unit: 'kilos', v1: 20, v2: 0.5, v3 });
+const reservado = (id, name, amount) => ({ id, name, category: 'home', amount });
+const mesDe = (extra) => ({ fixed: [], reserved: [], seasonal: [], auto: false, touched: false, ...extra });
+
+// T.remoto(cambio): S queda como después de combinar con el otro equipo, con _mergeStates de verdad (S se reemplaza entero).
+async function preparar(page, { budgets, seasonals = [], hoy = HOY }) {
+  await page.click('.nav-btn[data-tab="finanzas"]');
+  await page.evaluate(({ budgets, seasonals, hoy }) => {
+    const clon = (o) => JSON.parse(JSON.stringify(o));
+    const toasts = [];
+    window.saveState = () => {}; window.confirm = () => true; window.showToast = (m) => toasts.push(String(m));
+    window.getActiveDate = () => hoy;
+    S.budgets = budgets; S.seasonals = seasonals;
+    budgetActiveYear = +hoy.slice(0, 4); budgetActiveMonth = hoy.slice(0, 7);
+    window.T = { toasts, remoto: (cambio) => { const base = clon(S), otro = clon(S); (0, eval)('(' + cambio + ')')(otro); S = clon(_mergeStates(base, clon(S), otro)); } };
+  }, { budgets, seasonals, hoy });
+}
+const remoto = (page, fn) => page.evaluate((f) => T.remoto(f), String(fn));
+const toasts = (page) => page.evaluate(() => T.toasts);
+const leer = (page, fn) => page.evaluate((f) => JSON.parse(JSON.stringify((0, eval)('(' + f + ')')() ?? null)), String(fn));
+const abierta = (page, id) => expect(page.locator('#' + id)).toHaveClass(/open/);
+const cerrada = (page, id) => expect(page.locator('#' + id)).not.toHaveClass(/open/);
+const guardarEn = (page, modal) => page.locator(`#${modal} button.btn-primary`).click();
+
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+test.describe('ventana: gasto fijo', () => {
+  const guardar = (page) => guardarEn(page, 'modal-budget-fixed');
+  const lista = (page) => leer(page, () => S.budgets['2026-12'].fixed);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, { budgets: { '2026-12': mesDe({ fixed: [fijo('f1', 'Carne', 1000), fijo('f2', 'Pan', 200)] }), '2027-01': mesDe({ fixed: [fijo('2027-01:f1', 'Carne', 1000)] }) } });
+    await cmPage.evaluate(() => openBudgetFixed('f1'));
+  });
+
+  test('nombre cambiado acá; monto y orden cambiados afuera (y otro mes elegido): quedan los dos en su ítem', async ({ cmPage }) => {
+    await cmPage.fill('#budgetFixedName', 'Carne magra');
+    await remoto(cmPage, (s) => { const f = s.budgets['2026-12'].fixed; f[0].v3 = 1500; f.reverse(); });
+    await cmPage.evaluate(() => { budgetActiveMonth = '2027-01'; });
+    await guardar(cmPage);
+    expect((await lista(cmPage)).find((x) => x.id === 'f1')).toEqual(fijo('f1', 'Carne magra', 1500));
+    expect(await leer(cmPage, () => S.budgets['2027-01'].fixed)).toEqual([fijo('2027-01:f1', 'Carne', 1000)]);
+    await cerrada(cmPage, 'modal-budget-fixed');
+  });
+
+  test('mismo campo cambiado en los dos: gana lo que se guarda acá', async ({ cmPage }) => {
+    await cmPage.fill('#budgetFixedV3', '1.100,5');
+    await remoto(cmPage, (s) => { const it = s.budgets['2026-12'].fixed[0]; it.v3 = 9999; it.v1 = 30; });
+    await guardar(cmPage);
+    expect((await lista(cmPage))[0]).toEqual({ ...fijo('f1', 'Carne', 1100.5), v1: 30 });
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea ni pisa otro', async ({ cmPage }) => {
+    await cmPage.fill('#budgetFixedName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.budgets['2026-12'].fixed.shift(); });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este gasto fijo se borró en el otro equipo']);
+    expect(await lista(cmPage)).toEqual([fijo('f2', 'Pan', 200)]);
+    await abierta(cmPage, 'modal-budget-fixed');
+    await expect(cmPage.locator('#budgetFixedName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre, y el alta sigue agregando', async ({ cmPage }) => {
+    await cmPage.fill('#budgetFixedV3', '1200');
+    await guardar(cmPage);
+    await cmPage.evaluate(() => openBudgetFixed());
+    await cmPage.fill('#budgetFixedName', 'Leche');
+    await guardar(cmPage);
+    const l = await lista(cmPage);
+    expect(l.slice(0, 2)).toEqual([fijo('f1', 'Carne', 1200), fijo('f2', 'Pan', 200)]);
+    expect(l.map((x) => x.name)).toEqual(['Carne', 'Pan', 'Leche']);
+    expect(await leer(cmPage, () => [S.budgets['2026-12'].touched, S.budgets['2027-01']])).toEqual([true, mesDe({ fixed: [fijo('2027-01:f1', 'Carne', 1000)] })]);
+    expect(await toasts(cmPage)).toEqual(['Ítem fijo guardado', 'Ítem fijo guardado']);
+  });
+});
