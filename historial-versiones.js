@@ -187,12 +187,16 @@ window.CMHistorial = (() => {
     const actual = JSON.parse(JSON.stringify(window.CMAnual ? CMAnual.diario(S) : S));   // los snaps son diarios: se compara diario contra diario
     const cmp = comparar(ver, actual);
     const cuando = rotulo(e);
+    // Años que esa versión ya tenía archivados: viven en su documento aparte, que no cambia al recuperar una versión.
+    const deEsa = (ver._archivo && Array.isArray(ver._archivo.anios) ? ver._archivo.anios : []).map(Number).filter(Boolean);
+    const avisoAnios = deEsa.length ? 'Lo de ' + deEsa.join(' y ') + ' está guardado en su propio archivo: queda como está hoy, no vuelve con una versión anterior.' : '';
     body.innerHTML =
       '<button type="button" class="sdiag-btn sdiag-btn-sec hv-back">← Volver a la lista</button>' +
       '<h3 class="sdiag-h">Versión del ' + esc(cuando) + ' · ' + esc(tipoDe(e)) + '</h3>' +
       '<p class="sdiag-sub">Comparada con lo que tenés ahora:</p>' +
       (cmp.igual ? '<p class="hv-igual">Esta versión es igual a lo que tenés ahora.</p>'
         : '<ul class="sdiag-list hv-cambios">' + cmp.lineas.map(l => '<li class="sdiag-item hv-l-' + l.tipo + '">' + esc(l.txt) + '</li>').join('') + '</ul>') +
+      (avisoAnios ? '<p class="sdiag-sub hv-anios">' + esc(avisoAnios) + '</p>' : '') +
       '<div class="hv-acciones sdiag-actions">' +
         '<button type="button" class="sdiag-btn hv-falta"' + (cmp.igual ? ' disabled' : '') + '>Recuperar lo que falta</button>' +
         '<button type="button" class="sdiag-btn sdiag-btn-sec hv-volver"' + (cmp.igual ? ' disabled' : '') + '>Volver a esta versión</button>' +
@@ -202,7 +206,7 @@ window.CMHistorial = (() => {
     const caja = body.querySelector('.hv-confirmar'), acc = body.querySelector('.hv-acciones'), msg = body.querySelector('.hv-msg');
     const pedir = (modo, texto, si) => {
       acc.hidden = true; caja.hidden = false;
-      caja.innerHTML = '<p class="hv-texto">' + esc(texto) + '</p><div class="sdiag-actions"><button type="button" class="sdiag-btn hv-si">' + esc(si) + '</button><button type="button" class="sdiag-btn sdiag-btn-sec hv-no">Cancelar</button></div>';
+      caja.innerHTML = '<p class="hv-texto">' + esc(texto + (avisoAnios ? ' ' + avisoAnios : '')) + '</p><div class="sdiag-actions"><button type="button" class="sdiag-btn hv-si">' + esc(si) + '</button><button type="button" class="sdiag-btn sdiag-btn-sec hv-no">Cancelar</button></div>';
       caja.querySelector('.hv-no').addEventListener('click', () => { caja.hidden = true; acc.hidden = false; });
       caja.querySelector('.hv-si').addEventListener('click', async ev => {
         ev.currentTarget.disabled = true; msg.textContent = 'Guardando una copia de lo de ahora…';
