@@ -528,6 +528,14 @@ test.describe('ventana: fondo', () => {
     expect(await fondos(cmPage)).toEqual([{ ...fondo, name: 'Viaje largo', monthlyAmount: 2000, accountId: 'a2', condition }]);
   });
 
+  test('pasado a «por día» afuera y monto mensual cambiado acá: queda por día, sin monto mensual', async ({ cmPage }) => {
+    await cmPage.fill('#fundAmount', '1500');
+    await remoto(cmPage, (s) => { Object.assign(s.purchaseFunds[0], { monthlyAmount: 0, condition: { type: 'diario', section: 'salud', habitId: 'h9', perDay: 50, milestones: [] } }); });
+    await guardar(cmPage);
+    expect(await fondos(cmPage)).toEqual([{ ...fondo, monthlyAmount: 0, condition: { type: 'diario', section: 'salud', habitId: 'h9', perDay: 50, milestones: [] } }]);
+    await cerrada(cmPage, 'modal-fund');
+  });
+
   test('borrado afuera: avisa, la ventana queda abierta y no lo recrea', async ({ cmPage }) => {
     await cmPage.fill('#fundName', 'Lo escrito');
     await remoto(cmPage, (s) => { s.purchaseFunds = []; });

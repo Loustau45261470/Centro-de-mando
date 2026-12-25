@@ -1821,6 +1821,13 @@
       "desc": "Reintegro puesto en un equipo y descuento en el otro dejaban los dos en la compra: ahora monto, descuento y reintegro son los de la ventana que se guarda.",
       "file": "finanzas.js",
       "marker": "descuento-o-reintegro-manda-la-ventana"
+    },
+    {
+      "id": "ventana-fondo-diario-sin-monto-mensual",
+      "fecha": "2026-12-25",
+      "desc": "Un fondo pasado a «por día» en el otro equipo quedaba con monto mensual si acá se cambiaba el monto: un fondo diario tiene siempre monthlyAmount 0.",
+      "file": "finanzas.js",
+      "marker": "fondo-diario-sin-monto-mensual"
     }
   ]
 }

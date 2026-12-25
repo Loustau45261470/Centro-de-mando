@@ -4251,6 +4251,7 @@ function saveFund() {
     if (!f) { showToast('Este fondo se borró en el otro equipo', 5000); return; }   // ventana-fondo-solo-lo-cambiado
     const { cond, ...ed } = _combinarEdicion(_pfEdit.orig, _pfForma(f), _pfEdit.base, _pfForma(mio));   // solo lo cambiado en la ventana
     Object.assign(f, ed, { condition: JSON.parse(cond) });
+    if (f.condition && f.condition.type === 'diario') f.monthlyAmount = 0;   // como en _pfLeer, aunque la condición y el monto vengan de equipos distintos. fondo-diario-sin-monto-mensual
   } else {
     S.purchaseFunds.push({ id:uid(), ...mio, createdMonth: _pfMonthKey(new Date()) });
   }
