@@ -34,10 +34,7 @@ test('los dos la crean antes de sincronizar: queda una sola y se cuenta una vez'
   expect(r).toEqual([{ cuentas: 1, unaVez: true }, { cuentas: 1, unaVez: true }]);
 });
 
-// PENDIENTE (app.js, _saldosCombinar): sin la cuenta en el ancestro gana la nube, aunque su lectura sea más vieja.
-// La próxima lectura de cartera lo corrige. Cuando se arregle app.js, sacar el test.fail.
 test('los dos la crean: queda el saldo de la lectura más nueva', async ({ cmPage: p }) => {
-  test.fail();
   const r = await correr(p, ([vieja, nueva]) => {
     const b = H.base(), x = H.leer(b, 1000, vieja), y = H.leer(b, 1500, nueva);
     return [H.combinar(b, x, y), H.combinar(b, y, x)].map(m => H.ver(m));

@@ -2010,6 +2010,13 @@
       "desc": "Efectivo IOL: si dos equipos creaban la cuenta antes de sincronizar quedaban dos y el efectivo se sumaba dos veces. El id ahora sale de la fuente.",
       "file": "finanzas.js",
       "marker": "iol-cuenta-id-fijo"
+    },
+    {
+      "id": "iol-creada-en-los-dos",
+      "fecha": "2026-12-25",
+      "desc": "Efectivo IOL creada en los dos equipos a la vez: queda el saldo de la lectura más nueva",
+      "file": "app.js",
+      "marker": "iol-creada-en-los-dos"
     }
   ]
 }

@@ -1505,6 +1505,12 @@ function _saldosCombinar(base, local, cloud, out) {
       cuentas[i] = Object.assign({}, m, { balance: saldo / 100 }, lado.ajusteTs ? { ajusteTs: lado.ajusteTs } : {});
       return;
     }
+    // Cuenta de Cartera creada en los dos equipos: vale la lectura más nueva, no la de la nube porque sí. iol-creada-en-los-dos
+    if (!b && l && c && l.carteraGen && (Date.parse(l.carteraGen) || 0) > (Date.parse(c.carteraGen) || 0) && (m.balance !== l.balance || m.carteraGen !== l.carteraGen)) {
+      cuentas = cuentas || out.accounts.slice();
+      cuentas[i] = Object.assign({}, m, { balance: l.balance, carteraGen: l.carteraGen });
+      return;
+    }
     if (!b || !l || !c) return;
     let cambio = null;
     if ([b, l, c].some(a => a.carteraGen || /^cartera:/.test(String(a.fuente || '')))) {
