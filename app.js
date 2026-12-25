@@ -3351,7 +3351,7 @@ function _tlOrdenNueva(L, V, g) {
 // Si llegó un cambio del otro equipo, lo que está en pantalla es viejo: solo se coloca la arrastrada junto a su vecina (la más cercana de
 // arriba; si no hay, la de abajo). Se pasa como V a _tlOrdenNueva y el resto queda en el orden de ahora.
 // sirve(x): una vecina que el otro equipo marcó hecha o pasó a otro cuadro ya no indica el lugar; se usa la siguiente. vecina-que-sirve
-// corrida(x): sirve, pero el otro equipo le cambió hora, franja o prioridad y en una lista sin orden a mano se fue a otra parte: solo si no hay otra.
+// corrida(x): sirve, pero el otro equipo le cambió hora, franja o prioridad y, si no tiene orden a mano, se fue a otra parte: solo si no hay otra.
 function _tlVecino(V, g, sirve = () => true, corrida = () => false) {
   const p = V.indexOf(g), sube = V.slice(0, p).reverse().filter(sirve), baja = V.slice(p + 1).filter(sirve), firme = x => !corrida(x);
   const arriba = sube.find(firme), abajo = baja.find(firme);
@@ -3359,7 +3359,7 @@ function _tlVecino(V, g, sirve = () => true, corrida = () => false) {
 }
 // Tareas de esas filas a las que el otro equipo les cambió algo que ordena (campos) desde que se pintaron.
 function _tlCorridas(filas, obtener, campos) {
-  return new Set(filas.filter(e => { const x = obtener(e); return x && campos.some(c => (x[c] || '') !== (e._ref.g[c] || '')); }).map(obtener));
+  return new Set(filas.filter(e => { const x = obtener(e); return x && !_tlOrd(x) && campos.some(c => (x[c] || '') !== (e._ref.g[c] || '')); }).map(obtener));
 }
 // Antes de rehacer una lista se sueltan las escuchas de su Sortable: si el repintado cortaba un arrastre, quedaban vivas y en el celular se
 // comían el arrastre siguiente (hábitos: se perdía el alta que acababa de llegar). No con un arrastre en curso en OTRO lado. _onDrop() sin
@@ -3406,9 +3406,8 @@ function _tlSoltar(ev, date) {
     g.q = q2; g.priority = GOAL_QUAD_PRIO[q2];
     _tl.cell = q2;
   }
-  const L = _tlListaCuadro(q2, date), aMano = L.some(x => _tlOrd(x.g));
-  if (cambio) vis = _tlVecino(vis, g, x => cuadranteDe(x) === q2 && (!x.done || g.done), x => !aMano && corridas.has(x));
-  _tlNumerar(_tlOrdenNueva(L, vis, g));
+  if (cambio) vis = _tlVecino(vis, g, x => cuadranteDe(x) === q2 && (!x.done || g.done), x => corridas.has(x));
+  _tlNumerar(_tlOrdenNueva(_tlListaCuadro(q2, date), vis, g));
   return true;
 }
 function _tlLed(arr) {
@@ -3821,9 +3820,8 @@ function renderGoalList(date, listId, emptyId, readOnly) {
         // Orden a mano: antes de tocar la prioridad se guarda cómo se veía la lista (L) y cómo quedó en pantalla (V).
         const L = sortGoalsView(cur);
         let V = Array.from(list.querySelectorAll('.goal-item')).map(de).filter(Boolean);
-        const filas = Array.from(list.querySelectorAll('.goal-item')), corridas = _tlCorridas(filas, de, ['time', 'franja', 'priority']), otraPrio = _tlCorridas(filas, de, ['priority']);
-        const aMano = cur.some(_tlOrd);
-        if (cambio) V = _tlVecino(V, g, x => !x.done || g.done, x => !aMano && corridas.has(x));
+        const filas = Array.from(list.querySelectorAll('.goal-item')), corridas = _tlCorridas(filas, de, ['time', 'franja', 'priority']), otraPrio = new Set(filas.filter(el => { const x = de(el); return x && x.priority !== el._ref.g.priority; }).map(de));
+        if (cambio) V = _tlVecino(V, g, x => !x.done || g.done, x => corridas.has(x));
         _tlNumerar(_tlOrdenNueva(L, V, g));
         if (!g.done) {
           // Dragging changes priority: adopt the nearest pending neighbor's priority (up, then down).
