@@ -1751,6 +1751,13 @@
       "desc": "Guardar «Editar compra» reemplazaba la compra entera por la copia de la ventana, pisando lo cambiado en el otro equipo (monto, cuotas, cuenta del adelanto o del reintegro); si se había borrado, cerraba la ventana. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios-saldos.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-compra-tarjeta-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-fondo",
+      "fecha": "2026-12-24",
+      "desc": "Guardar «Editar fondo» pisaba lo cambiado en el otro equipo y, si el fondo se había borrado, decía «Fondo actualizado» sin guardar. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-fondo-solo-lo-cambiado"
     }
   ]
 }

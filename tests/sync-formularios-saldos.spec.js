@@ -330,3 +330,39 @@ test.describe('ventana: compra con tarjeta', () => {
     expect(await gastos(cmPage)).toEqual([['Tele', 150]]);
   });
 });
+
+const fondo = { id: 'f1', name: 'Viaje', emoji: '✈', monthlyAmount: 1000, accountId: 'a1', condition: null, createdMonth: '2099-01' };
+
+test.describe('ventana: fondo', () => {
+  const guardar = (page) => page.evaluate(() => saveFund());
+  const fondos = (page) => leer(page, () => S.purchaseFunds);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((f) => { S.purchaseFunds = [{ ...f }]; openFundModal('f1'); }, fondo);
+  });
+
+  test('nombre cambiado acá; monto, cuenta y condición cambiados afuera: quedan', async ({ cmPage }) => {
+    await cmPage.fill('#fundName', 'Viaje largo');
+    const condition = { type: 'habito', section: 'salud', habitId: 'h9', threshold: 60 };
+    await remoto(cmPage, (s) => { Object.assign(s.purchaseFunds[0], { monthlyAmount: 2000, accountId: 'a2', condition: { type: 'habito', section: 'salud', habitId: 'h9', threshold: 60 } }); });
+    await guardar(cmPage);
+    expect(await fondos(cmPage)).toEqual([{ ...fondo, name: 'Viaje largo', monthlyAmount: 2000, accountId: 'a2', condition }]);
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no lo recrea', async ({ cmPage }) => {
+    await cmPage.fill('#fundName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.purchaseFunds = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este fondo se borró en el otro equipo']);
+    expect(await fondos(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-fund');
+    await expect(cmPage.locator('#fundName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#fundAmount', '1500');
+    await guardar(cmPage);
+    expect(await fondos(cmPage)).toEqual([{ ...fondo, monthlyAmount: 1500 }]);
+    await cerrada(cmPage, 'modal-fund');
+  });
+});

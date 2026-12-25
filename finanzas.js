@@ -4129,6 +4129,36 @@ function pfUpdateDailyCap() {
   if (el) el.value = fmtMoney(cap, 'ARS');
 }
 
+// Lo que dice la ventana del fondo (sin validar): lo usan el guardado y la combinación con lo cambiado afuera.
+function _pfLeer() {
+  const v = id => document.getElementById(id).value;
+  const type = v('fundCondType'), par = id => v(id).split('|');
+  let condition = null, monthlyAmount = 0;
+  if (type === 'diario') {
+    const [section, habitId] = par('fundDailyHabitSel');
+    const milestones = [1,2,3].map(n => ({
+      days: +v(`fundMs${n}Days`) || 0,
+      bonus: montoOpc(`fundMs${n}Bonus`) || 0
+    }));
+    condition = { type:'diario', section, habitId, perDay: montoOpc('fundPerDay') || 0, milestones };
+  } else {
+    monthlyAmount = montoOpc('fundAmount') || 0;
+    if (type === 'habito') {
+      const [section, habitId] = par('fundHabitSel');
+      condition = { type:'habito', section, habitId, threshold: +v('fundThreshold') || 0 };
+    } else if (type === 'objetivo') {
+      const scope = v('fundObjScope'), parts = par('fundObjSel');
+      condition = scope === 'trimestral'
+        ? { type:'objetivo', scope, periodKey: parts[0], goalId: parts[1] }
+        : { type:'objetivo', scope, section: parts[0], periodKey: parts[1], goalId: parts[2] };
+    }
+  }
+  return { name: v('fundName').trim(), emoji: v('fundEmoji').trim(), monthlyAmount, accountId: v('fundAccount'), condition };
+}
+// En la forma que se combina (ver _combinarEdicion): la condición va entera, en una sola pieza.
+const _pfForma = f => ({ name: f.name, emoji: f.emoji || '', monthlyAmount: +f.monthlyAmount || 0, accountId: f.accountId || '', cond: JSON.stringify(f.condition || null) });
+let _pfEdit = null;   // { orig, base } del fondo abierto
+
 function openFundModal(id) {
   _pfEnsure();
   _pfEditId = id || null;
@@ -4154,55 +4184,32 @@ function openFundModal(id) {
     document.getElementById(`fundMs${n}Bonus`).value = ms[i] && +ms[i].bonus ? montoTxt(+ms[i].bonus) : '';
   });
   pfToggleCondFields();
+  _pfEdit = f ? { orig: _pfForma(f), base: _pfForma(_pfLeer()) } : null;
   openModal('modal-fund');
 }
 
 function saveFund() {
   if (montoMalo(['fundAmount', 'fundPerDay', 'fundMs1Bonus', 'fundMs2Bonus', 'fundMs3Bonus'])) return;
   _pfEnsure();
-  const name = document.getElementById('fundName').value.trim();
-  if (!name) { showToast('Escribe el nombre'); return; }
-  const emoji = document.getElementById('fundEmoji').value.trim();
-  const accountId = document.getElementById('fundAccount').value;
-  const type = document.getElementById('fundCondType').value;
-
-  let condition = null;
-  let monthlyAmount = 0;
+  const mio = _pfLeer();
+  if (!mio.name) { showToast('Escribe el nombre'); return; }
+  const type = document.getElementById('fundCondType').value, elegido = id => document.getElementById(id).value;
   if (type === 'diario') {
-    const v = document.getElementById('fundDailyHabitSel').value;
-    if (!v) { showToast('Elegí un hábito para la condición'); return; }
-    const [section, habitId] = v.split('|');
-    const perDay = montoOpc('fundPerDay') || 0;
-    if (perDay <= 0) { showToast('El monto por día tiene que ser mayor a 0'); return; }
-    const milestones = [1,2,3].map(n => ({
-      days: +document.getElementById(`fundMs${n}Days`).value || 0,
-      bonus: montoOpc(`fundMs${n}Bonus`) || 0
-    }));
-    condition = { type:'diario', section, habitId, perDay, milestones };
+    if (!elegido('fundDailyHabitSel')) { showToast('Elegí un hábito para la condición'); return; }
+    if (mio.condition.perDay <= 0) { showToast('El monto por día tiene que ser mayor a 0'); return; }
   } else {
-    monthlyAmount = montoOpc('fundAmount') || 0;
-    if (monthlyAmount <= 0) { showToast('El monto mensual tiene que ser mayor a 0'); return; }
-    if (type === 'habito') {
-      const v = document.getElementById('fundHabitSel').value;
-      if (!v) { showToast('Elegí un hábito para la condición'); return; }
-      const [section, habitId] = v.split('|');
-      condition = { type:'habito', section, habitId, threshold: +document.getElementById('fundThreshold').value || 0 };
-    } else if (type === 'objetivo') {
-      const scope = document.getElementById('fundObjScope').value;
-      const v = document.getElementById('fundObjSel').value;
-      if (!v) { showToast('Elegí un objetivo para la condición'); return; }
-      const parts = v.split('|');
-      condition = scope === 'trimestral'
-        ? { type:'objetivo', scope, periodKey: parts[0], goalId: parts[1] }
-        : { type:'objetivo', scope, section: parts[0], periodKey: parts[1], goalId: parts[2] };
-    }
+    if (mio.monthlyAmount <= 0) { showToast('El monto mensual tiene que ser mayor a 0'); return; }
+    if (type === 'habito' && !elegido('fundHabitSel')) { showToast('Elegí un hábito para la condición'); return; }
+    if (type === 'objetivo' && !elegido('fundObjSel')) { showToast('Elegí un objetivo para la condición'); return; }
   }
 
   if (_pfEditId) {
     const f = _pfFund(_pfEditId);
-    if (f) Object.assign(f, { name, emoji, monthlyAmount, accountId, condition });
+    if (!f) { showToast('Este fondo se borró en el otro equipo', 5000); return; }   // ventana-fondo-solo-lo-cambiado
+    const { cond, ...ed } = _combinarEdicion(_pfEdit.orig, _pfForma(f), _pfEdit.base, _pfForma(mio));   // solo lo cambiado en la ventana
+    Object.assign(f, ed, { condition: JSON.parse(cond) });
   } else {
-    S.purchaseFunds.push({ id:uid(), name, emoji, monthlyAmount, accountId, condition, createdMonth: _pfMonthKey(new Date()) });
+    S.purchaseFunds.push({ id:uid(), ...mio, createdMonth: _pfMonthKey(new Date()) });
   }
   saveState(); closeModal('modal-fund'); renderFinanzasTab();
   showToast(_pfEditId ? 'Fondo actualizado' : 'Fondo creado');
