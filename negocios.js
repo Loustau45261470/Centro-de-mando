@@ -453,7 +453,7 @@ function _ngChg(what, el) {
   } else if (what === 'suelta-mover') {
     const s = d.sueltas.find(x => x.id === el.dataset.id), n = d.items.find(x => x.id === el.value);
     if (!s || !n) return;
-    const titulo = s.titulo || (s.texto || '').split('\n')[0].slice(0, 60);
+    const titulo = s.titulo || rnPlano(s.texto).split('\n')[0].slice(0, 60);
     (n.notas || (n.notas = [])).push({ id: _ngUid(), cat: 'ideas', titulo, texto: s.texto || '', fecha: s.fecha || _ngToday(), creado: s.creado || Date.now() });
     d.sueltas = d.sueltas.filter(x => x.id !== s.id);
     _ngSave(); _ngRender();
