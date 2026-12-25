@@ -372,7 +372,7 @@ function renderHabitsCard(section) {
         // Nunca se rearma la lista desde la pantalla: podía faltar un alta del otro equipo y se perdía. soltar-habito-conserva
         if (h && !(cambio && ev.oldIndex === ev.newIndex)) {
           let V = Array.from(ev.to.querySelectorAll('.habit-tab-btn[data-id]')).map(de).filter(Boolean);
-          if (cambio) V = _tlVecino(V, h);
+          if (cambio) V = _tlVecino(V, h, cur);
           const newArr = _tlOrdenNueva(cur.map(x => ({ g: x })), V, h);
           if (Array.isArray(S.habitTrackers)) {
             S.habitTrackers = newArr;

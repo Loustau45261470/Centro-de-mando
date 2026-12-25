@@ -337,37 +337,52 @@ test.describe('la vecina de arriba ya no vale: se usa la que sigue', () => {
       expect(await porOrd(cmPage, f)).toEqual([p + 'C', p + 'A']);
     });
   }
-  // Todas las mezclas de tareas con y sin orden a mano (16) × lo que el otro equipo le cambió a B × lugar donde se suelta D.
-  // Regla: D queda pegada a una de sus dos vecinas de pantalla que no se haya movido; no se pierde ninguna y no toma una prioridad recién cambiada.
+  // Cinco tareas: con y sin orden a mano × con y sin hora × lo que el otro equipo le cambió a una o a dos × cuál se arrastra y a dónde.
+  // Regla, mirando el orden real antes y después (no qué dato cambió): la soltada queda pegada a su vecina de pantalla más cercana entre las que
+  // no se movieron respecto de las intactas; no se pierde ni se duplica ninguna y no toma una prioridad recién cambiada.
+  // Se corre 1 de cada 23 casos; con TODAS=1, todos.
   for (const cual of ['tarjeta', 'manana']) {
-    test(cual + ': todas las mezclas de orden a mano y de cambio en la vecina', async ({ cmPage }) => {
-      test.setTimeout(240000);
-      const malas = await cmPage.evaluate(async ([c, sel, f]) => {
-        const N = ['A', 'B', 'C', 'D'], malas = [], fila = (n) => Array.from(document.querySelector(sel).children).find((e) => e._ref && e._ref.g.id === n);
-        const CAMBIOS = { hora: (g) => { g.time = '20:00'; }, sacaHora: (g) => { delete g.time; }, franja: (g) => { g.franja = 'n'; }, prio: (g) => { g.priority = 'low'; }, categoria: (g) => { g.q = 'nn'; g.priority = 'low'; }, hecha: (g) => { g.done = true; }, nada: (g) => { g.text = 'B2'; } };
-        const pantalla = () => (c === 'tarjeta' ? _tlListaCuadro('ui', f) : sortGoalsView(S.goals[f])).map((x) => x.g.id);
-        for (let m = 0; m < 16; m++) for (const k of Object.keys(CAMBIOS)) for (const antesDe of ['A', 'B', 'C']) {
-          S.goals[f] = N.map((n, i) => { const g = { id: n, text: n, done: false, q: 'ui', priority: 'high' }; if (m >> i & 1) g.ord = i + 1; if (k === 'sacaHora' && n === 'B') g.time = '08:00'; return g; });
+    test(cual + ': todas las mezclas de orden a mano y de cambios en las vecinas', async ({ cmPage }) => {
+      test.setTimeout(process.env.TODAS ? 3600000 : 360000);
+      const r = await cmPage.evaluate(async ([c, sel, f, paso]) => {
+        _tl.abierto['ui:mas'] = true;   // que se vean las cinco
+        const N = ['A', 'B', 'C', 'D', 'E'], malas = []; let casos = 0, n = 0, movidas = 0;
+        const CAMBIOS = { hora: (g) => { g.time = '12:40'; }, sacaHora: (g) => { delete g.time; }, franja: (g) => { g.franja = 'n'; }, prio: (g) => { g.priority = 'low'; }, categoria: (g) => { g.q = 'nn'; g.priority = 'low'; }, hecha: (g) => { g.done = true; }, borrada: (g, l) => { l.splice(l.indexOf(g), 1); }, nada: (g) => { g.text += '2'; }, orden: (g) => { g.ord = 9; } };
+        const orden = () => (c === 'tarjeta' ? _tlListaCuadro('ui', f) : sortGoalsView(S.goals[f])).map((x) => x.g).filter((g) => !g.done).map((g) => g.id);
+        const cambios = [];
+        for (const t of Object.keys(CAMBIOS)) for (const x of N) cambios.push([[x, t]]);
+        for (const [a, b] of [['A', 'B'], ['B', 'C'], ['B', 'D'], ['C', 'D']]) for (const [t, u] of [['hora', 'hora'], ['franja', 'hora'], ['prio', 'prio'], ['hecha', 'borrada'], ['orden', 'hora']]) cambios.push([[a, t], [b, u]]);
+        for (const mask of [0, 31, 1, 2, 16, 21, 10, 28]) for (const horas of [false, true]) for (const cs of cambios) for (const g0 of ['A', 'C', 'E']) for (let dest = 0; dest < 5; dest++) {
+          if (n++ % paso || cs.some((x) => x[0] === g0)) continue;
+          S.goals[f] = N.map((id, i) => { const g = { id, text: id, done: false, q: 'ui', priority: 'high' }; if (mask >> i & 1) g.ord = i + 1; if (horas && i < 2) g.time = i ? '12:20' : '12:10'; return g; });
           renderGoals();
-          const lista = document.querySelector(sel), item = fila('D'), ref = fila(antesDe);
-          if (!item || !ref) { malas.push([m, k, antesDe, 'sin fila']); continue; }
-          const oldIndex = Array.prototype.indexOf.call(lista.children, item);
-          lista.insertBefore(item, ref);
-          const newIndex = Array.prototype.indexOf.call(lista.children, item);
-          if (newIndex === oldIndex) continue;
-          const vis = Array.from(lista.children).filter((e) => e._ref).map((e) => e._ref.g.id);
-          S = JSON.parse(JSON.stringify(S)); CAMBIOS[k](S.goals[f].find((g) => g.id === 'B'));
-          const conOrd = !!(m >> 1 & 1), seMovio = k === 'hecha' || (k === 'categoria' && (c === 'tarjeta' || !conOrd)) || (!conOrd && (k === 'hora' || k === 'sacaHora' || k === 'franja' || (k === 'prio' && c === 'manana')));
+          const lista = document.querySelector(sel), filas = Array.from(lista.children).filter((e) => e._ref), item = filas.find((e) => e._ref.g.id === g0);
+          const oldIndex = Array.prototype.indexOf.call(lista.children, item), antes = filas.map((e) => e._ref.g.id).filter((x) => x !== g0);
+          if (filas.length !== 5) { malas.push('filas ' + filas.length); continue; }
+          lista.insertBefore(item, filas.filter((e) => e !== item)[dest] || null);
+          const newIndex = Array.prototype.indexOf.call(lista.children, item); if (newIndex === oldIndex) continue;
+          const vis = Array.from(lista.children).filter((e) => e._ref).map((e) => e._ref.g.id), p = vis.indexOf(g0);
+          S = JSON.parse(JSON.stringify(S)); cs.forEach(([x, t]) => CAMBIOS[t](S.goals[f].find((g) => g.id === x), S.goals[f]));
+          const ahora = orden().filter((x) => x !== g0), tocadas = cs.map((x) => x[0]), intactas = antes.filter((x) => !tocadas.includes(x));
+          const lado = (l, x) => intactas.map((y) => l.indexOf(y) < l.indexOf(x)).join();
+          const quietas = antes.filter((x) => ahora.includes(x) && (intactas.includes(x) || lado(antes, x) === lado(ahora, x)));
+          // dos tocadas que se cruzaron entre ellas: cualquiera pudo ser la que se movió
+          const cruce = quietas.filter((x) => quietas.some((y) => x !== y && (antes.indexOf(x) < antes.indexOf(y)) !== (ahora.indexOf(x) < ahora.indexOf(y))));
           Sortable.get(lista).options.onEnd({ item, from: lista, to: lista, oldIndex, newIndex });
-          const q = pantalla().filter((n) => !(n === 'B' && seMovio)), i = q.indexOf('D');   // la que se movió no cuenta como vecina
-          const firmes = vis.filter((n) => !(n === 'B' && seMovio)), pf = firmes.indexOf('D'), bien = (pf > 0 && q[i - 1] === firmes[pf - 1]) || (!!firmes[pf + 1] && q[i + 1] === firmes[pf + 1]);
-          const ids = S.goals[f].map((g) => g.id).sort().join(''), pr = S.goals[f].find((g) => g.id === 'D').priority;
-          if (!bien || ids !== 'ABCD' || pr !== 'high') malas.push([m, k, antesDe, vis.join(''), q.join(''), ids, pr].join(' '));
-          await new Promise((r) => setTimeout(r, 0));
+          const q = orden(), i = q.indexOf(g0), dist = (x) => Math.abs(vis.indexOf(x) - p), firmes = quietas.filter((x) => !cruce.includes(x)), min = Math.min(...firmes.map(dist));
+          const pegada = (x) => (vis.indexOf(x) < p ? q[i - 1] : q[i + 1]) === x;
+          const cerca = firmes.filter((x) => dist(x) === min), bien = !firmes.length || cerca.some(pegada) || cruce.some((x) => dist(x) <= min && pegada(x));
+          const esperadas = N.filter((x) => !cs.some((y) => y[0] === x && y[1] === 'borrada')).join(''), pr = S.goals[f].find((g) => g.id === g0).priority;
+          casos++; if (quietas.length < antes.length) movidas++;
+          if (!bien || S.goals[f].map((g) => g.id).sort().join('') !== esperadas || pr !== 'high' || q.filter((x) => x !== g0).join() !== ahora.join()) malas.push([mask, horas, JSON.stringify(cs), g0, 'se veía ' + vis.join(''), 'ahora ' + ahora.join(''), 'quedó ' + q.join(''), pr].join(' '));
+          await new Promise((ok) => setTimeout(ok, 0));
         }
-        return malas;
-      }, [cual, LISTAS[cual].lista, cual === 'tarjeta' ? HOY : MANANA]);
-      expect(malas).toEqual([]);
+        return { casos, movidas, malas: malas.slice(0, 25), total: malas.length };
+      }, [cual, LISTAS[cual].lista, cual === 'tarjeta' ? HOY : MANANA, process.env.TODAS ? 1 : 23]);
+      console.log('MATRIZ', cual, JSON.stringify(r, null, 1));
+      expect(r.malas).toEqual([]);
+      expect(r.casos).toBeGreaterThan(300);
+      expect(r.movidas).toBeGreaterThan(100);
     });
   }
 });
