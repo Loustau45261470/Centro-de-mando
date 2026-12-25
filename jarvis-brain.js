@@ -419,6 +419,8 @@
   // ok:true para que la entrada quede consumida y el próximo «undo» siga con la anterior.
   const _esta = (lista, item) => !!item && item.id != null && (lista || []).some(x => x && x.id === item.id);
   const _yaEsta = (que, nombre) => ({ ok: true, msg: `The ${que} '${nombre}' is already there, sir: nothing to undo.` });
+  // Lo que se iba a revertir ya no existe: se avisa y la entrada se consume, para no trabar las anteriores (voz-deshacer-ya-no-existe).
+  const _yaNoEsta = (que) => ({ ok: true, msg: `I couldn't find that ${que} anymore, sir.` });
   function _applyInverse(inv) {
     if (!inv || !inv.type) return { ok: false };
     try {
@@ -439,7 +441,7 @@
         case 'restore_goal': {
           if (!S.goals[inv.date]) S.goals[inv.date] = [];
           if (Object.values(S.goals).some(l => _esta(l, inv.item))) return _yaEsta('goal', inv.item.text);   // también si la movieron de día
-          S.goals[inv.date].push(inv.item);
+          S.goals[inv.date].splice(inv.idx == null ? S.goals[inv.date].length : inv.idx, 0, inv.item);   // a su lugar; splice acota al largo (voz-deshacer-meta-en-su-lugar)
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Restored the goal '${inv.item.text}', sir.` };
         }
@@ -531,12 +533,12 @@
         }
         case 'toggle_back': {
           switch (inv.kind) {
-            case 'daily_goal': { const it = ((S.goals || {})[inv.date] || []).find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that goal anymore, sir." }; it.done = inv.prevValue; if (inv.prevEnProceso && !it.done) it.enProceso = true; saveState(); if (typeof renderGoals === 'function') renderGoals(); return { ok: true, msg: `Reverted the goal '${it.text}', sir.` }; }
-            case 'quarterly': { const p = (S.quarterlyObjectives && S.quarterlyObjectives.periods || []).find(x => x.id === inv.periodId); const it = p && p.objectives.find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that objective anymore, sir." }; it.done = inv.prevValue; if (inv.prevDoneAt) it.doneAt = inv.prevDoneAt; else delete it.doneAt; saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); return { ok: true, msg: `Reverted the quarterly objective '${it.text}', sir.` }; }
-            case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); const it = ((m && m[inv.month]) || []).find(x => x.id === inv.id); if (!it) return { ok: false, msg: "I couldn't find that monthly goal anymore, sir." }; it.done = inv.prevValue; saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); return { ok: true, msg: `Reverted the monthly goal '${it.text}', sir.` }; }
-            case 'task': { if (!window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' }; const node = window.Proyectos.findById(inv.tab, inv.id); if (!node) return { ok: false, msg: "I couldn't find that task anymore, sir." }; node.done = inv.prevValue; window.Proyectos.save(inv.tab); return { ok: true, msg: `Reverted the task '${node.label}', sir.` }; }
-            case 'habit_day': { const habit = (typeof _getHabits === 'function' ? _getHabits(inv.section) : []).find(h => h.id === inv.habitId); if (!habit) return { ok: false, msg: "I couldn't find that habit anymore, sir." }; habit.days = habit.days || {}; if (inv.prevValue == null) delete habit.days[inv.date]; else habit.days[inv.date] = inv.prevValue; saveState(); if (typeof renderHabitCal === 'function') renderHabitCal(inv.section); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); return { ok: true, msg: `Reverted the habit '${habit.name}', sir.` }; }
-            case 'law_subject': { const y = (S.lawProgress && S.lawProgress.years || []).find(x => x.id === inv.yearId); const sub = y && y.subjects.find(x => x.id === inv.subId); if (!sub) return { ok: false, msg: "I couldn't find that subject anymore, sir." }; if (window.Correlativas) { if (inv.prevValue) Correlativas.aprobarMateria(sub.id, null, null, { sinOpcion: true }); else Correlativas.desaprobarMateria(sub.id); }   // el camino normal: fecha de aprobación y final vinculado
+            case 'daily_goal': { const it = ((S.goals || {})[inv.date] || []).concat(...Object.values(S.goals || {})).find(x => x && x.id === inv.id); if (!it) return _yaNoEsta('goal'); it.done = inv.prevValue; if (inv.prevEnProceso && !it.done) it.enProceso = true; saveState(); if (typeof renderGoals === 'function') renderGoals(); return { ok: true, msg: `Reverted the goal '${it.text}', sir.` }; }
+            case 'quarterly': { const p = (S.quarterlyObjectives && S.quarterlyObjectives.periods || []).find(x => x.id === inv.periodId); const it = p && p.objectives.find(x => x.id === inv.id); if (!it) return _yaNoEsta('objective'); it.done = inv.prevValue; if (inv.prevDoneAt) it.doneAt = inv.prevDoneAt; else delete it.doneAt; saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); return { ok: true, msg: `Reverted the quarterly objective '${it.text}', sir.` }; }
+            case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); const it = ((m && m[inv.month]) || []).find(x => x.id === inv.id); if (!it) return _yaNoEsta('monthly goal'); it.done = inv.prevValue; saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); return { ok: true, msg: `Reverted the monthly goal '${it.text}', sir.` }; }
+            case 'task': { if (!window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' }; const node = window.Proyectos.findById(inv.tab, inv.id); if (!node) return _yaNoEsta('task'); node.done = inv.prevValue; window.Proyectos.save(inv.tab); return { ok: true, msg: `Reverted the task '${node.label}', sir.` }; }
+            case 'habit_day': { const habit = (typeof _getHabits === 'function' ? _getHabits(inv.section) : []).find(h => h.id === inv.habitId); if (!habit) return _yaNoEsta('habit'); habit.days = habit.days || {}; if (inv.prevValue == null) delete habit.days[inv.date]; else habit.days[inv.date] = inv.prevValue; saveState(); if (typeof renderHabitCal === 'function') renderHabitCal(inv.section); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); return { ok: true, msg: `Reverted the habit '${habit.name}', sir.` }; }
+            case 'law_subject': { const y = (S.lawProgress && S.lawProgress.years || []).find(x => x.id === inv.yearId); const sub = y && y.subjects.find(x => x.id === inv.subId); if (!sub) return _yaNoEsta('subject'); if (window.Correlativas) { if (inv.prevValue) Correlativas.aprobarMateria(sub.id, null, null, { sinOpcion: true }); else Correlativas.desaprobarMateria(sub.id); }   // el camino normal: fecha de aprobación y final vinculado
             else { sub.done = inv.prevValue; saveState(); if (typeof renderLawProgress === 'function') renderLawProgress(); }
             return { ok: true, msg: `Reverted the subject '${sub.name}', sir.` }; }
             default: return { ok: false, msg: "I couldn't undo that, sir." };
@@ -639,7 +641,7 @@
           if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the goal '${f.item.text}', sir?` };
           const clone = _clone(f.item);
           S.goals[date].splice(f.idx, 1); saveState(); if (typeof renderGoals === 'function') renderGoals();
-          _logAudit(a, action, `Borró meta diaria: ${clone.text}`, { type: 'restore_goal', date, item: clone });
+          _logAudit(a, action, `Borró meta diaria: ${clone.text}`, { type: 'restore_goal', date, item: clone, idx: f.idx });
           return { ok: true };
         }
         case 'toggle_quarterly': {
@@ -785,23 +787,25 @@
           const v = parseFloat(a.value);
           if (isNaN(v)) return { ok: false, msg: 'I need a valid weight, sir.' };
           const date = _today();
+          const antes = (S.bodyWeight || []).find(e => e.date === date);
           S.bodyWeight = (S.bodyWeight || []).filter(e => e.date !== date);
           S.bodyWeight.push({ id: uid(), date, value: v, unit: a.unit || 'kg' });
           S.bodyWeight.sort((x, y) => x.date.localeCompare(y.date));
           saveState(); if (typeof renderBodyWeight === 'function') renderBodyWeight();
-          _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);
+          if (!antes || antes.value !== v || (antes.unit || 'kg') !== (a.unit || 'kg')) _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);
           return { ok: true };
         }
         case 'log_sleep': {
           const date = _today();
           if (!S.sleepLog) S.sleepLog = {};
           if (!S.sleepLog[date]) S.sleepLog[date] = {};
+          const foto = () => JSON.stringify([S.sleepLog[date].hours, S.sleepLog[date].bedtime, S.sleepLog[date].waketime]), antes = foto();
           if (a.hours != null) { const h = parseFloat(a.hours); if (!isNaN(h)) S.sleepLog[date].hours = h; }
           if (a.bedtime) S.sleepLog[date].bedtime = a.bedtime;
           if (a.waketime) S.sleepLog[date].waketime = a.waketime;
           if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1) && typeof renderHabitsCard === 'function') ['vida', 'salud', 'conocimiento'].forEach(sec => renderHabitsCard(sec));
           saveState(); if (typeof renderSleepTracker === 'function') renderSleepTracker();
-          if (a.hours != null || a.bedtime || a.waketime) _logAudit(a, action, `Registró sueño (${date})`, null);
+          if (foto() !== antes) _logAudit(a, action, `Registró sueño (${date})`, null);
           return { ok: true };
         }
         case 'set_wellness': {
@@ -813,9 +817,10 @@
           const key = M[_norm(a.metric).replace(/\s+/g, '_')] || M[_norm(a.metric)];
           const val = parseInt(a.value, 10);
           if (!key || isNaN(val)) return { ok: false, msg: 'Which metric and value from 1 to 5, sir?' };
+          const antes = S.sleepLog[date].wellness[key];
           S.sleepLog[date].wellness[key] = Math.max(1, Math.min(5, val));
           saveState(); if (typeof renderSleepTracker === 'function') renderSleepTracker();
-          _logAudit(a, action, `Bienestar: ${key} = ${S.sleepLog[date].wellness[key]}`, null);
+          if (S.sleepLog[date].wellness[key] !== antes) _logAudit(a, action, `Bienestar: ${key} = ${S.sleepLog[date].wellness[key]}`, null);
           return { ok: true };
         }
         case 'toggle_law_subject': {

@@ -1625,6 +1625,20 @@
       "desc": "«Undo» salteaba las entradas sin inversa (lo hecho por el chat) y deshacía una acción anterior. Ahora el chat guarda su inversa y, si lo último no se puede deshacer, avisa y no toca nada. Prueba: tests/sync-deshacer.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "voz-deshacer-solo-lo-ultimo"
+    },
+    {
+      "id": "deshacer-voz-meta-en-su-lugar",
+      "fecha": "2026-12-24",
+      "desc": "«Undo» de una meta borrada la agregaba al final. La inversa guarda la posición. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-meta-en-su-lugar"
+    },
+    {
+      "id": "deshacer-voz-ya-no-existe",
+      "fecha": "2026-12-24",
+      "desc": "«Undo» de algo que el otro equipo borró fallaba siempre y trababa las acciones anteriores. Ahora avisa y consume la entrada. Prueba: tests/sync-deshacer.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-ya-no-existe"
     }
   ]
 }

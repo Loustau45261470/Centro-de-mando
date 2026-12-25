@@ -594,7 +594,7 @@
       list.splice(idx, 1);
       saveState();
       if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: { type: 'restore_goal', date: today, item: clone } });
+      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: { type: 'restore_goal', date: today, item: clone, idx } });
       return `Meta "${label}" eliminada.`;
     }
 
@@ -628,12 +628,13 @@
       const node = _findProjNode(input.tab, input.search);
       if (!node) return `No encontré "${input.search}" en ${input.tab}.`;
       const old = node.label;
+      const foto = () => JSON.stringify([node.label, node.description || '', node.notes || '']), antes = foto();
       if (input.new_label)                 node.label       = input.new_label;
       if (input.description !== undefined) node.description = input.description;
       if (input.notes       !== undefined) node.notes       = input.notes;
       window.Proyectos.save(input.tab);
-      // Sin campos no cambió nada: no se registra, para no trabar el «undo».
-      if (input.new_label || input.description !== undefined || input.notes !== undefined) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'update_project', desc: `Actualizó proyecto: ${old}`, inverse: null });
+      // Si no cambió ningún valor no se registra, para no trabar el «undo».
+      if (foto() !== antes) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'update_project', desc: `Actualizó proyecto: ${old}`, inverse: null });
       return `Proyecto "${old}" actualizado.`;
     }
 
@@ -683,15 +684,18 @@
       if (!S.sleepLog[today].wellness) S.sleepLog[today].wellness = {};
       const fields = ['sleepQuality','energy','mood','pain','stress'];
       const done = [];
+      let cambio = false;
       for (const f of fields) {
         if (input[f] !== undefined) {
+          const antes = S.sleepLog[today].wellness[f];
           S.sleepLog[today].wellness[f] = Math.min(5, Math.max(1, Math.round(input[f])));
+          if (S.sleepLog[today].wellness[f] !== antes) cambio = true;
           done.push(f);
         }
       }
       saveState();
       if (typeof renderSleepTracker === 'function') renderSleepTracker();
-      if (done.length) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'set_wellness', desc: `Actualizó bienestar: ${done.join(', ')}`, inverse: null });
+      if (cambio) window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'set_wellness', desc: `Actualizó bienestar: ${done.join(', ')}`, inverse: null });
       return `Bienestar actualizado: ${done.join(', ')}.`;
     }
 

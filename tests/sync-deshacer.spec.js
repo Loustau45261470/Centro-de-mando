@@ -506,3 +506,122 @@ test('chat: una llamada que no cambia datos no traba el «undo»', async ({ cmPa
   });
   expect(r).toBe(0);
 });
+
+// ── La meta borrada vuelve a su lugar ──
+for (const [quien, borrar] of [
+  ['chat', () => JARVIS_AGENT.exec('delete_goal', { search: 'Leer' })],
+  ['voz', () => JARVIS_BRAIN.execute('delete_daily_goal', { search: 'Leer', confirm: true })],
+]) {
+  test(`meta borrada por ${quien}: «undo» la devuelve a su posición`, async ({ cmPage }) => {
+    const r = await VOZ(cmPage, `async (decir, deshacer) => {
+      const metas = () => S.goals[getActiveDate()].map((g) => g.text);
+      S.goals = { [getActiveDate()]: [{ id: 'g1', text: 'Leer', done: false, ord: 1 }, { id: 'g2', text: 'Correr', done: false }] };
+      (${borrar})();
+      await deshacer();
+      const enSuLugar = [metas(), S.goals[getActiveDate()][0].ord];
+      (${borrar})(); S.goals[getActiveDate()] = []; await deshacer();   // la lista se achicó
+      return { enSuLugar, acotada: metas() };
+    }`);
+    expect(r).toEqual({ enSuLugar: [['Leer', 'Correr'], 1], acotada: ['Leer'] });
+  });
+}
+
+test('meta borrada con una inversa vieja (sin posición): vuelve al final', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    S.goals = { [getActiveDate()]: [{ id: 'g2', text: 'Correr', done: false }] };
+    JARVIS_BRAIN.audit({ action: 'delete_daily_goal', inverse: { type: 'restore_goal', date: getActiveDate(), item: { id: 'g1', text: 'Leer', done: false } } });
+    await deshacer();
+    return S.goals[getActiveDate()].map((g) => g.text);
+  });
+  expect(r).toEqual(['Correr', 'Leer']);
+});
+
+// ── Lo que no cambió ningún valor no se registra ──
+for (const [caso, repetir] of [
+  ['editar un proyecto con su mismo nombre', () => JARVIS_AGENT.exec('update_project', { tab: 'vida', search: 'Padre', new_label: 'Padre', notes: '' })],
+  ['el mismo bienestar por chat', () => JARVIS_AGENT.exec('set_wellness', { energy: 4 })],
+  ['el mismo bienestar por voz', () => JARVIS_BRAIN.execute('set_wellness', { metric: 'energia', value: 4 })],
+  ['el mismo sueño', () => JARVIS_BRAIN.execute('log_sleep', { hours: 7, bedtime: '23:00' })],
+  ['el mismo peso', () => JARVIS_BRAIN.execute('log_bodyweight', { value: 80 })],
+]) {
+  test(`${caso} no traba el «undo»`, async ({ cmPage }) => {
+    const r = await VOZ(cmPage, `async (decir, deshacer) => {
+      const hoy = getActiveDate();
+      S.goals = {}; S.sleepLog = { [hoy]: { hours: 7, bedtime: '23:00', wellness: { energy: 4 } } };
+      S.bodyWeight = [{ id: 'b1', date: hoy, value: 80, unit: 'kg' }];
+      Proyectos.get('vida').length = 0; Proyectos.get('vida').push({ id: 'pa', label: 'Padre', done: false, children: [] }); Proyectos.save('vida');
+      JARVIS_AGENT.exec('add_goal', { text: 'n1' });
+      (${repetir})();
+      await deshacer();
+      return (S.goals[hoy] || []).length;
+    }`);
+    expect(r).toBe(0);
+  });
+}
+
+test('un peso o un sueño distinto sí queda como lo último y no se puede deshacer', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    const hoy = getActiveDate();
+    S.sleepLog = { [hoy]: { hours: 7 } }; S.bodyWeight = [{ id: 'b1', date: hoy, value: 80, unit: 'kg' }];
+    await decir('log_bodyweight', { value: 81 }); const peso = await deshacer();
+    await decir('log_sleep', { hours: 8 }); return [peso, await deshacer()];
+  });
+  expect(r).toEqual(Array(2).fill("I can't undo that last one, sir."));
+});
+
+// ── Lo que se iba a revertir ya no existe: avisa, consume la entrada y el siguiente sigue ──
+for (const [que, armar, hacer, borrar] of [
+  ['goal', () => { S.goals[getActiveDate()] = [{ id: 'g1', text: 'Leer', done: false }]; },
+    () => JARVIS_AGENT.exec('complete_goal', { search: 'Leer' }), () => { S.goals[getActiveDate()] = S.goals[getActiveDate()].filter((g) => g.id !== 'g1'); }],
+  ['goal', () => { S.goals[getActiveDate()] = [{ id: 'g1', text: 'Leer', done: false }]; },
+    () => JARVIS_BRAIN.execute('complete_daily_goal', { search: 'Leer' }), () => { S.goals[getActiveDate()] = S.goals[getActiveDate()].filter((g) => g.id !== 'g1'); }],
+  ['objective', () => { S.quarterlyObjectives = { activePeriod: 'p', periods: [{ id: 'p', label: 'T4', flat: true, objectives: [{ id: 1, text: 'Leer', done: false }] }] }; },
+    () => JARVIS_BRAIN.execute('toggle_quarterly', { search: 'Leer' }), () => { S.quarterlyObjectives.periods[0].objectives = []; }],
+  ['monthly goal', () => { _mgSection('vida')['2026-12'] = [{ id: 1, text: 'Leer', done: false }]; },
+    () => JARVIS_BRAIN.execute('complete_monthly_goal', { search: 'Leer', section: 'vida' }), () => { _mgSection('vida')['2026-12'] = []; }],
+  ['task', () => { Proyectos.get('vida').push({ id: 'pa', label: 'Leer', done: false, children: [] }); Proyectos.save('vida'); },
+    () => JARVIS_BRAIN.execute('complete_task', { search: 'Leer' }), () => { Proyectos.removeById('vida', 'pa'); }],
+  ['habit', () => { S.habitTrackers.vida = [{ id: 'h1', name: 'Leer', days: {} }]; },
+    () => JARVIS_BRAIN.execute('mark_habit', { search: 'Leer' }), () => { S.habitTrackers.vida = []; }],
+  ['subject', () => { S.lawProgress = { years: [{ id: 'y1', label: '1', subjects: [{ id: 's1', name: 'Leer', done: false }] }] }; },
+    () => JARVIS_BRAIN.execute('toggle_law_subject', { search: 'Leer' }), () => { S.lawProgress.years[0].subjects = []; }],
+]) {
+  const origen = String(hacer).includes('JARVIS_AGENT') ? 'chat' : 'voz';
+  test(`«undo» de algo que ya no existe (${que}, ${origen}): avisa una vez y el siguiente sigue con lo anterior`, async ({ cmPage }) => {
+    const r = await VOZ(cmPage, `async (decir, deshacer) => {
+      S.goals = {}; Proyectos.get('vida').length = 0;
+      (${armar})();
+      await decir('add_reminder', { tab: 'vida', title: 'n1' });
+      (${hacer})();
+      (${borrar})();
+      const uno = await deshacer(), quedaba = S.reminders.vida.filter((x) => x.title === 'n1').length;
+      await deshacer();
+      return { uno, quedaba, queda: S.reminders.vida.filter((x) => x.title === 'n1').length };
+    }`);
+    expect(r).toEqual({ uno: `I couldn't find that ${que} anymore, sir.`, quedaba: 1, queda: 0 });
+  });
+}
+
+test('meta completada que después se pasó a otro día: «undo» la revierte donde está', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    const hoy = getActiveDate(), man = getTomorrow();
+    S.goals = { [hoy]: [{ id: 'g1', text: 'Leer', done: false }] };
+    JARVIS_AGENT.exec('complete_goal', { search: 'Leer' });
+    S.goals[man] = S.goals[hoy]; S.goals[hoy] = [];
+    await deshacer();
+    return S.goals[man].map((g) => g.done);
+  });
+  expect(r).toEqual([false]);
+});
+
+test('«undo» que falla por otra causa no consume la entrada', async ({ cmPage }) => {
+  const r = await VOZ(cmPage, async (decir, deshacer) => {
+    Proyectos.get('vida').length = 0; Proyectos.get('vida').push({ id: 'pa', label: 'Leer', done: false, children: [] }); Proyectos.save('vida');
+    await decir('complete_task', { search: 'Leer' });
+    const real = window.Proyectos; window.Proyectos = null;
+    const sin = await deshacer(); window.Proyectos = real;
+    await deshacer();
+    return [sin, Proyectos.findById('vida', 'pa').done];
+  });
+  expect(r).toEqual(['Projects unavailable, sir.', false]);
+});
