@@ -1083,6 +1083,7 @@ const Tenencias = (() => {
     try {
       if (navigator.webdriver) return;   // los tests no deben pegarle al Worker real (los specs de esto lo desactivan)
       const hoy = getActiveDate();
+      if (localStorage.getItem(CLAVE_VENTA)) return leerTrasVenta();   // venta sin confirmar: lectura fresca en lugar de la diaria
       if (localStorage.getItem(CLAVE_DIA) === hoy) return;
       const d = await fetchWorker();
       if (!d || !Array.isArray(d.tenencias)) return;
@@ -1090,13 +1091,48 @@ const Tenencias = (() => {
     } catch (e) { console.warn('[tenencias] sync diario de patrimonio:', e && e.message ? e.message : e); }
   }
 
+  // venta-sin-red: una venta a mano deja las cuentas vinculadas esperando una lectura de IOL. Queda anotada en este dispositivo (y sin la
+  // marca del día) hasta aplicar una lectura hecha después de la venta; se reintenta al volver la conexión, al volver a la app y al abrirla.
+  const CLAVE_VENTA = 'cdm_carteraVentaPend';   // hora (ms) de la última venta sin confirmar
+  const MARGEN_VENTA_MS = 60000;                // la caché del Worker puede dar una lectura apenas anterior
+  const ESPERA_AL_VOLVER_MS = 60000;            // volver a la app es frecuente: no insiste si recién se intentó
+  let _refresco = null, _repetir = false, _ultimoIntento = 0;
+
   // Cartera fresca (?fresh=1, el mismo camino que «Actualizar») solo para dejar los saldos de Patrimonio al día; silencioso ante errores.
-  async function refrescarPatrimonio() {
-    try {
-      const d = await fetchWorker({ fresh: true });
-      if (d && Array.isArray(d.tenencias)) syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado, { manual: true });
-    } catch (e) { console.warn('[tenencias] refresco tras la venta:', e && e.message ? e.message : e); }
+  // Un solo pedido en vuelo: lo que llegue mientras tanto (otra venta, volvió la conexión) da a lo sumo una pasada más.
+  function leerTrasVenta() {
+    if (_refresco) { _repetir = true; return _refresco; }
+    const venta = localStorage.getItem(CLAVE_VENTA);
+    if (!venta || !_estadoCargado) return Promise.resolve();
+    localStorage.removeItem(CLAVE_DIA);
+    _ultimoIntento = Date.now();
+    _refresco = (async () => {
+      try {
+        const d = await fetchWorker({ fresh: true });
+        if (!d || !Array.isArray(d.tenencias) || syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado, { manual: true }) === false) return;
+        if (localStorage.getItem(CLAVE_VENTA) === venta && Date.parse(d.generado) >= venta - MARGEN_VENTA_MS) {
+          localStorage.removeItem(CLAVE_VENTA);
+          localStorage.setItem(CLAVE_DIA, getActiveDate());
+        }
+      } catch (e) { console.warn('[tenencias] refresco tras la venta:', e && e.message ? e.message : e); }
+    })().finally(() => {
+      _refresco = null;
+      const otra = _repetir;
+      _repetir = false;
+      if (otra) return leerTrasVenta();
+    });
+    return _refresco;
   }
+
+  function refrescarPatrimonio() {
+    localStorage.setItem(CLAVE_VENTA, String(Date.now()));
+    return leerTrasVenta();
+  }
+
+  window.addEventListener('online', () => { leerTrasVenta(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - _ultimoIntento >= ESPERA_AL_VOLVER_MS) leerTrasVenta();
+  });
 
   return { renderInto, renderHistorial, refrescarPatrimonio, totalesPorGrupo, syncPatrimonioDiario, _ventaPreview: ventaPreview, _ventaConfirmar: ventaConfirmar };
 })();

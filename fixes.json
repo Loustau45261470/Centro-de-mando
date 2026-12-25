@@ -2017,6 +2017,13 @@
       "desc": "Efectivo IOL creada en los dos equipos a la vez: queda el saldo de la lectura más nueva",
       "file": "app.js",
       "marker": "iol-creada-en-los-dos"
+    },
+    {
+      "id": "venta-sin-red",
+      "fecha": "2026-12-25",
+      "desc": "Venta a mano sin internet con cuenta vinculada a IOL: el patrimonio quedaba corrido hasta el día siguiente. La venta queda anotada y la lectura se reintenta al volver la conexión, al volver a la app y al abrirla.",
+      "file": "tenencias.js",
+      "marker": "venta-sin-red"
     }
   ]
 }
