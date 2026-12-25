@@ -122,3 +122,110 @@ test('T38: el peso dictado en los dos equipos deja un solo registro del día', a
   expect(r.viejo, 'el registro viejo con id al azar sigue siendo el del día').toEqual([['viejo1'], ['viejo1']]);
 });
 
+
+// ── T34b: corregir el renglón en el cierre no puede dejar la meta con el id del texto viejo ──
+// Cierra con la primera DEBO y después corrige ese renglón (como la ventana: conserva el goalId y manda el cierre anterior).
+const PREPARAR_CORRECCION = () => {
+  window.corregir = (antes, ...textos) => textos.reduce((prev, t) => cierre([{ texto: t, hora: '', goalId: prev[0].goalId }], '', prev), antes);
+  window.textosDe = (s) => (s.goals['2026-12-04'] || []).map((g) => g.text + (g.done ? ' (hecha)' : '')).sort();
+};
+const CASOS = [
+  ['uno corrige, el otro cierra con el original', 'Pagar alquiler', ['Llamar al contador'], [], ['Llamar al contador', 'Pagar alquiler'], ['Llamar al contador']],
+  ['los dos corrigen distinto', 'Gym', ['Correr'], ['Nadar'], ['Correr', 'Nadar'], ['Correr', 'Nadar']],
+];
+for (const [nombre, original, deA, deB, sinBase, conBase] of CASOS) {
+  test(`T34b: ${nombre}`, async ({ cmPage: page }) => {
+    await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
+    const r = await page.evaluate(({ original, deA, deB }) => {
+      const ver = (m) => ({ xy: textosDe(m.xy), yx: textosDe(m.yx), otraVez: textosDe(_mergeStates(T.clon(m.base), T.clon(m.xy), T.clon(m.y))) });
+      // Sin sincronizar: cada uno cierra por primera vez.
+      const sin = ver(T.dos(() => corregir(cierre([original]), ...deA), () => corregir(cierre([original]), ...deB)));
+      // La DEBO original ya estaba en los dos.
+      S.goals = {}; const ya = cierre([original]);
+      const con = ver(T.dos(() => corregir(ya, ...deA), () => corregir(ya, original, ...deB)));
+      return { sin, con };
+    }, { original, deA, deB });
+    expect(r.sin).toEqual({ xy: sinBase, yx: sinBase, otraVez: sinBase });
+    expect(r.con).toEqual({ xy: conBase, yx: conBase, otraVez: conBase });
+  });
+}
+
+test('T34b: uno le cambia el texto y el otro la completa sin verlo: no se pierde nada', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
+  const r = await page.evaluate(() => {
+    const ya = cierre(['Pagar alquiler']);
+    const m = T.dos(() => corregir(ya, 'Llamar al contador'), () => { S.goals['2026-12-04'][0].done = true; });
+    return { xy: textosDe(m.xy), yx: textosDe(m.yx), otraVez: textosDe(_mergeStates(T.clon(m.base), T.clon(m.xy), T.clon(m.y))) };
+  });
+  const quedan = ['Llamar al contador', 'Pagar alquiler (hecha)'];
+  expect(r).toEqual({ xy: quedan, yx: quedan, otraVez: quedan });
+});
+
+test('T34b: la meta renombrada conserva lugar y datos, la vieja es una baja real y las mayúsculas no la duplican', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
+  const r = await page.evaluate(() => {
+    S.goals['2026-12-04'] = [{ id: 'x1', text: 'Antes', done: false }];
+    const a = cierre(['Gym']);
+    S.goals['2026-12-04'].push({ id: 'x2', text: 'Después', done: false });
+    Object.assign(S.goals['2026-12-04'][1], { done: true, priority: 'low', q: 'nn', nota: 'algo' });
+    const igual = corregir(a, '  GYM ');
+    const mismoId = igual[0].goalId === a[0].goalId;
+    const nube = T.clon(S); _bajasRetomar();
+    const b = corregir(igual, 'Correr'); _bajasAnotar();
+    const metas = S.goals['2026-12-04'], g = metas[1];
+    return { mismoId, orden: metas.map((m) => m.text), meta: [g.done, g.priority, g.q, g.nota, g.debo], idNuevo: g.id !== a[0].goalId && b[0].goalId === g.id,
+      red: _redDeBajas(nube, S, 'prueba'), registro: S.foco.dias['2026-12-03'].debo.map((x) => x.goalId === g.id),
+      vuelta: corregir(b, 'Gym')[0].goalId === a[0].goalId };
+  });
+  expect(r).toEqual({ mismoId: true, orden: ['Antes', 'Correr', 'Después'], meta: [true, 'low', 'nn', 'algo', true], idNuevo: true, red: null, registro: [true], vuelta: true });
+});
+
+test('T34b: desde la ventana del cierre, corregir un renglón cambia el id y el registro apunta a la meta nueva', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const cerrar = async (texto) => {
+    await page.evaluate(() => Foco.abrirCierre());
+    await expect(page.locator('#ov-foco-cierre.show #fo-cierre-host')).toBeVisible();
+    await page.locator('#ov-foco-cierre .cd-st[data-n="3"]').click();
+    await page.locator('.cd-dt[data-i="0"]').fill(texto);
+    await page.locator('#ov-foco-cierre .cd-st[data-n="4"]').click();
+    for (const f of ['atencion', 'energia']) await page.locator(`#ov-foco-cierre .cd-n[data-f="${f}"][data-n="3"]`).click();
+    await page.locator('#ov-foco-cierre .cd-go.p').click();
+    await page.evaluate(() => CMOverlay.close('ov-foco-cierre'));
+    await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
+    return page.evaluate(() => ({ metas: S.goals['2026-12-04'].map((g) => [g.text, g.id]), registro: S.foco.dias['2026-12-03'].debo.map((x) => x.goalId) }));
+  };
+  const a = await cerrar('Pagar alquiler');
+  await page.evaluate(() => { _foDraft = null; });
+  const b = await cerrar('Llamar al contador');
+  expect(b.metas.map((m) => m[0])).toEqual(['Llamar al contador']);
+  expect(b.metas[0][1]).not.toBe(a.metas[0][1]);
+  expect(b.registro).toEqual([b.metas[0][1]]);
+});
+
+test('T34b: dos renglones con la misma meta y distinto texto se ven los dos y ninguno se pisa', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    // Meta vieja (id al azar) que cada equipo cambió distinto: el registro combinado trae las dos versiones con el mismo goalId.
+    S.goals['2026-12-04'] = [{ id: 'abc123', text: 'Correr', done: false, debo: true }];
+    foGuardarDia(S.foco, '2026-12-03', 4, 4, '', { debo: [{ texto: 'Correr', hora: '', goalId: 'abc123' }, { texto: 'Nadar', hora: '', goalId: 'abc123' }] });
+    const ventana = _foCampos('2026-12-03').debo;
+    cierre(ventana.filter((x) => x.texto), '', ventana);
+    return { ventana: ventana.map((x) => x.texto), metas: S.goals['2026-12-04'].map((g) => g.text), distintas: new Set(S.foco.dias['2026-12-03'].debo.map((x) => x.goalId)).size };
+  });
+  expect(r).toEqual({ ventana: ['Correr', 'Nadar', ''], metas: ['Correr', 'Nadar'], distintas: 2 });
+});
+
+// ── T38b: peso en unidades distintas ──
+test('T38b: con el peso de hoy ya cargado en kg, dictar en libras no mezcla el número de uno con la unidad del otro', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const dia = (s) => s.bodyWeight.filter((e) => e.date === getActiveDate()).map((e) => [e.value, e.unit]);
+    const decir = (value, unit) => () => JARVIS_BRAIN.execute('log_bodyweight', { value, unit });
+    S.bodyWeight = [{ id: 'viejo1', date: getActiveDate(), value: 80, unit: 'kg' }];
+    const m = T.dos(decir(176, 'lb'), decir(81, 'kg'));
+    const dicho = JARVIS_BRAIN.auditLog().some((e) => e.desc === 'Registró peso: 176lb');
+    S.bodyWeight = [{ id: 'viejo2', date: getActiveDate(), value: 176, unit: 'lb' }];
+    const n = T.dos(decir(81, 'kg'), decir(180, 'lb'));
+    return { x: dia(m.x), xy: dia(m.xy), yx: dia(m.yx), dicho, lx: dia(n.x), lxy: dia(n.xy), lyx: dia(n.yx) };
+  });
+  expect(r).toEqual({ x: [[79.8, 'kg']], xy: [[81, 'kg']], yx: [[79.8, 'kg']], dicho: true, lx: [[178.6, 'lb']], lxy: [[180, 'lb']], lyx: [[178.6, 'lb']] });
+});

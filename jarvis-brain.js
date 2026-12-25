@@ -790,10 +790,14 @@
           const antes = (S.bodyWeight || []).find(e => e.date === date);
           S.bodyWeight = (S.bodyWeight || []).filter(e => e.date !== date);
           // peso-id-fijo: un registro por día también entre equipos; el que ya había de hoy conserva su id.
-          S.bodyWeight.push({ id: (antes && antes.id) || 'bw-' + date, date, value: v, unit: a.unit || 'kg' });
+          // peso-en-su-unidad: el registro del día conserva su unidad y lo dictado se convierte. Si cambiaban valor y unidad, la
+          // combinación (campo por campo) podía dejar el número de un equipo con la unidad del otro.
+          const unidad = antes ? antes.unit || 'kg' : a.unit || 'kg', enLb = u => /^(lb|libra|pound)/i.test(u || '');
+          const valor = enLb(a.unit) === enLb(unidad) ? v : Math.round((enLb(a.unit) ? v * 0.45359237 : v / 0.45359237) * 10) / 10;
+          S.bodyWeight.push({ id: (antes && antes.id) || 'bw-' + date, date, value: valor, unit: unidad });
           S.bodyWeight.sort((x, y) => x.date.localeCompare(y.date));
           saveState(); if (typeof renderBodyWeight === 'function') renderBodyWeight();
-          if (!antes || antes.value !== v || (antes.unit || 'kg') !== (a.unit || 'kg')) _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);
+          if (!antes || antes.value !== valor) _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);
           return { ok: true };
         }
         case 'log_sleep': {

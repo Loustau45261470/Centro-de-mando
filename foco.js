@@ -278,9 +278,9 @@ function foAgendaDelDia(state, fecha, ahoraMs) {
 }
 // debo-id-fijo: la misma DEBO cerrada en los dos equipos es una sola meta al combinar (con id al azar quedaban dos). Si ese id ya
 // lo tiene otra meta (se le cambió el texto o se movió de día), va uno al azar.
+function _foHashDebo(texto) { let h = 0; for (const c of foNorm(texto)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h.toString(36); }
 function _foIdDebo(state, manana, texto, nuevoId) {
-  let h = 0; for (const c of foNorm(texto)) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  const id = 'debo-' + manana + '-' + h.toString(36);
+  const id = 'debo-' + manana + '-' + _foHashDebo(texto);
   return Object.values(state.goals).some(l => Array.isArray(l) && l.some(m => m && m.id === id)) ? nuevoId() : id;
 }
 // DEBO → metas de mañana. nuevos = [{texto,hora,goalId}], previos = los del cierre anterior del mismo día (para sacar los que ya no están).
@@ -295,8 +295,16 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
     if (i < 0) return;
     if (metas[i].deboAdoptada) { delete metas[i].debo; delete metas[i].deboAdoptada; } else metas.splice(i, 1);   // una meta que ya existía antes del DEBO se conserva
   });
+  const usadas = new Set();   // dos renglones con el mismo goalId (cada equipo lo cambió distinto): el segundo no pisa al primero
   return nuevos.map(x => {
-    let g = x.goalId ? metas.find(m => m && m.id === x.goalId) : null;
+    let g = x.goalId && !usadas.has(x.goalId) ? metas.find(m => m && m.id === x.goalId) : null;
+    if (g) {
+      usadas.add(g.id);
+      // debo-id-sigue-al-texto: si al renglón se le cambió el texto, la meta pasa al id del texto nuevo (baja de la vieja, alta en su
+      // lugar). Con el id viejo, el otro equipo que anota el texto original caía en la misma meta y al combinar quedaba una sola.
+      const det = /^debo-\d{4}-\d{2}-\d{2}-([0-9a-z]+)$/.exec(g.id);
+      if (det && det[1] !== _foHashDebo(x.texto)) g = metas[metas.indexOf(g)] = Object.assign({}, g, { id: _foIdDebo(state, manana, x.texto, nuevoId) });
+    }
     const nueva = !g;
     let adoptada = false;
     if (!g) { g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto)); adoptada = !!g && !g.debo; }
@@ -360,7 +368,7 @@ function _foPregIdx(ds, pregunta) {
 // Lo que el formulario toma del cierre guardado de ese día (o vacío). vacio = los valores de un formulario sin cierre.
 function _foCampos(ds, vacio) {
   const r = (!vacio && _foData().dias[ds]) || {};
-  const deb = (Array.isArray(r.debo) ? r.debo : []).filter((x, i, l) => !x || !x.goalId || l.findIndex(y => y && y.goalId === x.goalId) === i)   // cierre en los dos con distinta hora: un renglón por meta
+  const deb = (Array.isArray(r.debo) ? r.debo : []).filter((x, i, l) => !x || !x.goalId || l.findIndex(y => y && y.goalId === x.goalId && foNorm(y.texto) === foNorm(x.texto)) === i)   // misma meta y texto con distinta hora: un renglón
     .slice(0, FO_DEBO_MAX).map(x => ({ texto: String((x && x.texto) || ''), hora: String((x && x.hora) || ''), goalId: (x && x.goalId) || '' }));
   return { atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
     repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: _foTresDebo(deb),

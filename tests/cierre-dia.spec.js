@@ -260,7 +260,9 @@ test.describe('Cierre del día', () => {
     expect(r2.dias).toBe(1);
     expect(r2.dia).toMatchObject({ atencion: 4, energia: 3 });
     const d2 = r2.metas.filter((g) => g.debo);
-    expect(d2.map((g) => [g.id, g.text, g.time])).toEqual([[ids[0], 'Resumen del cap. 4 y 5', '08:00']]);   // misma meta, texto nuevo; la sacada se fue
+    expect(d2.map((g) => [g.text, g.time])).toEqual([['Resumen del cap. 4 y 5', '08:00']]);   // una sola meta con el texto nuevo; la sacada se fue
+    expect(d2[0].id).not.toBe(ids[0]);   // el id sigue al texto (debo-id-sigue-al-texto)
+    expect(r2.dia.debo.map((d) => d.goalId)).toEqual([d2[0].id]);
     expect(r2.metas).toHaveLength(2);
     // cerrar por tercera vez sin cambios: nada se duplica
     await abrir(page); await irA(page, 4); await page.locator('#ov-foco-cierre .cd-go.p').click();

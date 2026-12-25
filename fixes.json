@@ -2129,6 +2129,20 @@
       "desc": "Dictarle el peso a JARVIS en los dos equipos el mismo día dejaba dos registros de ese día (ids al azar). Ahora el id sale del día. Prueba: tests/sync-menores.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "peso-id-fijo"
+    },
+    {
+      "id": "debo-id-sigue-al-texto",
+      "fecha": "2026-12-25",
+      "desc": "Corregir el texto de una DEBO en el cierre dejaba la meta con el id del texto original: si el otro equipo anotaba el original, al combinar quedaba una sola de las dos. Ahora la meta pasa al id del texto nuevo. Prueba: tests/sync-menores.spec.js.",
+      "file": "foco.js",
+      "marker": "debo-id-sigue-al-texto"
+    },
+    {
+      "id": "peso-en-su-unidad",
+      "fecha": "2026-12-25",
+      "desc": "Con el peso del día en kg, dictar libras en un equipo y kg en el otro dejaba el número de uno con la unidad del otro. Ahora el registro conserva su unidad y se convierte. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-en-su-unidad"
     }
   ]
 }
