@@ -2385,7 +2385,12 @@ function _saveTxnCardCharge() {
   // Doble clic: la segunda llamada llega con el formulario ya cerrado y no hace nada.
   if (!document.getElementById('modal-add-txn').classList.contains('open')) return;
   const errEl = document.getElementById('ccChErr');
-  const ch = _ccReadCharge();
+  let ch = _ccReadCharge();
+  if (_txnEditChargeId) {   // solo lo cambiado en la ventana; lo demás, como está ahora
+    const ahora = (S.cardCharges || []).find(c => c.id === _txnEditChargeId);
+    if (!ahora) { showToast(_CE_BORRADA, 5000); return; }   // ventana-compra-tarjeta-solo-lo-cambiado
+    ch = _ceCombinar(ahora, ch);
+  }
   const error = _ccChargeError(ch);
   if (error) {
     errEl.textContent = error;
@@ -2541,6 +2546,44 @@ function _watchTxnModalClose() {
   _txnEditObserver.observe(modal, { attributes: true, attributeFilter: ['class'] });
 }
 
+// Compra en la forma que se combina (ver _combinarEdicion). Lo que solo tiene sentido junto va en una sola pieza.
+const _cePieza = v => JSON.stringify(v === undefined ? null : v);
+function _ceForma(c) {
+  return {
+    cardId: c.cardId, date: c.date, name: c.name || '', category: c.category || '',
+    monto: _cePieza({ amount: c.amount, discountPct: c.discountPct, amountOriginal: c.amountOriginal }),
+    cuotas: _cePieza({ installments: c.mode === 'now1' ? 1 : (c.installments || 1), z: c.z || undefined }),
+    consumo: _cePieza(c.mode === 'deferred' ? { consumeMonths: c.consumeMonths, consumeFrom: c.consumeFrom } : null),
+    adelanto: _cePieza(c.mode === 'advance' ? c.toAccountId || '' : null),
+    reintegro: _cePieza(c.refund ? { pct: c.refund.pct, accountId: c.refund.accountId || '', cardId: c.refund.cardId } : null),
+    cubre: _cePieza(c.cover ? { accountId: c.cover.accountId, who: c.cover.who, periods: (c.cover.periods || []).map(p => ({ month: p.month, amount: p.amount, collected: p.collected || 0 })) } : null),
+  };
+}
+// La compra que hay que guardar: la de ahora con lo que se cambió en la ventana (mio = lo que se lee al guardar).
+function _ceCombinar(ahora, mio) {
+  if (_eq(_ceEdit.orig, ahora)) return mio;
+  const r = _combinarEdicion(_ceForma(_ceEdit.orig), _ceForma(ahora), _ceForma(_ceEdit.base), _ceForma(mio));
+  const x = { ...ahora, cardId: r.cardId, date: r.date, name: r.name, category: r.category };
+  ['consumeMonths', 'consumeFrom', 'z', 'toAccountId', 'discountPct', 'amountOriginal', 'refund', 'cover'].forEach(k => delete x[k]);
+  const consumo = JSON.parse(r.consumo), adelanto = JSON.parse(r.adelanto), reintegro = JSON.parse(r.reintegro), cubre = JSON.parse(r.cubre);
+  Object.assign(x, JSON.parse(r.monto), JSON.parse(r.cuotas));
+  if (adelanto !== null) Object.assign(x, { mode: 'advance', toAccountId: adelanto, category: '' });
+  else if (consumo) Object.assign(x, { mode: 'deferred' }, consumo);
+  else x.mode = x.installments > 1 ? 'nowInst' : 'now1';
+  if (reintegro) x.refund = { ...reintegro, amount: _ccRound(x.amount - _discountFinal(x.amount, reintegro.pct)), txnId: '' };
+  if (cubre) x.cover = cubre;
+  return x;
+}
+let _ceEdit = null;   // { orig, base } de la compra abierta
+const _CE_BORRADA = 'Esta compra se borró en el otro equipo';
+// La compra sale de la tarjeta: lo que no se tocó en la ventana se muestra como está ahora antes de crear el gasto.
+function _ceRefrescar(ch) {
+  const mio = _ccReadCharge(), b = _ceForma(_ceEdit.base), m = _ceForma(mio), g = id => document.getElementById(id);
+  if (m.name === b.name) g('txnName').value = ch.name || '';
+  if (m.category === b.category && ch.category) fillTxnCategorySelect('txnCategory', ch.category);
+  if (m.monto === b.monto) g('txnAmount').value = montoTxt(ch.discountPct > 0 && ch.amountOriginal > 0 ? ch.amountOriginal : ch.amount);
+}
+
 function openEditCardCharge(id) {
   const ch = (S.cardCharges || []).find(c => c.id === id);
   if (!ch) return;
@@ -2578,13 +2621,14 @@ function openEditCardCharge(id) {
     if (ch.montoCorregido > 0) _txnCardLock += ` Monto corregido con ajustes: ${_ccPesos(ch.montoCorregido)}.`;
   }
   _ccBalanceRowsSync();
+  _ceEdit = { orig: JSON.parse(JSON.stringify(ch)), base: _ccReadCharge() };
 }
 
 // Guarda la compra editada (la llama _saveTxnCardCharge con la compra ya leída y validada): reemplaza el cargo
 // conservando su id, rehace sus gastos y ajusta el saldo si es (o era) plata de un tercero.
 function _saveEditedCardCharge(ch) {
   const idx = (S.cardCharges || []).findIndex(c => c.id === _txnEditChargeId);
-  if (idx < 0) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
+  if (idx < 0) { showToast(_CE_BORRADA, 5000); return; }
   const old = S.cardCharges[idx];
   const soloBalance = !_ccMuevePlata(old, ch);
   if (!soloBalance && (_ccPaidInstallments(old).length || _ccPlataLiberada(old).total > 0 || _ccAjustesDe(old.id).length)) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
@@ -2675,10 +2719,11 @@ function saveCcAjusteCompra() {
 function _cardChargeToTxn() {
   const id = _txnEditChargeId;
   const ch = (S.cardCharges || []).find(c => c.id === id);
-  if (!ch) { closeModal('modal-add-txn'); showToast('Esa compra ya no existe'); return; }
+  if (!ch) { showToast(_CE_BORRADA, 5000); return; }
   if (_ccPaidInstallments(ch).length || _ccPlataLiberada(ch).total > 0 || _ccAjustesDe(id).length) { closeModal('modal-add-txn'); showToast(_CC_PAID_EDIT_MSG, 5500); return; }
   if (!document.getElementById('txnName').value.trim()) { showToast('Escribe la descripción'); return; }   // antes del aviso
   if (!confirm(`¿Sacar "${ch.name || 'Compra con tarjeta'}" de la tarjeta? Se quitan sus cuotas y queda como un gasto común, sin tarjeta.`)) return;
+  _ceRefrescar(ch);
   const first = S.transactions[0];
   addTransaction(ch.date);
   if (S.transactions[0] === first) return;   // no se guardó (falta la descripción, etc.): la compra queda como estaba

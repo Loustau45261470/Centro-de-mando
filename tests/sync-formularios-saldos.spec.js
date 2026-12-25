@@ -238,3 +238,95 @@ test.describe('ventana: tarjeta', () => {
     await cerrada(cmPage, 'modal-card');
   });
 });
+
+test.describe('ventana: compra con tarjeta', () => {
+  const guardar = (page) => page.evaluate(() => addTransaction());
+  const compras = (page) => leer(page, () => S.cardCharges);
+  const gastos = (page) => leer(page, () => S.transactions.filter((t) => t.cardChargeId).map((t) => [t.name, t.amount]));
+  const compra = { id: 'ch1', cardId: 'c1', date: '2026-12-10', amount: 100, mode: 'now1', category: 'food', name: 'Tele' };
+  async function abrir(page, extra = {}) {
+    await preparar(page);
+    await page.evaluate((ch) => {
+      S.cards = [{ id: 'c1', name: 'Visa', limit: 100000, closeDay: 20, dueDay: 5, openingUsed: 0 }];
+      T.fijarInicial();
+      S.cardCharges = [ch];
+      if (ch.mode === 'advance') S.accounts.find((a) => a.id === ch.toAccountId).balance += ch.amount;
+      if (ch.refund) _addRefund(S.cardCharges[0], ch.name, ch.date);
+      materializeCardExpenses();
+      openEditCardCharge('ch1');
+    }, { ...compra, ...extra });
+  }
+
+  test('nombre cambiado acá; monto y categoría cambiados afuera: quedan, y su gasto también', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.fill('#txnName', 'Tele nueva');
+    await remoto(cmPage, (s) => { Object.assign(s.cardCharges[0], { amount: 300, category: 'home' }); });
+    await guardar(cmPage);
+    expect(await compras(cmPage)).toEqual([{ ...compra, name: 'Tele nueva', amount: 300, category: 'home' }]);
+    expect(await gastos(cmPage)).toEqual([['Tele nueva', 300]]);
+    await cerrada(cmPage, 'modal-add-txn');
+  });
+
+  test('monto cambiado acá; cuotas y nombre cambiados afuera: quedan', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.fill('#txnAmount', '600');
+    await remoto(cmPage, (s) => { Object.assign(s.cardCharges[0], { mode: 'nowInst', installments: 3, name: 'Tele 3 cuotas' }); });
+    await guardar(cmPage);
+    expect(await compras(cmPage)).toEqual([{ ...compra, amount: 600, mode: 'nowInst', installments: 3, name: 'Tele 3 cuotas' }]);
+  });
+
+  test('adelanto: cuenta de destino cambiada afuera y monto cambiado acá: las dos cuentas cuadran', async ({ cmPage }) => {
+    await abrir(cmPage, { mode: 'advance', toAccountId: 'a1', category: '' });
+    await cmPage.fill('#txnAmount', '250');
+    await remoto(cmPage, (s) => { s.cardCharges[0].toAccountId = 'a2'; s.accounts[0].balance -= 100; s.accounts[1].balance += 100; });
+    await guardar(cmPage);
+    expect((await compras(cmPage))[0].toAccountId).toBe('a2');
+    expect(await saldos(cmPage)).toEqual([10000, 5250]);
+  });
+
+  test('con reintegro: monto cambiado acá y destino afuera: el reintegro sigue al monto y a la cuenta', async ({ cmPage }) => {
+    await abrir(cmPage, { refund: { pct: 10, amount: 10, accountId: 'a1', txnId: '' } });
+    await cmPage.fill('#txnAmount', '200');
+    await remoto(cmPage, () => { _removeRefundOf('ch1'); S.cardCharges[0].refund.accountId = 'a2'; _addRefund(S.cardCharges[0], 'Tele', '2026-12-10'); });
+    await guardar(cmPage);
+    const r = (await compras(cmPage))[0].refund;
+    expect([r.pct, r.amount, r.accountId]).toEqual([10, 20, 'a2']);
+    expect(await saldos(cmPage)).toEqual([10000, 5020]);
+    await cuadra(cmPage);
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.fill('#txnName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.cardCharges = []; s.transactions = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Esta compra se borró en el otro equipo']);
+    expect(await compras(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-add-txn');
+    await expect(cmPage.locator('#txnName')).toHaveValue('Lo escrito');
+  });
+
+  test('sacarla de la tarjeta: conserva el nombre cambiado afuera; borrada afuera avisa y no crea el gasto', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.selectOption('#txnAccount', 'a1');
+    await remoto(cmPage, (s) => { Object.assign(s.cardCharges[0], { name: 'Tele del living', amount: 300 }); });
+    await guardar(cmPage);
+    expect(await leer(cmPage, () => S.transactions.map((t) => [t.name, t.amount, t.accountId]))).toEqual([['Tele del living', 300, 'a1']]);
+    await cuadra(cmPage);
+    await cmPage.evaluate(() => { S.cardCharges = [{ id: 'ch2', cardId: 'c1', date: '2026-12-10', amount: 5, mode: 'now1', category: 'food', name: 'Otra' }]; openEditCardCharge('ch2'); });
+    await cmPage.selectOption('#txnAccount', 'a1');
+    await remoto(cmPage, (s) => { s.cardCharges = []; });
+    await guardar(cmPage);
+    expect((await toasts(cmPage)).at(-1)).toBe('Esta compra se borró en el otro equipo');
+    expect(await leer(cmPage, () => S.transactions.length)).toBe(1);
+    await abierta(cmPage, 'modal-add-txn');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.fill('#txnAmount', '150');
+    await guardar(cmPage);
+    expect(await compras(cmPage)).toEqual([{ ...compra, amount: 150 }]);
+    expect(await gastos(cmPage)).toEqual([['Tele', 150]]);
+  });
+});
