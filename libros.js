@@ -500,8 +500,11 @@ function _lbAct(a, el) {
     case 'tab': _lbV.tab = el.dataset.t; _lbV.nota = null; _lbV.frase = null; _lbV.aplEd = null; _lbV.conv = null; _lbRender(); break;
     case 'pt': {
       if (!l) return;
-      const v = Number(el.dataset.v) || 0;
-      l.pt = l.pt === v ? 0 : v; _lbSave(); _lbRender(); break;
+      const v = Number(el.dataset.v) || 0, quiero = el.getAttribute('aria-pressed') === 'true' ? 0 : v;   // toque-pone-lo-que-se-ve: según lo dibujado, no según S
+      if ((l.pt || 0) !== quiero) { l.pt = quiero; _lbSave(); }
+      // puntaje-sin-redibujar: solo cambian las estrellas, lo que se esté escribiendo queda
+      el.parentElement.querySelectorAll('.lb-star').forEach(b => { const n = Number(b.dataset.v); b.classList.toggle('on', quiero >= n); b.setAttribute('aria-pressed', String(quiero === n)); });
+      break;
     }
     case 'borrar-libro':
       if (!l || !confirm('¿Borrar el libro «' + (l.titulo || '') + '» con todas sus notas, frases y pendientes? Los hábitos y tareas que ya creaste no se borran.')) return;
@@ -544,8 +547,9 @@ function _lbAct(a, el) {
     }
     case 'frase-fav': {
       const f = l && (l.frases || []).find(x => x.id === el.dataset.id); if (!f) return;
-      if (f.fav) delete f.fav; else f.fav = 1;
-      _lbSave(); _lbRender(); break;
+      const quiero = el.getAttribute('aria-pressed') !== 'true';   // lo contrario de lo que se ve
+      if (!!f.fav !== quiero) { if (quiero) f.fav = 1; else delete f.fav; _lbSave(); }
+      _lbRender(); break;
     }
     case 'frase-copiar': {
       const f = l && (l.frases || []).find(x => x.id === el.dataset.id); if (!f) return;
@@ -572,8 +576,9 @@ function _lbAct(a, el) {
     }
     case 'fp-fav': {
       const f = _lbPropias().find(x => x.id === el.dataset.id); if (!f) return;
-      if (f.fav) delete f.fav; else f.fav = 1;
-      _lbSave(); _lbRender(); break;
+      const quiero = el.getAttribute('aria-pressed') !== 'true';   // lo contrario de lo que se ve
+      if (!!f.fav !== quiero) { if (quiero) f.fav = 1; else delete f.fav; _lbSave(); }
+      _lbRender(); break;
     }
     case 'fp-borrar':
       if (!confirm('¿Seguro que querés borrar esta frase?')) return;
@@ -587,8 +592,9 @@ function _lbAct(a, el) {
     }
     case 'apl-ok': {
       const it = l && (l.aplicar || []).find(x => x.id === el.dataset.id); if (!it) return;
-      if (it.ok) delete it.ok; else it.ok = 1;
-      _lbSave(); _lbRender(); break;
+      const quiero = el.getAttribute('aria-checked') !== 'true';   // casilla-para-aplicar-lo-que-se-ve
+      if (!!it.ok !== quiero) { if (quiero) it.ok = 1; else delete it.ok; _lbSave(); }
+      _lbRender(); break;
     }
     case 'apl-editar': _lbV.aplEd = el.dataset.id; _lbV.conv = null; _lbRender(); _lbFocus('lb-a-ed'); break;
     case 'apl-cancelar': _lbV.aplEd = null; _lbRender(); break;

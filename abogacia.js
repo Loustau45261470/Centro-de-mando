@@ -360,7 +360,7 @@ function _lawRealPorHito(ms, today) {
 function renderLawMilestones() {
   const wrap = document.getElementById('law-milestones-wrap');
   if (!wrap) return;
-  const ms   = S.lawMilestones;
+  const ms   = [...S.lawMilestones].sort((a, b) => _parseMilestoneDate(a.date) - _parseMilestoneDate(b.date));   // puntos-avance-orden-al-leer: al combinar dos equipos no queda ordenado
   const today = new Date();
   const currentDone = S.lawProgress.years.reduce((s, y) => s + y.subjects.filter(sub => sub.done).length, 0);
 

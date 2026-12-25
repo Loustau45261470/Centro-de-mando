@@ -2108,6 +2108,69 @@
       "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
       "file": "app.js",
       "marker": "repetida-mudada-una-sola"
+    },
+    {
+      "id": "libros-toque-lo-que-se-ve",
+      "fecha": "2026-12-25",
+      "desc": "Libros: tocar favorita, «aplicado» o una estrella sobre una pantalla dibujada antes del cambio del otro equipo invertía el valor actual y lo deshacía. Ahora se pone lo contrario de lo que se ve. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "toque-pone-lo-que-se-ve"
+    },
+    {
+      "id": "libros-casilla-para-aplicar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: la casilla «Para aplicar» destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "casilla-para-aplicar-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-casilla-tarea",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: la casilla de una tarea destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "casilla-tarea-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-cobrado-fecha",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: tocar «Cobrado/Pagado» sobre algo ya saldado en el otro equipo le cambiaba la fecha. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "cobrado-ya-puesto-no-cambia"
+    },
+    {
+      "id": "puntos-avance-orden",
+      "fecha": "2026-12-25",
+      "desc": "Seguimiento de avance: puntos agregados en los dos equipos quedaban desordenados (tabla, ventana visible y «esperadas hoy»). Se ordenan por fecha al leer. Prueba: tests/sync-libros.spec.js.",
+      "file": "abogacia.js",
+      "marker": "puntos-avance-orden-al-leer"
+    },
+    {
+      "id": "libros-puntaje-sin-redibujar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: poner un puntaje redibujaba la ficha y borraba lo que se estaba escribiendo. Ahora solo cambian las estrellas. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "puntaje-sin-redibujar"
+    },
+    {
+      "id": "principios-posponer-conserva",
+      "fecha": "2026-12-25",
+      "desc": "Principios: posponer o silenciar un aviso redibujaba la ventana y borraba lo que se estaba escribiendo. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "function _prRedibujarSinPerder"
+    },
+    {
+      "id": "principios-importar-doble",
+      "fecha": "2026-12-25",
+      "desc": "Principios: «Importar desde Libros» en los dos equipos dejaba dos principios iguales (id al azar). Ahora el id sale del libro y el ítem. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "importar-id-por-origen"
+    },
+    {
+      "id": "negocios-idea-movida-doble",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: mover la misma idea suelta al mismo negocio en los dos equipos dejaba la nota dos veces. Ahora el id sale de la idea. Límite conocido: a negocios distintos queda en ambos. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "idea-movida-id-por-origen"
     }
   ]
 }

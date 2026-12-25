@@ -454,7 +454,8 @@ function _ngChg(what, el) {
     const s = d.sueltas.find(x => x.id === el.dataset.id), n = d.items.find(x => x.id === el.value);
     if (!s || !n) return;
     const titulo = s.titulo || rnPlano(s.texto).split('\n')[0].slice(0, 60);
-    (n.notas || (n.notas = [])).push({ id: _ngUid(), cat: 'ideas', titulo, texto: s.texto || '', fecha: s.fecha || _ngToday(), creado: s.creado || Date.now() });
+    const notas = n.notas || (n.notas = []), idNota = 'sl-' + s.id;   // idea-movida-id-por-origen: movida en los dos equipos queda una vez
+    notas.push({ id: notas.some(x => x.id === idNota) ? _ngUid() : idNota, cat: 'ideas', titulo, texto: s.texto || '', fecha: s.fecha || _ngToday(), creado: s.creado || Date.now() });
     d.sueltas = d.sueltas.filter(x => x.id !== s.id);
     _ngSave(); _ngRender();
     _ngToast('Pasó a «' + (n.nombre || 'negocio') + '», pestaña Ideas');
@@ -537,8 +538,9 @@ function _ngAct(a, el) {
       n.eco = (n.eco || []).filter(m => m.id !== el.dataset.id); _ngSave(); _ngRender(); break;
     case 'mov-saldar': case 'mov-reabrir': {
       const m = n && (n.eco || []).find(x => x.id === el.dataset.id); if (!m) return;
-      m.saldado = a === 'mov-saldar'; m.fechaSaldado = m.saldado ? _ngToday() : '';
-      _ngSave(); _ngRender(); break;
+      const saldado = a === 'mov-saldar';   // cobrado-ya-puesto-no-cambia: si el otro equipo ya lo puso así, queda su fecha
+      if (!!m.saldado !== saldado) { m.saldado = saldado; m.fechaSaldado = saldado ? _ngToday() : ''; _ngSave(); }
+      _ngRender(); break;
     }
     // Tareas
     case 'vinc-existente': {
@@ -564,7 +566,9 @@ function _ngAct(a, el) {
     }
     case 'tarea-toggle': {
       const nd = window.Proyectos.findById(el.dataset.tab, el.dataset.id); if (!nd) return;
-      window.Proyectos.setDone(el.dataset.tab, el.dataset.id, !nd.done); _ngRender(); break;
+      const quiero = el.getAttribute('aria-checked') !== 'true';   // casilla-tarea-lo-que-se-ve
+      if (!!nd.done !== quiero) window.Proyectos.setDone(el.dataset.tab, el.dataset.id, quiero);
+      _ngRender(); break;
     }
     case 'abrir-proy': {
       const f = n && _ngFolder(n.vinculo); if (!f || !window.ProyectosOverlay) return;

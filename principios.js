@@ -724,7 +724,8 @@ const Principios = {
       if (!i || i.yaImportado) return;
       const src = i.tipo === 'nota' ? libro.notas : i.tipo === 'frase' ? libro.frases : libro.aplicar;
       const it = (src || []).find(x => x && String(x.id) === String(i.itemId)); if (!it) return;
-      const p = prPrincipioDeLibro(libro, i.tipo, it); p.id = _prUid(); d.principios.push(p); n++;
+      const p = prPrincipioDeLibro(libro, i.tipo, it), id = 'lib-' + libro.id + '-' + i.tipo + '-' + it.id;   // importar-id-por-origen: los dos equipos arman el mismo
+      p.id = d.principios.some(x => x.id === id) ? _prUid() : id; d.principios.push(p); n++;
     });
     if (n) _prSave();
     _prV.imp = null; prRender(); _prToast(n ? n + ' principio' + (n === 1 ? '' : 's') + ' importado' + (n === 1 ? '' : 's') + '. Podés editarlos.' : 'Nada para importar');
@@ -1031,15 +1032,23 @@ function _prAvAbrir(abrir, sinFoco) {
 function _prAvAfuera(e) { if (_prAvAbierto && e.target.isConnected) {   // un botón que re-pinta el panel ya no está en el DOM: no cuenta como clic afuera
     const el = document.getElementById('pr-avisos'); if (el && !el.contains(e.target)) _prAvAbrir(false, true); } }
 function _prAvTecla(e) { if (e.key === 'Escape' && _prAvAbierto) { e.stopPropagation(); _prAvAbrir(false); } }
+// Posponer redibuja la ventana: lo que se estaba escribiendo (formulario, categoría nueva, cambio de nombre) se conserva.
+function _prRedibujarSinPerder() {
+  const root = _prRoot(); if (!root) return;
+  _prVuelca();
+  const tipeado = Array.from(root.querySelectorAll('input[id], textarea[id]')).filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]);
+  prRender();
+  tipeado.forEach(([id, v]) => { const e = document.getElementById(id); if (e) e.value = v; });
+}
 function _prSilenciarDias(id, n) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHasta = prSumarDias(_prHoyLocal(), n); delete p.silenciadoHastaTs; _prSave();
-  prChequearAvisos(); if (document.getElementById('principios-root')) prRender();
+  prChequearAvisos(); _prRedibujarSinPerder();
 }
 function _prSilenciarMin(id, min) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHastaTs = Date.now() + min * 60000; delete p.silenciadoHasta; _prSave();
-  prChequearAvisos(); if (document.getElementById('principios-root')) prRender();
+  prChequearAvisos(); _prRedibujarSinPerder();
 }
 Object.assign(Principios, {
   chequearAvisos: prChequearAvisos,
