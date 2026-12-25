@@ -2129,6 +2129,13 @@
       "desc": "Dictarle el peso a JARVIS en los dos equipos el mismo día dejaba dos registros de ese día (ids al azar). Ahora el id sale del día. Prueba: tests/sync-menores.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "peso-id-fijo"
+    },
+    {
+      "id": "cierre-por-voz-mueve-repetidas",
+      "fecha": "2026-12-25",
+      "desc": "El cierre del día por voz pasaba a mañana la instancia de una repetida sin saltear su día: se volvía a crear hoy. Ahora usa el mismo camino que «Empujar pendientes» y «undo» devuelve la regla. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "cierre-por-voz-mueve-repetidas"
     }
   ]
 }

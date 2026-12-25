@@ -1,0 +1,99 @@
+// JARVIS (voz y chat) con cambios del otro equipo: repetidas, borrado por voz, historial del chat y moneda. Datos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+// T.remoto(cambio): S queda como después de combinar con el otro equipo, con _mergeStates de verdad (S se reemplaza entero).
+const preparar = (page) => page.evaluate(() => {
+  localStorage.removeItem('jarvis_audit_v1');
+  const clon = (o) => JSON.parse(JSON.stringify(o));
+  window.T = { remoto: (cambio) => { const base = clon(S), otro = clon(S); (0, eval)('(' + cambio + ')')(otro); S = clon(_mergeStates(base, clon(S), otro)); } };
+});
+
+// ── Repetidas: cierre del día y borrado ──
+const conRegla = (page, { dias = [0, 1, 2, 3, 4, 5, 6], manana = false } = {}) => page.evaluate(({ dias, manana }) => {
+  const hoy = getActiveDate(), man = getTomorrow();
+  const inst = (f) => ({ id: `rep:r1:${f}`, repId: 'r1', text: 'Leer', done: false, priority: 'medium', q: 'ni', time: null });
+  S.goalRepeats = [{ id: 'r1', text: 'Leer', q: 'ni', priority: 'medium', time: null, byDays: dias, startDate: '2020-01-01', skips: [] }];
+  S.goals = { [hoy]: [inst(hoy), { id: 'g2', text: 'Correr', done: false }] };
+  if (manana) S.goals[man] = [inst(man)];
+}, { dias, manana });
+// Lo que se ve después de un render: ensureGoalRepeats vuelve a generar lo que la regla pida.
+const fotoRep = (page) => page.evaluate(() => {
+  ensureGoalRepeats();
+  const hoy = getActiveDate(), man = getTomorrow();
+  const ver = (f) => (S.goals[f] || []).map((g) => [g.id.replace(hoy, 'HOY').replace(man, 'MAN'), g.repId || null]).sort();
+  return { hoy: ver(hoy), man: ver(man), skips: S.goalRepeats[0].skips.map((d) => (d === hoy ? 'HOY' : d === man ? 'MAN' : d)) };
+});
+const voz = (page, accion, datos) => page.evaluate(([a, d]) => JARVIS_BRAIN.execute(a, d), [accion, datos || {}]);
+const chat = (page, n, i) => page.evaluate(([n, i]) => JARVIS_AGENT.exec(n, i), [n, i]);
+const ORIGINAL = { hoy: [['g2', null], ['rep:r1:HOY', 'r1']], man: [['rep:r1:MAN', 'r1']], skips: [] };
+
+for (const manana of [false, true]) {
+  test(`J2 cierre del día con una repetida (mañana ${manana ? 'ya generada' : 'sin generar'}): se mueve, no se recrea`, async ({ cmPage }) => {
+    await preparar(cmPage);
+    await conRegla(cmPage, { manana });
+    await voz(cmPage, 'close_day', { confirm: true });
+    expect(await fotoRep(cmPage)).toEqual({ hoy: [], man: [['g2', null], ['rep:r1:MAN', 'r1']], skips: ['HOY'] });
+    await voz(cmPage, 'undo_last');
+    expect(await fotoRep(cmPage)).toEqual(ORIGINAL);
+  });
+}
+
+test('J2 cierre del día, repetida que mañana no toca: pasa como tarea común y «undo» le devuelve la regla', async ({ cmPage }) => {
+  await preparar(cmPage);
+  const dow = await cmPage.evaluate(() => new Date(getActiveDate() + 'T00:00:00').getDay());
+  await conRegla(cmPage, { dias: [dow] });
+  await voz(cmPage, 'close_day', { confirm: true });
+  expect(await fotoRep(cmPage)).toEqual({ hoy: [], man: [['g2', null], ['mv:rep:r1:HOY', null]], skips: ['HOY'] });
+  await voz(cmPage, 'undo_last');
+  expect(await fotoRep(cmPage)).toEqual({ hoy: [['g2', null], ['rep:r1:HOY', 'r1']], man: [], skips: [] });
+});
+
+// ── Borrar por voz, con la confirmación hablada de verdad (jarvis-ears): reconocimiento y modelo simulados ──
+async function escuchar(page, accion, args) {
+  await page.route('https://api.groq.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ action: accion, args, reply: 'ok', say_en: 'ok' }) } }] }) }));
+  await page.evaluate(() => {
+    localStorage.setItem('jarvis_gemini_key', 'gsk_prueba');
+    const SR = (window.SpeechRecognition || window.webkitSpeechRecognition).prototype;
+    SR.start = function () { window.__rec = this; if (this.onstart) this.onstart(); };
+    SR.stop = SR.abort = function () {};
+    window.__dicho = [];
+    Object.assign(window.JARVIS, { speak: (t) => window.__dicho.push(String(t)), speakSegments: () => {}, isSpeaking: () => false, recentlySpoke: () => false });
+    JARVIS_EARS.toggleWake();
+  });
+}
+const oir = (page, texto) => page.evaluate((t) => window.__rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: t }], { isFinal: true })] }), texto);
+const dicho = (page) => page.evaluate(() => window.__dicho[window.__dicho.length - 1]);
+
+const plata = (page) => page.evaluate(() => {
+  const t = (id, name, amount) => ({ id, date: getActiveDate(), name, type: 'expense', amount, currency: 'ARS', accountId: 'c1', category: '' });
+  S.accounts = [{ id: 'c1', name: 'Caja', type: 'cash', balance: 1000, currency: 'ARS' }, { id: 'u1', name: 'Dolares', type: 'bank', balance: 500, currency: 'USD' }];
+  S.transactions = [t('t1', 'Alquiler depto', 300)];
+});
+const fotoPlata = (page) => page.evaluate(() => ({ t: S.transactions.map((x) => x.id).sort(), caja: S.accounts[0].balance }));
+
+// Los demás borrados por voz usan la misma confirmación: se borra el id elegido.
+// ── Historial del chat ──
+async function abrirChat(page, historia) {
+  await page.route('https://api.groq.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: 'respuesta' } }] }) }));
+  await page.evaluate((textos) => {
+    const msgs = textos.map((t, i) => [i % 2 ? 'assistant' : 'user', t]);
+    S.agentChat = { apiHist: msgs.map(([role, content]) => ({ role, content })), displayLog: msgs.map(([role, text]) => ({ role, text })), updatedAt: Date.now() };
+    localStorage.removeItem('agent_chat_v1');
+    const caja = document.getElementById('agent-messages');
+    caja.appendChild(document.createElement('i'));   // que guardar la clave no escriba la bienvenida
+    document.getElementById('agent-key-inp').value = 'gsk_prueba';
+    agentSaveKey();
+    caja.innerHTML = '';
+    document.getElementById('agent-panel').classList.remove('open');   // en la prueba arranca abierto
+    agentToggle();
+  }, historia);
+}
+const enviar = (page, texto) => page.evaluate(async (t) => { document.getElementById('agent-input').value = t; await agentSend(); }, texto);
+const historial = (page) => page.evaluate(() => ({ log: S.agentChat.displayLog.map((m) => m.text), api: S.agentChat.apiHist.map((m) => m.content) }));
+const delOtro = (page, u, a) => page.evaluate(([u, a]) => T.remoto(`(o) => { const h = o.agentChat; h.apiHist.push({ role: 'user', content: '${u}' }, { role: 'assistant', content: '${a}' }); h.displayLog.push({ role: 'user', text: '${u}' }, { role: 'assistant', text: '${a}' }); h.updatedAt += 1; }`), [u, a]);
+const todos = (lista) => ({ log: lista, api: lista });
+
+// ── Moneda del gasto cargado por chat ──

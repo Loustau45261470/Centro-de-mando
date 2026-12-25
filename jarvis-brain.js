@@ -415,6 +415,8 @@
   function _clone(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
 
   /* ── Deshacer: aplica el inverse guardado en una entrada de audit ── */
+  // Deshacer un borrado o un cierre le devuelve a la regla el día que se le había salteado.
+  function _sinSaltear(s) { const r = (S.goalRepeats || []).find(x => x.id === s.id); if (r) r.skips = (r.skips || []).filter(d => d !== s.fecha); }
   // Lo borrado puede haber vuelto ya (lo editó el otro equipo): no se duplica ni se mueve plata (voz-deshacer-ya-esta).
   // ok:true para que la entrada quede consumida y el próximo «undo» siga con la anterior.
   const _esta = (lista, item) => !!item && item.id != null && (lista || []).some(x => x && x.id === item.id);
@@ -431,9 +433,15 @@
           const moved = [], enOrigen = new Set(S.goals[inv.fromDate].map(g => g.id));
           S.goals[inv.toDate] = S.goals[inv.toDate].filter(g => {
             if (!(inv.ids || []).includes(g.id)) return true;
-            if (!enOrigen.has(g.id)) moved.push(g);   // la que ya volvió al origen (la editó el otro equipo) se queda esa (voz-deshacer-cierre-sin-repetir)
+            const par = (inv.pares || []).find(p => p[1] === g.id), o = par && (inv.items || []).find(x => x.id === par[0]);
+            // una repetida cambia de id al moverse: vuelve con el de antes y su regla
+            const v = o && o.id !== g.id ? Object.assign({}, g, { id: o.id }, o.repId ? { repId: o.repId } : {}) : g;
+            if (!enOrigen.has(v.id)) moved.push(v);   // la que ya volvió al origen (la editó el otro equipo) se queda esa (voz-deshacer-cierre-sin-repetir)
             return false;
           });
+          // las que no se copiaron porque mañana ya tenía una igual vuelven desde la foto
+          (inv.items || []).forEach(o => { if (!enOrigen.has(o.id) && !(inv.pares || []).some(p => p[0] === o.id)) moved.push(o); });
+          (inv.skips || []).forEach(_sinSaltear);
           S.goals[inv.fromDate] = S.goals[inv.fromDate].concat(moved);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Moved ${moved.length} goals back, sir.` };
@@ -1021,12 +1029,17 @@
           const N = pending.length, M = pending.filter(g => !CMDeadlines.tareaCuenta(g)).length, nC = N - M, enProc = M ? ` (and ${M} in progress)` : '';   // se mueven todas las no hechas; el texto separa las que cuentan de las en proceso
           if (N > 0) {
             if (!a.confirm) return { ok: false, confirm_required: true, summary: 'move ' + N + ' goals', msg: `${summaryMsg} ${nC ? `Shall I move the ${nC} pending goals to tomorrow${enProc}, sir?` : `Shall I move the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow, sir?`}` };
-            if (!S.goals[tomorrow]) S.goals[tomorrow] = [];
-            const movedIds = [];
-            pending.forEach(g => { S.goals[tomorrow].push(g); movedIds.push(g.id); });
-            S.goals[today] = dg.filter(g => g.done);
+            // Mismo camino que «Empujar pendientes» (app.js): una repetida se mueve y no se vuelve a crear en su día. cierre-por-voz-mueve-repetidas
+            const antes = new Set((S.goals[tomorrow] || []).map(g => g.id)), items = _clone(pending), pares = [];   // pares: [id en hoy, id en mañana]
+            const skips = pending.filter(g => g.repId && (S.goalRepeats || []).some(r => r.id === g.repId && !(r.skips || []).includes(today))).map(g => ({ id: g.repId, fecha: today }));
+            _moverMetasPendientes(today, tomorrow);
+            S.goals[tomorrow].filter(c => !antes.has(c.id)).forEach(c => {
+              const libres = pending.filter(g => !pares.some(p => p[0] === g.id));
+              const o = libres.find(g => g.id === c.id) || libres.find(g => g.repId && g.text === c.text) || libres.find(g => g.text === c.text);
+              if (o) pares.push([o.id, c.id]);
+            });
             saveState(); if (typeof renderGoals === 'function') renderGoals();
-            _logAudit(a, action, `Cierre del día: movió ${N} metas a mañana`, { type: 'move_goals_back', fromDate: today, toDate: tomorrow, ids: movedIds });
+            _logAudit(a, action, `Cierre del día: movió ${N} metas a mañana`, { type: 'move_goals_back', fromDate: today, toDate: tomorrow, ids: pares.map(p => p[1]), pares, items, skips });
             return { ok: true, msg: `${summaryMsg} ${nC ? `Moved ${nC} goals to tomorrow${enProc}.` : `Moved the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow.`} Good night, sir.` };
           }
           return { ok: true, msg: `${summaryMsg} Nothing pending. Good night, sir.` };
