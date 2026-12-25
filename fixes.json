@@ -1660,6 +1660,13 @@
       "desc": "La ventana del lápiz de una meta del mes guardaba por posición y con la copia abierta: pisaba otra meta o lo cambiado en el otro equipo. Ahora edita por id, aplica solo lo cambiado y avisa si se borró. Prueba: tests/sync-formularios.spec.js.",
       "file": "objetivos.js",
       "marker": "ventana-meta-mes-por-id"
+    },
+    {
+      "id": "ventana-objetivo-trimestre",
+      "fecha": "2026-12-24",
+      "desc": "Editar un objetivo del trimestre escribía la copia de la ventana sobre lo cambiado en el otro equipo, y si se había borrado fallaba sin aviso. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
+      "file": "objetivos.js",
+      "marker": "ventana-objetivo-trimestre-solo-lo-cambiado"
     }
   ]
 }

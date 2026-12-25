@@ -71,3 +71,40 @@ test.describe('ventana: meta del mes', () => {
     expect((await lista(cmPage)).map((g) => g.text)).toEqual(['Alfa 2', 'Beta', 'Nueva']);
   });
 });
+
+test.describe('ventana: objetivo del trimestre', () => {
+  const ahora = (page) => leer(page, () => S.quarterlyObjectives.periods[0].objectives);
+  const guardar = (page) => page.locator('#modal-edit-qobj button', { hasText: 'Guardar' }).click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((TRIM) => {
+      S.annualGoals = { 2026: [{ id: 'a1', text: 'Anual', area: 'vida', done: false, milestones: [] }] };
+      S.quarterlyObjectives = { activePeriod: TRIM, periods: [{ id: TRIM, label: 'T4 2026', flat: false, note: null, objectives: [{ id: 10, text: 'Correr', category: QOBJ_TAB_CATS.vida[0], done: false, link: { type: 'gym', metric: 'sesiones', target: 10 } }] }] };
+      openEditQObj(TRIM, 10);
+    }, TRIM);
+  });
+
+  test('texto cambiado acá; medición, meta del año y tilde cambiados afuera: quedan todos', async ({ cmPage }) => {
+    await cmPage.fill('#qobj-edit-text', 'Correr más');
+    await remoto(cmPage, (s) => { const o = s.quarterlyObjectives.periods[0].objectives[0]; o.link.target = 20; o.annualId = 'a1'; o.done = true; });
+    await guardar(cmPage);
+    expect((await ahora(cmPage))[0]).toMatchObject({ text: 'Correr más', link: { target: 20 }, annualId: 'a1', done: true });
+    await cerrada(cmPage, 'modal-edit-qobj');
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea otro', async ({ cmPage }) => {
+    await cmPage.fill('#qobj-edit-text', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.quarterlyObjectives.periods[0].objectives = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este objetivo se borró en el otro equipo');
+    expect(await ahora(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-edit-qobj');
+    await expect(cmPage.locator('#qobj-edit-text')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#qobj-edit-text', 'Nadar');
+    await guardar(cmPage);
+    expect((await ahora(cmPage))[0]).toMatchObject({ id: 10, text: 'Nadar', link: { type: 'gym', metric: 'sesiones', target: 10 } });
+  });
+});

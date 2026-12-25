@@ -1049,9 +1049,13 @@ function saveNewQObj() {
   saveState(); closeModal('modal-add-qobj'); renderQuarterlyObjectives();
 }
 
-let _qobjEditTab = null;
+let _qobjEditTab = null, _qobjEdit = null;   // _qobjEdit: { orig, base } del objetivo que se está editando
+const _qobjForma = (text, link, annualId) => ({ text, link: JSON.stringify(link || null), annualId: annualId || '' });
+const _qobjLeer = () => _qobjForma(document.getElementById('qobj-edit-text').value.trim(), qobjReadLinkFromPicker('qobj-edit', _qobjEditTab), _qobjAnnualSel['qobj-edit']);
+const _qobjBuscar = (periodId, objId) => ((S.quarterlyObjectives.periods.find(p => p.id === periodId) || {}).objectives || []).find(o => o.id === objId);
 function openEditQObj(periodId, objId) {
-  const o = S.quarterlyObjectives.periods.find(p=>p.id===periodId).objectives.find(o=>o.id===objId);
+  const o = _qobjBuscar(periodId, objId);
+  if (!o) return renderQuarterlyObjectives();
   document.getElementById('qobj-edit-text').value = o.text;
   document.getElementById('qobj-edit-period').value = periodId;
   document.getElementById('qobj-edit-id').value = objId;
@@ -1059,6 +1063,7 @@ function openEditQObj(periodId, objId) {
   document.getElementById('qobj-edit-link-wrap').innerHTML = qobjLinkPickerHTML('qobj-edit', _qobjEditTab, o.link);
   document.getElementById('qobj-edit-annual-wrap').innerHTML = qobjAportaHTML('qobj-edit', _qobjEditTab, periodId, o.annualId);
   _qobjAnnualRefreshHelp('qobj-edit'); _qobjModalHud('modal-edit-qobj', 'qobj-edit-title', 'Editar objetivo', periodId, _qobjEditTab);
+  _qobjEdit = { orig: _qobjForma(o.text, o.link, o.annualId), base: _qobjLeer() };
   openModal('modal-edit-qobj');
 }
 function saveEditQObj() {
@@ -1066,11 +1071,12 @@ function saveEditQObj() {
   if (!text) return;
   const periodId = document.getElementById('qobj-edit-period').value;
   const objId = parseInt(document.getElementById('qobj-edit-id').value);
-  const o = S.quarterlyObjectives.periods.find(p=>p.id===periodId).objectives.find(o=>o.id===objId);
-  o.text = text;
-  o.link = qobjReadLinkFromPicker('qobj-edit', _qobjEditTab);
-  const aid = _qobjAnnualSel['qobj-edit'];
-  if (aid) o.annualId = aid; else delete o.annualId;
+  const o = _qobjBuscar(periodId, objId);   // ventana-objetivo-trimestre-solo-lo-cambiado
+  if (!o) { showToast('Este objetivo se borró en el otro equipo', 5000); return; }
+  const r = _combinarEdicion(_qobjEdit.orig, _qobjForma(o.text, o.link, o.annualId), _qobjEdit.base, _qobjLeer());
+  o.text = r.text;
+  o.link = JSON.parse(r.link);
+  if (r.annualId) o.annualId = r.annualId; else delete o.annualId;
   saveState(); closeModal('modal-edit-qobj'); renderQuarterlyObjectives();
 }
 
