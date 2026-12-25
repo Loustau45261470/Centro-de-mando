@@ -350,9 +350,9 @@ function _foPregIdx(ds, pregunta) {
   let h = 0; for (const c of ds) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return h % FO_PREGUNTAS.length;
 }
-// Lo que el formulario toma del cierre guardado de ese día (o vacío).
-function _foCampos(ds) {
-  const r = _foData().dias[ds] || {};
+// Lo que el formulario toma del cierre guardado de ese día (o vacío). vacio = los valores de un formulario sin cierre.
+function _foCampos(ds, vacio) {
+  const r = (!vacio && _foData().dias[ds]) || {};
   const deb = (Array.isArray(r.debo) ? r.debo : []).slice(0, FO_DEBO_MAX).map(x => ({ texto: String((x && x.texto) || ''), hora: String((x && x.hora) || ''), goalId: (x && x.goalId) || '' }));
   return { atencion: foNum15(r.atencion), energia: foNum15(r.energia), notaTmp: r.nota || '',
     repetir: foLimpiarLista(r.repetir), noRepetir: foLimpiarLista(r.noRepetir), debo: _foTresDebo(deb),
@@ -374,7 +374,10 @@ function _foRebasar(dr) {
   const base = dr.base, hay = _foCampos(dr.ds), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (igual(base, hay)) return;
   const choque = c => { if (!dr.choque.includes(c)) dr.choque.push(c); };
-  ['atencion', 'energia'].forEach(k => { if (dr[k] === base[k]) dr[k] = hay[k]; });
+  [['atencion', 'atención'], ['energia', 'energía']].forEach(([k, nom]) => {
+    if (dr[k] === base[k]) dr[k] = hay[k];
+    else if (hay[k] != null && hay[k] !== base[k] && hay[k] !== dr[k]) choque(nom);
+  });
   [['notaTmp', 'nota'], ['respuesta', 'respuesta']].forEach(([k, nom]) => {
     if (dr[k] === base[k]) { dr[k] = hay[k]; if (k === 'respuesta') dr.pi = hay.pi; }   // la pregunta viaja con su respuesta
     else if (hay[k] && hay[k] !== base[k] && hay[k] !== dr[k]) choque(nom);
@@ -419,10 +422,13 @@ function _foDraftBorrar() { try { localStorage.removeItem(FO_DRAFT_KEY); } catch
 function _foDraftLeer(dr) {
   try {
     const x = JSON.parse(localStorage.getItem(FO_DRAFT_KEY) || 'null'); if (!x || x.ds !== dr.ds) return;
-    // Un borrador sin base (formato anterior) con el día cerrado después es viejo: manda lo guardado. Con base, se combina (_foRebasar).
+    // Un borrador sin base (formato anterior) con el día cerrado después es viejo: manda lo guardado. El resto se combina (_foRebasar).
     const conBase = x.base && ['debo', 'repetir', 'noRepetir'].every(k => Array.isArray(x.base[k]));
     const r = _foData().dias[dr.ds]; if (!conBase && r && +r.cerradoEn > (+x.t || 0)) { _foDraftBorrar(); return; }
-    if (conBase) { dr.base = x.base; dr.choque = Array.isArray(x.choque) ? x.choque : []; }
+    // Sin base no se sabe qué vio: se toma como base el formulario vacío. Lo vacío queda como está guardado, lo escrito se conserva
+    // (listas y DEBO se suman) y de ahí no puede salir el borrado de ninguna meta.
+    dr.base = conBase ? x.base : _foCampos(dr.ds, true);
+    if (conBase) dr.choque = Array.isArray(x.choque) ? x.choque : [];
     dr.paso = Math.max(1, Math.min(4, Math.round(+x.paso) || 1));
     dr.atencion = foNum15(x.atencion); dr.energia = foNum15(x.energia);
     dr.notaTmp = String(x.notaTmp || '').slice(0, 5000); dr.respuesta = String(x.respuesta || '').slice(0, 200);

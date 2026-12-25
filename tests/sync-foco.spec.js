@@ -94,3 +94,34 @@ test('borrador guardado y página recargada: lo tocado queda y lo demás es del 
   expect(await registro(page)).toEqual({ ...DEL_CELU, nota: 'Nota de la compu' });
   expect(await metas(page)).toEqual(['Del celu']);
 });
+
+// Borrador guardado por la versión anterior (sin base), más nuevo que el cierre del otro equipo.
+const borradorViejo = (page, campos) => page.evaluate(({ d, campos }) => {
+  localStorage.setItem('cm_fo_draft', JSON.stringify(Object.assign({ ds: d, t: Date.now() + 60000, paso: 4, atencion: null, energia: null, notaTmp: '', repetir: [], noRepetir: [], debo: [], pi: 0, respuesta: '' }, campos)));
+  _foDraft = null;
+}, { d: HOY, campos });
+
+test('borrador sin base y vacío: no borra nada del cierre del otro equipo', async ({ cmPage: page }) => {
+  await cierreOtro(page);
+  await borradorViejo(page, {});
+  await abrir(page); await puntos(page, 2, 3); await cerrarDia(page);
+  expect(await registro(page)).toEqual({ ...DEL_CELU, atencion: 2, energia: 3 });
+  expect(await metas(page)).toEqual(['Del celu']);
+});
+
+test('borrador sin base con texto: se conserva, listas y DEBO se suman y no borra metas', async ({ cmPage: page }) => {
+  await cierreOtro(page);
+  await borradorViejo(page, { atencion: 1, notaTmp: 'Nota de la compu', repetir: ['Rep de la compu'], debo: [{ texto: 'De la compu', hora: '', goalId: '' }] });
+  await abrir(page); await cerrarDia(page);
+  expect(await registro(page)).toEqual({ ...DEL_CELU, atencion: 1, nota: 'Nota de la compu', repetir: ['Rep del celu', 'Rep de la compu'], debo: ['Del celu', 'De la compu'] });
+  expect((await metas(page)).sort()).toEqual(['De la compu', 'Del celu']);
+  expect((await page.evaluate(() => T.toasts)).join(' ')).toContain('atención');
+});
+
+test('atención y energía cambiadas en los dos: entran en el cartel de aviso', async ({ cmPage: page }) => {
+  await abrir(page); await irA(page, 4); await puntos(page, 2, 3); await cerrarVentana(page);
+  await cierreOtro(page);
+  await abrir(page); await cerrarDia(page);
+  expect(await registro(page)).toEqual({ ...DEL_CELU, atencion: 2, energia: 3 });
+  expect((await page.evaluate(() => T.toasts)).join(' ')).toContain('atención, energía');
+});
