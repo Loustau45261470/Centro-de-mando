@@ -1919,6 +1919,13 @@
       "desc": "«Repetir» sobre una tarea vieja sin id ponía la repetición en la primera sin id de la lista, y con la tarea borrada en el otro equipo se cerraba sin avisar.",
       "file": "app.js",
       "marker": "repetir-tarea-elegida"
+    },
+    {
+      "id": "reprogramar-mismo-dia",
+      "fecha": "2026-12-25",
+      "desc": "Reprogramar una tarea al mismo día en que ya estaba daba un error interno: ahora avisa y no la mueve.",
+      "file": "app.js",
+      "marker": "reprogramar-mismo-dia"
     }
   ]
 }

@@ -657,7 +657,7 @@ test.describe('ventana: reparto', () => {
 
 // 400 secuencias al azar (semilla fija) sobre movimientos, gastos cubiertos y repartos: abrir, cambio ajeno, tocar algo acá, guardar.
 test('al azar: el saldo sigue siendo inicial + efectos, lo no tocado queda como afuera y lo borrado no vuelve', async ({ cmPage }) => {
-  test.setTimeout(180000);
+  test.setTimeout(360000);   // en las máquinas lentas de GitHub pasó de 3 minutos
   await preparar(cmPage);
   const r = await cmPage.evaluate(() => {
     let sem = 7;

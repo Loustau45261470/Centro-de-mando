@@ -237,8 +237,33 @@ test.describe('lista de tareas: opciones y horario de una fila', () => {
     expect(await cuadrantes()).toEqual(['ui']);
     await poner(); await horario(cmPage); await guardar(cmPage);
     expect(await cuadrantes()).toEqual(['ui', 'ni 15:30']);
-    await poner(); await menu(cmPage); await remoto(cmPage, (s) => { s.goals['2026-12-20'].shift(); }); await opcion(cmPage, 'eliminar');
-    expect(await cuadrantes()).toEqual([]);
+    // Con un cambio ajeno en el medio no se puede saber cuál de las dos era: no toca ninguna y avisa.
+    for (const cambio of [(s) => { s.goals['2026-12-20'].splice(1, 1); }, (s) => { s.goals['2026-12-20'][1].priority = 3; }]) {
+      await poner(); await menu(cmPage); await remoto(cmPage, cambio);
+      const antes = await cuadrantes();
+      await opcion(cmPage, 'eliminar');
+      expect(await cuadrantes()).toEqual(antes);
+      expect(await toasts(cmPage)).toContain('cambió o se borró en el otro equipo');
+      await poner(); await horario(cmPage); await remoto(cmPage, cambio); await guardar(cmPage);
+      expect(await cuadrantes()).toEqual(antes);
+      await cmPage.evaluate(() => { closeModal('modal-goal-hora'); T.toasts.length = 0; });
+    }
+  });
+
+  test('tarea vieja sin identificador y con texto único: la encuentra aunque la lista se haya corrido', async ({ cmPage }) => {
+    await cmPage.evaluate((hoy) => { S.goals[hoy] = ['Alfa', 'Beta'].map((text) => ({ text, done: false, priority: 2, q: 'ni' })); renderGoals(); }, FECHA);
+    await menu(cmPage); await remoto(cmPage, sacarPrimera); await opcion(cmPage, 'eliminar');
+    expect(await textos(cmPage)).toEqual([]);
+  });
+
+  test('reprogramar una tarea al mismo día en que ya está: no la mueve ni rompe', async ({ cmPage }) => {
+    const r = await cmPage.evaluate(() => {
+      const m = getTomorrow(); S.goals[m] = [{ id: 'm1', text: 'De mañana', done: false, priority: 2, q: 'ni' }];
+      pendReprogramar(m, 'm1'); pendReproManana();
+      return JSON.parse(JSON.stringify(S.goals[m]));
+    });
+    expect(r).toEqual([{ id: 'm1', text: 'De mañana', done: false, priority: 2, q: 'ni' }]);
+    expect(await toasts(cmPage)).toContain('ya está en ese día');
   });
 
   test('«Repetir» sobre una tarea vieja sin identificador la aplica a esa y no a la primera', async ({ cmPage }) => {
