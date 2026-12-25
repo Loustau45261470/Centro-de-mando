@@ -1758,6 +1758,13 @@
       "desc": "Guardar «Editar fondo» pisaba lo cambiado en el otro equipo y, si el fondo se había borrado, decía «Fondo actualizado» sin guardar. Prueba: tests/sync-formularios-saldos.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-fondo-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-compra-fondo",
+      "fecha": "2026-12-24",
+      "desc": "Guardar «Editar compra» de un fondo pisaba lo cambiado en el otro equipo y, si se había borrado, decía «Compra registrada» sin guardar. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-compra-fondo-solo-lo-cambiado"
     }
   ]
 }

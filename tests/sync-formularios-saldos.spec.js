@@ -366,3 +366,42 @@ test.describe('ventana: fondo', () => {
     await cerrada(cmPage, 'modal-fund');
   });
 });
+
+test.describe('ventana: compra contra un fondo', () => {
+  const guardar = (page) => page.evaluate(() => saveFundSpend());
+  const sp = { id: 's1', fundId: 'f1', date: '2026-12-10', desc: 'Pasaje', amount: 100 };
+  const compras = (page) => leer(page, () => S.purchaseFundSpends);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(({ sp }) => {
+      S.purchaseFunds = [{ id: 'f1', name: 'Viaje', emoji: '✈', monthlyAmount: 1000, accountId: 'a1', condition: null, createdMonth: '2099-01' }];
+      S.purchaseFundLog = { f1: { '2026-11': { credited: 5000 } } };
+      S.purchaseFundSpends = [{ ...sp }];
+      openFundSpend('f1', 's1');
+    }, { sp });
+  });
+
+  test('descripción cambiada acá; monto y fecha cambiados afuera: quedan, con el mismo id', async ({ cmPage }) => {
+    await cmPage.fill('#fundSpendDesc', 'Pasaje ida');
+    await remoto(cmPage, (s) => { Object.assign(s.purchaseFundSpends[0], { amount: 300, date: '2026-12-12' }); });
+    await guardar(cmPage);
+    expect(await compras(cmPage)).toEqual([{ ...sp, desc: 'Pasaje ida', amount: 300, date: '2026-12-12' }]);
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
+    await cmPage.fill('#fundSpendDesc', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.purchaseFundSpends = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Esta compra se borró en el otro equipo']);
+    expect(await compras(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-fund-spend');
+    await expect(cmPage.locator('#fundSpendDesc')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#fundSpendAmount', '150');
+    await guardar(cmPage);
+    expect(await compras(cmPage)).toEqual([{ ...sp, amount: 150 }]);
+    await cerrada(cmPage, 'modal-fund-spend');
+  });
+});

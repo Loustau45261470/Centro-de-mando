@@ -4230,6 +4230,13 @@ function deleteFund(id) {
 // ── Compras contra el fondo (no computan como gasto: el gasto ya se registró al acreditar) ──
 let _pfSpendFundId = null, _pfSpendId = null;
 
+const _pfsForma = (desc, amount, date) => ({ desc, amount, date });   // ver _combinarEdicion
+function _pfsLeer() {
+  const v = id => document.getElementById(id).value;
+  return _pfsForma(v('fundSpendDesc').trim(), montoOpc('fundSpendAmount') || 0, v('fundSpendDate') || getActiveDate());
+}
+let _pfsEdit = null;   // { orig, base } de la compra abierta
+
 function openFundSpend(fundId, spendId) {
   _pfEnsure();
   pfCatchUp();   // si cambió el mes con la app abierta, lo ganado pasa a acreditado antes de calcular el disponible
@@ -4242,6 +4249,7 @@ function openFundSpend(fundId, spendId) {
   document.getElementById('fundSpendDesc').value = sp ? sp.desc : '';
   document.getElementById('fundSpendAmount').value = sp ? montoTxt(+sp.amount || '') : '';
   document.getElementById('fundSpendDate').value = sp ? sp.date : getActiveDate();
+  _pfsEdit = sp ? { orig: _pfsForma(sp.desc, +sp.amount || 0, sp.date), base: _pfsLeer() } : null;
   openModal('modal-fund-spend');
 }
 
@@ -4249,20 +4257,20 @@ function saveFundSpend() {
   _pfEnsure();
   pfCatchUp();
   const fundId = _pfSpendFundId;
-  const f = _pfFund(fundId); if (!f) return;
-  const desc = document.getElementById('fundSpendDesc').value.trim();
+  const f = _pfFund(fundId); if (!f) { showToast('Este fondo se borró en el otro equipo', 5000); return; }
+  let { desc, amount, date } = _pfsLeer();
   if (!desc) { showToast('Escribe la descripción'); return; }
   if (montoMalo(['fundSpendAmount'])) return;
-  const amount = montoOpc('fundSpendAmount') || 0;
   if (amount <= 0) { showToast('El monto tiene que ser mayor a 0'); return; }
-  const date = document.getElementById('fundSpendDate').value || getActiveDate();
-  const prev = _pfSpendId ? (+(S.purchaseFundSpends.find(s => s.id === _pfSpendId) || {}).amount || 0) : 0;
+  const sp = _pfSpendId ? S.purchaseFundSpends.find(s => s.id === _pfSpendId) : null;
+  if (_pfSpendId && !sp) { showToast('Esta compra se borró en el otro equipo', 5000); return; }   // ventana-compra-fondo-solo-lo-cambiado
+  if (sp) ({ desc, amount, date } = _combinarEdicion(_pfsEdit.orig, _pfsForma(sp.desc, +sp.amount || 0, sp.date), _pfsEdit.base, _pfsForma(desc, amount, date)));   // solo lo cambiado en la ventana
+  const prev = sp ? (+sp.amount || 0) : 0;
   const avail = pfAccumulated(fundId) + prev;
   if (amount > avail + pfSpendMargin(f)) { showToast(`No alcanza: el fondo tiene ${fmtMoney(avail, 'ARS')} y el margen es ${fmtMoney(pfSpendMargin(f), 'ARS')}`, 3500); return; }
 
-  if (_pfSpendId) {
-    const sp = S.purchaseFundSpends.find(s => s.id === _pfSpendId);
-    if (sp) Object.assign(sp, { date, desc, amount });
+  if (sp) {
+    Object.assign(sp, { date, desc, amount });
   } else {
     S.purchaseFundSpends.push({ id:uid(), fundId, date, desc, amount });
   }
