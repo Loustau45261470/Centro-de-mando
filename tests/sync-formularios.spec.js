@@ -390,13 +390,13 @@ test.describe('ventana: final', () => {
     await expect(cmPage.locator('#fin-e-fecha')).toHaveValue('2027-04-20');
   });
 
-  test('sin cambios afuera guarda como siempre: uno del historial con fecha futura se reactiva y la fila lo sigue', async ({ cmPage }) => {
+  test('sin cambios afuera: corregir materia y tipo de uno rendido con fecha futura lo deja rendido y la fila lo sigue', async ({ cmPage }) => {
     await editar(cmPage, [final({ done: true, doneEl: '2026-12-10' })], [fila()]);
     await cmPage.selectOption('#fin-e-materia-sel', 's2');
     await cmPage.selectOption('#fin-e-tipo', 'Final Escrito');
     await guardar(cmPage);
     const [[f], [r]] = await datos(cmPage);
-    expect(f).toEqual(final({ materia: 'Penal II', subjectId: 's2', tipo: 'Final Escrito' }));
+    expect(f).toEqual(final({ materia: 'Penal II', subjectId: 's2', tipo: 'Final Escrito', done: true, doneEl: '2026-12-10' }));
     expect(r).toEqual({ ...fila(), subject: 'Penal II', subjectId: 's2', tipo: 'Final Escrito' });
     await expect(cmPage.locator('#fin-e-fecha')).toHaveCount(0);
   });
