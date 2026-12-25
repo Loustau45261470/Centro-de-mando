@@ -238,10 +238,10 @@ test.describe('cerrar la ventana', () => {
   const cerrar = (page) => page.click('#ov-sesion-estudio .cm-ov-close');
   const abrir = (page) => page.evaluate(() => openSesionEstudioOverlay());
   const volverALaApp = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  // La sesión que inició «A», como llega a «B»: con dato de dueño y sin marca en este equipo.
+  // La sesión que inició «A», como llega a «B»: el dueño es A.
   const deA = (n) => {
     const t = Date.now();
-    n.pomodoroRun = { id: 'deA', study: 25, brk: 5, cycles: 2, cycle: 1, fase: 'study', faseInicio: t, faseFin: t + 25 * 60000, pausadoRestante: null, pausadoEn: null, materiaId: null, materia: '', bloques: 0, minutos: 0, conDueno: true };
+    n.pomodoroRun = { id: 'deA', study: 25, brk: 5, cycles: 2, cycle: 1, fase: 'study', faseInicio: t, faseFin: t + 25 * 60000, pausadoRestante: null, pausadoEn: null, materiaId: null, materia: '', bloques: 0, minutos: 0, dueno: 'equipoA' };
   };
   async function mirando(page) {
     await preparar(page);
@@ -304,6 +304,7 @@ test.describe('cerrar la ventana', () => {
   test('A, que la inició, cierra: se pausa', async ({ cmPage }) => {
     await preparar(cmPage);
     await iniciar(cmPage);
+    expect(await cmPage.evaluate(() => S.pomodoroRun.dueno === _pushDeviceId())).toBe(true);
     await cmPage.clock.fastForward('05:00');
     await cerrar(cmPage);
     await sePauso(cmPage);
@@ -313,6 +314,30 @@ test.describe('cerrar la ventana', () => {
     await mirando(cmPage);
     await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');
     await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');
+    await cerrar(cmPage);
+    await sePauso(cmPage);
+  });
+
+  test('inicia y pausa acá, la reanuda el otro: cerrar acá ya no la pausa (dueño único)', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');   // pausar acá
+    await llega(cmPage, (n) => {
+      const r = n.pomodoroRun;
+      Object.assign(r, { faseFin: Date.now() + r.pausadoRestante * 1000, pausadoRestante: null, pausadoEn: null, dueno: 'equipoB' });
+    });
+    await cmPage.clock.fastForward('00:02');
+    await cerrar(cmPage);
+    expect((await ver(cmPage)).run).toMatchObject({ pausadoRestante: null, dueno: 'equipoB' });
+  });
+
+  test('la inicia y pausa el otro, se reanuda acá: el dueño pasa a ser este equipo y cerrar la pausa', async ({ cmPage }) => {
+    await mirando(cmPage);
+    await llega(cmPage, pausadoA20);
+    await cmPage.clock.fastForward('00:02');
+    await cmPage.click('#ov-pomodoro .pomo-controls .pomo-start');   // reanudar acá
+    expect(await cmPage.evaluate(() => S.pomodoroRun.dueno === _pushDeviceId())).toBe(true);
     await cerrar(cmPage);
     await sePauso(cmPage);
   });
@@ -337,5 +362,52 @@ test.describe('cerrar la ventana', () => {
     await cmPage.waitForFunction(() => document.querySelector('#ov-pomodoro .pomo-run'));
     await cerrar(cmPage);
     await expect.poll(() => cmPage.evaluate(() => S.pomodoroRun && S.pomodoroRun.pausadoRestante)).toBeGreaterThan(0);
+  });
+});
+
+// La misma sesión tocada en los dos equipos sin verse: queda UNA entera, nunca campos de una y de otra.
+test.describe('misma sesión cambiada en los dos', () => {
+  const R = (extra) => Object.assign({ id: 'r1', study: 25, brk: 5, cycles: 2, cycle: 1, fase: 'study', faseInicio: 1000, faseFin: 1501000, pausadoRestante: null, pausadoEn: null, bloques: 0, minutos: 0, dueno: 'a' }, extra);
+  const base = R();
+  const pausada = R({ pausadoRestante: 1200, pausadoEn: 301000 });
+  const enDescanso = R({ fase: 'break', faseInicio: 1501000, faseFin: 1801000, bloques: 1, minutos: 25 });
+  const enCiclo2 = R({ cycle: 2, faseInicio: 1801000, faseFin: 3301000, bloques: 1, minutos: 25 });
+  const reanudada = R({ faseFin: 9000000, dueno: 'b' });
+  const bloque1 = { id: 'pm-r1-1', date: '2026-12-03', minutes: 25, full: true, ts: 1501000 };
+  const combinar = (page, b, l, c) => page.evaluate(([b, l, c]) => _mergeStates(b, l, c), [b, l, c]);
+  const st = (run, hist = []) => ({ pomodoroRun: run, pomodoroHistory: hist });
+  // Combina en un sentido y en el otro, comprueba que quede la esperada entera, el bloque una sola vez y que recombinar no cambie nada.
+  async function queda(page, ancestro, uno, otro, esperada, hist) {
+    for (const [local, nube] of [[uno, otro], [otro, uno]]) {
+      const out = await combinar(page, ancestro, local, nube);
+      expect(out.pomodoroRun).toEqual(esperada);
+      expect(out.pomodoroHistory).toEqual(hist);
+      expect(await combinar(page, ancestro, out, nube)).toEqual(out);
+      expect(await combinar(page, nube, out, nube)).toEqual(out);
+      expect(await combinar(page, out, out, out)).toEqual(out);
+    }
+  }
+
+  test('uno la pausa y el otro avanza al descanso: queda el descanso entero', async ({ cmPage }) => {
+    await queda(cmPage, st(base), st(pausada), st(enDescanso, [bloque1]), enDescanso, [bloque1]);
+  });
+
+  test('uno avanzó al ciclo 2 y el otro la reanuda: queda el ciclo 2 entero', async ({ cmPage }) => {
+    await queda(cmPage, st(pausada), st(enCiclo2, [bloque1]), st(reanudada), enCiclo2, [bloque1]);
+  });
+
+  test('los dos avanzan, uno más que el otro: la más avanzada y el bloque una sola vez', async ({ cmPage }) => {
+    await queda(cmPage, st(base), st(enDescanso, [bloque1]), st(enCiclo2, [bloque1]), enCiclo2, [bloque1]);
+  });
+
+  test('empate (mismo ciclo y fase): queda la de la nube entera', async ({ cmPage }) => {
+    for (const [local, nube] of [[pausada, reanudada], [reanudada, pausada]]) {
+      expect((await combinar(cmPage, st(base), st(local), st(nube))).pomodoroRun).toEqual(nube);
+    }
+  });
+
+  test('cambió uno solo (el otro trae las claves en otro orden): queda ese', async ({ cmPage }) => {
+    const desordenada = Object.fromEntries(Object.entries(base).reverse());
+    await queda(cmPage, st(base), st(pausada), st(desordenada), pausada, []);
   });
 });

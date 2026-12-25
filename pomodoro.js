@@ -37,8 +37,7 @@ const Pomodoro = (() => {
   let runMateria = '';         // y su nombre
   let run = null;              // Pomodoro en curso, persistido en S.pomodoroRun (ver «Pomodoro en curso, persistido»)
   let visto = '';              // cómo dejó este equipo S.pomodoroRun (huella); null = todavía sin guardar
-  const MIO_KEY = 'cdm_pomodoro_mio';   // id de la sesión que ESTE equipo inició o reanudó (no va en S: es por equipo)
-  let mio = '';                // el mismo dato en memoria, por si localStorage está lleno
+  let equipo = '';             // id estable de este equipo (ver miId)
   let abierta = false;         // la ventana del Pomodoro está abierta en este equipo
   let resetAsk = null;         // minutos pendientes de decidir al tocar «Reiniciar» (null = sin pregunta)
   let editMatId = null;        // sesión de la bitácora cuya materia se está editando
@@ -185,22 +184,23 @@ const Pomodoro = (() => {
     recuperar(); render(); renderHistory();
     return true;
   }
-  // Al combinar dos equipos (app.js, _mergeStatesIn) con sesiones distintas: una sesión nueva gana; si no hay nueva,
-  // uno de los dos cerró la anterior y queda cerrada aunque el otro la haya avanzado o pausado.
+  // Al combinar dos equipos (app.js, _mergeStatesIn): queda UNA sesión entera, nunca campos de una y de otra.
+  // Si la cambió uno solo, esa. Misma sesión cambiada en los dos: la más avanzada (ciclo, después fase); empate, la de la nube.
+  // Sesiones distintas: una nueva gana; si no hay nueva, uno de los dos cerró la anterior y queda cerrada.
   function sesionQueQueda(base, local, nube) {
-    const id = g => (g && g.id) || null;
+    const id = g => (g && g.id) || null, paso = g => g.cycle * 2 + (g.fase === 'break' ? 1 : 0);
+    if (huella(local) === huella(base)) return nube;
+    if (huella(nube) === huella(base)) return local;
+    if (id(local) && id(local) === id(nube)) return paso(local) > paso(nube) ? local : nube;
     if (id(nube) && id(nube) !== id(base)) return nube;
     if (id(local) && id(local) !== id(base)) return local;
     return null;
   }
   // ── Dueño de la sesión ──
-  // `conDueno` lo pone start(): sin él la sesión es de una versión anterior, no se sabe de quién es y se trata como propia.
-  function marcarMio(id) { mio = id; try { localStorage.setItem(MIO_KEY, id); } catch (e) {} }
-  function esMio(r) { // pomodoro-solo-el-dueno
-    if (!r) return false;
-    if (!r.conDueno || r.id === mio) return true;
-    try { return localStorage.getItem(MIO_KEY) === r.id; } catch (e) { return false; }
-  }
+  // Un solo dueño, escrito en la sesión (`dueno`): el último equipo que la hizo correr (iniciar o reanudar).
+  // Sin `dueno` la sesión es de una versión anterior: no se sabe de quién es y se trata como propia.
+  const miId = () => equipo || (equipo = _pushDeviceId());   // en memoria: con localStorage lleno _pushDeviceId cambia en cada llamada
+  const esMio = r => !!r && (!r.dueno || r.dueno === miId()); // pomodoro-solo-el-dueno
   function aplicarRun() {
     if (!run) return;
     phase = run.fase; cycle = run.cycle; paused = run.pausadoRestante != null; phaseEndsAt = run.faseFin;
@@ -402,9 +402,8 @@ const Pomodoro = (() => {
     run = {
       id: uid(), study: cfg.study, brk: cfg.brk, cycles: cfg.cycles, cycle: 1, fase: 'study',
       faseInicio: now, faseFin: now + cfg.study * 60000, pausadoRestante: null, pausadoEn: null,
-      materiaId: sid || null, materia: sid ? ((planMaterias().find(m => m.id === sid) || {}).name || '') : '', bloques: 0, minutos: 0, conDueno: true,
+      materiaId: sid || null, materia: sid ? ((planMaterias().find(m => m.id === sid) || {}).name || '') : '', bloques: 0, minutos: 0, dueno: miId(),
     };
-    marcarMio(run.id);
     aplicarRun();
     persistRun();   // el hábito pasa a «parcial» recién cuando hay minutos guardados
     startTick(); render();
@@ -420,7 +419,7 @@ const Pomodoro = (() => {
     if (!paused) { avanzar(true); if (!run) return; pausar(); }
     else {
       resetAsk = null;
-      marcarMio(run.id);
+      run.dueno = miId();
       run.faseFin = Date.now() + run.pausadoRestante * 1000; run.pausadoRestante = null; run.pausadoEn = null;
       paused = false; phaseEndsAt = run.faseFin; syncRemaining(); persistRun();
       if (!timer) startTick();

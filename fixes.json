@@ -2119,14 +2119,14 @@
     {
       "id": "pomodoro-sesion-al-combinar",
       "fecha": "2026-12-25",
-      "desc": "Al combinar dos equipos, cerrar la sesion anterior en la nube borraba una sesion nueva iniciada sin senal, y avanzarla en un lado revivia una ya cerrada en el otro.",
+      "desc": "Al combinar dos equipos, pomodoroRun se mezclaba campo por campo (descanso de 5 min con 20 restantes, ciclo cruzado) y el cierre de una sesion anterior borraba una nueva. Queda una sesion entera: la nueva; si no, la cerrada; si es la misma, la mas avanzada y en empate la de la nube.",
       "file": "app.js",
       "marker": "pomodoro-sesion-al-combinar"
     },
     {
       "id": "pomodoro-solo-el-dueno",
       "fecha": "2026-12-25",
-      "desc": "Cerrar la ventana del Pomodoro en un equipo que solo lo estaba mirando lo pausaba en los dos. Ahora pausa solo el equipo que lo inicio o reanudo (marca en localStorage); el que mira cierra sin guardar, no avanza cerrado y da de baja su aviso.",
+      "desc": "Cerrar la ventana del Pomodoro pausaba tambien el que habia hecho correr otro equipo. El dueno va en la sesion (S.pomodoroRun.dueno = id del equipo, se escribe al iniciar y al reanudar): el ultimo que la hizo correr es el unico que la pausa al cerrar; los demas cierran sin guardar ni avanzar.",
       "file": "pomodoro.js",
       "marker": "pomodoro-solo-el-dueno"
     }

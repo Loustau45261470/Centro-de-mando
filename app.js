@@ -1803,7 +1803,7 @@ function _mergeStatesIn(base, local, cloud) {
     // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
     // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
-    else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && local?.[k]?.id !== cloud?.[k]?.id) out[k] = Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]);   // pomodoro-sesion-al-combinar
+    else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]);   // pomodoro-sesion-al-combinar
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
