@@ -246,3 +246,46 @@ test.describe('lista de tareas: opciones y horario de una fila', () => {
     await expect(cmPage.locator('#modal-goal-hora')).toHaveClass(/open/);
   });
 });
+
+test.describe('desaprobar una materia', () => {
+  const CODE = '60-1351';
+  const fila = (page) => page.evaluate((c) => { const n = CORR_SUBJECTS.find((s) => s.code === c).nombre; for (const y of S.lawProgress.years) for (const s of y.subjects) if (s.done) return { y: y.id, s: s.id, n }; return null; }, CODE);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((c) => { S.lawProgress.years.forEach((y) => y.subjects.forEach((s) => { s.done = false; })); S.carrera = { regular: {}, pick: {} }; Correlativas.setEstado(c, 'aprobada'); T.toasts.length = 0; }, CODE);
+    expect(await cmPage.evaluate((c) => Correlativas.estado(c), CODE)).toBe('aprobada');
+  });
+  const afuera = (page) => remoto(page, (s) => { s.lawProgress.years.forEach((y) => y.subjects.forEach((x) => { x.done = false; })); s.carrera.regular['60-1351'] = true; });
+  const aceptar = (page) => page.locator('#fin-confirmar-ok').click();
+  const abrirCasilla = async (page) => { const f = await fila(page); await page.evaluate((f) => lawSubjectCheck(f.y, f.s), f); };
+  const abrirPlan = (page) => page.evaluate((c) => Correlativas.setEstado(c, 'aprobada'), CODE);
+
+  for (const [nombre, abrir] of [['casilla de la carrera', abrirCasilla], ['botón del plan de carrera', abrirPlan]]) {
+    test(nombre + ': si el otro equipo ya la desaprobó, aceptar no la vuelve a aprobar ni pierde la regularidad', async ({ cmPage }) => {
+      await abrir(cmPage);
+      await expect(cmPage.locator('#modal-confirmar')).toHaveClass(/open/);
+      await afuera(cmPage);
+      await aceptar(cmPage);
+      expect(await cmPage.evaluate((c) => Correlativas.estado(c), CODE)).toBe('regular');
+    });
+    test(nombre + ': sin cambios afuera, desaprueba como siempre', async ({ cmPage }) => {
+      await abrir(cmPage);
+      await aceptar(cmPage);
+      expect(await cmPage.evaluate((c) => Correlativas.estado(c), CODE)).not.toBe('aprobada');
+    });
+  }
+});
+
+test('ventana del programa abierta y plan de estudio borrado afuera: se cierra sin romperse', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await cmPage.evaluate((hoy) => {
+    S.sgc = S.sgc || {};
+    S.sgc.finales = [{ id: 'f1', materia: 'Materia inventada', fecha: '2027-01-10', tipo: 'Final Oral', done: false, doneEl: null,
+      plan: { horasSemana: 6, dias: [0, 1, 2, 3, 4, 5, 6], hora: '18:00', creado: hoy, totalHoras: 10 }, unidades: [{ id: 'u1', n: 1, titulo: 'Tema 1', estado: 'pend', dia: hoy, rep: false, hist: [] }] }];
+    S.pomodoroHistory = []; S.dayPlan = {};
+    Finales.uAbrir('f1');
+  }, FECHA);
+  await remoto(cmPage, (s) => { delete s.sgc.finales[0].plan; });
+  await cmPage.evaluate(() => Finales.uVolver());
+  await expect(cmPage.locator('#modal-unidades')).not.toHaveClass(/open/);
+});

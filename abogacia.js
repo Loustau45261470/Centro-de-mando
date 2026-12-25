@@ -134,7 +134,11 @@ function lawSubjectCheck(yearId, subId) {
   if (!sub.done || !window.Finales || !Finales.confirmar) { toggleLawSubject(yearId, subId); return; }
   renderLawProgress();   // la casilla vuelve a su estado hasta que se confirme
   Finales.confirmar({ titulo: '¿Desaprobar esta materia?', okTxt: 'Desaprobar', peligro: true,
-    texto: sub.name + '. Se guarda la fecha en que la aprobaste por si la volvés a marcar.', alOk: () => toggleLawSubject(yearId, subId) });
+    texto: sub.name + '. Se guarda la fecha en que la aprobaste por si la volvés a marcar.', alOk: () => {
+      const yy = S.lawProgress.years.find(y => y.id === yearId), ahora = yy && yy.subjects.find(s => s.id === subId);   // la de ahora: toggleLawSubject invierte (desaprobar-no-reaprueba)
+      if (!ahora || !ahora.done) { showToast('Esta materia ya no figura aprobada: se cambió en el otro equipo', 5000); return; }
+      toggleLawSubject(yearId, subId);
+    } });
 }
 
 function toggleLawSubject(yearId, subId) {

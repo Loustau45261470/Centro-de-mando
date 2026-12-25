@@ -174,7 +174,7 @@ const Correlativas = (() => {
   function setEstado(code, val, confirmado) {
     ensureCarrera();
     const cur = estado(code);
-    const target = cur === val ? 'ninguna' : val; // click sobre el estado activo → toggle a ninguna
+    const target = confirmado ? confirmado.target : cur === val ? 'ninguna' : val; // ya confirmado: lo que se aceptó en el cartel; click sobre el estado activo → toggle a ninguna
     const row = _row(code);
     const subId = _SUBID_ALL[code];
     const siblings = _siblings(code);
@@ -184,7 +184,11 @@ const Correlativas = (() => {
     if (!confirmado && row && row.sub.done && (target !== 'aprobada' || cambiaOpcion) && window.Finales && Finales.confirmar) {
       Finales.confirmar({ titulo: cambiaOpcion ? '¿Cambiar de opción?' : '¿Desaprobar esta materia?', okTxt: cambiaOpcion ? 'Cambiar' : 'Desaprobar', peligro: true,
         texto: cambiaOpcion ? (nombrePorCodigo(pickAnt) + ' figura aprobada. Si seguís, deja de estarlo.') : (row.sub.name + '. Se guarda la fecha en que la aprobaste por si la volvés a marcar.'),
-        alOk: () => setEstado(code, val, true) });
+        alOk: () => {
+          const ahora = _row(code);   // la de ahora: el otro equipo pudo desaprobarla con el cartel abierto (estado-confirmado-no-se-invierte)
+          if (!cambiaOpcion && !(ahora && ahora.sub.done)) { showToast('Esta materia ya no figura aprobada: se cambió en el otro equipo', 5000); return; }
+          setEstado(code, val, { target });
+        } });
       return;
     }
     const antes = _fotoEstados();

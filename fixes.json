@@ -1884,6 +1884,27 @@
       "desc": "La ventana «Horario» de una tarea guardaba por posición: con la lista corrida por el otro equipo, el horario caía en otra.",
       "file": "app.js",
       "marker": "horario-tarea-por-id"
+    },
+    {
+      "id": "carteles-desaprobar-casilla",
+      "fecha": "2026-12-25",
+      "desc": "Aceptar «Desaprobar» en la casilla de la carrera volvía a aprobar la materia si el otro equipo ya la había desaprobado: ahora avisa.",
+      "file": "abogacia.js",
+      "marker": "desaprobar-no-reaprueba"
+    },
+    {
+      "id": "carteles-desaprobar-plan-carrera",
+      "fecha": "2026-12-25",
+      "desc": "Lo mismo en los botones del Plan de carrera: se aplica lo que se aceptó en el cartel, no lo contrario del estado del momento.",
+      "file": "correlativas.js",
+      "marker": "estado-confirmado-no-se-invierte"
+    },
+    {
+      "id": "carteles-programa-sin-plan",
+      "fecha": "2026-12-25",
+      "desc": "La ventana del programa de un final se rompía si el otro equipo borraba su plan de estudio con la ventana abierta: ahora se cierra.",
+      "file": "finales.js",
+      "marker": "programa-sin-plan-se-cierra"
     }
   ]
 }

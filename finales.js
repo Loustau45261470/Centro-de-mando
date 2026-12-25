@@ -732,7 +732,7 @@ const Finales = (() => {
 
   function uRender() {
     const ov = document.getElementById('modal-unidades'); if (!ov || !_u) return;
-    const f = uFinal(); if (!f) { uCerrar(); return; }
+    const f = uFinal(); if (!f || !f.plan) { uCerrar(); return; }   // el otro equipo pudo borrar el final o su plan (programa-sin-plan-se-cierra)
     const cuerpo = _u.vista === 'carga' ? uCargaHtml(f) : _u.vista === 'revision' ? uRevisionHtml(f) : uPlanVistaHtml(f);
     const foco = document.activeElement && document.activeElement.id;
     ov.innerHTML = `<div class="modal fu-modal"><div class="modal-handle"></div>${cuerpo}</div>`;
