@@ -263,7 +263,7 @@ test.describe('app', () => {
       principios: ['p1'], objetivos: ['o1'], metas: [[], ['a1']], sesiones: [[], ['ses-b1']], finales: ['f1'], ideas: ['i1'] });
     expect(await bajas(p)).toEqual(['annualGoals|a2', 'finales|f2', 'ideas|i2', 'librosAplicar|L1|L1a', 'librosAplicar|L2|L2a',
       'librosFrases|L1|L1f', 'librosFrases|L2|L2f', 'librosNotas|L1|L1n', 'librosNotas|L2|L2n', 'libros|L1', 'negociosEco|G1|G1m',
-      'negociosSueltas|s1', 'negociosSueltas|s2', 'principiosObjetivos|o2', 'principios|p2', 'routineLog|rtn_a|ses-a1', 'routineLog|rtn_a|ses-a2']);
+      'negociosSueltas|s1', 'negociosSueltas|s2', 'principiosObjetivos|o2', 'principios|p2', 'routineLog|rtn_a|ses-a1', 'routineLog|rtn_a|ses-a2', 'routines|rtn_a']);
     expect(await eventos(p)).toEqual([]);
     await p.evaluate(() => CMUndo.deshacerUltimo());   // lo último con deshacer: la meta del año
     await idle(p);
