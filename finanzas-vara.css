@@ -835,6 +835,23 @@
 .vx-r.zero .vx-rail { background: none; border-top: 1px dashed rgba(255,255,255,.12); height: 0; }
 .vx-r.zero .vx-rail i { display: none; }
 .vx .empty-state { margin: 10px 0 0; }
+/* listas de reservados y estacionales: el mismo panel, sin anillo; --ac es el color de la lista */
+.vx-lista { margin-top: 22px; }
+#ov-budget .vx-lista + .budget-block-hdr { margin-top: 26px; }
+.vx-lista .vx-h { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 14px; }
+#ov-budget .vx-lista .budget-block-hdr { margin: 0; padding: 0; min-height: 30px; font-size: 14px; }
+#ov-budget .vx-lista .budget-block-hdr::after { background: linear-gradient(90deg, color-mix(in srgb, var(--ac) 50%, transparent), transparent); }
+#ov-budget .vx-lista .budget-block-hdr > span { min-width: 0; overflow-wrap: anywhere; }
+#ov-budget .vx-lista .vx-btn { order: 2; }
+.vx-tl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-bottom: 8px; }
+.vx-lista .vx-big { font-size: 24px; }
+.vx-lista .vt-led { margin-top: 0; }
+.vx-lista .vx-anio { gap: 4px; height: auto; }
+.vx-anio i { height: 6px; margin-bottom: 15px; position: relative; }
+.vx-anio em { position: absolute; top: 9px; left: 0; right: 0; text-align: center; font: 500 10px/1 var(--sans); color: var(--tt); }
+.vx-anio i.on em { color: var(--tp); }
+.vx-r.sub-row { border-bottom: 0; }
+.vx-r.sub-row:hover { transform: none; }
 /* repintado sin cambios (filtro, orden): lo que ya estaba encendido no vuelve a entrar desde cero */
 .vx-still .vx-h, .vx-still .vx-r, .vx-still .vt-led i.on, .vx-still .vx-fr .s.on, .vx-still .vx-rail i { animation: none; }
 
