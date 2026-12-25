@@ -434,6 +434,46 @@ test.describe('ventana: compra con tarjeta', () => {
     await cuadra(cmPage);
   });
 
+  // Descuento y reintegro no van juntos: si uno se puso acá y el otro afuera, monto, descuento y reintegro son los de la ventana.
+  const ponerAca = async (page, clase) => {
+    await page.click('#txnDiscount button[data-pct="10"]');
+    await page.click(`#txnDiscKind button[data-kind="${clase}"]`);
+    if (clase === 'refund') await page.selectOption('#txnRefundAcc', 'a1');
+  };
+  const plata = async (page) => (await compras(page)).map((c) => [c.amount, c.discountPct || 0, c.amountOriginal || 0, c.refund ? [c.refund.pct, c.refund.amount, c.refund.accountId] : null]);
+
+  test('reintegro puesto acá y descuento puesto afuera: queda solo el reintegro de acá', async ({ cmPage }) => {
+    await abrir(cmPage, { amount: 1000 });
+    await ponerAca(cmPage, 'refund');
+    await remoto(cmPage, (s) => { Object.assign(s.cardCharges[0], { amount: 900, discountPct: 10, amountOriginal: 1000 }); });
+    await guardar(cmPage);
+    expect(await plata(cmPage)).toEqual([[1000, 0, 0, [10, 100, 'a1']]]);
+    expect(await gastos(cmPage)).toEqual([['Tele', 1000]]);
+    expect(await saldos(cmPage)).toEqual([10100, 5000]);
+    await cuadra(cmPage);
+  });
+
+  test('descuento puesto acá y reintegro puesto afuera: queda solo el descuento de acá', async ({ cmPage }) => {
+    await abrir(cmPage, { amount: 1000 });
+    await ponerAca(cmPage, 'price');
+    await remoto(cmPage, () => { S.cardCharges[0].refund = { pct: 20, amount: 200, accountId: 'a2', txnId: '' }; _addRefund(S.cardCharges[0], 'Tele', '2026-12-10'); });
+    await guardar(cmPage);
+    expect(await plata(cmPage)).toEqual([[900, 10, 1000, null]]);
+    expect(await gastos(cmPage)).toEqual([['Tele', 900]]);
+    expect(await saldos(cmPage)).toEqual([10000, 5000]);
+    await cuadra(cmPage);
+  });
+
+  test('reintegro puesto acá y monto cambiado afuera: quedan los dos', async ({ cmPage }) => {
+    await abrir(cmPage, { amount: 1000 });
+    await ponerAca(cmPage, 'refund');
+    await remoto(cmPage, (s) => { s.cardCharges[0].amount = 2000; });
+    await guardar(cmPage);
+    expect(await plata(cmPage)).toEqual([[2000, 0, 0, [10, 200, 'a1']]]);
+    expect(await saldos(cmPage)).toEqual([10200, 5000]);
+    await cuadra(cmPage);
+  });
+
   test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
     await abrir(cmPage);
     await cmPage.fill('#txnName', 'Lo escrito');

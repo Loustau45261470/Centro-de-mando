@@ -1814,6 +1814,13 @@
       "desc": "Al sacar una compra de la tarjeta, el monto se refrescaba con lo de afuera pero el descuento y el reintegro no: se combinan y se muestran juntos.",
       "file": "finanzas.js",
       "marker": "descuento-junto-al-monto"
+    },
+    {
+      "id": "ventana-compra-descuento-o-reintegro",
+      "fecha": "2026-12-25",
+      "desc": "Reintegro puesto en un equipo y descuento en el otro dejaban los dos en la compra: ahora monto, descuento y reintegro son los de la ventana que se guarda.",
+      "file": "finanzas.js",
+      "marker": "descuento-o-reintegro-manda-la-ventana"
     }
   ]
 }

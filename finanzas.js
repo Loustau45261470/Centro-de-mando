@@ -2562,7 +2562,9 @@ function _ceForma(c) {
 // La compra que hay que guardar: la de ahora con lo que se cambió en la ventana (mio = lo que se lee al guardar).
 function _ceCombinar(ahora, mio) {
   if (_eq(_ceEdit.orig, ahora)) return mio;
-  const r = _combinarEdicion(_ceForma(_ceEdit.orig), _ceForma(ahora), _ceForma(_ceEdit.base), _ceForma(mio));
+  const m = _ceForma(mio), r = _combinarEdicion(_ceForma(_ceEdit.orig), _ceForma(ahora), _ceForma(_ceEdit.base), m);
+  // Descuento o reintegro, nunca los dos: si cada uno vino de un lado, la plata entera es la de la ventana. descuento-o-reintegro-manda-la-ventana
+  if (JSON.parse(r.monto).discountPct && JSON.parse(r.reintegro)) { r.monto = m.monto; r.reintegro = m.reintegro; }
   const x = { ...ahora, cardId: r.cardId, date: r.date, name: r.name, category: r.category };
   ['consumeMonths', 'consumeFrom', 'z', 'toAccountId', 'discountPct', 'amountOriginal', 'refund', 'cover'].forEach(k => delete x[k]);
   const consumo = JSON.parse(r.consumo), adelanto = JSON.parse(r.adelanto), reintegro = JSON.parse(r.reintegro), cubre = JSON.parse(r.cubre);
