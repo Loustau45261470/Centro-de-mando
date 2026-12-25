@@ -182,3 +182,50 @@ test.describe('ventana: recordatorio', () => {
     expect((await lista(cmPage)).map((r) => r.title)).toEqual(['Pagar', 'Otro']);
   });
 });
+
+test.describe('ventana: cursada', () => {
+  const item = (extra = {}) => ({ id: 'c1', tipo: 'clase', materia: 'Civil III', subjectId: 's1', titulo: 'Contratos', fecha: '2026-12-22', hora: '18:00', repeat: 'weekly', done: false, doneEl: null, hechas: 0, notas: '', ...extra });
+  const lista = (page) => leer(page, () => S.cursada);
+  const guardar = (page) => page.locator('#ov-cursada-list button', { hasText: 'Guardar' }).click();
+  async function editar(page, it) {
+    await preparar(page, 'conocimiento');
+    await page.evaluate((it) => {
+      S.lawProgress = { years: [{ id: 'y1', label: '1er año', subjects: [{ id: 's1', name: 'Civil III' }, { id: 's2', name: 'Penal II' }] }] };
+      S.cursada = [it];
+      Cursada.open(); Cursada.edit('c1');
+    }, it);
+  }
+
+  test('título cambiado acá; la clase dada afuera (corre la fecha) y la materia cambiada afuera: quedan todos', async ({ cmPage }) => {
+    await editar(cmPage, item());
+    await cmPage.fill('#curs-e-titulo', 'Contratos II');
+    await remoto(cmPage, (s) => { Object.assign(s.cursada[0], { fecha: '2026-12-29', hechas: 1, materia: 'Penal II', subjectId: 's2' }); });
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([item({ titulo: 'Contratos II', fecha: '2026-12-29', hechas: 1, materia: 'Penal II', subjectId: 's2' })]);
+    await expect(cmPage.locator('#curs-e-titulo')).toHaveCount(0);
+  });
+
+  test('marcada hecha afuera mientras se cambiaba el título: sigue hecha', async ({ cmPage }) => {
+    await editar(cmPage, item({ repeat: 'none' }));
+    await cmPage.fill('#curs-e-titulo', 'Otro título');
+    await remoto(cmPage, (s) => { s.cursada[0].done = true; s.cursada[0].doneEl = '2026-12-20'; });
+    await guardar(cmPage);
+    expect((await lista(cmPage))[0]).toMatchObject({ titulo: 'Otro título', done: true, doneEl: '2026-12-20' });
+  });
+
+  test('borrada afuera: avisa, el formulario queda abierto y no crea otra', async ({ cmPage }) => {
+    await editar(cmPage, item());
+    await cmPage.fill('#curs-e-titulo', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.cursada = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este ítem se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([]);
+    await expect(cmPage.locator('#curs-e-titulo')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre: editar una del historial la reactiva', async ({ cmPage }) => {
+    await editar(cmPage, item({ repeat: 'none', done: true, doneEl: '2026-12-10' }));
+    await guardar(cmPage);
+    expect((await lista(cmPage))[0]).toEqual(item({ repeat: 'none' }));
+  });
+});

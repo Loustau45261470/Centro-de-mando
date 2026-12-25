@@ -140,7 +140,11 @@ const Cursada = (() => {
   }
   function setFiltro(v) { _filtTipo = v; renderFiltros(); renderList(); }
 
+  let _editBase = null;   // lo que mostraba la fila en edición: { orig, base, hecha }
+  const formaDe = it => ({ tipo: it.tipo, materia: sidDe(it) || '', titulo: it.titulo || '', fecha: it.fecha, hora: it.hora || '', repeat: it.repeat === 'weekly' ? 'weekly' : 'none' });
   function filaEdit(it) {
+    const orig = formaDe(it);
+    _editBase = { orig, base: { ...orig, titulo: orig.titulo.trim() }, hecha: !!it.done };
     const inp = 'background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:6px 8px;font-size:var(--fs-12-5);color:inherit';
     return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--c-conocimiento);border-radius:8px;margin-bottom:6px">
       <select id="curs-e-tipo" style="${inp}">${Object.keys(TIPOS).map(k => `<option value="${k}" ${k === it.tipo ? 'selected' : ''}>${TIPOS[k].icon} ${TIPOS[k].label}</option>`).join('')}</select>
@@ -215,20 +219,24 @@ const Cursada = (() => {
   function edit(id) { _editId = id; renderList(); }
   function cancelEdit() { _editId = null; renderList(); }
   function saveEdit(id) {
-    const it = ensureCursada().find(x => x.id === id); if (!it) { cancelEdit(); return; }
-    const tipo = document.getElementById('curs-e-tipo')?.value || it.tipo;
+    const it = ensureCursada().find(x => x.id === id);   // ventana-cursada-solo-lo-cambiado
+    if (!it) { notify('Este ítem se borró en el otro equipo'); return; }   // la fila queda como está: lo escrito no se pierde
+    const { orig, base, hecha } = _editBase;
+    const tipo = document.getElementById('curs-e-tipo')?.value || base.tipo;
     const mat = window.Finales && Finales.materiaDe ? Finales.materiaDe(document.getElementById('curs-e-materia')?.value || '') : null;
     const titulo = (document.getElementById('curs-e-titulo')?.value || '').trim();
     const fecha = document.getElementById('curs-e-fecha')?.value || '';
     const hora = document.getElementById('curs-e-hora')?.value || '';
     const repeat = document.getElementById('curs-e-repeat')?.checked ? 'weekly' : 'none';
     // Un ítem viejo sin materia de la carrera puede guardarse sin elegir (se conserva su texto); uno enlazado no puede quedar vacío.
-    if (!mat && (sidDe(it) || !it.materia)) { notify('Elegí la materia'); return; }
+    if (!mat && (base.materia || !it.materia)) { notify('Elegí la materia'); return; }
     if (!fecha) { notify('Elegí una fecha'); return; }
-    if (mat) { it.materia = mat.name; it.subjectId = mat.id; }
-    it.tipo = tipo; it.titulo = titulo; it.fecha = fecha; it.hora = hora; it.repeat = repeat;
-    // Editar la fecha reactiva un ítem vencido/hecho de una sola vez.
-    if (it.done && diasRest(fecha) >= 0) { it.done = false; it.doneEl = null; }
+    const r = _combinarEdicion(orig, formaDe(it), base, { tipo, materia: mat ? mat.id : '', titulo, fecha, hora, repeat });
+    const m = r.materia && window.Finales && Finales.materiaDe(r.materia);
+    if (m) { it.materia = m.name; it.subjectId = m.id; }
+    Object.assign(it, { tipo: r.tipo, titulo: r.titulo, fecha: r.fecha, hora: r.hora, repeat: r.repeat });
+    // Editar la fecha reactiva un ítem vencido/hecho de una sola vez (uno que el otro equipo marcó hecho recién no, salvo que acá se cambie la fecha).
+    if (it.done && (hecha || fecha !== base.fecha) && diasRest(it.fecha) >= 0) { it.done = false; it.doneEl = null; }
     saveState(); _editId = null;
     notify('✏️ Actualizado');
     refresh();

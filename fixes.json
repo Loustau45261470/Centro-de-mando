@@ -1681,6 +1681,13 @@
       "desc": "Editar un recordatorio escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado cerraba sin guardar ni avisar. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
       "file": "recordatorios.js",
       "marker": "ventana-recordatorio-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-cursada",
+      "fecha": "2026-12-24",
+      "desc": "Editar un ítem de la cursada escribía la copia de la fila sobre lo cambiado en el otro equipo (clase dada, hecha); si se había borrado se cerraba sin aviso. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
+      "file": "cursada.js",
+      "marker": "ventana-cursada-solo-lo-cambiado"
     }
   ]
 }
