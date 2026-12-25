@@ -793,6 +793,27 @@ let _preForzado = null;         // foto de ANTES de restaurar (S, ancestro, pend
 function _diario() { return window.CMAnual ? CMAnual.diario(S) : S; }   // anual-diario-al-escribir
 function _conArchivo(o) { return window.CMAnual ? CMAnual.conArchivo(o) : o; }
 function _anualAnios(o) { const A = o && o._archivo; return A && Array.isArray(A.anios) ? A.anios : []; }
+// Dos diarios nunca se comparan crudos: lo que falta en uno puede haberse mudado al archivo. Con algún año archivado de por medio, `fn`
+// (la combinación de siempre) recibe las tres vistas completas y el resultado vuelve a diario (anual.js). Sin años archivados es fn a secas.
+function _combinarDiarios(base, local, cloud, fn) {   // anual-vistas-completas
+  if (!window.CMAnual || ![base, local, cloud].some(o => _anualAnios(o).length)) return fn(base, local, cloud);
+  return CMAnual.combinar3(base, local, cloud, fn, { explicito: _anualExplicito });
+}
+// ¿El libro de bajas de este equipo dice que eso se borró acá? grupo: hábito, rutina o cuenta entera.
+function _anualExplicito(k, id, grupo) {
+  const libro = _bajasLeer(), esta = x => Object.prototype.hasOwnProperty.call(libro, x);
+  if (grupo) return esta(k === 'habitos' ? 'habitTrackers|' + id.slice(id.indexOf('|') + 1) : k === 'routineLog' ? 'routines|' + id : 'accounts|' + id);
+  return ['transactions', 'registroRespuestas', 'routineLog'].includes(k) && esta(k + '|' + id);
+}
+// Diario con sus años archivados sumados, para medir tamaños en igualdad de condiciones (el mismo objeto si no hay años archivados).
+function _plena(o) { return o && _anualAnios(o).length ? _conArchivo(JSON.parse(JSON.stringify(o))) : o; }
+// Para conciliar y archivar (anual.js): el último estado que la nube confirmó, solo si no hay nada propio por subir.
+function _anualConfirmado() {
+  if (!_estadoCargado || _corteVersion || window._ventanaEspera || _fbSaveTid || _fbSaveInProgress || _lastSyncedSavedAt === null || !_lastSyncedState) return null;
+  if (localStorage.getItem('_pendingCloudSave')) { _fbSave(); return null; }
+  const sa = _lastSyncedSavedAt;
+  return { estado: _lastSyncedState, vigente: async tx => { const d = await tx.get(_DOC()); return d.exists && (d.data()._savedAt ?? 0) === sa; } };
+}
 
 // ── Red de bajas (red-bajas.js): nada se borra de la nube si no se borró en este equipo ──
 const _BAJAS_K = '_bajasManuales';   // libro { 'clave|id': ts }; no se limpia al confirmar el guardado, solo a los 30 días
@@ -823,7 +844,7 @@ function _bajasAnotar() {
 // Se compara con conArchivo(aGuardar): lo que pasó al archivo por año no cuenta como baja.
 function _redDeBajas(nube, aGuardar, donde) {
   try {
-    const n = typeof nube === 'string' ? JSON.parse(nube) : nube;
+    const n = _conArchivo(typeof nube === 'string' ? JSON.parse(nube) : nube);   // también se cuida lo que la nube tiene en sus años archivados
     const faltan = CMRedBajas.faltantes(n, _conArchivo(aGuardar), _bajasLeer());
     return faltan.length ? { toSave: CMRedBajas.reponer(aGuardar, n, faltan), faltan } : null;
   } catch (e) { _redError(donde, e); return null; }
@@ -847,13 +868,8 @@ function _nubeLargoDiario(cloudRaw) {
     return JSON.stringify(CMAnual.diario(CMAnual.conArchivo(c))).length;
   } catch (e) { return cloudRaw.length; }
 }
-// Años archivados cuyo archivo todavía no llegó (o llegó más viejo que lo que dice S). Lo alimenta 'cm-anual-cargado'.
-const _anualVerCargada = {};
-function _anualFaltan() {
-  const s = (typeof _depsActivo !== 'undefined' && _depsActivo && S === _depsActivo.px) ? _depsActivo.raw : S;
-  const ver = (s && s._archivo && s._archivo.ver) || {};
-  return _anualAnios(s).filter(a => { const v = _anualVerCargada[a]; return v == null || v < (+ver[a] || 0); });
-}
+// Años archivados cuyo archivo todavía no llegó (o llegó más viejo que lo que dice S).
+function _anualFaltan() { return window.CMAnual ? CMAnual.faltan() : []; }
 function _anualAvisoFaltante() {
   const f = _anualFaltan();
   if (!f.length) return;
@@ -864,12 +880,28 @@ function _anualAvisoFaltante() {
 let _anualReintento = null;
 async function _anualCargar() {
   if (!window.CMAnual || !_anualAnios(S).length) return;
-  try { await CMAnual.cargarTodos(); } catch (e) { _syncEv('archivo-carga-fallo', { msg: String((e && e.message) || e).slice(0, 60) }); }
+  if (!CMAnual.completo()) try { await CMAnual.cargarTodos(); } catch (e) { _syncEv('archivo-carga-fallo', { msg: String((e && e.message) || e).slice(0, 60) }); }
   clearTimeout(_anualReintento); _anualReintento = null;
   if (CMAnual.completo() === false) {
     _anualAvisoFaltante();
     _anualReintento = setTimeout(_anualCargar, 60000);   // se completa solo al volver la señal (además del evento 'online')
-  } else _anualConciliarPronto(0);   // al arrancar: conciliar lo pendiente de una sesión anterior
+  } else {
+    if (localStorage.getItem('_pendingCloudSave') && !_fbSaveTid) _fbSave();   // lo que esperaba a tener el archivo
+    _anualConciliarPronto(0);   // al arrancar: conciliar lo pendiente de una sesión anterior
+  }
+}
+// Hay algo que combinar con la nube y su archivo no se pudo bajar: no se escribe ni se aplica nada; se reintenta.
+let _anualEsperaTid = null;
+function _anualEsperar(donde) {   // anual-sin-archivo-no-combina
+  _syncEv('archivo-espera', { donde });
+  clearTimeout(_anualEsperaTid);
+  _anualEsperaTid = setTimeout(() => { if (localStorage.getItem('_pendingCloudSave')) _fbSave(); else _syncOnFocus(); }, 30000);
+}
+// null: esa nube se puede aplicar ya (no menciona años archivados, o su archivo está). Si no, promesa: ¿se pudo bajar?
+function _anualBajar(raw) {
+  if (!window.CMAnual || !raw.includes('"_archivo"')) return null;
+  const o = JSON.parse(raw);
+  return CMAnual.tengo(o) ? null : CMAnual.traer(o);
 }
 window.addEventListener('online', () => { if (window.CMAnual && _estadoCargado && _anualAnios(S).length && CMAnual.completo() === false) _anualCargar(); });
 // Conciliación (anual.js): tras cada guardado confirmado, con debounce de 10 s. Sin años archivados no hace nada.
@@ -879,15 +911,16 @@ function _anualConciliarPronto(ms) {
   clearTimeout(_anualConcTid);
   _anualConcTid = setTimeout(() => { _anualConcTid = null; CMAnual.conciliar().catch(e => _syncEv('archivo-conciliar-fallo', { msg: String((e && e.message) || e).slice(0, 60) })); }, ms == null ? 10000 : ms);
 }
-// Llegó (o cambió) el archivo de un año: S lo suma y se redibuja la pestaña activa. Antes de reemplazar S se pasa por diario()
-// para que un borrado hecho recién quede anotado como lápida (si no, el reemplazo lo traería de vuelta).
-window.addEventListener('cm-anual-cargado', ev => {
-  const d = ev && ev.detail; if (d && d.anio != null) _anualVerCargada[d.anio] = d.ver;
-  if (!window.CMAnual || !_estadoCargado || window._ventanaEspera || !_anualAnios(S).length) return;
+// Llegó otra versión del archivo de un año (d.viejo: la caché de antes): lo que este equipo no tocó toma lo nuevo y lo que tocó se
+// combina con ello. Antes se decidía con la versión nueva ya puesta y lo viejo parecía una edición: volvía atrás lo del otro equipo.
+window.addEventListener('cm-anual-cargado', ev => {   // anual-rebasar
+  const d = ev && ev.detail;
+  if (!window.CMAnual || !d || !d.viejo || !_estadoCargado || window._ventanaEspera || !_anualAnios(S).length) return;
   try {
-    CMAnual.diario(S);
-    S = CMAnual.conArchivo(S);
+    let base = _lastSyncedState; if (!base) try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
+    S = _conArchivo(CMAnual.rebasar(d.viejo, base, _mergeStatesIn, _anualExplicito));
     _bajasRetomar();
+    _lsGuardar('lifedash_v2', JSON.stringify(_diario()));   // la copia local dice contra qué versión del archivo está armada
     _syncEv('archivo-cargado', { anio: d ? d.anio : null, ver: d ? d.ver : null, fuente: d ? d.fuente : null });
     if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto();
   } catch (e) { console.warn('[anual] al sumar el archivo:', e); }
@@ -1466,7 +1499,7 @@ function _mergeSesion(b, l, c) {
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
   confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
-  try { return _mergeStatesIn(base, local, cloud); }
+  try { return _combinarDiarios(base, local, cloud, _mergeStatesIn); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
@@ -1862,6 +1895,18 @@ const _fbDoSave = async (opts = {}) => {
         if (_corteVersion) return;   // la nube ya trae una versión más nueva: no se escribe
         if (snap.exists && _docTieneEstado(snap.data())) { cloudRaw = await _docStateRaw(snap.data(), _isFlush); cloudData = snap.data(); }   // stateZ ilegible/sin soporte lanza → cloudReadFailed (no se escribe)
       } catch (e) { cloudReadFailed = true; _vigiaSdk(e, 'guardar'); }
+      // Archivo por año: para combinar con una nube que archivó o concilió hace falta su archivo. Sin él no se escribe: queda pendiente.
+      if (window.CMAnual && cloudRaw && !_forceSaveOnce && cloudRaw.includes('"_archivo"')) {
+        const nube = JSON.parse(cloudRaw);
+        let base = _lastSyncedState; if (!base) try { base = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {}
+        if (!CMAnual.puedeCombinar(base, nube) && !_isFlush) await CMAnual.traer(nube);
+        if (!CMAnual.puedeCombinar(base, nube)) {
+          localStorage.setItem('_pendingCloudSave', '1');
+          _dgRes = 'pendiente-archivo';
+          if (!_isFlush) { _warnCloudSavePending('falta-archivo'); _anualEsperar('guardar'); }
+          return;
+        }
+      }
       // Versión de la nube sobre la que se calcula este guardado. La escritura (transacción) solo procede si el
       // servidor sigue en esta versión: el iPhone llegó a leer como "del servidor" copias de su caché de días atrás.
       const _baseSavedAt = cloudData ? (cloudData._savedAt ?? null) : null;
@@ -1975,13 +2020,14 @@ const _fbDoSave = async (opts = {}) => {
       if (cloudRaw && !_forceSaveOnce && !sessionConfirmed) {
         try {
           const cloudObj = JSON.parse(cloudRaw);
-          const cloudM = _dataMetric(cloudObj);
-          const localM = _dataMetric(localObj);
+          const _localPleno = _plena(localObj);   // recién archivado, el diario local es chico y la nube todavía tiene el año entero: se miden completos
+          const cloudM = _dataMetric(_plena(cloudObj));
+          const localM = _dataMetric(_localPleno);
           // Ancestro de este dispositivo (último estado sincronizado). Lo local mucho más chico que el ancestro = todavía no
           // cargó (guardado temprano al arrancar con S vacío), no "borró todo": no se toman bajas, solo se rescata lo que tenga
           // (verificación ciega 22/11: borraba la nube).
           let base = null; try { base = JSON.parse(_enviado || _lsLeerBase() || 'null'); } catch (e) {}
-          const _localChico = base && JSON.stringify(localObj).length < JSON.stringify(base).length * 0.5;
+          const _localChico = base && JSON.stringify(_localPleno).length < JSON.stringify(_plena(base)).length * 0.5;
           if (cloudM > localM + 3) {
             // Nube con bastante más que local. CON ancestro (copia local de la última versión sincronizada) y no mucho más chico que él: merge 3 vías
             // (conserva también las EDICIONES de ítems existentes; antes solo se sumaban ids nuevos y se perdían monto, tilde, veredicto).
@@ -1989,7 +2035,7 @@ const _fbDoSave = async (opts = {}) => {
             // se tomaba como bajas que achicaban la nube; con ventana única por dispositivo (ventana-unica.js, window._ventanaEspera) eso ya no ocurre,
             // y localStorage lleno borra el ancestro (_lsBase), así que nunca queda uno más nuevo que lo local. SIN ancestro (o local muy chico): unión (_rescueLocal).
             _dgAncestro = _lastSyncedState;
-            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj));
+            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _combinarDiarios(null, localObj, cloudObj, (b, l, c) => _rescueLocal(c, l)));
             _writeBranch = 'rescue-unconfirmed';
             window.CMCajaNegra && CMCajaNegra.antes('rescue-unconfirmed');   // caja negra
             S = _conArchivo(toSave);
@@ -2008,7 +2054,7 @@ const _fbDoSave = async (opts = {}) => {
           } else {
             // Arranque sin nube (offline) y después se guarda: antes se subía lo local entero y pisaba lo que el otro
             // dispositivo hizo. Ahora merge 3 vías con el último estado sincronizado de este dispositivo (o rescate).
-            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _rescueLocal(cloudObj, localObj));
+            toSave = _combinar(() => (base && !_localChico) ? _mergeStates(base, localObj, cloudObj) : _combinarDiarios(null, localObj, cloudObj, (b, l, c) => _rescueLocal(c, l)));
             _writeBranch = 'merge-sin-confirmar';
             window.CMCajaNegra && CMCajaNegra.antes('merge-sin-confirmar');   // caja negra
             S = _conArchivo(toSave);
@@ -2043,6 +2089,13 @@ const _fbDoSave = async (opts = {}) => {
           const _redibujar = () => { try { if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto(); } catch (e) { console.warn('[red-bajas] redibujo:', e); } };
           if (_isFlush) setTimeout(_redibujar, 0); else _redibujar();
         }
+      }
+
+      // Cambios de un año archivado cuyo archivo no se pudo cargar: se armaron sin ver ese año; se suben cuando llegue. anual-frenado
+      if (window.CMAnual && cloudRaw && !_forceSaveOnce && _anualAnios(toSave).length && CMAnual.frenado(JSON.parse(cloudRaw), toSave)) {
+        localStorage.setItem('_pendingCloudSave', '1');
+        _dgRes = 'pendiente-archivo'; _syncEv('archivo-espera', { donde: 'cambios' });
+        return;   // _anualCargar lo reintenta cada minuto y al volver la señal
       }
 
       // Sin nada propio que subir no se reescribe la nube. Al arrancar (sesión sin confirmar, S todavía vacío)
@@ -2474,7 +2527,9 @@ function _applyRemoteState(raw, savedAt) {
   if (_forceSaveOnce && !_preForzado) { try { _preForzado = { t: Date.now(), s: JSON.stringify(_diario()), base: _lastSyncedState, sa: _lastSyncedSavedAt, baseStr: _lsLeerBase(), meta: _metaLeer(), env: _sinConfirmar, pend: localStorage.getItem('_pendingCloudSave') }; } catch (e) {} }
   try {
     const _dgPre = _dgApplyPre();   // visibilidad: foto de antes (solo registro)
-    const incoming = JSON.parse(raw);
+    let incoming = JSON.parse(raw);
+    // «Recuperar lo que falta» (sin savedAt) solo suma: lo de un año archivado que hoy existe no se cambia por el de la versión vieja.
+    if (savedAt == null && _anualAnios(S).length) incoming = JSON.parse(JSON.stringify(_merge3(undefined, incoming, S)));
     window.CMCajaNegra && CMCajaNegra.antes('remoto');   // caja negra: copia local del estado antes de reemplazarlo por el de la nube
     S = incoming;
     if (savedAt != null) {
@@ -2495,7 +2550,9 @@ function _applyRemoteState(raw, savedAt) {
     _migrateMonthlyGoals();
     _migrateFixedExpenses();
     _migrateDietaRetirada();
+    if (window.CMAnual) CMAnual.promover();   // las versiones del archivo que se bajaron para esta nube
     S = _conArchivo(S);   // lo que llega es un diario: en memoria vuelven los años archivados
+    if (_anualFaltan().length) setTimeout(_anualCargar, 0);
     _bajasRetomar();
     _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
     if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
@@ -2555,6 +2612,13 @@ function _startFirestoreSync() {
       if (_seq !== _snapApplySeq) return;
       if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }
     }
+    const _bajando = _anualBajar(_rawSnap);
+    if (_bajando) {   // anual-archivo-antes-de-aplicar: sin su archivo, esa nube se vería sin el año (o con lo viejo)
+      const ok = await _bajando;
+      if (_seq !== _snapApplySeq) return;
+      if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }
+      if (!ok) { _anualEsperar('onSnapshot'); return; }
+    }
     window._applySrc = 'onSnapshot';   // visibilidad: quién pidió el apply (solo registro)
     _applyRemoteState(_rawSnap, snap.data()._savedAt);
     _marcarWid(snap.data()._wid);
@@ -2608,6 +2672,13 @@ async function _syncOnFocus() {
       if (_seq !== _snapApplySeq) { _syncEv('sync-fin', Object.assign({ res: 'descartado-llego-otro-mas-nuevo' }, _dgInfo)); return; }
       if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }
     }
+    const _bajando = _anualBajar(_rawFoco);
+    if (_bajando) {   // igual que en onSnapshot
+      const ok = await _bajando;
+      if (_seq !== _snapApplySeq) { _syncEv('sync-fin', Object.assign({ res: 'descartado-llego-otro-mas-nuevo' }, _dgInfo)); return; }
+      if (_fbSaveTid || _fbSaveInProgress) { _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: Date.now() - _dgT0 }); return; }
+      if (!ok) { _syncEv('sync-fin', Object.assign({ res: 'falta-archivo' }, _dgInfo)); _anualEsperar('foco'); return; }
+    }
     window._applySrc = 'syncOnFocus';   // visibilidad: quién pidió el apply (solo registro)
     _applyRemoteState(_rawFoco, snap.data()._savedAt);
     _marcarWid(snap.data()._wid);
@@ -2635,6 +2706,7 @@ async function _leerServidor() {
 
 async function loadState() {
   let _loadSrc = '?', _loadErr = null, _cargaPropia = false, _enviado = null;
+  const _metaPrevia = _metaLeer();
   try {
     const snap = await _leerServidor();
     if (snap.exists) _vigiaCorte(snap.data());
@@ -2666,11 +2738,29 @@ async function loadState() {
   // siempre junto con su ancestro y su versión: se retoma la sesión donde quedó. Sin esos datos, sesión sin confirmar (el primer guardado combina).
   if (_loadSrc === 'cloud-cache') {
     let _loc = null; try { _loc = JSON.parse(localStorage.getItem('lifedash_v2') || 'null'); } catch (e) {}
-    if (_loc && JSON.stringify(_loc).length >= JSON.stringify(S).length * 0.5) { S = _loc; _loadSrc = 'local-cache'; }
+    if (_loc && (JSON.stringify(_loc).length >= JSON.stringify(S).length * 0.5 || _anualAnios(_loc).some(a => !_anualAnios(S).includes(a)))) { S = _loc; _loadSrc = 'local-cache'; }
     let _anc = null; const _m = _loadSrc === 'local-cache' ? _metaLeer() : null; if (_m) { try { _anc = JSON.parse(_lsLeerBase() || 'null'); } catch (e) {} }
     if (_loadSrc !== 'local-cache') { try { localStorage.removeItem('_lastSyncedStateStr'); } catch (e) {} }   // sin copia local útil se usa la caché, y su ancestro no es el guardado: sin ancestro solo se suma
     if (_anc) { _lastSyncedState = _anc; _lastSyncedSavedAt = _m.sa; _widActual = _m.w; }
     else { _lastSyncedSavedAt = null; _lastSyncedState = null; }
+  }
+  // Archivo por año, antes de combinar nada: de la copia local (IndexedDB) la versión con la que se armó el diario de este equipo, y de la
+  // nube la que haga falta. Si hay cambios sin subir y el archivo de la nube no se pudo bajar, se sigue con lo local (sesión sin confirmar) y
+  // el guardado lo reintenta.
+  if (window.CMAnual) {
+    const deNube = _loadSrc === 'cloud' || _loadSrc === 'cloud-cache', pend = deNube && !!localStorage.getItem('_pendingCloudSave');
+    let loc = deNube ? null : S, anc = null;
+    if (pend) { try { loc = JSON.parse(localStorage.getItem('lifedash_v2') || 'null'); anc = _enviado ? JSON.parse(_enviado) : JSON.parse(_lsLeerBase() || 'null'); } catch (e) {} }
+    if (_anualAnios(S).length || _anualAnios(loc).length) {
+      try { await CMAnual.arrancar(loc, deNube ? S : null); } catch (e) { _syncEv('archivo-carga-fallo', { msg: String((e && e.message) || e).slice(0, 60) }); }
+      if (pend && loc && !_cargaPropia && !CMAnual.puedeCombinar(anc, S)) {
+        // La versión de la nube no se usó: no queda como vista ni como la de este equipo (el próximo guardado combina con ella).
+        S = loc; _loadSrc = 'local-archivo'; _lastSyncedSavedAt = null; _lastSyncedState = null;
+        _widsVistos.delete(_widActual); _widActual = _metaPrevia ? _metaPrevia.w : null;
+        if (_metaPrevia) _metaAnotar({ _wid: _metaPrevia.w, _savedAt: _metaPrevia.sa });
+        _anualEsperar('arranque');
+      }
+    }
   }
   // ── Cambios locales guardados sin conexión (write a la nube pendiente): mergearlos, no descartarlos.
   // Sin esto, la carga cloud-first pisa el localStorage y se pierden las ediciones offline.
@@ -2686,14 +2776,14 @@ async function loadState() {
         else if (_enviado) base = JSON.parse(_enviado);
         // Copia local mucho más chica que lo último sincronizado (o que la nube) = restos de un arranque, no ediciones:
         // se descarta. Mergearla como si fueran bajas vació la nube el 22/11/2026 08:13.
-        const _refLen = Math.max(base ? JSON.stringify(base).length : 0, JSON.stringify(S).length);
-        if (JSON.stringify(localObj).length < _refLen * 0.5) {
+        const _locLen = JSON.stringify(_plena(localObj)).length, _refLen = Math.max(base ? JSON.stringify(_plena(base)).length : 0, JSON.stringify(_plena(S)).length);   // completos: recién archivado, el diario local es chico
+        if (_locLen < _refLen * 0.5) {
           localStorage.removeItem('_pendingCloudSave');
           _syncEv('pendiente-descartado-chico', { local: JSON.stringify(localObj).length, ref: _refLen });
         } else {
           window.CMCajaNegra && CMCajaNegra.antes('merge-pendientes', localObj);   // caja negra: lo local sin subir (S ahora es lo de la nube)
           const _nubeLeida = S;
-          S = base ? _mergeStates(base, localObj, S) : _rescueLocal(_mergeStates(base, localObj, S), localObj);   // sin ancestro: rescate (no se sabe qué se borró)
+          S = base ? _mergeStates(base, localObj, S) : _combinarDiarios(null, localObj, S, (b, l, c) => _rescueLocal(_mergeStates(b, l, c), l));   // sin ancestro: rescate (no se sabe qué se borró)
           const red = _redDeBajas(_nubeLeida, S, 'arranque');   // red-bajas-al-arrancar: un ancestro equivocado no saca nada de la nube
           if (red) {
             window.CMCajaNegra && CMCajaNegra.antes('bajas-frenadas');
@@ -2711,6 +2801,7 @@ async function loadState() {
   }
   // Archivo por año: hasta acá todo (nube, copia local, pendientes) se comparó en forma diario. Recién ahora vuelven los años
   // archivados a memoria (los que ya estén en caché; el resto llega con cargarTodos → 'cm-anual-cargado').
+  if (window.CMAnual && (_loadSrc === 'cloud' || _loadSrc === 'cloud-cache')) CMAnual.promover();
   S = _conArchivo(S);
   // Visibilidad: cuántos datos tenía la copia local ANTES de que este arranque la reescriba (va al evento 'boot').
   let _dgLocalItems = null; try { _dgLocalItems = _dataMetric(JSON.parse(localStorage.getItem('lifedash_v2') || 'null')); } catch (e) {}

@@ -87,6 +87,7 @@ async function preparar(page) {
     window.saveState = () => { window.__guardados++; };
     window.__equiposOriginal = CMAnual.equiposAlDia;
     CMAnual.equiposAlDia = () => true;
+    CMAnual.confirmado = () => ({ estado: S, vigente: () => true });   // acá no hay nube principal: lo confirmado es S (el guardado real se prueba en anual-cableado y anual-dos-equipos)
     window.__json = o => JSON.parse(JSON.stringify(o));
     window.__eventos = tipo => JSON.parse(localStorage.getItem('_syncEvents') || '[]').filter(e => e.tipo === tipo);
     // Ciclo completo de un guardado + recarga: lo que se escribe (diario) y lo que vuelve a memoria (conArchivo).
