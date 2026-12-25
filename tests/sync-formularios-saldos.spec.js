@@ -204,3 +204,37 @@ test.describe('ventana: cuenta', () => {
     await cerrada(cmPage, 'modal-edit-account');
   });
 });
+
+test.describe('ventana: tarjeta', () => {
+  const guardar = (page) => page.evaluate(() => saveCard());
+  const tj = { id: 'c1', name: 'Visa', limit: 1000, closeDay: 20, dueDay: 5, openingUsed: 100 };
+  const cards = (page) => leer(page, () => S.cards);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((c) => { S.cards = [{ ...c }]; openCardModal('c1'); }, tj);
+  });
+
+  test('nombre cambiado acá; límite, cierre, Plan Z y lo usado cambiados afuera: quedan', async ({ cmPage }) => {
+    await cmPage.fill('#cardName', 'Visa oro');
+    await remoto(cmPage, (s) => { Object.assign(s.cards[0], { limit: 2000, closeDay: 25, planZ: true, openingUsed: 400 }); });
+    await guardar(cmPage);
+    expect(await cards(cmPage)).toEqual([{ ...tj, name: 'Visa oro', limit: 2000, closeDay: 25, planZ: true, openingUsed: 400 }]);
+  });
+
+  test('borrada afuera: avisa, la ventana queda abierta y no la recrea', async ({ cmPage }) => {
+    await cmPage.fill('#cardName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.cards = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Esta tarjeta se borró en el otro equipo']);
+    expect(await cards(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-card');
+    await expect(cmPage.locator('#cardName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#cardLimit', '1500');
+    await guardar(cmPage);
+    expect(await cards(cmPage)).toEqual([{ ...tj, limit: 1500 }]);
+    await cerrada(cmPage, 'modal-card');
+  });
+});

@@ -1438,6 +1438,15 @@ function _cardHasCharges(cardId) {
   return !!cardId && (S.cardCharges || []).some(ch => ch && ch.cardId === cardId);
 }
 
+// Tarjeta en la forma que se combina (ver _combinarEdicion). «Lo que debés» ya se escribe solo si se cambió.
+const _tjForma = (name, limit, closeDay, dueDay, planZ, payAccountId) => ({ name, limit, closeDay, dueDay, planZ, payAccountId });
+const _tjDeS = c => _tjForma(c.name, c.limit, c.closeDay, c.dueDay, !!c.planZ, c.payAccountId || '');
+function _tjLeer() {
+  const g = id => document.getElementById(id);
+  return _tjForma(g('cardName').value.trim(), Math.round((montoVal('cardLimit') || 0) * 100) / 100, Number(g('cardCloseDay').value), Number(g('cardDueDay').value), g('cardPlanZ').checked, g('cardPayAccount').value);
+}
+let _tjEdit = null;   // { orig, base } de la tarjeta abierta
+
 function openCardModal(id) {
   const c = id ? (S.cards || []).find(x => x.id === id) : null;
   document.getElementById('cardId').value = c ? c.id : '';
@@ -1459,6 +1468,7 @@ function openCardModal(id) {
   document.getElementById('cardCloseDay').disabled = locked;
   document.getElementById('cardDueDay').disabled = locked;
   document.getElementById('cardCycleNote').style.display = locked ? '' : 'none';
+  _tjEdit = c ? { orig: _tjDeS(c), base: _tjLeer() } : null;
   openModal('modal-card');
 }
 
@@ -1471,8 +1481,8 @@ function saveCard() {
   const dueDay = Number(document.getElementById('cardDueDay').value);
   const usedRaw = document.getElementById('cardOpeningUsed').value.trim();
   let openingUsed = usedRaw === '' ? 0 : parseMonto(usedRaw);
-  const payAccountId = document.getElementById('cardPayAccount').value;
-  const planZ = document.getElementById('cardPlanZ').checked;
+  let payAccountId = document.getElementById('cardPayAccount').value;
+  let planZ = document.getElementById('cardPlanZ').checked;
   const okDay = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
   if (!name) return err('Escribí el nombre de la tarjeta');
   if (!(limit > 0) || !isFinite(limit)) return err('El límite tiene que ser mayor a cero');
@@ -1482,6 +1492,7 @@ function saveCard() {
   if (!Array.isArray(S.cards)) S.cards = [];
   const id = document.getElementById('cardId').value;
   const prev = id ? S.cards.find(c => c.id === id) : null;
+  if (id && !prev) { showToast('Esta tarjeta se borró en el otro equipo', 5000); return; }   // ventana-tarjeta-solo-lo-cambiado
   if (prev) {
     // Editar: el campo es lo que se debe hoy. Solo si el usuario lo cambió se ajusta la apertura para que cardUsed quede en lo escrito
     // (puede quedar negativa; así se corrige un usado negativo). Si no, openingUsed no se toca.
@@ -1490,8 +1501,13 @@ function saveCard() {
     openingUsed = sameAsShown ? (+prev.openingUsed || 0) : (+prev.openingUsed || 0) + openingUsed - cardUsed(prev);
   } else if (!(openingUsed >= 0)) return err('Lo que ya usaste no puede ser negativo');
   const data = { name, limit: Math.round(limit * 100) / 100, closeDay, dueDay, openingUsed: Math.round(openingUsed * 100) / 100 };
-  const existing = id ? S.cards.find(c => c.id === id) : null;
-  if (existing && _cardHasCharges(existing.id) && (closeDay !== existing.closeDay || dueDay !== existing.dueDay)) {
+  const existing = prev;
+  if (existing) {   // solo lo cambiado en la ventana; lo demás, como está ahora
+    const ed = _combinarEdicion(_tjEdit.orig, _tjDeS(existing), _tjEdit.base, _tjLeer());
+    Object.assign(data, { name: ed.name, limit: ed.limit, closeDay: ed.closeDay, dueDay: ed.dueDay });
+    planZ = ed.planZ; payAccountId = ed.payAccountId;
+  }
+  if (existing && _cardHasCharges(existing.id) && (data.closeDay !== existing.closeDay || data.dueDay !== existing.dueDay)) {
     return err('No se pueden cambiar el cierre ni el vencimiento mientras la tarjeta tenga compras cargadas. Borrá las compras o creá una tarjeta nueva.');
   }
   // Vencimientos anteriores a hoy que se cobrarían de golpe al elegir (o cambiar) la cuenta de pago: se pregunta antes.
@@ -1502,7 +1518,7 @@ function saveCard() {
   if (vencidos.length) {
     const n = vencidos.length, total = _ccRound(vencidos.reduce((s, d) => s + d.amount, 0));
     const lista = vencidos.slice(0, 6).map(d => `· ${_ccDate(d.dueDate)}: ${_ccPesos(d.amount)}`).join('\n') + (n > 6 ? `\n· y ${n - 6} más` : '');
-    cobrarVencidos = confirm(`"${name}" tiene ${n === 1 ? 'un vencimiento anterior a hoy' : `${n} vencimientos anteriores a hoy`} sin pagar:\n${lista}\nTotal: ${_ccPesos(total)}\n\n`
+    cobrarVencidos = confirm(`"${data.name}" tiene ${n === 1 ? 'un vencimiento anterior a hoy' : `${n} vencimientos anteriores a hoy`} sin pagar:\n${lista}\nTotal: ${_ccPesos(total)}\n\n`
       + `¿Los pagamos ahora desde "${payAcc.name}"?\n\nAceptar: se descuentan ${_ccPesos(total)} de esa cuenta.\n`
       + `Cancelar: la cuenta de pago se guarda igual, pero ${n === 1 ? 'ese vencimiento queda' : 'esos vencimientos quedan'} sin pagar y no se cobran solos (cuando los pagues, registralo con "Registrar pago de resumen").`);
   }
