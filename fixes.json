@@ -1667,6 +1667,13 @@
       "desc": "Editar un objetivo del trimestre escribía la copia de la ventana sobre lo cambiado en el otro equipo, y si se había borrado fallaba sin aviso. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
       "file": "objetivos.js",
       "marker": "ventana-objetivo-trimestre-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-deseo",
+      "fecha": "2026-12-24",
+      "desc": "Editar un deseo escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado no guardaba ni avisaba. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios.spec.js.",
+      "file": "app.js",
+      "marker": "ventana-deseo-solo-lo-cambiado"
     }
   ]
 }

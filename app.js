@@ -5545,6 +5545,12 @@ function saveEditAccount() {
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-account');
 }
 
+let _wishEdit = null;   // { orig, base } del deseo que se está editando
+const _wishForma = w => ({ name: w.name, amount: +w.amount || 0, currency: w.currency, category: w.category || '', priority: w.priority || 'normal', notes: w.notes || '' });
+const _wishLeer = () => {
+  const v = id => document.getElementById(id).value;
+  return _wishForma({ name: v('editWishName').trim(), amount: montoOpc('editWishAmount'), currency: v('editWishCurrency'), category: v('editWishCategory'), priority: v('editWishPriority'), notes: v('editWishNotes').trim() });
+};
 function openEditWish(id) {
   const w = S.wishlist.find(w => w.id === id);
   if (!w) return;
@@ -5555,20 +5561,17 @@ function openEditWish(id) {
   document.getElementById('editWishCategory').value = w.category || '';
   document.getElementById('editWishPriority').value = w.priority  || 'normal';
   document.getElementById('editWishNotes').value    = w.notes     || '';
+  _wishEdit = { orig: _wishForma(w), base: _wishLeer() };
   openModal('modal-edit-wish');
 }
 function saveEditWish() {
   if (montoMalo(['editWishAmount'])) return;
   const id = document.getElementById('editWishId').value;
   const w = S.wishlist.find(w => w.id === id);
-  if (!w) return;
-  const name = document.getElementById('editWishName').value.trim();
-  if (name) w.name = name;
-  w.amount   = montoOpc('editWishAmount') || 0;
-  w.currency =  document.getElementById('editWishCurrency').value;
-  w.category =  document.getElementById('editWishCategory').value;
-  w.priority =  document.getElementById('editWishPriority').value || 'normal';
-  w.notes    =  document.getElementById('editWishNotes').value.trim();
+  if (!w) { showToast('Este objetivo se borró en el otro equipo', 5000); return; }   // ventana-deseo-solo-lo-cambiado
+  const mio = _wishLeer();
+  if (!mio.name) mio.name = _wishEdit.base.name;   // nombre vacío: se conserva
+  Object.assign(w, _combinarEdicion(_wishEdit.orig, _wishForma(w), _wishEdit.base, mio));
   saveState(); renderWishlist(); closeModal('modal-edit-wish');
 }
 

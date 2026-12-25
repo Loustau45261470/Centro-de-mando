@@ -108,3 +108,38 @@ test.describe('ventana: objetivo del trimestre', () => {
     expect((await ahora(cmPage))[0]).toMatchObject({ id: 10, text: 'Nadar', link: { type: 'gym', metric: 'sesiones', target: 10 } });
   });
 });
+
+test.describe('ventana: deseo', () => {
+  const deseo = () => ({ id: 'w1', name: 'Compu', amount: 999, currency: 'ARS', category: 'Tech', priority: 'normal', notes: 'a' });
+  const lista = (page) => leer(page, () => S.wishlist);
+  const guardar = (page) => page.locator('#modal-edit-wish button', { hasText: 'Guardar' }).click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, 'finanzas');
+    await cmPage.evaluate((w) => { S.wishlist = [w]; openEditWish('w1'); }, deseo());
+  });
+
+  test('nota cambiada acá; precio, prioridad y puntaje cambiados afuera y orden corrido: quedan todos', async ({ cmPage }) => {
+    await cmPage.fill('#editWishNotes', 'mía');
+    await remoto(cmPage, (s) => { Object.assign(s.wishlist[0], { amount: 1500, priority: 'urgente', score: 5 }); s.wishlist.unshift({ id: 'w0', name: 'Otro', amount: 1, currency: 'ARS' }); });
+    await guardar(cmPage);
+    expect((await lista(cmPage)).find((w) => w.id === 'w1')).toEqual({ ...deseo(), amount: 1500, priority: 'urgente', score: 5, notes: 'mía' });
+    await cerrada(cmPage, 'modal-edit-wish');
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea otro', async ({ cmPage }) => {
+    await cmPage.fill('#editWishName', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.wishlist = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este objetivo se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-edit-wish');
+    await expect(cmPage.locator('#editWishName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre (nombre vacío conserva el anterior)', async ({ cmPage }) => {
+    await cmPage.fill('#editWishName', '');
+    await cmPage.fill('#editWishAmount', '1200,5');
+    await guardar(cmPage);
+    expect(await lista(cmPage)).toEqual([{ ...deseo(), amount: 1200.5 }]);
+  });
+});
