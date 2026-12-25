@@ -5,6 +5,7 @@
 // localStorage. Ciclos automáticos: estudio → descanso → … → estudio (sin
 // descanso tras el último). Aviso al fin de cada bloque: beep + toast + voz.
 // El Pomodoro en curso se guarda en S.pomodoroRun (sobrevive a recargas y a iOS matando la app); se pausa al cerrar.
+// Con dos equipos manda S.pomodoroRun: antes de avanzar o actuar se mira si el otro lo cambió (ver alDia).
 // Cada sesión puede llevar la materia del plan de carrera (subjectId + nombre);
 // `horasPorMateria` suma las horas estudiadas por materia en un rango de fechas.
 // ════════════════════════════════════════════════════════════════════════
@@ -34,6 +35,7 @@ const Pomodoro = (() => {
   let runSubjectId = '';       // materia de la sesión en curso (fijada al iniciar)
   let runMateria = '';         // y su nombre
   let run = null;              // Pomodoro en curso, persistido en S.pomodoroRun (ver «Pomodoro en curso, persistido»)
+  let visto = '';              // cómo dejó este equipo S.pomodoroRun (huella); null = todavía sin guardar
   let resetAsk = null;         // minutos pendientes de decidir al tocar «Reiniciar» (null = sin pregunta)
   let editMatId = null;        // sesión de la bitácora cuya materia se está editando
   let cargando = false;        // formulario «+ Cargar estudio» abierto
@@ -156,7 +158,36 @@ const Pomodoro = (() => {
   function persistRun() {
     if (typeof S === 'undefined') return;
     S.pomodoroRun = run ? JSON.parse(JSON.stringify(run)) : null;
+    visto = cargado() ? huella(S.pomodoroRun) : null;
     try { saveState(); } catch (e) {}
+  }
+  // ── Dos equipos ──
+  // El sync no aplica encima una copia vieja mientras hay algo sin subir: si S.pomodoroRun ya no está como lo dejó este
+  // equipo, lo cambió el otro. Entonces se suelta la copia local sin anotar nada y se toma lo que diga S.
+  const huella = g => g ? JSON.stringify(Object.keys(g).sort().map(k => [k, g[k]])) : '';
+  const cargado = () => typeof _estadoCargado === 'undefined' || _estadoCargado === true;
+  // true = cambió algo de afuera: la acción que se estaba por hacer se descarta (la pantalla ya muestra lo real).
+  function alDia() { // pomodoro-dos-equipos
+    if (!run || typeof S === 'undefined') return false;
+    if (visto === null) {   // iniciado antes de que cargara el estado: la carga no lo tiene, se guarda ahora
+      if (!cargado()) return false;
+      if (!S.pomodoroRun) { persistRun(); return false; }
+    }
+    if (huella(S.pomodoroRun) === visto) return false;
+    const g = S.pomodoroRun;
+    if (!g || g.id !== run.id || g.pausadoRestante != null) cancelPush();   // el aviso agendado es por equipo: se da de baja el propio
+    if (!S.pomodoroRun) toastInfo('⏹ El Pomodoro se cerró en el otro equipo');
+    stopTick(); run = null; phase = 'idle'; cycle = 1; remaining = 0; paused = false; resetAsk = null;
+    recuperar(); render(); renderHistory();
+    return true;
+  }
+  // Al combinar dos equipos (app.js, _mergeStatesIn) con sesiones distintas: una sesión nueva gana; si no hay nueva,
+  // uno de los dos cerró la anterior y queda cerrada aunque el otro la haya avanzado o pausado.
+  function sesionQueQueda(base, local, nube) {
+    const id = g => (g && g.id) || null;
+    if (id(nube) && id(nube) !== id(base)) return nube;
+    if (id(local) && id(local) !== id(base)) return local;
+    return null;
   }
   function aplicarRun() {
     if (!run) return;
@@ -217,19 +248,19 @@ const Pomodoro = (() => {
   // Al abrir la app / volver a ella: registra lo que terminó mientras no estaba y retoma lo que sigue en curso.
   function recuperar() {
     try {
-      if (typeof S === 'undefined' || run) return;
+      if (typeof S === 'undefined' || alDia() || run) return;
       const g = S.pomodoroRun;
       if (!g) return;
       if (!runValido(g)) { persistRun(); toastError('Había un Pomodoro guardado incompleto y no se pudo retomar. Si estudiaste, cargalo con «+ Cargar estudio».'); return; }
-      run = JSON.parse(JSON.stringify(g));
+      run = JSON.parse(JSON.stringify(g)); visto = huella(g);
       if (run.pausadoRestante != null) {
         if (Date.now() - (run.pausadoEn || 0) > PAUSA_MAX_MS) { cerrarPausaVieja(); return; }
-        aplicarRun(); render();
+        aplicarRun(); startTick(); render();   // el tick en pausa mira si el otro equipo lo reanudó o cerró
         toastInfo('⏸ Tenés un Pomodoro en pausa — ' + fmt(remaining) + ' restantes');
         return;
       }
       const r = Date.now() >= run.faseFin ? alinear(Date.now()) : { trans: null, fin: null };
-      persistRun();
+      if (r.trans || r.fin) persistRun();   // sin avance no hay nada propio que subir
       if (r.fin) {
         stopTick(); phase = 'idle'; paused = false;
         toastInfo('✅ Tu Pomodoro terminó mientras no estabas: se guardaron ' + r.fin.minutos + ' min de estudio');
@@ -296,7 +327,7 @@ const Pomodoro = (() => {
   function stopTick() { if (timer) { clearInterval(timer); timer = null; } }
 
   function tick() {
-    if (paused) return;
+    if (alDia() || paused) return;
     syncRemaining();
     if (remaining <= 0) { avanzar(true); return; }
     render();
@@ -321,7 +352,7 @@ const Pomodoro = (() => {
   }
 
   function endSession() {
-    if (!run || (phase !== 'study' && phase !== 'break')) return;
+    if (alDia() || !run || (phase !== 'study' && phase !== 'break')) return;
     if (!paused) { avanzar(true); if (!run) return; }   // si el bloque ya había vencido, se registra completo
     cancelPush();
     if (phase === 'study' && guardarParcial() < 0) return;   // no se pudo guardar: no cierra la sesión (ya se avisó)
@@ -344,6 +375,14 @@ const Pomodoro = (() => {
     saveCfg(); render();
   }
   function start() {
+    // Uno en curso (de acá o del otro equipo) no se pisa: se sigue con ese.
+    recuperar();
+    if (run) {
+      if (!timer) startTick();
+      render();
+      toastInfo('⏱ Ya había un Pomodoro en curso' + (paused ? ' (en pausa)' : '') + ': seguís con ese');
+      return;
+    }
     saveCfg();
     const sid = materiaActual();
     const now = Date.now();
@@ -364,7 +403,7 @@ const Pomodoro = (() => {
     cancelPush(); persistRun();
   }
   function togglePause() {
-    if (phase !== 'study' && phase !== 'break') return;
+    if (alDia() || (phase !== 'study' && phase !== 'break')) return;
     if (!paused) { avanzar(true); if (!run) return; pausar(); }
     else {
       resetAsk = null;
@@ -377,6 +416,7 @@ const Pomodoro = (() => {
   }
   // «Reiniciar»: con ≥1 min estudiado en el bloque pregunta si se guarda (el cronómetro queda en pausa mientras decide).
   function reset() {
+    if (alDia()) return;
     if (!run) { cancelPush(); stopTick(); phase = 'idle'; cycle = 1; remaining = 0; paused = false; render(); return; }
     if (!paused) { avanzar(true); if (!run) return; }
     const min = minutosDelBloque();
@@ -389,16 +429,17 @@ const Pomodoro = (() => {
     soltarRun(); render(); renderHistory();
   }
   function resetGuardar() {
-    if (!run) return;
+    if (alDia() || !run) return;
     const min = guardarParcial();
     if (min < 0) return;
     resetCerrar();
     if (min > 0) toastInfo('💾 Se guardaron ' + min + ' min de estudio');
   }
-  function resetDescartar() { resetCerrar(); }
+  function resetDescartar() { if (!alDia()) resetCerrar(); }
   function resetSeguir() { if (paused) togglePause(); else { resetAsk = null; render(); } }
   // Al cerrar el overlay: cortar el intervalo (no dejar timer corriendo en background).
   function pauseOnHide() {
+    alDia();
     if (run && (phase === 'study' || phase === 'break') && !paused) { avanzar(true); if (run) { pausar(); render(); } }
     stopTick();
   }
@@ -789,7 +830,7 @@ const Pomodoro = (() => {
     if (logEl && logEl.scrollHeight <= logEl.clientHeight) logEl.classList.add('is-short');
   }
 
-  return { render, mount, start, bump, togglePause, reset, resetGuardar, resetDescartar, resetSeguir, endSession, pauseOnHide, onShow, recuperar, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria, editarMateria, setSesionMateria, abrirCarga, cerrarCarga, borrador, guardarCarga };
+  return { render, mount, start, bump, togglePause, reset, resetGuardar, resetDescartar, resetSeguir, endSession, pauseOnHide, onShow, recuperar, mountStats, mountHistory, setHistView, deleteSession, setMateria, horasPorMateria, editarMateria, setSesionMateria, abrirCarga, cerrarCarga, borrador, guardarCarga, sesionQueQueda };
 })();
 window.Pomodoro = Pomodoro;
 window.horasPorMateria = Pomodoro.horasPorMateria; // helper puro (lo usa el plan de estudio)

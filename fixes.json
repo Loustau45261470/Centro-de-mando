@@ -2108,6 +2108,20 @@
       "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
       "file": "app.js",
       "marker": "repetida-mudada-una-sola"
+    },
+    {
+      "id": "pomodoro-dos-equipos",
+      "fecha": "2026-12-25",
+      "desc": "El Pomodoro seguia con su copia en memoria: finalizado, descartado o pausado en el otro equipo, al vencer anotaba bloques no estudiados, marcaba el habito y revivia S.pomodoroRun; iniciar pisaba el que estaba en curso. Ahora antes de avanzar o actuar manda S.pomodoroRun (alDia) e iniciar adopta el que esta.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-dos-equipos"
+    },
+    {
+      "id": "pomodoro-sesion-al-combinar",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, cerrar la sesion anterior en la nube borraba una sesion nueva iniciada sin senal, y avanzarla en un lado revivia una ya cerrada en el otro.",
+      "file": "app.js",
+      "marker": "pomodoro-sesion-al-combinar"
     }
   ]
 }

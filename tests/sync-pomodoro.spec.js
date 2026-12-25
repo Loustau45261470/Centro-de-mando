@@ -1,0 +1,232 @@
+// Pomodoro con dos equipos: lo que se hace en el otro (finalizar, descartar, pausar, reanudar, empezar otro) se respeta acá
+// antes de avanzar nada propio; iniciar no pisa uno en curso; un equipo solo no pierde el suyo por una copia vieja. Reloj simulado.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+async function preparar(page, ciclos = 1) {
+  await page.clock.install({ time: new Date(2026, 11, 3, 15, 0, 0) });
+  await page.clock.pauseAt(new Date(2026, 11, 3, 15, 0, 1));
+  await page.evaluate((n) => {
+    S.pomodoroHistory = [];
+    S.pomodoroRun = null;
+    let h = S.habitTrackers.conocimiento.find((x) => x.id === 'habit-estudio');
+    if (!h) { h = { id: 'habit-estudio', name: 'Calendario de estudio', days: {} }; S.habitTrackers.conocimiento.push(h); }
+    h.days = {};
+    saveState();
+    window.__toasts = [];
+    const o = window.showToast; window.showToast = (m, d, t) => { window.__toasts.push(String(m)); return o(m, d, t); };
+    openSesionEstudioOverlay();
+    Pomodoro.bump('cycles', n - 4);
+  }, ciclos);
+}
+const iniciar = (page) => page.click('#ov-pomodoro .pomo-start');
+// El otro equipo guardó `cambio` y llega acá: queda en la nube y S se reemplaza entero, como en la app.
+// `despues` corre en el mismo paso, sin dejar pasar ni un tick del reloj.
+const llega = (page, cambio, despues) => page.evaluate(async ([src, luego]) => {
+  clearTimeout(_fbSaveTid); _fbSaveTid = null; localStorage.removeItem('_pendingCloudSave');
+  const n = JSON.parse(JSON.stringify(S));
+  (0, eval)('(' + src + ')')(n);
+  const sa = Date.now() + 1, wid = 'otro' + sa;
+  await _DOC().set({ state: JSON.stringify(n), _savedAt: sa, _wid: wid, _dev: 'otro' });
+  _applyRemoteState(JSON.stringify(n), sa); _marcarWid(wid);
+  if (luego) (0, eval)('(' + luego + ')')();
+}, [String(cambio), despues ? String(despues) : '']);
+
+const ver = (page) => page.evaluate(() => ({
+  run: S.pomodoroRun,
+  hist: (S.pomodoroHistory || []).map((e) => ({ id: e.id, minutes: e.minutes, full: e.full })),
+  habito: Object.values(S.habitTrackers.conocimiento.find((x) => x.id === 'habit-estudio').days),
+}));
+const pantalla = (page) => page.locator('#ov-pomodoro');
+const botonIniciar = (page) => pantalla(page).getByRole('button', { name: /Iniciar Pomodoro/ });
+
+const finalizadoA5 = (n) => {
+  const r = n.pomodoroRun;
+  n.pomodoroHistory.push({ id: 'pm-' + r.id + '-1', date: '2026-12-03', minutes: 5, full: false, ts: Date.now() });
+  n.pomodoroRun = null;
+};
+const descartado = (n) => { n.pomodoroRun = null; };
+const pausadoA20 = (n) => { n.pomodoroRun.pausadoRestante = 20 * 60; n.pomodoroRun.pausadoEn = Date.now(); };
+const reanudado = (n) => { n.pomodoroRun.faseFin = Date.now() + n.pomodoroRun.pausadoRestante * 1000; n.pomodoroRun.pausadoRestante = null; n.pomodoroRun.pausadoEn = null; };
+const otraSesion = (n) => {
+  const t = Date.now();
+  n.pomodoroRun = { id: 'otra', study: 50, brk: 10, cycles: 1, cycle: 1, fase: 'study', faseInicio: t, faseFin: t + 50 * 60000, pausadoRestante: null, pausadoEn: null, materiaId: null, materia: '', bloques: 0, minutos: 0 };
+};
+
+test.describe('J1 — lo que se hace en el otro equipo se respeta acá', () => {
+  test('finalizado allá: acá no se marca el hábito como hecho ni revive al vencer', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await llega(cmPage, finalizadoA5);
+    await cmPage.clock.fastForward('30:00');
+    const r = await ver(cmPage);
+    expect(r.run).toBeNull();
+    expect(r.hist).toHaveLength(1);
+    expect(r.hist[0]).toMatchObject({ minutes: 5, full: false });
+    expect(r.habito).toEqual([]);
+    await expect(botonIniciar(cmPage)).toBeVisible();
+  });
+
+  test('reiniciado / descartado allá: acá no se anota nada', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await llega(cmPage, descartado);
+    await cmPage.clock.fastForward('30:00');
+    expect(await ver(cmPage)).toEqual({ run: null, hist: [], habito: [] });
+    await expect(botonIniciar(cmPage)).toBeVisible();
+  });
+
+  for (const [nombre, accion] of [
+    ['Pausar', () => Pomodoro.togglePause()],
+    ['Finalizar sesión', () => Pomodoro.endSession()],
+    ['Reiniciar', () => Pomodoro.reset()],
+    ['cerrar la ventana', () => Pomodoro.pauseOnHide()],
+  ]) {
+    test(`descartado allá y acá se toca «${nombre}» antes de que pase el segundo: no revive ni anota`, async ({ cmPage }) => {
+      await preparar(cmPage);
+      await iniciar(cmPage);
+      await cmPage.clock.fastForward('05:00');
+      await llega(cmPage, descartado, accion);
+      expect(await ver(cmPage)).toEqual({ run: null, hist: [], habito: [] });
+      await expect(botonIniciar(cmPage)).toBeVisible();
+    });
+  }
+
+  // El aviso al celular se agenda por equipo: si el otro cierra o pausa, cada uno tiene que dar de baja el suyo.
+  test('cerrado o pausado allá: acá se da de baja el aviso agendado; un cambio ajeno no', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(() => { window.__bajas = []; window._cancelPushAlarm = (id) => window.__bajas.push(id); });
+    const bajas = () => cmPage.evaluate(() => window.__bajas.splice(0));
+    await iniciar(cmPage);
+    await llega(cmPage, (n) => { n.notaRemota = 1; });
+    await cmPage.clock.fastForward('00:02');
+    expect(await bajas()).toEqual([]);
+    await llega(cmPage, pausadoA20);
+    await cmPage.clock.fastForward('00:02');
+    expect(await bajas()).toEqual(['pomo-e', 'pomo-d']);
+    await llega(cmPage, descartado);
+    await cmPage.clock.fastForward('00:02');
+    expect(await bajas()).toEqual(['pomo-e', 'pomo-d']);
+  });
+
+  test('pausado allá y reanudado allá: acá se ve y vence cuando corresponde, una sola vez', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await llega(cmPage, pausadoA20);
+    await cmPage.clock.fastForward('30:00');
+    let r = await ver(cmPage);
+    expect(r.hist).toEqual([]);
+    expect(r.run.pausadoRestante).toBe(20 * 60);
+    await expect(pantalla(cmPage).locator('.pomo-paused-tag')).toBeVisible();
+    await expect(pantalla(cmPage).locator('.pomo-time')).toHaveText('20:00');
+    await llega(cmPage, reanudado);
+    await cmPage.clock.fastForward('00:02');
+    await expect(pantalla(cmPage).locator('.pomo-paused-tag')).toHaveCount(0);
+    await cmPage.clock.fastForward('21:00');
+    r = await ver(cmPage);
+    expect(r.run).toBeNull();
+    expect(r.hist).toHaveLength(1);
+    expect(r.hist[0]).toMatchObject({ minutes: 25, full: true });
+  });
+
+  test('allá lo cerraron y empezaron otro: acá se suelta el viejo sin anotar y se ve el nuevo', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await llega(cmPage, otraSesion);
+    await cmPage.clock.fastForward('25:00');
+    const r = await ver(cmPage);
+    expect(r.run.id).toBe('otra');
+    expect(r.hist).toEqual([]);
+    await expect(pantalla(cmPage).locator('.pomo-time')).toHaveText('25:00');
+  });
+
+  test('el otro equipo ya anotó el bloque y avanzó: queda una sola vez', async ({ cmPage }) => {
+    await preparar(cmPage, 2);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('24:00');
+    await llega(cmPage, (n) => {
+      const r = n.pomodoroRun;
+      n.pomodoroHistory.push({ id: 'pm-' + r.id + '-1', date: '2026-12-03', minutes: 25, full: true, ts: r.faseFin });
+      Object.assign(r, { fase: 'break', faseInicio: r.faseFin, faseFin: r.faseFin + 5 * 60000, bloques: 1, minutos: 25 });
+    });
+    await cmPage.clock.fastForward('03:00');
+    const r = await ver(cmPage);
+    expect(r.run).toMatchObject({ fase: 'break', bloques: 1 });
+    expect(r.hist).toHaveLength(1);
+    await expect(pantalla(cmPage).locator('.pomo-run.break')).toBeVisible();
+  });
+});
+
+test.describe('J4 — iniciar con uno en curso no lo pisa', () => {
+  const avisoEnCurso = (page) => page.evaluate(() => window.__toasts.some((m) => /Ya había un Pomodoro en curso/.test(m)));
+
+  test('el que está en curso es del otro equipo: se adopta, con aviso', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await llega(cmPage, otraSesion);
+    await cmPage.evaluate(() => Pomodoro.start());   // lo mismo que la orden de voz
+    expect((await ver(cmPage)).run.id).toBe('otra');
+    await expect(pantalla(cmPage).locator('.pomo-time')).toHaveText('50:00');
+    expect(await avisoEnCurso(cmPage)).toBe(true);
+  });
+
+  test('el que está en curso es de acá: sigue el mismo, sin perder los minutos', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    const id = (await ver(cmPage)).run.id;
+    await cmPage.clock.fastForward('10:00');
+    await cmPage.evaluate(() => Pomodoro.start());
+    expect((await ver(cmPage)).run.id).toBe(id);
+    await expect(pantalla(cmPage).locator('.pomo-time')).toHaveText('15:00');
+    expect(await avisoEnCurso(cmPage)).toBe(true);
+  });
+});
+
+test.describe('un equipo solo no pierde su Pomodoro', () => {
+  test('llega un cambio ajeno al Pomodoro (S entero nuevo): sigue y se anota una vez', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await iniciar(cmPage);
+    await cmPage.clock.fastForward('05:00');
+    await llega(cmPage, (n) => { n.notaRemota = 1; });
+    await cmPage.clock.fastForward('21:00');
+    const r = await ver(cmPage);
+    expect(r.run).toBeNull();
+    expect(r.hist).toHaveLength(1);
+    expect(r.hist[0]).toMatchObject({ minutes: 25, full: true });
+  });
+
+  test('iniciado antes de que termine de cargar: la carga no lo borra', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(() => { _estadoCargado = false; Pomodoro.start(); });
+    // termina la carga: S llega de la nube sin ese Pomodoro
+    await cmPage.evaluate(() => { S = Object.assign(JSON.parse(JSON.stringify(S)), { pomodoroRun: null }); _estadoCargado = true; });
+    await cmPage.clock.fastForward('00:02');
+    expect((await ver(cmPage)).run).toMatchObject({ fase: 'study' });
+    await cmPage.clock.fastForward('26:00');
+    expect((await ver(cmPage)).hist).toHaveLength(1);
+  });
+
+  // Sin señal: acá se cierra una sesión y se empieza otra mientras el otro equipo cierra la anterior. Al combinar no se pierde la nueva.
+  const R = (id, extra) => Object.assign({ id, study: 25, brk: 5, cycles: 2, cycle: 1, fase: 'study', faseInicio: 1000, faseFin: 1501000, pausadoRestante: null, pausadoEn: null, bloques: 0, minutos: 0 }, extra);
+  const enBreak = R('r1', { fase: 'break', faseInicio: 1501000, faseFin: 1801000, bloques: 1, minutos: 25 });
+  const combinar = (page, base, local, nube) => page.evaluate(([b, l, c]) => {
+    const st = (r) => ({ pomodoroRun: r });
+    return _mergeStates(st(b), st(l), st(c)).pomodoroRun;
+  }, [base, local, nube]);
+
+  test('combinar: una sesión nueva de un lado gana sobre el cierre o el avance de la anterior', async ({ cmPage }) => {
+    expect(await combinar(cmPage, R('r1'), R('r2'), null)).toMatchObject({ id: 'r2' });
+    expect(await combinar(cmPage, R('r1'), R('r2'), enBreak)).toMatchObject({ id: 'r2', fase: 'study' });
+    expect(await combinar(cmPage, R('r1'), null, R('r2'))).toMatchObject({ id: 'r2' });
+    expect(await combinar(cmPage, R('r1'), enBreak, R('r2'))).toMatchObject({ id: 'r2', fase: 'study' });
+  });
+
+  test('combinar: cerrar una sesión le gana a haberla avanzado o pausado en el otro', async ({ cmPage }) => {
+    expect(await combinar(cmPage, R('r1'), null, enBreak)).toBeNull();
+    expect(await combinar(cmPage, R('r1'), enBreak, null)).toBeNull();
+    expect(await combinar(cmPage, R('r1'), R('r1', { pausadoRestante: 100, pausadoEn: 5000 }), null)).toBeNull();
+  });
+});
