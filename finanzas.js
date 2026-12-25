@@ -5643,27 +5643,47 @@ function _seasonalLineOf(lineId) {
   return { b, line };
 }
 
+// La línea abierta, buscada en el mes en que se abrió: por id o, si el otro equipo la reemplazó, por su estacional.
+// Si el estacional pasó a otro mes del mismo año (y no ya pasado), es la línea de ese mes.
+let _slEdit = null;   // { mes, seasonalId, orig, base }
+function _seasonalLineEditada(lineId) {
+  const { mes, seasonalId } = _slEdit;
+  const s = (S.seasonals || []).find(x => x.id === seasonalId);
+  const enMes = mk => {
+    const b = S.budgets && S.budgets[mk], lines = (b && b.seasonal) || [];
+    const line = lines.find(x => x.id === lineId) || lines.find(x => x.seasonalId === seasonalId);
+    return line ? { b, line } : null;
+  };
+  const nuevo = s && mes.slice(0, 5) + String(s.month).padStart(2, '0');
+  return enMes(mes) || (nuevo && nuevo >= getActiveDate().slice(0, 7) && enMes(nuevo)) || { s };
+}
+
 function openSeasonalLine(lineId) {
   const { line } = _seasonalLineOf(lineId);
   if (!line) return;
   document.getElementById('seasonalLineId').value = line.id;
   document.getElementById('seasonalLineTitle').textContent = line.name;
   document.getElementById('seasonalLineAmount').value = montoTxt(line.amount);
+  _slEdit = { mes: budgetActiveMonth, seasonalId: line.seasonalId, orig: { amount: line.amount },
+    base: { amount: _parseMoney2(document.getElementById('seasonalLineAmount').value) } };
   openModal('modal-seasonal-line');
 }
 
 // updateBase=false: el monto vale solo para este mes (el estacional no cambia).
 // updateBase=true: además pasa a ser el monto base del estacional (los próximos años y meses).
 function saveSeasonalLine(updateBase) {
-  const { b, line } = _seasonalLineOf(document.getElementById('seasonalLineId').value);
-  if (!line) return;
+  const { b, line, s: estacional } = _seasonalLineEditada(document.getElementById('seasonalLineId').value);
+  if (!line) {   // ventana-linea-estacional-solo-lo-cambiado
+    showToast(estacional ? 'La línea de este mes se borró en el otro equipo' : 'Este estacional se borró en el otro equipo', 5000);
+    return;
+  }
   const amount = _parseMoney2(document.getElementById('seasonalLineAmount').value);
   if (amount === null) { showToast(_SEAS_MONEY_MSG); return; }
-  line.amount = amount;
+  line.amount = _combinarEdicion(_slEdit.orig, { amount: line.amount }, _slEdit.base, { amount }).amount;
   line.adjusted = !updateBase;
   if (updateBase) {
     const s = (S.seasonals || []).find(x => x.id === line.seasonalId);
-    if (s) s.amount = amount;
+    if (s) s.amount = line.amount;
   }
   _touchBudget(b);
   _syncSeasonalLines(getActiveDate().slice(0, 7));

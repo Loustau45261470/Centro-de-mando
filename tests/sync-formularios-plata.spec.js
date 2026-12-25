@@ -171,3 +171,92 @@ test.describe('ventana: estacional', () => {
     expect((await lista(cmPage)).map((x) => [x.name, x.amount])).toEqual([['Navidad', 1200.5], ['Cumple', 50]]);
   });
 });
+
+test.describe('ventana: línea de estacional', () => {
+  const guardar = (page) => guardarEn(page, 'modal-seasonal-line');
+  const comoBase = (page) => page.locator('#seasonalLineBase').click();
+  const base = (page) => leer(page, () => S.seasonals);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, conEstacional());
+    await cmPage.evaluate(() => openSeasonalLine('2026-12:est:s1'));
+  });
+
+  test('monto sin tocar acá y cambiado afuera: Guardar conserva el de afuera', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { const l = s.budgets['2026-12'].seasonal[0]; l.amount = 1700; l.adjusted = true; });
+    await guardar(cmPage);
+    expect(await lineas(cmPage)).toEqual([[linea('2026-12', { amount: 1700, adjusted: true })], [], [linea('2027-12')]]);
+    expect(await base(cmPage)).toEqual([estacional()]);
+    await cerrada(cmPage, 'modal-seasonal-line');
+  });
+
+  test('monto sin tocar acá y cambiado afuera: «usar como base» propaga el de afuera', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { const l = s.budgets['2026-12'].seasonal[0]; l.amount = 1700; l.adjusted = true; s.seasonals[0].name = 'Fiestas'; });
+    await comoBase(cmPage);
+    expect(await base(cmPage)).toEqual([estacional({ name: 'Fiestas', amount: 1700 })]);
+    const nuevo = { name: 'Fiestas', amount: 1700 };
+    expect(await lineas(cmPage)).toEqual([[linea('2026-12', { ...nuevo, adjusted: false })], [], [linea('2027-12', nuevo)]]);
+  });
+
+  test('monto cambiado en los dos: gana el de acá, y como base también', async ({ cmPage }) => {
+    await cmPage.fill('#seasonalLineAmount', '1300');
+    await remoto(cmPage, (s) => { s.budgets['2026-12'].seasonal[0].amount = 1700; s.seasonals[0].amount = 1600; });
+    await cmPage.evaluate(() => { budgetActiveMonth = '2027-01'; });
+    await comoBase(cmPage);
+    expect(await base(cmPage)).toEqual([estacional({ amount: 1300 })]);
+    expect(await lineas(cmPage)).toEqual([[linea('2026-12', { amount: 1300, adjusted: false })], [], [linea('2027-12', { amount: 1300 })]]);
+  });
+
+  test('la línea quitada del mes afuera: avisa, la ventana queda abierta y no toca la base', async ({ cmPage }) => {
+    await cmPage.fill('#seasonalLineAmount', '1300');
+    await remoto(cmPage, (s) => { s.budgets['2026-12'].seasonal = []; s.budgets['2026-12'].skipSeasonal = ['s1']; });
+    await comoBase(cmPage);
+    expect(await toasts(cmPage)).toEqual(['La línea de este mes se borró en el otro equipo']);
+    expect(await base(cmPage)).toEqual([estacional()]);
+    expect(await lineas(cmPage)).toEqual([[], [], [linea('2027-12')]]);
+    await abierta(cmPage, 'modal-seasonal-line');
+    await expect(cmPage.locator('#seasonalLineAmount')).toHaveValue('1300');
+  });
+
+  test('el estacional borrado afuera: avisa y la ventana queda abierta', async ({ cmPage }) => {
+    await remoto(cmPage, (s) => { s.seasonals = []; s.budgets['2026-12'].seasonal = []; s.budgets['2027-12'].seasonal = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este estacional se borró en el otro equipo']);
+    expect(await lineas(cmPage)).toEqual([[], [], []]);
+    await abierta(cmPage, 'modal-seasonal-line');
+  });
+
+  test('línea reemplazada afuera por otra del mismo estacional: se encuentra igual', async ({ cmPage }) => {
+    await cmPage.fill('#seasonalLineAmount', '1300');
+    await remoto(cmPage, (s) => { s.budgets['2026-12'].seasonal[0].id = 'otra'; });
+    await guardar(cmPage);
+    expect((await lineas(cmPage))[0]).toEqual([linea('2026-12', { id: 'otra', amount: 1300, adjusted: true })]);
+  });
+
+  test('sin cambios afuera guarda como siempre (solo el mes, y como base)', async ({ cmPage }) => {
+    await cmPage.fill('#seasonalLineAmount', '1.300,5');
+    await guardar(cmPage);
+    expect(await lineas(cmPage)).toEqual([[linea('2026-12', { amount: 1300.5, adjusted: true })], [], [linea('2027-12')]]);
+    expect(await base(cmPage)).toEqual([estacional()]);
+    await cmPage.evaluate(() => openSeasonalLine('2026-12:est:s1'));
+    await comoBase(cmPage);
+    expect(await base(cmPage)).toEqual([estacional({ amount: 1300.5 })]);
+    expect(await lineas(cmPage)).toEqual([[linea('2026-12', { amount: 1300.5, adjusted: false })], [], [linea('2027-12', { amount: 1300.5 })]]);
+    expect(await toasts(cmPage)).toEqual(['Monto de este mes guardado', 'Monto base actualizado']);
+  });
+});
+
+test.describe('ventana: línea de estacional que cambia de mes', () => {
+  const mes = (page, k) => leer(page, `() => S.budgets['${k}'].seasonal`);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage, { hoy: '2026-10-05', budgets: { '2026-11': mesDe(), '2026-12': mesDe({ seasonal: [linea('2026-12')] }) }, seasonals: [estacional()] });
+    await cmPage.evaluate(() => { budgetActiveMonth = '2026-12'; openSeasonalLine('2026-12:est:s1'); });
+  });
+
+  test('el otro equipo lo pasó a otro mes del año: el monto va a su línea nueva', async ({ cmPage }) => {
+    await cmPage.fill('#seasonalLineAmount', '1300');
+    await remoto(cmPage, (s) => { s.seasonals[0].month = 11; s.budgets['2026-12'].seasonal = []; s.budgets['2026-11'].seasonal = [{ id: '2026-11:est:s1', seasonalId: 's1', name: 'Navidad', category: 'home', amount: 1000 }]; });
+    await guardarEn(cmPage, 'modal-seasonal-line');
+    expect(await mes(cmPage, '2026-11')).toEqual([linea('2026-11', { amount: 1300, adjusted: true })]);
+    expect(await mes(cmPage, '2026-12')).toEqual([]);
+  });
+});
