@@ -143,3 +143,42 @@ test.describe('ventana: deseo', () => {
     expect(await lista(cmPage)).toEqual([{ ...deseo(), amount: 1200.5 }]);
   });
 });
+
+test.describe('ventana: recordatorio', () => {
+  const rem = () => ({ id: 'r1', title: 'Pagar', datetime: '2026-12-28T10:00', priority: 'medium', repetir: { cada: 2, unidad: 'd' } });
+  const lista = (page) => leer(page, () => S.reminders.vida);
+  const guardar = (page) => page.locator('#modal-reminder button', { hasText: 'Guardar' }).click();
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((r) => { S.reminders = { vida: [r] }; openEditReminder('vida', 'r1'); }, rem());
+  });
+
+  test('título cambiado acá; fecha, prioridad, repetición y «visto» cambiados afuera: quedan todos', async ({ cmPage }) => {
+    await cmPage.fill('#remTitle', 'Pagar la luz');
+    await remoto(cmPage, (s) => { const r = s.reminders.vida[0]; r.datetime = '2026-12-30T18:00'; r.priority = 'high'; r.repetir = { cada: 3, unidad: 'd', visto: '2026-12-19T10:00', pausado: true }; });
+    await guardar(cmPage);
+    expect((await lista(cmPage))[0]).toEqual({ id: 'r1', title: 'Pagar la luz', datetime: '2026-12-30T18:00', priority: 'high', repetir: { cada: 3, unidad: 'd', visto: '2026-12-19T10:00', pausado: true } });
+    await cerrada(cmPage, 'modal-reminder');
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no crea otro', async ({ cmPage }) => {
+    await cmPage.fill('#remTitle', 'Lo escrito');
+    await remoto(cmPage, (s) => { s.reminders.vida = []; });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toContain('Este recordatorio se borró en el otro equipo');
+    expect(await lista(cmPage)).toEqual([]);
+    await abierta(cmPage, 'modal-reminder');
+    await expect(cmPage.locator('#remTitle')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre: quitar la repetición y después crear otro', async ({ cmPage }) => {
+    await cmPage.locator('#remRepOn').uncheck({ force: true });
+    await guardar(cmPage);
+    const { repetir, ...sin } = rem();
+    expect(await lista(cmPage)).toEqual([sin]);
+    await cmPage.evaluate(() => openAddReminder('vida'));
+    await cmPage.fill('#remTitle', 'Otro');
+    await guardar(cmPage);
+    expect((await lista(cmPage)).map((r) => r.title)).toEqual(['Pagar', 'Otro']);
+  });
+});

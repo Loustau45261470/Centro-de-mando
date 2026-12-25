@@ -473,6 +473,14 @@ function openAddReminder(tab) {
   openModal('modal-reminder');
 }
 
+let _remEdit = null;   // { orig, base } del recordatorio que se está editando
+// La repetición va como una sola pieza; «pausado» y «visto» no son de la ventana (se toman siempre de lo que hay guardado).
+const _remForma = (title, datetime, priority, repetir) => { const { pausado, visto, ...rep } = repetir || {}; return { title, datetime, priority, rep: JSON.stringify(repetir ? rep : null) }; };
+const _remDeS = r => _remForma(r.title, r.datetime ? r.datetime.slice(0, 16) : '', r.priority || 'medium', r.repetir);
+const _remLeer = () => {
+  const v = id => document.getElementById(id).value;
+  return _remForma(v('remTitle').trim(), v('remDatetime') || '', v('remPriority'), document.getElementById('remRepOn').checked ? remRepFromForm() : null);
+};
 function openEditReminder(tab, id) {
   if (!S.reminders?.[tab]) return;
   const r = S.reminders[tab].find(r => r.id === id);
@@ -484,6 +492,7 @@ function openEditReminder(tab, id) {
   document.getElementById('remDatetime').value = r.datetime ? r.datetime.slice(0, 16) : '';
   document.getElementById('remPriority').value = r.priority || 'medium';
   remRepCargar(r.repetir || null);
+  _remEdit = { orig: _remDeS(r), base: _remLeer() };
   openModal('modal-reminder');
 }
 
@@ -508,12 +517,13 @@ function saveReminder() {
   if (!S.reminders[tab]) S.reminders[tab] = [];
   if (id) {
     const r = S.reminders[tab].find(r => r.id === id);
-    if (r) {
-      Object.assign(r, { title, datetime, priority });
-      // Editar no reactiva ni olvida lo ya visto: se conservan pausa y última vista.
-      if (repetir) r.repetir = Object.assign({}, repetir, r.repetir && r.repetir.pausado ? { pausado: true } : {}, r.repetir && r.repetir.visto ? { visto: r.repetir.visto } : {});
-      else delete r.repetir;
-    }
+    if (!r) { showToast('Este recordatorio se borró en el otro equipo', 5000); return; }   // ventana-recordatorio-solo-lo-cambiado
+    const c = _combinarEdicion(_remEdit.orig, _remDeS(r), _remEdit.base, _remForma(title, datetime, priority, repetir));
+    const rep = JSON.parse(c.rep);
+    Object.assign(r, { title: c.title, datetime: c.datetime, priority: c.priority });
+    // Editar no reactiva ni olvida lo ya visto: se conservan pausa y última vista.
+    if (rep) r.repetir = Object.assign(rep, r.repetir && r.repetir.pausado ? { pausado: true } : {}, r.repetir && r.repetir.visto ? { visto: r.repetir.visto } : {});
+    else delete r.repetir;
   } else {
     const nuevo = { id: uid(), title, datetime, priority };
     if (repetir) nuevo.repetir = repetir;
