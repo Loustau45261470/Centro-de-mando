@@ -334,6 +334,13 @@ function repConvertTxn(txn, ed) {
 
 // ── Editar / borrar un reparto (modal-reparto) ──
 let _repEditId = null;
+let _repEd = null;   // { orig, base } del reparto abierto
+const _repForma = (name, amount, accountId, category, desde, meses) => ({ name, amount, accountId, category, desde, meses });   // ver _combinarEdicion
+const _repDeS = x => _repForma(x.name, x.amount, x.accountId || '', x.category || '', x.desde, x.meses);
+function _repLeer() {
+  const r = _repRead('repEd');
+  return _repForma(_repById('repEdName').value.trim(), r.amount, r.accountId, _repById('repEdCategory').value, r.desde, r.meses);
+}
 function openReparto(id) {
   const r = (S.repartos || []).find(x => x && x.id === id);
   if (!r) { showToast('Ese reparto ya no existe'); return; }
@@ -350,17 +357,15 @@ function openReparto(id) {
   _repById('repEdMeses').value = String(r.meses);
   openModal('modal-reparto');
   repUiSync('repEd');
+  _repEd = { orig: _repDeS(r), base: _repLeer() };
 }
 
 // Editar = borrar y recrear de forma atómica: se valida todo antes de tocar nada.
 function saveReparto() {
   const old = (S.repartos || []).find(x => x && x.id === _repEditId);
-  if (!old) { closeModal('modal-reparto'); return; }
-  const r = _repRead('repEd');
-  const cfg = {
-    id: old.id, date: old.date, name: _repById('repEdName').value.trim(), amount: r.amount, accountId: r.accountId,
-    category: _repById('repEdCategory').value, desde: r.desde, meses: r.meses,
-  };
+  if (!old) { showToast('Este reparto se borró en el otro equipo', 5000); return; }   // ventana-reparto-solo-lo-cambiado
+  // Solo lo cambiado en la ventana; lo demás, como está ahora.
+  const cfg = { id: old.id, date: old.date, ..._combinarEdicion(_repEd.orig, _repDeS(old), _repEd.base, _repLeer()) };
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
   _repRemove(old.id);

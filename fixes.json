@@ -1765,6 +1765,13 @@
       "desc": "Guardar «Editar compra» de un fondo pisaba lo cambiado en el otro equipo y, si se había borrado, decía «Compra registrada» sin guardar. Prueba: tests/sync-formularios-saldos.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-compra-fondo-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-reparto",
+      "fecha": "2026-12-24",
+      "desc": "Guardar un reparto lo rehacía con la copia de la ventana, pisando monto, cuenta o meses cambiados en el otro equipo; si se había borrado, cerraba sin avisar. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "reparto-gastos.js",
+      "marker": "ventana-reparto-solo-lo-cambiado"
     }
   ]
 }

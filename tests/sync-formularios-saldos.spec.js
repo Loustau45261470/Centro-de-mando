@@ -405,3 +405,116 @@ test.describe('ventana: compra contra un fondo', () => {
     await cerrada(cmPage, 'modal-fund-spend');
   });
 });
+
+test.describe('ventana: reparto', () => {
+  const guardar = (page) => page.evaluate(() => saveReparto());
+  const rep = (page) => leer(page, () => S.repartos.map((r) => [r.id, r.name, r.amount, r.accountId, r.meses]));
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(() => {
+      T.fijarInicial();
+      _repCreate({ id: 'r1', date: '2026-12-10', name: 'Seguro', amount: 300, accountId: 'a1', category: 'home', desde: '2026-12', meses: 3 });
+      openReparto('r1');
+    });
+  });
+
+  test('nombre cambiado acá; monto, cuenta y meses cambiados afuera: quedan y las dos cuentas cuadran', async ({ cmPage }) => {
+    await cmPage.fill('#repEdName', 'Seguro auto');
+    await remoto(cmPage, () => { const r = { ...S.repartos[0] }; _repRemove('r1'); _repCreate({ ...r, amount: 600, accountId: 'a2', meses: 6 }); });
+    await guardar(cmPage);
+    expect(await rep(cmPage)).toEqual([['r1', 'Seguro auto', 600, 'a2', 6]]);
+    expect(await saldos(cmPage)).toEqual([10000, 4400]);
+    expect(await leer(cmPage, () => S.transactions.map((t) => [t.name, t.amount]))).toEqual([['Seguro auto (1/6)', 100]]);
+    await cuadra(cmPage);
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no toca saldos', async ({ cmPage }) => {
+    await cmPage.fill('#repEdName', 'Lo escrito');
+    await remoto(cmPage, () => { _repRemove('r1'); });
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este reparto se borró en el otro equipo']);
+    expect(await rep(cmPage)).toEqual([]);
+    expect(await saldos(cmPage)).toEqual([10000, 5000]);
+    await abierta(cmPage, 'modal-reparto');
+    await expect(cmPage.locator('#repEdName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#repEdAmount', '900');
+    await guardar(cmPage);
+    expect(await rep(cmPage)).toEqual([['r1', 'Seguro', 900, 'a1', 3]]);
+    expect(await saldos(cmPage)).toEqual([9100, 5000]);
+    await cerrada(cmPage, 'modal-reparto');
+    await cuadra(cmPage);
+  });
+});
+
+// 400 secuencias al azar (semilla fija) sobre movimientos, gastos cubiertos y repartos: abrir, cambio ajeno, tocar algo acá, guardar.
+test('al azar: el saldo sigue siendo inicial + efectos, lo no tocado queda como afuera y lo borrado no vuelve', async ({ cmPage }) => {
+  test.setTimeout(180000);
+  await preparar(cmPage);
+  const r = await cmPage.evaluate(() => {
+    let sem = 7;
+    const az = (n) => { sem = (sem * 1103515245 + 12345) % 2147483648; return Math.floor(sem / 2147483648 * n); };
+    const uno = (l) => l[az(l.length)];
+    const monto = () => (1 + az(900)) + uno([0, 0.5]);
+    const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const ctas = () => uno(['a1', 'a2']);
+    S.accounts.push({ id: 'p1', name: 'A cobrar · Papá', type: 'prestamo', balance: 0, currency: 'ARS', icon: '🤝' });
+    T.fijarInicial();
+    const fallas = [], n = { mov: 0, cubierto: 0, reparto: 0, borrados: 0, ajenos: 0 };
+    const cubre = (t, amount) => ({ ...t.cover, periods: [{ month: '2026-12', amount, collected: 0 }] });
+    for (let i = 0; i < 400; i++) {
+      const clase = uno(['mov', 'mov', 'cubierto', 'reparto']); n[clase]++;
+      const id = 'x' + i, amount = monto(), accountId = ctas();
+      if (clase === 'reparto') _repCreate({ id, date: '2026-12-10', name: 'R', amount, accountId, category: 'home', desde: '2026-12', meses: 1 + az(4) });
+      else if (clase === 'cubierto') T.alta({ id, date: '2026-12-10', name: 'G', type: 'cover', amount, currency: 'ARS', accountId, category: '', cover: { accountId: 'p1', who: 'Papá', periods: [{ month: '2026-12', amount, collected: 0 }] } });
+      else T.alta({ id, date: '2026-12-10', name: 'M', type: uno(['expense', 'income']), amount, currency: 'ARS', accountId, category: '' });
+      const hay = () => (clase === 'reparto' ? S.repartos.find((x) => x.id === id) : S.transactions.find((x) => x.id === id));
+      if (clase === 'reparto') openReparto(id); else openEditTxn(id);
+      if (clase === 'mov') set('editTxnCategory', document.getElementById('editTxnCategory').value);
+      const campos = { name: az(2), amount: az(2), accountId: az(2) };
+      const borra = az(8) === 0;
+      let afuera = null;
+      T.remoto(String(() => {}));
+      const otro = { name: az(2) ? 'Ajeno' + i : null, amount: az(2) ? monto() : null, accountId: az(2) ? ctas() : null };
+      const mio = S, base = JSON.parse(JSON.stringify(S));
+      S = JSON.parse(JSON.stringify(S));
+      const q = hay();
+      const nuevos = Object.fromEntries(Object.entries(otro).filter(([, v]) => v !== null));
+      if (borra) { if (clase === 'reparto') _repRemove(id); else T.borrar(id); n.borrados++; }
+      else if (Object.keys(nuevos).length) {
+        n.ajenos++;
+        if (clase === 'reparto') { const c = { ...q, ...nuevos }; _repRemove(id); _repCreate(c); }
+        else T.editar(id, clase === 'cubierto' ? { ...nuevos, cover: cubre(q, nuevos.amount || q.amount) } : nuevos);
+      }
+      if (az(3) === 0) T.alta({ id: 'o' + i, date: '2026-12-11', name: 'Otro', type: 'expense', amount: monto(), currency: 'ARS', accountId: ctas(), category: '' });
+      const delOtro = S;
+      S = JSON.parse(JSON.stringify(_mergeStates(base, JSON.parse(JSON.stringify(mio)), delOtro)));
+      afuera = hay() ? JSON.parse(JSON.stringify(hay())) : null;
+      const escrito = { name: 'Mio' + i, amount: monto(), accountId: ctas() };
+      const pre = clase === 'reparto' ? 'repEd' : clase === 'cubierto' ? 'txn' : 'editTxn';
+      const abierto = { accountId: document.getElementById(pre + 'Account').value };
+      if (campos.name) set(pre + 'Name', escrito.name);
+      if (campos.amount) set(pre + 'Amount', montoTxt(escrito.amount));
+      if (campos.accountId) set(pre + 'Account', escrito.accountId);
+      const cambioCuenta = campos.accountId && escrito.accountId !== abierto.accountId;
+      const antes = JSON.stringify([S.accounts, S.transactions, S.repartos]);
+      if (clase === 'reparto') saveReparto(); else if (clase === 'cubierto') addTransaction(); else saveEditTxn();
+      const mal = T.descuadre();
+      if (mal.length) fallas.push({ i, clase, que: 'saldo', mal });
+      if (!afuera) {
+        if (JSON.stringify([S.accounts, S.transactions, S.repartos]) !== antes) fallas.push({ i, clase, que: 'tocó algo borrado' });
+      } else {
+        const fin = hay();
+        const quiero = { name: campos.name ? escrito.name : afuera.name, amount: campos.amount ? escrito.amount : afuera.amount, accountId: cambioCuenta ? escrito.accountId : afuera.accountId };
+        Object.keys(quiero).forEach((k) => { if (!fin || fin[k] !== quiero[k]) fallas.push({ i, clase, que: k, fin: fin && fin[k], quiero: quiero[k] }); });
+      }
+      document.querySelectorAll('.modal-overlay.open').forEach((m) => closeModal(m.id));
+      if (fallas.length > 5) break;
+    }
+    return { fallas, n };
+  });
+  console.log('AZAR', JSON.stringify(r.n));
+  expect(r.fallas).toEqual([]);
+});
