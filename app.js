@@ -1647,23 +1647,27 @@ function _cobrosCombinar(base, local, cloud, out) {
 // el primero (el de la nube). historial-un-punto-por-dia
 function _historialCombinar(base, local, cloud, out) {
   if (!local || !cloud) return out;
-  const cambiaronLosDos = k => Array.isArray(out[k]) && out[k].length && !_eq(local[k], base[k]) && !_eq(cloud[k], base[k]);
+  // Alcanza con que cada equipo haya tocado algo de esto: un pase entre cuentas cambia los saldos y no el total.
+  const toco = s => ['accounts', 'nwHistory', 'accountHistory'].some(k => !_eq(s[k], base[k]));
+  if (!toco(local) || !toco(cloud)) return out;
   const unoPorDia = (lista, clave) => {
     const vistos = new Set();
     return lista.filter(h => { if (!h || !h.date) return true; const k = clave(h); return !vistos.has(k) && vistos.add(k); })
       .sort((a, b) => String(a && a.date).localeCompare(String(b && b.date)));
   };
   const ultimo = lista => lista.reduce((m, h) => h && h.date > m ? h.date : m, '');
-  if (cambiaronLosDos('nwHistory')) {
+  if (Array.isArray(out.nwHistory) && out.nwHistory.length) {
     const lista = unoPorDia(out.nwHistory, h => h.date), dia = ultimo(lista), antes = S;
     let valor = NaN;
     try { S = out; valor = calcNetWorth(); } catch (e) {} finally { S = antes; }   // misma cuenta que en pantalla, sobre lo combinado
     out.nwHistory = lista.map(h => h && h.date === dia && isFinite(valor) && h.value !== valor ? Object.assign({}, h, { value: valor, c: 1 }) : h);
   }
-  if (cambiaronLosDos('accountHistory')) {
+  if (Array.isArray(out.accountHistory) && out.accountHistory.length) {
     const lista = unoPorDia(out.accountHistory, h => h.date + '|' + h.accountId), dia = ultimo(lista);
     const saldo = new Map((out.accounts || []).filter(Boolean).map(a => [a.id, a.balance]));
     out.accountHistory = lista.map(h => h && h.date === dia && saldo.has(h.accountId) && h.balance !== saldo.get(h.accountId) ? Object.assign({}, h, { balance: saldo.get(h.accountId) }) : h);
+    const conPunto = new Set(lista.filter(h => h && h.date === dia).map(h => h.accountId));
+    if (dia) saldo.forEach((balance, accountId) => { if (!conPunto.has(accountId)) out.accountHistory.push({ date: dia, accountId, balance }); });   // cuenta creada en el otro equipo
   }
   return out;
 }
