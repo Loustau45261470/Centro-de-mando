@@ -172,7 +172,7 @@ test.describe('ventana: recordatorio', () => {
   });
 
   test('sin cambios afuera guarda como siempre: quitar la repetición y después crear otro', async ({ cmPage }) => {
-    await cmPage.locator('#remRepOn').uncheck({ force: true });
+    await cmPage.evaluate(() => { document.getElementById('remRepOn').checked = false; remRepVivo(); });   // la casilla se mueve mientras la ventana abre
     await guardar(cmPage);
     const { repetir, ...sin } = rem();
     expect(await lista(cmPage)).toEqual([sin]);
