@@ -2,8 +2,6 @@
 'use strict';
 const { test, expect } = require('./support/fixtures');
 
-const HOY = '2026-12-03', MAN = '2026-12-04';
-
 test.beforeEach(async ({ cmPage: page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-desktop', 'una sola vez alcanza');
   await page.clock.setFixedTime(new Date(2026, 11, 3, 23, 41));
@@ -27,52 +25,142 @@ test.beforeEach(async ({ cmPage: page }, testInfo) => {
 test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
 
 // ── T34: cierre del día hecho en los dos equipos ──
-// Lo mismo que hace Foco.guardarDia: DEBO → metas de mañana + registro del día.
+// Lo mismo que hace Foco.guardarDia: DEBO → metas de mañana + registro del día. Un renglón es { texto, hora?, goalId? } o el texto solo.
 const PREPARAR_CIERRE = () => {
   S.goals = {}; S.foco = { dias: {}, pantalla: {}, chequeos: [], config: { horas: [] } };
-  window.cierre = (textos, hora = '', previos = []) => {
-    const debo = foSincronizarDebo(S, '2026-12-04', textos.map((t) => (typeof t === 'string' ? { texto: t, hora, goalId: '' } : t)), previos, uid);
-    foGuardarDia(S.foco, '2026-12-03', 4, 4, '', { debo });
+  const DIA = '2026-12-03', MAN = '2026-12-04', vacio = T.clon(S);
+  window.cierre = (renglones, previos = []) => {
+    const debo = foSincronizarDebo(S, MAN, renglones.map((t) => Object.assign({ hora: '', goalId: '' }, typeof t === 'string' ? { texto: t } : t)), previos, uid);
+    foGuardarDia(S.foco, DIA, 4, 4, '', { debo });
     return debo;
   };
+  // Corrige el primer renglón como la ventana: conserva el goalId y manda el cierre anterior.
+  window.corregir = (antes, texto) => cierre([Object.assign({}, antes[0], { texto })].concat(antes.slice(1)), antes);
+  window.meta = (i = 0) => S.goals[MAN][i];
+  // Metas («06:» = quedó en otro día, [x] hecha, @hora, !prioridad distinta de la del cierre) y renglones del registro («?» = apunta a una meta que no está).
+  window.ver = (s) => {
+    const todas = Object.keys(s.goals).sort().flatMap((f) => s.goals[f].map((g) => ({ f, g })));
+    const metas = todas.map(({ f, g }) => (f === MAN ? '' : f.slice(8) + ':') + g.text + (g.done ? '[x]' : '') + (g.time ? '@' + g.time : '') + (g.priority === 'high' ? '' : '!' + g.priority)).sort().join(' ; ');
+    const registro = ((s.foco.dias[DIA] || {}).debo || []).map((x) => (todas.some(({ g }) => g.id === x.goalId) ? '' : '?') + x.texto + (x.hora ? '@' + x.hora : '')).sort().join(' ; ');
+    return metas + ' | ' + registro;
+  };
+  // Los dos parten de lo mismo y ninguno vio al otro. Primero publica uno; el otro combina, pasa por la red de bajas y publica; el primero
+  // combina lo que recibe. Devuelve lo que ven los dos, en los dos sentidos. `despues`: el primero toca algo antes de recibir la combinación.
+  window.dosEquipos = (a, b, despues) => {
+    S = T.clon(vacio);
+    const m = T.dos(a, b), une = (p, l, c) => T.clon(_mergeStates(T.clon(p), T.clon(l), T.clon(c)));
+    const llano = (s) => ver(s).toLowerCase().replace(/ +/g, ' ').split(' | ').map((p) => p.split(' ; ').sort().join(' ; ')).join(' | ');
+    const ida = (uno, otro) => {
+      const junto = une(m.base, otro, uno), red = _redDeBajas(T.clon(uno), T.clon(junto), 'prueba');
+      let suyo = uno;
+      if (despues) { S = T.clon(uno); _bajasRetomar(); despues(); _bajasAnotar(); suyo = T.clon(S); }
+      const final = une(uno, suyo, junto), n = JSON.stringify(final);
+      const fijo = [une(junto, junto, final), une(m.base, final, final)].concat(despues ? [] : [une(m.base, otro, final), une(m.base, junto, uno), une(m.base, final, otro)].map((x) => (llano(x) === llano(final) ? final : x))).every((x) => JSON.stringify(x) === n);
+      return ver(final) + (red ? ' RED' : '') + (fijo ? '' : ' CAMBIA') + (_redDeBajas(T.clon(junto), T.clon(final), 'prueba') ? ' RED2' : '');
+    };
+    return { ganaA: ida(m.x, m.y), ganaB: ida(m.y, m.x) };
+  };
 };
+const igual = (v) => ({ ganaA: v, ganaB: v });
 
-test('T34: la misma DEBO cerrada en los dos equipos queda una sola vez', async ({ cmPage: page }) => {
+test('T34a: el mismo cierre en los dos equipos deja cada DEBO una sola vez', async ({ cmPage: page }) => {
   await page.evaluate(PREPARAR_CIERRE);
   const r = await page.evaluate(() => {
-    const m = T.dos(() => cierre(['Entregar informe', 'Gym'], '08:30'), () => cierre(['Entregar informe', 'gym']));
-    const ver = (s) => ({ metas: s.goals['2026-12-04'].map((g) => g.text.toLowerCase()).sort(), ids: new Set(s.goals['2026-12-04'].map((g) => g.id)).size });
-    S = T.clon(m.xy);
-    return { xy: ver(m.xy), yx: ver(m.yx), otraVez: ver(_mergeStates(T.clon(m.base), T.clon(m.xy), T.clon(m.y))), ventana: _foCampos('2026-12-03').debo.map((x) => x.texto.toLowerCase()).sort() };
+    const corto = (x) => ({ ganaA: x.ganaA.toLowerCase(), ganaB: x.ganaB.toLowerCase() });
+    return {
+      mismo: dosEquipos(() => cierre(['Informe', 'Gym']), () => cierre(['Informe', 'Gym'])),
+      escrito: corto(dosEquipos(() => cierre(['Entregar  informe', 'Gym']), () => cierre(['GYM', 'entregar Informe']))),
+      hora: dosEquipos(() => cierre([{ texto: 'Gym', hora: '08:30' }]), () => cierre(['Gym'])),
+      datos: dosEquipos(() => { cierre(['Gym']); meta().done = true; }, () => { cierre(['Gym']); meta().priority = 'low'; meta().time = '09:00'; }),
+      unaEnComun: dosEquipos(() => cierre(['Gym', 'Leer']), () => cierre(['Llamar', 'Gym'])),
+    };
   });
-  const una = { metas: ['entregar informe', 'gym'], ids: 2 };
-  expect(r.xy).toEqual(una);
-  expect(r.yx).toEqual(una);
-  expect(r.otraVez).toEqual(una);
-  expect(r.ventana, 'la ventana del cierre tampoco repite renglones').toEqual(['', 'entregar informe', 'gym']);
+  expect(r).toEqual({ mismo: igual('Gym ; Informe | Gym ; Informe'), escrito: { ganaA: 'entregar  informe ; gym | entregar  informe ; gym', ganaB: 'gym ; entregar informe | gym ; entregar informe' },
+    hora: igual('Gym@08:30 | Gym@08:30'), datos: igual('Gym[x]@09:00!low | Gym'), unaEnComun: igual('Gym ; Leer ; Llamar | Gym ; Leer ; Llamar') });
 });
 
-test('T34: registros viejos con id al azar se reconocen y una meta renombrada no comparte id con otra', async ({ cmPage: page }) => {
+test('T34a: lo que el otro equipo toca antes de recibir la combinación no trae de vuelta la repetida', async ({ cmPage: page }) => {
   await page.evaluate(PREPARAR_CIERRE);
   const r = await page.evaluate(() => {
-    S.goals['2026-12-04'] = [{ id: 'abc123', text: 'Entregar informe', done: false, priority: 'high', q: 'ui', time: null, debo: true }];
-    const m = T.dos(() => cierre(['Entregar informe']), () => cierre(['entregar informe']));
-    const viejos = m.xy.goals['2026-12-04'].map((g) => g.id);
-    // Se cierra con «Gym», se corrige a «Correr» (misma meta) y después se vuelve a anotar «Gym».
-    S.goals = {};
-    const [a] = cierre(['Gym']);
-    const [b] = cierre([{ texto: 'Correr', hora: '', goalId: a.goalId }], '', [a]);
-    cierre([{ texto: 'Correr', hora: '', goalId: b.goalId }, 'Gym'], '', [b]);
-    const metas = S.goals['2026-12-04'];
-    // Movida a otro día y anotada de nuevo: tampoco repite el id.
-    S.goals['2026-12-05'] = metas.splice(0);
-    cierre(['Gym']);
-    const todas = Object.values(S.goals).flat();
-    return { viejos, textos: metas.length ? S.goals['2026-12-05'].map((g) => g.text).sort() : [], ids: new Set(todas.map((g) => g.id)).size, total: todas.length };
+    const c = () => cierre(['Gym']), con = (f) => dosEquipos(c, c, f);
+    return { hecha: con(() => { meta().done = true; }), hora: con(() => { meta().time = '10:00'; }), texto: con(() => { meta().text = 'Correr'; }), borrada: con(() => { S.goals['2026-12-04'] = []; }),
+      corregida: con(() => corregir(S.foco.dias['2026-12-03'].debo, 'Correr')) };
   });
-  expect(r.viejos).toEqual(['abc123']);
-  expect(r.textos).toEqual(['Correr', 'Gym']);
-  expect(r.ids).toBe(r.total);
+  expect(r).toEqual({ hecha: igual('Gym[x] | Gym'), hora: igual('Gym@10:00 | Gym'), texto: igual('Correr | Gym'), borrada: igual(' | ?Gym'), corregida: igual('Correr | Correr') });
+});
+
+test('T34b/c: con textos distintos no se une nada, aunque el cierre haya empezado igual', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => ({
+    corrige: dosEquipos(() => corregir(cierre(['Pagar alquiler']), 'Llamar al contador'), () => cierre(['Pagar alquiler'])),
+    distinto: dosEquipos(() => corregir(cierre(['Gym']), 'Correr'), () => corregir(cierre(['Gym']), 'Nadar')),
+    renombra: dosEquipos(() => { cierre(['Gym']); meta().text = 'Llamar a Juan'; }, () => cierre(['Gym'])),
+    otroDia: dosEquipos(() => { cierre(['Gym']); S.goals['2026-12-06'] = S.goals['2026-12-04'].splice(0); }, () => cierre(['Gym'])),
+  }));
+  expect(r).toEqual({ corrige: igual('Llamar al contador ; Pagar alquiler | Llamar al contador ; Pagar alquiler'), distinto: igual('Correr ; Nadar | Correr ; Nadar'),
+    renombra: igual('Gym ; Llamar a Juan | Gym ; Gym'), otroDia: igual('06:Gym ; Gym | Gym ; Gym') });
+});
+
+test('T34: dos iguales anotadas a propósito en un equipo siguen siendo dos, y lo que no creó el cierre no se une', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    const dobles = () => { const d = cierre(['Correr', 'Gym']); corregir(d, 'Gym'); };
+    return { dobles: dosEquipos(dobles, () => cierre(['Leer'])), contraUna: dosEquipos(dobles, () => cierre(['Gym'])), lasDos: dosEquipos(dobles, dobles),
+      aMano: dosEquipos(() => { S.goals['2026-12-04'] = [{ id: 'mano', text: 'Gym', done: false, priority: 'high', time: null }]; }, () => cierre(['Gym'])),
+      archivada: dosEquipos(() => { cierre(['Gym']); meta().archived = true; }, () => cierre(['Gym'])) };
+  });
+  expect(r).toEqual({ dobles: igual('Gym ; Gym ; Leer | Gym ; Gym ; Leer'), contraUna: igual('Gym ; Gym | Gym ; Gym'), lasDos: igual('Gym ; Gym | Gym ; Gym'), aMano: igual('Gym ; Gym | Gym'), archivada: igual('Gym ; Gym | Gym ; Gym') });
+});
+
+test('T34d: DEBO ya sincronizada, uno le corrige el texto y el otro la toca sin verlo', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    const con = (otro) => {
+      S.goals = {}; S.foco.dias = {};
+      const ya = cierre(['Gym']), m = T.dos(() => corregir(ya, 'Correr'), otro), v = (s) => ver(s).split(' | ')[0];
+      return [v(m.xy), v(m.yx)].join(' / ');
+    };
+    return { hecha: con(() => { meta().done = true; }), prioridad: con(() => { meta().priority = 'low'; }),
+      dia: con(() => { S.goals['2026-12-06'] = S.goals['2026-12-04'].splice(0); }), hora: con(() => { meta().time = '10:00'; }), nada: con(() => {}) };
+  });
+  if (process.env.VER) console.log('T34d ' + JSON.stringify(r));
+  expect(r).toEqual({ hecha: 'Correr[x] / Correr[x]', prioridad: 'Correr!low / Correr!low', dia: '06:Correr / 06:Correr', hora: 'Correr@10:00 / Correr@10:00', nada: 'Correr / Correr' });
+});
+
+test('T34: si unir las DEBO falla, queda lo combinado sin ese paso', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    const m = T.dos(() => cierre(['Gym']), () => { cierre(['Gym']); S.foco.dias['2026-12-01'] = { debo: 7 }; });
+    m.x.foco.dias['2026-12-01'] = { debo: 7 };   // registro ilegible en los dos: el paso falla
+    return ver(_mergeStates(m.base, m.x, m.y));
+  });
+  expect(r).toBe('Gym ; Gym | Gym ; Gym');
+});
+
+test('T34: ventana del cierre abierta con la DEBO repetida: cambiarle la hora usa la que quedó y no pierde lo del otro equipo', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    const base = T.clon(S);
+    cierre(['Gym']); const otro = T.clon(S); otro.goals['2026-12-04'][0].id = 'delotro'; otro.foco.dias['2026-12-03'].debo[0].goalId = 'delotro'; otro.goals['2026-12-04'][0].priority = 'low';
+    const dr = _foDraftHoy(); dr.debo[0].hora = '07:00';
+    S = T.clon(_mergeStates(base, T.clon(S), otro));
+    Foco.guardarDia();
+    return { ver: ver(S), id: S.goals['2026-12-04'].map((g) => g.id) };
+  });
+  expect(r).toEqual({ ver: 'Gym@07:00!low | Gym@07:00', id: ['delotro'] });
+});
+
+test('T34: dos renglones con la misma meta y distinto texto se ven los dos y ninguno se pisa', async ({ cmPage: page }) => {
+  await page.evaluate(PREPARAR_CIERRE);
+  const r = await page.evaluate(() => {
+    // DEBO ya sincronizada que cada equipo corrigió distinto: el registro combinado trae las dos versiones con el mismo goalId.
+    S.goals['2026-12-04'] = [{ id: 'abc123', text: 'Correr', done: false, debo: true }];
+    foGuardarDia(S.foco, '2026-12-03', 4, 4, '', { debo: [{ texto: 'Correr', hora: '', goalId: 'abc123' }, { texto: 'Correr', hora: '09:00', goalId: 'abc123' }, { texto: 'Nadar', hora: '', goalId: 'abc123' }] });
+    const ventana = _foCampos('2026-12-03').debo;
+    cierre(ventana.filter((x) => x.texto), ventana);
+    return { ventana: ventana.map((x) => x.texto), metas: S.goals['2026-12-04'].map((g) => g.text), distintas: new Set(S.foco.dias['2026-12-03'].debo.map((x) => x.goalId)).size };
+  });
+  expect(r).toEqual({ ventana: ['Correr', 'Nadar', ''], metas: ['Correr', 'Nadar'], distintas: 2 });
 });
 
 // ── T35: «Editar alimento» abierto mientras llega un cambio del otro equipo ──
@@ -122,99 +210,6 @@ test('T38: el peso dictado en los dos equipos deja un solo registro del día', a
   expect(r.viejo, 'el registro viejo con id al azar sigue siendo el del día').toEqual([['viejo1'], ['viejo1']]);
 });
 
-
-// ── T34b: corregir el renglón en el cierre no puede dejar la meta con el id del texto viejo ──
-// Cierra con la primera DEBO y después corrige ese renglón (como la ventana: conserva el goalId y manda el cierre anterior).
-const PREPARAR_CORRECCION = () => {
-  window.corregir = (antes, ...textos) => textos.reduce((prev, t) => cierre([{ texto: t, hora: '', goalId: prev[0].goalId }], '', prev), antes);
-  window.textosDe = (s) => (s.goals['2026-12-04'] || []).map((g) => g.text + (g.done ? ' (hecha)' : '')).sort();
-};
-const CASOS = [
-  ['uno corrige, el otro cierra con el original', 'Pagar alquiler', ['Llamar al contador'], [], ['Llamar al contador', 'Pagar alquiler'], ['Llamar al contador']],
-  ['los dos corrigen distinto', 'Gym', ['Correr'], ['Nadar'], ['Correr', 'Nadar'], ['Correr', 'Nadar']],
-];
-for (const [nombre, original, deA, deB, sinBase, conBase] of CASOS) {
-  test(`T34b: ${nombre}`, async ({ cmPage: page }) => {
-    await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
-    const r = await page.evaluate(({ original, deA, deB }) => {
-      const ver = (m) => ({ xy: textosDe(m.xy), yx: textosDe(m.yx), otraVez: textosDe(_mergeStates(T.clon(m.base), T.clon(m.xy), T.clon(m.y))) });
-      // Sin sincronizar: cada uno cierra por primera vez.
-      const sin = ver(T.dos(() => corregir(cierre([original]), ...deA), () => corregir(cierre([original]), ...deB)));
-      // La DEBO original ya estaba en los dos.
-      S.goals = {}; const ya = cierre([original]);
-      const con = ver(T.dos(() => corregir(ya, ...deA), () => corregir(ya, original, ...deB)));
-      return { sin, con };
-    }, { original, deA, deB });
-    expect(r.sin).toEqual({ xy: sinBase, yx: sinBase, otraVez: sinBase });
-    expect(r.con).toEqual({ xy: conBase, yx: conBase, otraVez: conBase });
-  });
-}
-
-test('T34b: uno le cambia el texto y el otro la completa sin verlo: no se pierde nada', async ({ cmPage: page }) => {
-  await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
-  const r = await page.evaluate(() => {
-    const ya = cierre(['Pagar alquiler']);
-    const m = T.dos(() => corregir(ya, 'Llamar al contador'), () => { S.goals['2026-12-04'][0].done = true; });
-    return { xy: textosDe(m.xy), yx: textosDe(m.yx), otraVez: textosDe(_mergeStates(T.clon(m.base), T.clon(m.xy), T.clon(m.y))) };
-  });
-  const quedan = ['Llamar al contador', 'Pagar alquiler (hecha)'];
-  expect(r).toEqual({ xy: quedan, yx: quedan, otraVez: quedan });
-});
-
-test('T34b: la meta renombrada conserva lugar y datos, la vieja es una baja real y las mayúsculas no la duplican', async ({ cmPage: page }) => {
-  await page.evaluate(PREPARAR_CIERRE); await page.evaluate(PREPARAR_CORRECCION);
-  const r = await page.evaluate(() => {
-    S.goals['2026-12-04'] = [{ id: 'x1', text: 'Antes', done: false }];
-    const a = cierre(['Gym']);
-    S.goals['2026-12-04'].push({ id: 'x2', text: 'Después', done: false });
-    Object.assign(S.goals['2026-12-04'][1], { done: true, priority: 'low', q: 'nn', nota: 'algo' });
-    const igual = corregir(a, '  GYM ');
-    const mismoId = igual[0].goalId === a[0].goalId;
-    const nube = T.clon(S); _bajasRetomar();
-    const b = corregir(igual, 'Correr'); _bajasAnotar();
-    const metas = S.goals['2026-12-04'], g = metas[1];
-    return { mismoId, orden: metas.map((m) => m.text), meta: [g.done, g.priority, g.q, g.nota, g.debo], idNuevo: g.id !== a[0].goalId && b[0].goalId === g.id,
-      red: _redDeBajas(nube, S, 'prueba'), registro: S.foco.dias['2026-12-03'].debo.map((x) => x.goalId === g.id),
-      vuelta: corregir(b, 'Gym')[0].goalId === a[0].goalId };
-  });
-  expect(r).toEqual({ mismoId: true, orden: ['Antes', 'Correr', 'Después'], meta: [true, 'low', 'nn', 'algo', true], idNuevo: true, red: null, registro: [true], vuelta: true });
-});
-
-test('T34b: desde la ventana del cierre, corregir un renglón cambia el id y el registro apunta a la meta nueva', async ({ cmPage: page }) => {
-  await page.evaluate(PREPARAR_CIERRE);
-  const cerrar = async (texto) => {
-    await page.evaluate(() => Foco.abrirCierre());
-    await expect(page.locator('#ov-foco-cierre.show #fo-cierre-host')).toBeVisible();
-    await page.locator('#ov-foco-cierre .cd-st[data-n="3"]').click();
-    await page.locator('.cd-dt[data-i="0"]').fill(texto);
-    await page.locator('#ov-foco-cierre .cd-st[data-n="4"]').click();
-    for (const f of ['atencion', 'energia']) await page.locator(`#ov-foco-cierre .cd-n[data-f="${f}"][data-n="3"]`).click();
-    await page.locator('#ov-foco-cierre .cd-go.p').click();
-    await page.evaluate(() => CMOverlay.close('ov-foco-cierre'));
-    await expect(page.locator('#ov-foco-cierre.show')).toHaveCount(0);
-    return page.evaluate(() => ({ metas: S.goals['2026-12-04'].map((g) => [g.text, g.id]), registro: S.foco.dias['2026-12-03'].debo.map((x) => x.goalId) }));
-  };
-  const a = await cerrar('Pagar alquiler');
-  await page.evaluate(() => { _foDraft = null; });
-  const b = await cerrar('Llamar al contador');
-  expect(b.metas.map((m) => m[0])).toEqual(['Llamar al contador']);
-  expect(b.metas[0][1]).not.toBe(a.metas[0][1]);
-  expect(b.registro).toEqual([b.metas[0][1]]);
-});
-
-test('T34b: dos renglones con la misma meta y distinto texto se ven los dos y ninguno se pisa', async ({ cmPage: page }) => {
-  await page.evaluate(PREPARAR_CIERRE);
-  const r = await page.evaluate(() => {
-    // Meta vieja (id al azar) que cada equipo cambió distinto: el registro combinado trae las dos versiones con el mismo goalId.
-    S.goals['2026-12-04'] = [{ id: 'abc123', text: 'Correr', done: false, debo: true }];
-    foGuardarDia(S.foco, '2026-12-03', 4, 4, '', { debo: [{ texto: 'Correr', hora: '', goalId: 'abc123' }, { texto: 'Nadar', hora: '', goalId: 'abc123' }] });
-    const ventana = _foCampos('2026-12-03').debo;
-    cierre(ventana.filter((x) => x.texto), '', ventana);
-    return { ventana: ventana.map((x) => x.texto), metas: S.goals['2026-12-04'].map((g) => g.text), distintas: new Set(S.foco.dias['2026-12-03'].debo.map((x) => x.goalId)).size };
-  });
-  expect(r).toEqual({ ventana: ['Correr', 'Nadar', ''], metas: ['Correr', 'Nadar'], distintas: 2 });
-});
-
 // ── T38b: peso en unidades distintas ──
 test('T38b: con el peso de hoy ya cargado en kg, dictar en libras no mezcla el número de uno con la unidad del otro', async ({ cmPage: page }) => {
   const r = await page.evaluate(() => {
@@ -228,4 +223,18 @@ test('T38b: con el peso de hoy ya cargado en kg, dictar en libras no mezcla el n
     return { x: dia(m.x), xy: dia(m.xy), yx: dia(m.yx), dicho, lx: dia(n.x), lxy: dia(n.xy), lyx: dia(n.yx) };
   });
   expect(r).toEqual({ x: [[79.8, 'kg']], xy: [[81, 'kg']], yx: [[79.8, 'kg']], dicho: true, lx: [[178.6, 'lb']], lxy: [[180, 'lb']], lyx: [[178.6, 'lb']] });
+});
+
+test('T38b: dictado sin unidad, el peso está en la unidad del registro de hoy', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const con = (reg, value, unit) => {
+      S.bodyWeight = reg ? [Object.assign({ id: 'w1', date: getActiveDate() }, reg)] : [];
+      JARVIS_BRAIN.execute('log_bodyweight', { value, unit });
+      const e = S.bodyWeight.find((x) => x.date === getActiveDate());
+      return e.value + ' ' + e.unit;
+    };
+    const lb = con({ value: 180, unit: 'lb' }, 176), dicho = JARVIS_BRAIN.auditLog().some((e) => e.desc === 'Registró peso: 176lb');
+    return { lb, dicho, kg: con({ value: 80, unit: 'kg' }, 81), sinRegistro: con(null, 81), kgDicho: con({ value: 180, unit: 'lb' }, 80, 'kg') };
+  });
+  expect(r).toEqual({ lb: '176 lb', dicho: true, kg: '81 kg', sinRegistro: '81 kg', kgDicho: '176.4 lb' });
 });

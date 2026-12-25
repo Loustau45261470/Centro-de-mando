@@ -276,13 +276,6 @@ function foAgendaDelDia(state, fecha, ahoraMs) {
   }
   return out.sort((a, b) => a.o.localeCompare(b.o));
 }
-// debo-id-fijo: la misma DEBO cerrada en los dos equipos es una sola meta al combinar (con id al azar quedaban dos). Si ese id ya
-// lo tiene otra meta (se le cambió el texto o se movió de día), va uno al azar.
-function _foHashDebo(texto) { let h = 0; for (const c of foNorm(texto)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h.toString(36); }
-function _foIdDebo(state, manana, texto, nuevoId) {
-  const id = 'debo-' + manana + '-' + _foHashDebo(texto);
-  return Object.values(state.goals).some(l => Array.isArray(l) && l.some(m => m && m.id === id)) ? nuevoId() : id;
-}
 // DEBO → metas de mañana. nuevos = [{texto,hora,goalId}], previos = los del cierre anterior del mismo día (para sacar los que ya no están).
 // No duplica: reusa la meta por goalId o, si no, una de mañana con el mismo texto. Devuelve los DEBO con su goalId.
 function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
@@ -298,23 +291,61 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
   const usadas = new Set();   // dos renglones con el mismo goalId (cada equipo lo cambió distinto): el segundo no pisa al primero
   return nuevos.map(x => {
     let g = x.goalId && !usadas.has(x.goalId) ? metas.find(m => m && m.id === x.goalId) : null;
-    if (g) {
-      usadas.add(g.id);
-      // debo-id-sigue-al-texto: si al renglón se le cambió el texto, la meta pasa al id del texto nuevo (baja de la vieja, alta en su
-      // lugar). Con el id viejo, el otro equipo que anota el texto original caía en la misma meta y al combinar quedaba una sola.
-      const det = /^debo-\d{4}-\d{2}-\d{2}-([0-9a-z]+)$/.exec(g.id);
-      if (det && det[1] !== _foHashDebo(x.texto)) g = metas[metas.indexOf(g)] = Object.assign({}, g, { id: _foIdDebo(state, manana, x.texto, nuevoId) });
-    }
+    if (g) usadas.add(g.id);
     const nueva = !g;
     let adoptada = false;
     if (!g) { g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto)); adoptada = !!g && !g.debo; }
-    if (!g) { g = { id: _foIdDebo(state, manana, x.texto, nuevoId), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
+    if (!g) { g = { id: nuevoId(), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
     if (!nueva || !adoptada) g.text = x.texto;
     if (adoptada) g.deboAdoptada = true;
     g.debo = true;
     if (x.hora || !nueva) g.time = x.hora || null;
     return { texto: x.texto, hora: x.hora || '', goalId: g.id };
   });
+}
+// debo-una-por-cierre: el cierre hecho en los dos equipos sin verse crea la misma DEBO dos veces. Al combinar (_mergeStatesIn) queda una:
+// la de la nube. La otra todavía no la tiene ningún otro equipo, así que no puede volver con un cambio de allá ni por la red de bajas.
+// Solo metas nuevas creadas por el cierre del mismo día en cada equipo, que siguen en el mismo día y con el mismo texto. Van de a pares:
+// dos iguales anotadas en un solo equipo siguen siendo dos. Cambia `out` recién al final: si algo falla, queda como estaba.
+function foUnirDebo(base, local, cloud, out) {
+  const dias = s => (s && s.foco && s.foco.dias) || {};
+  const metas = s => new Map(Object.keys((s && s.goals) || {}).flatMap(f => (Array.isArray(s.goals[f]) ? s.goals[f] : []).filter(Boolean).map(g => [g.id, { f, g }])));
+  if (!out.goals || !Object.keys(base).length) return;   // sin versión en común no se sabe cuáles son nuevas
+  const mB = metas(base), mL = metas(local), mC = metas(cloud), hoy = metas(out), par = new Map();   // par: la propia → la que queda (la de la nube)
+  const suyas = (s, dia) => [...new Set(((dias(s)[dia] || {}).debo || []).map(x => x && x.goalId))]
+    .filter(id => hoy.has(id) && !mB.has(id) && !hoy.get(id).g.deboAdoptada && !hoy.get(id).g.archived);
+  Object.keys(dias(local)).forEach(dia => {
+    const nube = suyas(cloud, dia), libres = nube.filter(id => !mL.has(id));
+    suyas(local, dia).forEach(id => {
+      if (nube.includes(id)) { if (!_eq(mL.get(id), mC.get(id))) par.set(id, id); return; }   // ya unida en una combinación anterior: no se pierde lo que se juntó
+      if (mC.has(id)) return;
+      const a = hoy.get(id), i = libres.findIndex(n => hoy.get(n).f === a.f && foNorm(hoy.get(n).g.text) === foNorm(a.g.text));
+      if (i >= 0) par.set(id, libres.splice(i, 1)[0]);
+    });
+  });
+  if (!par.size) return;
+  const propia = new Map([...par].map(([a, b]) => [b, a])), goals = Object.assign({}, out.goals), nuevos = Object.assign({}, dias(out));
+  new Set([...par.keys()].map(id => hoy.get(id).f)).forEach(f => {
+    goals[f] = goals[f].filter(g => !g || !par.has(g.id) || propia.has(g.id)).map(g => {
+      if (!g || !propia.has(g.id)) return g;
+      // Contra la meta recién creada por el cierre: hecha si alguna lo está; hora, prioridad y lo demás, lo que se haya puesto en cualquiera.
+      const creada = { id: g.id, text: g.text, done: false, priority: 'high', q: 'ui', time: null, debo: true };
+      return _merge3(creada, Object.assign({}, mL.get(propia.get(g.id)).g, { id: g.id, text: g.text }), g);
+    });
+  });
+  Object.keys(nuevos).forEach(dia => {
+    const l = nuevos[dia] && nuevos[dia].debo;
+    if (!Array.isArray(l) || !l.some(x => x && par.has(x.goalId))) return;
+    const r = [];   // un renglón por meta unida, con la hora de cualquiera de los dos
+    l.forEach(x => {
+      const id = x && (par.get(x.goalId) || x.goalId), i = propia.has(id) ? r.findIndex(y => y && y.goalId === id) : -1;
+      if (i < 0) r.push(x && id !== x.goalId ? Object.assign({}, x, { goalId: id }) : x);
+      else if (!r[i].hora && x.hora) r[i] = Object.assign({}, r[i], { hora: x.hora });
+    });
+    nuevos[dia] = Object.assign({}, nuevos[dia], { debo: r });
+  });
+  out.goals = goals;
+  out.foco = Object.assign({}, out.foco, { dias: nuevos });
 }
 
 // ── Datos ──────────────────────────────────────────────────────────────────
@@ -414,7 +445,7 @@ function _foRebasar(dr) {
   otras.forEach(o => {
     const m = par(mias, o), b = par(antes, o);
     if (b && !m) { quitadas.push(o); return; }
-    if (m && tocadas.includes(m)) { if (b && distinta(o, b) && distinta(o, m)) choque('una DEBO'); poner(Object.assign({}, m, { goalId: m.goalId || o.goalId })); tocadas.splice(tocadas.indexOf(m), 1); }
+    if (m && tocadas.includes(m)) { if (b && distinta(o, b) && distinta(o, m)) choque('una DEBO'); poner(Object.assign({}, m, { goalId: o.goalId || m.goalId })); tocadas.splice(tocadas.indexOf(m), 1); }
     else res.push(o);
   });
   tocadas.forEach(poner);
@@ -978,5 +1009,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { foFecha, foLunes, foSumarDias, foGuardarDia, foGuardarPantalla, foPromedio, foDiasValidos, foCruceGrupos, foArmarCruces, foFranjas, foEntrenoDelDia, foHoyCierre, foGuardarChequeo, foNormalizarHoras, foReparto, foNorm, foLimpiarLista, foHoraValida, foParecido, foYaTePaso, foRacha, foMarcasDelDia, foAgendaDelDia, foSincronizarDebo };
+  module.exports = { foFecha, foLunes, foSumarDias, foGuardarDia, foGuardarPantalla, foPromedio, foDiasValidos, foCruceGrupos, foArmarCruces, foFranjas, foEntrenoDelDia, foHoyCierre, foGuardarChequeo, foNormalizarHoras, foReparto, foNorm, foLimpiarLista, foHoraValida, foParecido, foYaTePaso, foRacha, foMarcasDelDia, foAgendaDelDia, foSincronizarDebo, foUnirDebo };
 }
