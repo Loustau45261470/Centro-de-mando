@@ -297,3 +297,27 @@ const arbol = (page) => page.evaluate(() => Proyectos.get('vida').map((n) => n.i
 const proyecto = (page) => page.evaluate(() => { const a = Proyectos.get('vida'); a.length = 0; a.push({ id: 'a', label: 'Leer mucho', done: false, children: [] }); Proyectos.save('vida'); });
 const otroProyecto = (page) => page.evaluate(() => { Proyectos.get('vida').unshift({ id: 'b', label: 'Leer', done: false, children: [] }); Proyectos.save('vida'); });
 const borrarP = (page, extra) => chat(page, 'delete_project', { tab: 'vida', search: 'leer', ...extra });
+
+test('J9 borrar un proyecto por chat: se borra el elegido al preguntar, aunque aparezca otro que coincide', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await proyecto(cmPage);
+  const previa = await borrarP(cmPage);
+  expect(await arbol(cmPage)).toEqual(['a']);
+  await otroProyecto(cmPage);
+  await borrarP(cmPage, { id: 'a', confirm: true });
+  expect(await arbol(cmPage)).toEqual(['b']);
+  expect(previa).toContain('"Leer mucho"');
+  expect(previa).toContain('id "a"');
+  await chat(cmPage, 'undo_last', {});
+  expect(await arbol(cmPage)).toContain('a');
+});
+
+test('J9 confirmar sin id, o con uno que ya no existe, no borra nada', async ({ cmPage }) => {
+  await preparar(cmPage);
+  await proyecto(cmPage);
+  await otroProyecto(cmPage);
+  expect(await borrarP(cmPage, { confirm: true })).toContain('id "b"');
+  expect(await arbol(cmPage)).toEqual(['b', 'a']);
+  expect(await borrarP(cmPage, { id: 'zzz', confirm: true })).toContain('no borré nada');
+  expect(await arbol(cmPage)).toEqual(['b', 'a']);
+});

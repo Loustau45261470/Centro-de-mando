@@ -381,12 +381,13 @@
     },
     {
       name: 'delete_project',
-      description: 'DESTRUCTIVO: primero preguntale al usuario si confirma; llamá esta tool con confirm:true SOLO después de que el usuario confirme en el chat.',
+      description: 'DESTRUCTIVO: llamala primero SIN confirm: no borra nada y devuelve el proyecto encontrado con su id. Preguntale al usuario nombrando ese proyecto y, SOLO después de que confirme en el chat, llamala con confirm:true y ese id.',
       input_schema: {
         type: 'object',
         properties: {
           tab:     { type: 'string', enum: ['vida','finanzas','salud','conocimiento','ia'] },
           search:  { type: 'string' },
+          id:      { type: 'string', description: 'id que devolvió la llamada sin confirm' },
           confirm: { type: 'boolean', description: 'true solo tras confirmación explícita del usuario' },
         },
         required: ['tab','search'],
@@ -546,13 +547,13 @@
 
   // Igual que _findProjNode pero también devuelve el parentId — lo necesita delete_project
   // para armar el inverse (restore_project) tal como lo hace jarvis-brain.js.
-  function _findProjNodeWithParent(tab, search) {
+  function _findProjNodeWithParent(tab, search, id) {
     if (!window.Proyectos) return null;
     const tree = window.Proyectos.get(tab) || [];
     const s = (search || '').toLowerCase();
     const walk = (nodes, parentId) => {
       for (const n of (nodes || [])) {
-        if ((n.label || '').toLowerCase().includes(s)) return { node: n, parentId };
+        if (id != null ? String(n.id) === String(id) : (n.label || '').toLowerCase().includes(s)) return { node: n, parentId };
         const f = walk(n.children, n.id);
         if (f) return f;
       }
@@ -651,9 +652,11 @@
 
     if (name === 'delete_project') {
       if (!window.Proyectos) return `Proyectos no disponible en esta vista.`;
-      if (!input.confirm) return `Se requiere confirmación del usuario (confirm:true) para borrar.`;
-      const found = _findProjNodeWithParent(input.tab, input.search);
-      if (!found) return `No encontré "${input.search}" en ${input.tab}.`;
+      // Se elige una sola vez (al preguntar) y al confirmar se borra ese id: volver a buscar por texto podía borrar otro. chat-borrar-proyecto-por-id
+      const porId = !!(input.confirm && input.id);
+      const found = _findProjNodeWithParent(input.tab, input.search, porId ? input.id : null);
+      if (!found) return porId ? `Ese proyecto ya no está en ${input.tab}: no borré nada.` : `No encontré "${input.search}" en ${input.tab}.`;
+      if (!porId) return `No borré nada todavía. Encontré "${found.node.label}" en ${input.tab}, id "${found.node.id}". Preguntale al usuario si confirma borrar ese y llamá de nuevo con confirm:true e id "${found.node.id}".`;
       const clone = _clone(found.node);
       window.Proyectos.removeById(input.tab, found.node.id);
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({

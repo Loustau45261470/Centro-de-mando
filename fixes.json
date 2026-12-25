@@ -2178,6 +2178,13 @@
       "desc": "Un gasto por chat con fecha futura descontaba al instante y la fecha no se validaba. Ahora sigue a la pantalla de Finanzas: solo meses que Actividad ofrece, otro mes futuro cae en el día 1, el gasto por venir queda pendiente y una fecha inválida no se carga. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-agent.js",
       "marker": "chat-gasto-fecha-como-en-pantalla"
+    },
+    {
+      "id": "chat-borrar-proyecto-por-id",
+      "fecha": "2026-12-25",
+      "desc": "El borrado de proyecto por chat buscaba por texto recién al confirmar: podía borrar otro que hubiera aparecido entretanto. Ahora la llamada sin confirm devuelve el proyecto y su id, y al confirmar se borra ese id; sin id no borra. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-borrar-proyecto-por-id"
     }
   ]
 }
