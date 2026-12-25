@@ -1,0 +1,165 @@
+// Ventanas de edición que mueven saldos cuando entra un cambio del otro equipo con la ventana abierta: se aplica solo lo cambiado en
+// la ventana, el saldo sigue siendo inicial + efectos de los registros, y si el registro se borró afuera se avisa sin recrearlo.
+// Datos inventados.
+'use strict';
+const { test, expect } = require('./support/fixtures');
+
+const HOY = '2026-12-20';
+
+// T.remoto(cambio): el otro equipo hace `cambio` sobre su copia (con las funciones de la app, sobre S) y S queda combinado con
+// _mergeStates de verdad (se reemplaza entero). T.descuadre(): cuentas cuyo saldo dejó de ser inicial + efectos.
+async function preparar(page) {
+  await page.click('.nav-btn[data-tab="finanzas"]');
+  await page.evaluate((hoy) => {
+    const clon = (o) => JSON.parse(JSON.stringify(o));
+    const toasts = [];
+    window.saveState = () => {}; window.confirm = () => true; window.showToast = (m) => toasts.push(String(m));
+    window.getActiveDate = () => hoy;
+    S.accounts = [
+      { id: 'a1', name: 'Banco', type: 'bank', balance: 10000, currency: 'ARS', icon: '🏦' },
+      { id: 'a2', name: 'Caja', type: 'bank', balance: 5000, currency: 'ARS', icon: '💵' },
+    ];
+    S.transactions = []; S.cards = []; S.cardCharges = []; S.cardPayments = []; S.cardDues = []; S.repartos = []; S.moves = [];
+    S.coverCollections = []; S.purchaseFunds = []; S.purchaseFundLog = {}; S.purchaseFundSpends = [];
+    const resto = () => {
+      const e = _saldosEfectos(S, new Set()).suma;
+      return Object.fromEntries(S.accounts.map((a) => [a.id, Math.round(a.balance * 100) - (e.get(a.id) || 0)]));
+    };
+    let inicial = null;
+    window.T = {
+      toasts,
+      fijarInicial: () => { inicial = resto(); },
+      descuadre: () => Object.entries(resto()).filter(([id, v]) => v !== ((inicial || {})[id] || 0)),
+      remoto: (cambio) => {
+        const mio = S, base = clon(S);
+        S = clon(S);
+        (0, eval)('(' + cambio + ')')(S);
+        const otro = S;
+        S = clon(_mergeStates(base, clon(mio), otro));
+      },
+      // alta correcta de un movimiento (con su saldo), como lo hubiera hecho la app
+      alta: (t) => { S.transactions.unshift(t); if (!t.pending) _txnSaldo(t, 1); },
+      editar: (id, campos) => {
+        const t = S.transactions.find((x) => x.id === id);
+        if (!t.pending) _txnSaldo(t, -1);
+        Object.assign(t, campos);
+        if (!t.pending) _txnSaldo(t, 1);
+      },
+      borrar: (id) => { const t = S.transactions.find((x) => x.id === id); if (!t.pending) _txnSaldo(t, -1); S.transactions = S.transactions.filter((x) => x !== t); },
+    };
+    renderFinanzasTab();
+  }, HOY);
+}
+const remoto = (page, fn) => page.evaluate((f) => T.remoto(f), String(fn));
+const toasts = (page) => page.evaluate(() => T.toasts);
+const leer = (page, fn) => page.evaluate((f) => JSON.parse(JSON.stringify((0, eval)('(' + f + ')')() ?? null)), String(fn));
+const saldos = (page) => leer(page, () => [S.accounts.find((a) => a.id === 'a1').balance, S.accounts.find((a) => a.id === 'a2').balance]);
+const cuadra = async (page) => expect(await leer(page, () => T.descuadre())).toEqual([]);
+const abierta = (page, id) => expect(page.locator('#' + id)).toHaveClass(/open/);
+const cerrada = (page, id) => expect(page.locator('#' + id)).not.toHaveClass(/open/);
+
+test.afterEach(async ({ consoleErrors }) => { expect(consoleErrors).toEqual([]); });
+
+test.describe('ventana: movimiento', () => {
+  const guardar = (page) => page.evaluate(() => saveEditTxn());
+  const t1 = (page) => leer(page, () => S.transactions.find((t) => t.id === 't1'));
+  const base = { id: 't1', date: '2026-12-10', name: 'Súper', type: 'expense', amount: 100, currency: 'ARS', accountId: 'a1', category: 'food' };
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((t) => { T.fijarInicial(); T.alta({ ...t }); openEditTxn('t1'); }, base);
+  });
+
+  test('nombre cambiado acá; monto y cuenta cambiados afuera: quedan los dos y las dos cuentas cuadran', async ({ cmPage }) => {
+    await cmPage.fill('#editTxnName', 'Súper chino');
+    await remoto(cmPage, () => T.editar('t1', { amount: 300, accountId: 'a2' }));
+    await guardar(cmPage);
+    expect(await t1(cmPage)).toEqual({ ...base, name: 'Súper chino', amount: 300, accountId: 'a2' });
+    expect(await saldos(cmPage)).toEqual([10000, 4700]);
+    await cuadra(cmPage);
+  });
+
+  test('monto cambiado acá; cuenta y tipo cambiados afuera: revierte lo que hay ahora y aplica lo combinado', async ({ cmPage }) => {
+    await cmPage.fill('#editTxnAmount', '150');
+    await remoto(cmPage, () => T.editar('t1', { accountId: 'a2', type: 'income', amount: 300 }));
+    await guardar(cmPage);
+    expect(await t1(cmPage)).toEqual({ ...base, type: 'income', amount: 150, accountId: 'a2' });
+    expect(await saldos(cmPage)).toEqual([10000, 5150]);
+    await cuadra(cmPage);
+  });
+
+  test('borrado afuera: avisa, la ventana queda abierta y no toca saldos', async ({ cmPage }) => {
+    await cmPage.fill('#editTxnName', 'Lo escrito');
+    await remoto(cmPage, () => T.borrar('t1'));
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este movimiento se borró en el otro equipo']);
+    expect(await leer(cmPage, () => S.transactions)).toEqual([]);
+    expect(await saldos(cmPage)).toEqual([10000, 5000]);
+    await abierta(cmPage, 'modal-edit-txn');
+    await expect(cmPage.locator('#editTxnName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#editTxnAmount', '250');
+    await cmPage.selectOption('#editTxnAccount', 'a2');
+    await guardar(cmPage);
+    expect(await t1(cmPage)).toEqual({ ...base, amount: 250, accountId: 'a2' });
+    expect(await saldos(cmPage)).toEqual([10000, 4750]);
+    await cerrada(cmPage, 'modal-edit-txn');
+    await cuadra(cmPage);
+  });
+
+  test('«Repartir en meses» con el monto cambiado afuera: reparte el monto de ahora', async ({ cmPage }) => {
+    await cmPage.check('#editRepOn');
+    await cmPage.fill('#editTxnName', 'Súper del mes');
+    await remoto(cmPage, () => T.editar('t1', { amount: 300, accountId: 'a2' }));
+    await guardar(cmPage);
+    expect(await leer(cmPage, () => S.repartos.map((r) => [r.name, r.amount, r.accountId, r.meses]))).toEqual([['Súper del mes', 300, 'a2', 3]]);
+    expect(await saldos(cmPage)).toEqual([10000, 4700]);
+    await cuadra(cmPage);
+  });
+});
+
+test.describe('ventana: gasto cubierto por otra persona', () => {
+  const guardar = (page) => page.evaluate(() => addTransaction());
+  const g1 = (page) => leer(page, () => S.transactions.find((t) => t.id === 'g1'));
+  const aCobrar = (page) => leer(page, () => S.accounts.find((a) => a.id === 'p1').balance);
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate(() => {
+      S.accounts.push({ id: 'p1', name: 'A cobrar · Papá', type: 'prestamo', balance: 0, currency: 'ARS', icon: '🤝' });
+      T.fijarInicial();
+      T.alta({ id: 'g1', date: '2026-12-10', name: 'Nafta', type: 'cover', amount: 100, currency: 'ARS', accountId: 'a1', category: '',
+        cover: { accountId: 'p1', who: 'Papá', periods: [{ month: '2026-12', amount: 100, collected: 0 }] } });
+      openEditTxn('g1');
+    });
+  });
+
+  test('nombre cambiado acá; monto y cuenta cambiados afuera: quedan y todo cuadra', async ({ cmPage }) => {
+    await cmPage.fill('#txnName', 'Nafta ruta');
+    await remoto(cmPage, () => { const t = S.transactions[0]; T.editar('g1', { amount: 400, accountId: 'a2', cover: { ...t.cover, periods: [{ month: '2026-12', amount: 400, collected: 0 }] } }); });
+    await guardar(cmPage);
+    const t = await g1(cmPage);
+    expect([t.name, t.amount, t.accountId, t.cover.periods[0].amount]).toEqual(['Nafta ruta', 400, 'a2', 400]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[10000, 4600], 400]);
+    await cuadra(cmPage);
+  });
+
+  test('borrado afuera: avisa y no lo recrea', async ({ cmPage }) => {
+    await cmPage.fill('#txnName', 'Lo escrito');
+    await remoto(cmPage, () => T.borrar('g1'));
+    await guardar(cmPage);
+    expect(await toasts(cmPage)).toEqual(['Este gasto se borró en el otro equipo']);
+    expect(await leer(cmPage, () => S.transactions)).toEqual([]);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[10000, 5000], 0]);
+    await abierta(cmPage, 'modal-add-txn');
+    await expect(cmPage.locator('#txnName')).toHaveValue('Lo escrito');
+  });
+
+  test('sin cambios afuera guarda como siempre', async ({ cmPage }) => {
+    await cmPage.fill('#txnAmount', '150');
+    await guardar(cmPage);
+    expect((await g1(cmPage)).amount).toBe(150);
+    expect([await saldos(cmPage), await aCobrar(cmPage)]).toEqual([[9850, 5000], 150]);
+    await cuadra(cmPage);
+  });
+});

@@ -3010,18 +3010,27 @@ function _coverAcctHint() {
   const acc = (S.accounts || []).find(a => a.id === document.getElementById('txnAccount').value);
   el.textContent = `No cuenta como gasto. ${acc ? acc.name : 'La cuenta'} baja ${amt > 0 ? _ccPesos(amt) : 'el monto'} y ${who} te lo debe: queda en «${_COVER_ACC_PREFIX}${who}».`;
 }
+// Gasto cubierto en la forma que se combina; «quién» va en una sola pieza (cuenta a cobrar + nombre).
+const _ctForma = (name, amount, accountId, who) => ({ name, amount, accountId, quien: JSON.stringify({ accountId: who.accountId, who: who.who }) });
+let _ctEdit = null;   // { orig, base } del gasto cubierto abierto
 function _saveCoverTxn({ name, amount, accountId }) {
   const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const idx = _coverTxnEditId ? S.transactions.findIndex(t => t && t.id === _coverTxnEditId) : -1;
   const old = idx > -1 ? S.transactions[idx] : null;
-  if (_coverTxnEditId && !old) { closeModal('modal-add-txn'); showToast('Ese gasto ya no existe'); return; }
+  if (_coverTxnEditId && !old) { showToast('Este gasto se borró en el otro equipo', 5000); return; }   // ventana-gasto-cubierto-solo-lo-cambiado
   if (old && _coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
   if (!old && (txnActiveMonth || curMK) !== curMK) { showToast('Un gasto que cubre otra persona se carga en el mes en curso.', 5000); return; }
   const date = old ? old.date : getActiveDate();
+  let quien = _coverWhoRead();
+  if (old) {   // solo lo cambiado en la ventana; lo demás, como está ahora
+    const ed = _combinarEdicion(_ctEdit.orig, _ctForma(old.name, old.amount, old.accountId, old.cover), _ctEdit.base, _ctForma(name, amount, accountId, quien));
+    ({ name, amount, accountId } = ed); quien = JSON.parse(ed.quien);
+  }
   const t = { id: old ? old.id : uid(), date, name, type: 'cover', amount, currency: 'ARS', accountId, category: '',
-    cover: { ..._coverWhoRead(), periods: [{ month: String(date).slice(0, 7), amount, collected: 0 }] } };
+    cover: { ...quien, periods: [{ month: String(date).slice(0, 7), amount, collected: 0 }] } };
   const error = _coverError(t);
   if (error) { showToast(error, 5000); return; }
+  if (!S.accounts.some(a => a.id === accountId)) { showToast('La cuenta de este gasto se borró: elegí otra', 5000); return; }
   if (old) {   // lo anterior vuelve atrás y se aplica lo nuevo (cuenta de origen y cuenta a cobrar, por la diferencia)
     const oa = (S.accounts || []).find(a => a.id === old.accountId);
     if (oa) oa.balance = _ccRound(oa.balance + old.amount);
@@ -3066,6 +3075,7 @@ function _openEditCoverTxn(txn) {
   onTxnPaymentChange();
   onTxnAmountInput();
   k1Render();
+  _ctEdit = { orig: _ctForma(txn.name, txn.amount, txn.accountId, txn.cover), base: _ctForma(g('txnName').value.trim(), montoOpc('txnAmount') || 0, g('txnAccount').value, _coverWhoRead()) };
 }
 function _deleteCoverTxn(id) {
   const t = (S.transactions || []).find(x => x && x.id === id && x.type === 'cover');
@@ -6414,6 +6424,15 @@ function renderGastoAcumulado() {
 
 // Los gastos de una compra con tarjeta (cardChargeId) no se editan: su monto y su cuenta salen del cargo.
 const _CC_EDIT_BLOCK_MSG = 'Este gasto viene de una compra con tarjeta. Para cambiarlo, borrá la compra en Tarjetas y cargala de nuevo.';
+// Movimiento en la forma que se combina (ver _combinarEdicion): lo que muestra la ventana y lo mismo tomado de S.
+const _etForma = (name, type, amount, currency, category, accountId, month) => ({ name, type, amount, currency, category, accountId, month });
+const _etDeS = t => _etForma(t.name, t.type, t.amount, t.currency, t.category || '', t.accountId || '', String(t.date || '').slice(0, 7));
+function _etLeer() {
+  const v = id => (document.getElementById(id) || {}).value || '';
+  return _etForma(v('editTxnName').trim(), v('editTxnType'), montoOpc('editTxnAmount') || 0, v('editTxnCurrency'), v('editTxnCategory'), v('editTxnAccount'), v('editTxnMonth'));
+}
+let _etEdit = null;   // { orig, base } del movimiento abierto
+
 function openEditTxn(id) {
   const txn = S.transactions.find(t=>t.id===id);
   if (!txn) return;
@@ -6442,21 +6461,24 @@ function openEditTxn(id) {
   toggleTxnMonthField('editTxnMonth', txn.type);
   if (typeof repUiOpenEdit === 'function') repUiOpenEdit(txn);
   openModal('modal-edit-txn');
+  _etEdit = { orig: _etDeS(txn), base: _etLeer() };
 }
 
 function saveEditTxn() {
   const id = document.getElementById('editTxnId').value;
   const txn = S.transactions.find(t=>t.id===id);
-  if (!txn) return;
+  if (!txn) { showToast('Este movimiento se borró en el otro equipo', 5000); return; }   // ventana-movimiento-solo-lo-cambiado
   if (txn.cardChargeId) { showToast(_CC_EDIT_BLOCK_MSG, 4500); return; }
   if (txn.type === 'cover') { closeModal('modal-edit-txn'); _openEditCoverTxn(txn); return; }
   if (txn.refundOf) { showToast('Este reintegro viene de una compra o gasto: cambialo desde ahí', 4500); return; }
   if (txn.repartoId) { closeModal('modal-edit-txn'); openReparto(txn.repartoId); return; }
-  if (typeof repUiOn === 'function' && repUiOn('editRep')) return repConvertTxn(txn);   // "Repartir en meses": reemplaza el gasto por un reparto
+  // Solo lo cambiado en la ventana; lo demás, como está ahora. El saldo se revierte y se aplica con el registro de ahora.
+  const ed = _combinarEdicion(_etEdit.orig, _etDeS(txn), _etEdit.base, _etLeer());
+  if (typeof repUiOn === 'function' && repUiOn('editRep')) return repConvertTxn(txn, ed);   // "Repartir en meses": reemplaza el gasto por un reparto
   // Un gasto con reintegro no cambia de monto, tipo ni mes (el reintegro quedaría descuadrado): se borra y se carga de nuevo.
-  if (txn.refund && (document.getElementById('editTxnType').value !== txn.type
-      || (montoOpc('editTxnAmount') || txn.amount) !== txn.amount
-      || (document.getElementById('editTxnMonth') && txn.date && document.getElementById('editTxnMonth').value && document.getElementById('editTxnMonth').value !== txn.date.slice(0,7)))) {
+  if (txn.refund && (ed.type !== txn.type
+      || (ed.amount || txn.amount) !== txn.amount
+      || (txn.date && ed.month && ed.month !== txn.date.slice(0,7)))) {
     showToast('Este gasto tiene reintegro: para cambiar el monto, el tipo o el mes, borralo y cargalo de nuevo.', 5500); return;
   }
 
@@ -6464,16 +6486,16 @@ function saveEditTxn() {
   // "pending" (mismo criterio que el bloque de más abajo), necesita cuenta asociada — igual
   // que exige addTransaction() para un gasto programado nuevo (specs/gastos-programados.md).
   const monthEl = document.getElementById('editTxnMonth');
-  const newType = document.getElementById('editTxnType').value;
-  const newAccountId = document.getElementById('editTxnAccount').value;
+  const newType = ed.type;
+  const newAccountId = ed.accountId;
   const origMonth = txn.date ? txn.date.slice(0,7) : null;
-  const newMonth = monthEl ? (monthEl.value || origMonth) : origMonth;
+  const newMonth = monthEl ? (ed.month || origMonth) : origMonth;
   const willBePending = !!(monthEl && origMonth && newMonth !== origMonth && newType === 'expense');
   // Sin cuenta también se puede programar: al llegar el mes cuenta para el balance y no mueve ningún saldo.
   if (montoMalo(['editTxnAmount'])) return;
   const rawAmount = String(document.getElementById('editTxnAmount').value).trim();
   if (rawAmount !== '' && !(parseMonto(rawAmount) > 0)) { showToast('El monto tiene que ser mayor a 0'); return; }
-  const curErr = _txnCurrencyErr(newAccountId, document.getElementById('editTxnCurrency').value);
+  const curErr = _txnCurrencyErr(newAccountId, ed.currency);
   if (curErr) { showToast(curErr, 5000); return; }
 
   // Reverse original account impact — solo si ya estaba aplicado (un movimiento "pending"
@@ -6482,14 +6504,14 @@ function saveEditTxn() {
     const acc = S.accounts.find(a=>a.id===txn.accountId);
     if (acc) acc.balance -= txn.type==='income' ? txn.amount : -txn.amount;
   }
-  txn.name     = document.getElementById('editTxnName').value.trim() || txn.name;
+  txn.name     = ed.name || txn.name;
   txn.type     = newType;
-  const newAmount = montoOpc('editTxnAmount') || txn.amount;
+  const newAmount = ed.amount || txn.amount;
   // El monto editado es el final: no reaplica descuento. Si cambia, el "total y descuento" de referencia ya no vale.
   if (newAmount !== txn.amount) { delete txn.discountPct; delete txn.amountOriginal; }
   txn.amount   = newAmount;
-  txn.currency = document.getElementById('editTxnCurrency').value;
-  txn.category = document.getElementById('editTxnCategory').value;
+  txn.currency = ed.currency;
+  txn.category = ed.category;
   txn.accountId= newAccountId;
   if (txn.type !== 'expense') delete txn.verdict; // el veredicto solo existe para gastos
 

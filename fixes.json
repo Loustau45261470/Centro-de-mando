@@ -1716,6 +1716,20 @@
       "desc": "Guardar el monto de un estacional del mes escribía la copia de la ventana sobre lo cambiado en el otro equipo (también en la base); si la línea se había quitado no guardaba ni avisaba. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-formularios-plata.spec.js.",
       "file": "finanzas.js",
       "marker": "ventana-linea-estacional-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-movimiento",
+      "fecha": "2026-12-24",
+      "desc": "Guardar «Editar movimiento» escribía la copia de la ventana sobre lo cambiado en el otro equipo (y al repartirlo usaba el monto viejo); si se había borrado no avisaba. Ahora aplica solo lo cambiado, ajusta los saldos con el registro de ahora y avisa. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-movimiento-solo-lo-cambiado"
+    },
+    {
+      "id": "ventana-gasto-cubierto",
+      "fecha": "2026-12-24",
+      "desc": "Lo mismo al editar un gasto que cubre otra persona. Prueba: tests/sync-formularios-saldos.spec.js.",
+      "file": "finanzas.js",
+      "marker": "ventana-gasto-cubierto-solo-lo-cambiado"
     }
   ]
 }

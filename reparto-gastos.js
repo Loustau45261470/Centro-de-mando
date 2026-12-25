@@ -313,11 +313,13 @@ function repUiOpenEdit(txn) {
 }
 
 // Convierte un gasto ya cargado en reparto: devuelve su impacto a la cuenta y crea el reparto con la misma fecha y cuenta.
-function repConvertTxn(txn) {
+function repConvertTxn(txn, ed) {
+  // ed = el gasto combinado (saveEditTxn). Si afuera dejó de ser un gasto común en pesos, no se convierte.
+  if (txn.pending || txn.refund || ed.type !== 'expense' || ed.currency !== 'ARS') { showToast('Este gasto cambió en el otro equipo y ya no se puede repartir', 5000); return; }
   const r = _repRead('editRep');
   const cfg = {
-    date: txn.date, name: _repById('editTxnName').value.trim() || txn.name, amount: r.amount, accountId: r.accountId,
-    category: _repById('editTxnCategory').value, desde: r.desde, meses: r.meses,
+    date: txn.date, name: ed.name || txn.name, amount: ed.amount || txn.amount, accountId: ed.accountId,
+    category: ed.category, desde: r.desde, meses: r.meses,
   };
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
