@@ -26,8 +26,9 @@ function init() {
       r.update = async d => { if (red()) SS.setItem('__srv', JSON.stringify(ap(J('__srv'), d, true))); };
       r.onSnapshot = cb => { cbs.push(cb); const c = J('__cac'); if (c) setTimeout(() => cb(snap(c, true)), 5); setTimeout(emitir, 60); return () => {}; };
       return r; } }); };
-    db.runTransaction = async fn => { if (!red() || SS.getItem('__txno')) throw off(); let w = null, h = 0;
-      const res = await fn({ get: async r => { if (r.__H) { h = 1; return snap(J('__srv'), false); } return r.get(); }, set: (r, d, o) => { w = [r, d, o]; } });
+    db.runTransaction = async function tx(fn, n) { if (!red() || SS.getItem('__txno')) throw off(); let w = null, h = 0, leida = null;
+      const res = await fn({ get: async r => { if (r.__H) { h = 1; leida = SS.getItem('__srv'); return snap(J('__srv'), false); } return r.get(); }, set: (r, d, o) => { w = [r, d, o]; } });
+      if (h && w && w[0].__H && SS.getItem('__srv') !== leida && !(n > 4)) return tx(fn, (n || 0) + 1);   // como Firestore: si cambió entre leer y escribir, se repite
       if (w) { if (w[0].__H) { if (!red()) throw off(); SS.setItem('__srv', JSON.stringify(ap(J('__srv'), w[1], w[2] && w[2].merge))); if (SS.getItem('__perdido')) throw off(); setTimeout(emitir, 40); } else await w[0].set(w[1], w[2]); } return res; };
     return db;
   };

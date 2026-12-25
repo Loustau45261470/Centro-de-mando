@@ -117,10 +117,15 @@ test('C confirmación perdida: restaurar una versión sin señal se deshace y no
 
 // ── Nivel B: el guardado real con cortes, cierres y recargas ──
 const DERIVADAS = ['nwHistory', 'accountHistory', '_espacioHist', 'achievementLog', 'streak'];   // las calcula la app sola
-const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); return o; };
+// advances (workspace.js, setDone) repite la fecha si se tilda, destilda y tilda el mismo día aun con un solo equipo, y combinar la deja una vez.
+// Quien la usa cuenta por mes sin repetir (gamemode.js): se compara como conjunto. Una fecha que falte o sobre se sigue viendo.
+const sinRepetidas = n => { if (Array.isArray(n)) n.forEach(sinRepetidas); else if (n && typeof n === 'object') { if (Array.isArray(n.advances)) n.advances = [...new Set(n.advances)]; Object.values(n).forEach(sinRepetidas); } };
+const sinDerivadas = s => { const o = ET.clon(s); DERIVADAS.forEach(k => delete o[k]); sinRepetidas(o.proyectos); return o; };
 const leerS = p => p.evaluate(() => JSON.parse(JSON.stringify(S)));
 const leerNube = p => p.evaluate(async () => JSON.parse(await _docStateRaw(JSON.parse(sessionStorage.getItem('__srv')))));
-const escribirNube = (p, st) => p.evaluate(st => { const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); }, st);
+// Como la app en el otro equipo: escribe solo si la nube sigue en la versión que leyó. Sin eso pisaba un guardado que entraba entre la lectura y la escritura (falso positivo, 24/12/2026).
+const versionNube = p => p.evaluate(() => sessionStorage.getItem('__srv'));
+const escribirNube = (p, st, leida) => p.evaluate(([st, leida]) => { if (sessionStorage.getItem('__srv') !== leida) return false; const sa = Date.now(); __pc({ state: JSON.stringify(st), _savedAt: sa, _wid: 'pc' + sa + Math.random(), _dev: 'PC', _prev: window._linaje ? _linaje(JSON.parse(sessionStorage.getItem('__srv'))) : [] }); return true; }, [st, leida]);
 
 // Acciones con las funciones de la app (corren en la página). Devuelven false si no había sobre qué actuar.
 const REALES = {
@@ -178,7 +183,15 @@ async function sembrar(p) {
 for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + semilla, async ({ cmPage: p, consoleErrors }) => {
   test.setTimeout(6 * 60000);
   const rnd = ET.azar(semilla), tr = [], usadas = {}, vaciados = new Set();   // días de comidas de los que alguien borró algo (T7)
-  const anotar = o => (o.ops || [o]).forEach(x => { if (x.k === 'del' && x.p[0] === 'comidas') vaciados.add(x.p[2]); });
+  // Comida tildada en los dos equipos y con cantidad en uno solo: queda la cantidad y está bien. Por comida: qué puso cada uno.
+  const tildes = new Map();
+  const anotar = (o, lado) => (o.ops || [o]).forEach(x => {
+    if (x.p[0] !== 'comidas') return;
+    const k = x.p.slice(0, 5).join('/');
+    if (x.k === 'del') { vaciados.add(x.p[2]); tildes.delete(k); return; }
+    const cant = x.p[5] === 'cant' ? x.v : x.p.length === 5 && x.v ? x.v.cant : undefined;
+    if (cant !== undefined) tildes.set(k, Object.assign(tildes.get(k) || {}, { [lado]: cant }));
+  });
   await sembrar(p);
   const verdad = await leerNube(p), inicio = ET.clon(verdad);
   let k = 0;
@@ -188,9 +201,13 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
     else if (q === 1) { const s = rnd(2); tr.push('sordo' + s); await ss(p, '__sordo', s ? '1' : null); }
     else if (q === 2) { const s = rnd(2), w = [0, 100, 600, 2700][rnd(4)]; tr.push('abre' + (s ? 'Con' : 'Sin') + w); await ss(p, '__red', s ? '' : 'no'); await abrir(p, w); }
     else if (q <= 5) {   // la PC cambia cosas sobre lo que hay en la nube
-      const st = await leerNube(p), hechas = [];
-      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) { ET.aplicarVerdad(verdad, op); anotar(op); hechas.push(op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)); } }
-      await escribirNube(p, st); tr.push('PC[' + hechas.join(' ') + ']'); await p.waitForTimeout(80);
+      let leida = await versionNube(p), st = await leerNube(p); const ops = [];
+      for (let j = 0, n = 1 + rnd(4); j < n; j++) { const op = ET.generar(rnd, st, () => 'b' + semilla + '_' + k++, { pre: 'b', par: 1 }); if (op && ET.aplicar(st, op)) ops.push(op); }
+      if (process.env.CRUCE) { await p.waitForTimeout(2600); await idle(p); }   // deja entrar un guardado de la app entre la lectura y la escritura
+      let hechas = ops;
+      while (!await escribirNube(p, st, leida)) { leida = await versionNube(p); st = await leerNube(p); hechas = ops.filter(op => ET.aplicar(st, op)); }
+      hechas.forEach(op => { ET.aplicarVerdad(verdad, op); anotar(op, 'pc'); });
+      tr.push('PC[' + hechas.map(op => op.sec + ':' + ET.texto((op.ops ? op.ops[0] : op).p)).join(' ') + ']'); await p.waitForTimeout(80);
     } else {
       let nombre, ops;
       if (q <= 8) {
@@ -203,8 +220,8 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
         if (!op || !await p.evaluate(op => { const x = window.ET.aplicar(S, op); if (x) saveState(); return x; }, op)) continue;
         nombre = op.sec; ops = [op];
       }
-      ops.forEach(o => { ET.aplicarVerdad(verdad, o); anotar(o); });
-      usadas[nombre] = (usadas[nombre] || 0) + 1; tr.push('yo:' + nombre + (process.env.TRAZA ? '[' + ops.map(o => o.k + ' ' + ET.texto(o.p)).join(' | ') + ']' : ''));
+      ops.forEach(o => { ET.aplicarVerdad(verdad, o); anotar(o, 'yo'); });
+      usadas[nombre] = (usadas[nombre] || 0) + 1; tr.push('yo:' + nombre + (process.env.TRAZA ? '[' + ops.flatMap(o => o.ops || [o]).map(o => o.k + ' ' + ET.texto(o.p)).join(' | ') + ']' : ''));
       await p.waitForTimeout([0, 0, 800, 2700][rnd(4)]);
     }
     if (process.env.TRAZA) console.log('## ' + tr[tr.length - 1]);
@@ -216,11 +233,14 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   const revisar = (st, donde) => ET.comparar(sinDerivadas(verdad), sinDerivadas(st), inicio).map(d => Object.assign(d, { donde }));
   let difs = revisar(n, 'nube').concat(revisar(v, 'pantalla'));
   difs = difs.filter(d => !(d.ruta.startsWith('control/saldo'))  || !difs.some(x => x !== d && /balance/.test(x.ruta)));
-  // Conocidas acá: T4 (saldo cuando los dos equipos movieron la misma cuenta) y T7 (día de comidas vaciado en un equipo y tocado en el otro).
+  // Conocidas acá: T7 (día de comidas vaciado en un equipo y tocado en el otro).
   const T7 = d => d.ruta.startsWith('comidas/registro') && [...vaciados].some(f => d.ruta.includes(f));
-  const conocidas = difs.filter(d => /accounts\/#[^/]+\/balance|control\/saldo/.test(d.ruta) || T7(d));
-  const nuevas = difs.filter(d => !conocidas.includes(d));
-  console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T4,T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
+  const conocidas = difs.filter(T7);
+  const cantidad = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && d.esp === null && typeof d.hay === 'number' && ((t.pc === null && t.yo === d.hay) || (t.yo === null && t.pc === d.hay)); };
+  // Los dos cargaron la misma comida sin verse, con cantidades distintas: queda una de las dos, la misma en la nube y en la pantalla.
+  const empate = d => { const t = d.ruta.endsWith('/cant') && tildes.get(d.ruta.slice(0, -5)); return !!t && d.tipo === 'distinto' && typeof t.pc === 'number' && typeof t.yo === 'number' && [t.pc, t.yo].includes(d.esp) && [t.pc, t.yo].includes(d.hay) && difs.filter(x => x.ruta === d.ruta && x.hay === d.hay).length === 2; };
+  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d));
+  console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
   nuevas.slice(0, 12).forEach(d => console.log(`[B${semilla}] NUEVA ${d.donde}: ${JSON.stringify(d).slice(0, 300)}`));
   if (consoleErrors.length) console.log(`[B${semilla}] consola: ${consoleErrors.slice(0, 3).join(' | ').slice(0, 500)}`);
   expect(nuevas.map(d => d.donde + ' ' + d.tipo + ' ' + d.ruta), 'SEMB=' + semilla).toEqual([]);

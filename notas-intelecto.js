@@ -56,7 +56,7 @@ function _ntFilteredNotes(cat) {
   const q = _ntSearch.trim().toLowerCase();
   let notes = _ntByCat(cat);
   if (_ntTagFilter) notes = notes.filter(n => (n.tag || '').trim() === _ntTagFilter);
-  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${_ntText(n)}`).toLowerCase().includes(q));
+  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${rnPlano(_ntText(n))}`).toLowerCase().includes(q));
   return notes.sort((a, b) => {
     const cmp = (a.fecha || '').localeCompare(b.fecha || '');
     return _ntSort === 'asc' ? cmp : -cmp;
@@ -99,7 +99,7 @@ function notasRender() {
     if (typeof estudioAfterRender === 'function') estudioAfterRender();
     return;
   }
-  if (_ntEditing) { body.innerHTML = _ntRenderForm(); _ntFocusForm(); return; }
+  if (_ntEditing) { body.innerHTML = _ntRenderForm(); neMontar(document.getElementById('nt-f-texto')); _ntFocusForm(); return; }
   body.innerHTML = _ntView ? _ntRenderCat(_ntView) : _ntRenderHome();
 }
 
@@ -113,7 +113,7 @@ function _ntRenderHome() {
       return `<div class="nt-prev-item">
         <span class="nt-prev-dot"></span>
         <span class="nt-prev-title">${_ntEsc(n.titulo || '(sin título)')}</span>
-        ${t ? `<span class="nt-prev-snip">${_ntEsc(t.slice(0, 80))}</span>` : ''}
+        ${t ? `<span class="nt-prev-snip">${_ntEsc(rnPlano(t).slice(0, 80))}</span>` : ''}
       </div>`;
     }).join('');
     return `<button class="nt-rect" style="--nt-accent:${meta.accent};--d:${i * 90}ms" onclick="notasOpenCat('${cat}')">
@@ -288,6 +288,8 @@ function _ntUpdateTexto(id, nuevoTexto) {
 }
 
 function _ntSaveForm() {
+  const hoja = document.getElementById('nt-f-texto');
+  if (hoja && hoja.neListo && !hoja.neListo()) return;   // el editor avisa y muestra lo que se va a guardar
   const editing = _ntEditing !== 'new' ? (_ntAll().find(n => n.id === _ntEditing) || _ntBase) : null;
   const cat = editing ? editing.categoria : _ntFormCat;
   const base = {

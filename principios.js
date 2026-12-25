@@ -351,7 +351,7 @@ function prPrincipioDeLibro(libro, tipo, item) {
   libro = libro || {}; item = item || {};
   const titulo = tipo === 'nota' ? String(item.titulo || '').trim() : '';
   const limpio = x => x.replace(/\*\*|`/g, '').replace(/^\s*(#{1,3}|[-*]|\d+\.|\[x?\]|>{1,2})\s+/gm, '');
-  const texto = limpio(String(item.texto || '')).trim();
+  const texto = limpio(typeof rnPlano === 'function' ? rnPlano(item.texto) : String(item.texto || '')).trim();
   const base = titulo || texto.split('\n').map(x => x.trim()).find(Boolean) || '', r = prRecortarEnunciado(base, 200);
   const porque = (titulo || r.recortado || texto !== r.texto) ? texto : '';
   const fuente = [libro.titulo, libro.autor].map(x => String(x || '').trim()).filter(Boolean).join(' — ');

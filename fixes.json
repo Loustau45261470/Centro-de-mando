@@ -1564,6 +1564,13 @@
       "marker": "function _ancestroEnviado(d)"
     },
     {
+      "id": "saldos-dos-equipos",
+      "fecha": "2026-12-24",
+      "desc": "T4: con movimientos en los dos equipos, el saldo de la cuenta quedaba con el de uno solo (o no correspondía a los registros que quedaban). Al combinar, saldo = efectos de los registros finales + resto (inicial y ajustes a mano). Corregido a mano en los dos (ajusteTs), vale la corrección más nueva. Prueba: tests/sync-saldos.spec.js.",
+      "file": "app.js",
+      "marker": "function _saldosCombinar("
+    },
+    {
       "id": "linaje-queda-visto",
       "fecha": "2026-12-24",
       "desc": "Cerrar la app a menos de 2 s de un cambio, con la caché en una versión del otro equipo que se había ignorado, combinaba con esa copia vieja y el último cambio se perdía",
