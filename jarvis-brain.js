@@ -789,7 +789,8 @@
           const date = _today();
           const antes = (S.bodyWeight || []).find(e => e.date === date);
           S.bodyWeight = (S.bodyWeight || []).filter(e => e.date !== date);
-          S.bodyWeight.push({ id: uid(), date, value: v, unit: a.unit || 'kg' });
+          // peso-id-fijo: un registro por día también entre equipos; el que ya había de hoy conserva su id.
+          S.bodyWeight.push({ id: (antes && antes.id) || 'bw-' + date, date, value: v, unit: a.unit || 'kg' });
           S.bodyWeight.sort((x, y) => x.date.localeCompare(y.date));
           saveState(); if (typeof renderBodyWeight === 'function') renderBodyWeight();
           if (!antes || antes.value !== v || (antes.unit || 'kg') !== (a.unit || 'kg')) _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);

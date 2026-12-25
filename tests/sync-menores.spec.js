@@ -105,3 +105,20 @@ test('T35: si se borró en el otro equipo, avisa y la ventana queda abierta', as
   await expect(page.locator('#modal-comida-alimento')).toHaveClass(/open/);
   await expect(page.locator('#comAlimNombre')).toHaveValue('Avena fina');
 });
+
+// ── T38: peso cargado por voz en los dos equipos el mismo día ──
+test('T38: el peso dictado en los dos equipos deja un solo registro del día', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const dia = (s) => s.bodyWeight.filter((e) => e.date === getActiveDate()).map((e) => [e.id, e.value]);
+    const decir = (v) => () => JARVIS_BRAIN.execute('log_bodyweight', { value: v });
+    S.bodyWeight = [];
+    const hoy = getActiveDate();   // _today() de JARVIS
+    const nuevo = T.dos(decir(80), decir(81));
+    S.bodyWeight = [{ id: 'viejo1', date: hoy, value: 79, unit: 'kg' }];
+    const viejo = T.dos(decir(80), decir(81));
+    return { nuevo: [dia(nuevo.xy), dia(nuevo.yx)].map((l) => l.length), viejo: [dia(viejo.xy), dia(viejo.yx)].map((l) => l.map((e) => e[0])) };
+  });
+  expect(r.nuevo).toEqual([1, 1]);
+  expect(r.viejo, 'el registro viejo con id al azar sigue siendo el del día').toEqual([['viejo1'], ['viejo1']]);
+});
+
