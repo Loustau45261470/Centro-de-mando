@@ -3138,7 +3138,7 @@ function _goalHoraBtn(g, date, idx, cls, conHora) {
   if (!txt) return `<button class="goal-hora goal-hora-vacio" type="button" onclick="${a}" title="Poner horario" aria-label="Poner horario a la tarea"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>`;
   return `<button class="goal-hora ${cls}" type="button" onclick="${a}" title="Editar horario" aria-label="Editar horario: ${txt}${g.oblig ? ', obligatoria' : ''}">${txt}${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}</button>`;
 }
-let _ghEdit = null;   // { date, idx }
+let _ghEdit = null;   // { date, g }
 function _ghSetMode(mode) {
   document.querySelectorAll('#ghMode button').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
   document.getElementById('ghHoraBox').hidden = mode !== 'hora';
@@ -3146,9 +3146,11 @@ function _ghSetMode(mode) {
   document.getElementById('ghObligRow').hidden = mode === 'none';
 }
 function _ghSetFranja(f) { document.querySelectorAll('#ghFranjaSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === f)); }
+// Posición actual de la tarea `g`, tomada antes de que S pudiera reemplazarse (sin id: por el texto). -1 si ya no está en esa fecha.
+function _goalPos(date, g) { return (S.goals[date] || []).findIndex(x => g.id ? x.id === g.id : !x.id && x.text === g.text); }
 function openGoalHora(date, idx) {
   const g = (S.goals[date] || [])[idx]; if (!g) return;
-  _ghEdit = { date, idx };
+  _ghEdit = { date, g };
   document.getElementById('ghText').textContent = g.text;
   document.getElementById('ghTime').value = g.time || '';
   _ghSetFranja(g.franja || 'm');
@@ -3162,7 +3164,9 @@ function saveGoalHora() {
   const mode = modeBtn ? modeBtn.dataset.v : 'none';
   const time = document.getElementById('ghTime').value;
   if (mode === 'hora' && !time) { showToast('Elegí una hora, o cambiá a Franja / Sin horario'); return; }
-  const m = _aHoySiPasada(_ghEdit.date, _ghEdit.idx);   // una arrastrada primero pasa a hoy
+  const pos = _goalPos(_ghEdit.date, _ghEdit.g);   // horario-tarea-por-id
+  if (pos < 0) { showToast('Esta tarea se borró en el otro equipo', 5000); return; }   // la ventana queda abierta
+  const m = _aHoySiPasada(_ghEdit.date, pos);   // una arrastrada primero pasa a hoy
   const g = m && (S.goals[m.date] || [])[m.idx];
   if (!g) { closeModal('modal-goal-hora'); return; }
   g.time = mode === 'hora' ? time : null;
@@ -3537,11 +3541,14 @@ function _tlMenuAbrir(anchor, date, idx) {
   el.addEventListener('click', e => {
     const b = e.target.closest('.hdm-item'); if (!b) return;
     _tlMenuCerrar();
-    if (b.dataset.a === 'proceso') setGoalEnProceso(date, idx, !ep);
-    else if (b.dataset.a === 'reprogramar') { if (!g.id) g.id = uid(); pendReprogramar(date, g.id); }
-    else if (b.dataset.a === 'hora') openGoalHora(date, idx);
-    else if (b.dataset.a === 'repetir') openGoalRepeat(date, idx);
-    else if (b.dataset.a === 'eliminar') deleteGoal(date, idx);
+    const i = _goalPos(date, g);   // el menú no frena la página: la lista pudo cambiar con el otro equipo (menu-tarea-por-id)
+    if (i < 0) { showToast('Esta tarea se borró en el otro equipo', 5000); renderGoals(); return; }
+    const t = S.goals[date][i];
+    if (b.dataset.a === 'proceso') setGoalEnProceso(date, i, !ep);
+    else if (b.dataset.a === 'reprogramar') { if (!t.id) t.id = uid(); pendReprogramar(date, t.id); }
+    else if (b.dataset.a === 'hora') openGoalHora(date, i);
+    else if (b.dataset.a === 'repetir') openGoalRepeat(date, i);
+    else if (b.dataset.a === 'eliminar') deleteGoal(date, i);
   });
   const onOutside = e => { if (el.contains(e.target) || (anchor.contains && anchor.contains(e.target))) return; _tlMenuCerrar(); };
   const onKey = e => {
@@ -4691,9 +4698,12 @@ function savePlanActivity() {
     commit(); return;
   }
   // mode 'rec' → preguntar alcance
-  const r = _recFind(_planEdit.recId); if (!r) { closeModal('modal-plan-activity'); return; }
+  const recId = _planEdit.recId;
+  if (!_recFind(recId)) { closeModal('modal-plan-activity'); return; }
   askRecurScope('Esta actividad se repite. ¿Aplicar el cambio a…?').then(scope => {
     if (!scope) return;
+    const r = _recFind(recId);   // la de ahora: el otro equipo pudo reemplazar S con el cartel abierto (planner-guardar-serie-de-ahora)
+    if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return; }   // la ventana queda abierta con lo escrito
     if (scope === 'day') {
       if (!r.exceptions) r.exceptions = {};
       r.exceptions[_planEdit.date] = { ...(r.exceptions[_planEdit.date] || {}), ...base };
@@ -4736,9 +4746,11 @@ function _recScopePick(scope) {
   if (r) r(scope);
 }
 function _recDelete(recId, date) {
-  const r = _recFind(recId); if (!r) return Promise.resolve(false);
+  if (!_recFind(recId)) return Promise.resolve(false);
   return askRecurScope('¿Eliminar solo este día o toda la serie?').then(scope => {
     if (!scope) return false;
+    const r = _recFind(recId);   // planner-borrar-serie-de-ahora
+    if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return true; }   // ya no está: nada que guardar, se repinta
     if (scope === 'day') { if (!r.exceptions) r.exceptions = {}; r.exceptions[date] = { ...(r.exceptions[date] || {}), deleted: true }; }
     else S.planRecurring = _recStore().filter(x => x.id !== recId);
     saveState(); return true;

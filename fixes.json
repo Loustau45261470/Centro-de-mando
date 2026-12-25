@@ -1856,6 +1856,34 @@
       "desc": "«Deshacer» del programa por unidades reponía la lista entera de antes: borraba lo marcado en el otro equipo y resucitaba un programa quitado.",
       "file": "finales.js",
       "marker": "unidades-deshacer-solo-lo-propio"
+    },
+    {
+      "id": "planner-alcance-serie-de-ahora",
+      "fecha": "2026-12-25",
+      "desc": "El cartel «Solo este día / Toda la serie» al guardar escribía sobre la serie tomada antes de abrirse y el cambio se perdía.",
+      "file": "app.js",
+      "marker": "planner-guardar-serie-de-ahora"
+    },
+    {
+      "id": "planner-borrar-dia-serie-de-ahora",
+      "fecha": "2026-12-25",
+      "desc": "Borrar «solo este día» de una actividad repetida se perdía si llegaba un cambio del otro equipo con el cartel abierto.",
+      "file": "app.js",
+      "marker": "planner-borrar-serie-de-ahora"
+    },
+    {
+      "id": "tareas-menu-fila-por-id",
+      "fecha": "2026-12-25",
+      "desc": "El menú de una tarea actuaba por posición: con la lista corrida por el otro equipo, eliminaba o marcaba otra.",
+      "file": "app.js",
+      "marker": "menu-tarea-por-id"
+    },
+    {
+      "id": "tareas-horario-por-id",
+      "fecha": "2026-12-25",
+      "desc": "La ventana «Horario» de una tarea guardaba por posición: con la lista corrida por el otro equipo, el horario caía en otra.",
+      "file": "app.js",
+      "marker": "horario-tarea-por-id"
     }
   ]
 }

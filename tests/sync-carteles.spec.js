@@ -126,3 +126,123 @@ test.describe('final: programa por unidades', () => {
     expect(await toasts(cmPage)).toContain('No quedaba nada por deshacer');
   });
 });
+
+test.describe('planner: alcance de una actividad repetida', () => {
+  const serie = (page) => leer(page, () => S.planRecurring.find((r) => r.id === 'r1') || null);
+  const elegir = (page, texto) => page.locator('#modal-recur-scope button', { hasText: texto }).click();
+
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((hoy) => {
+      S.dayPlan = {};
+      S.planRecurring = [{ id: 'r1', text: 'Leer', area: 'vida', priority: 2, time: '10:00', duration: 30, habit: null, startDate: hoy, repeat: { freq: 'daily', byDays: [] }, exceptions: {} }];
+    }, FECHA);
+  });
+
+  const editar = async (page) => {
+    await page.evaluate((hoy) => { openPlanModal(hoy, 'r1@' + hoy); document.getElementById('planText').value = 'Escribir'; savePlanActivity(); }, FECHA);
+    await expect(page.locator('#modal-recur-scope')).toHaveClass(/open/);
+  };
+  const borrar = async (page) => {
+    await page.evaluate((hoy) => plannerDeleteTask(hoy, 'r1@' + hoy), FECHA);
+    await expect(page.locator('#modal-recur-scope')).toHaveClass(/open/);
+  };
+  const otro = (s) => { s.planRecurring[0].priority = 3; };
+
+  test('guardar solo este día llega a la serie de ahora', async ({ cmPage }) => {
+    await editar(cmPage);
+    await remoto(cmPage, otro);
+    await elegir(cmPage, 'Solo este día');
+    await expect.poll(async () => (await serie(cmPage)).exceptions[FECHA]?.text).toBe('Escribir');
+    expect((await serie(cmPage)).priority).toBe(3);
+  });
+
+  test('guardar toda la serie llega a la serie de ahora', async ({ cmPage }) => {
+    await editar(cmPage);
+    await remoto(cmPage, otro);
+    await elegir(cmPage, 'Toda la serie');
+    await expect.poll(async () => (await serie(cmPage)).text).toBe('Escribir');
+  });
+
+  test('serie borrada afuera: avisa y no guarda', async ({ cmPage }) => {
+    await editar(cmPage);
+    await remoto(cmPage, (s) => { s.planRecurring = []; });
+    const antes = await guardados(cmPage);
+    await elegir(cmPage, 'Toda la serie');
+    await expect.poll(() => toasts(cmPage)).toContain('Esta actividad se borró en el otro equipo');
+    expect(await guardados(cmPage)).toBe(antes);
+    expect(await serie(cmPage)).toBeNull();
+    await expect(cmPage.locator('#modal-plan-activity')).toHaveClass(/open/);
+  });
+
+  test('borrar solo este día llega a la serie de ahora', async ({ cmPage }) => {
+    await borrar(cmPage);
+    await remoto(cmPage, otro);
+    await elegir(cmPage, 'Solo este día');
+    await expect.poll(async () => (await serie(cmPage)).exceptions[FECHA]?.deleted).toBe(true);
+  });
+});
+
+test.describe('lista de tareas: opciones y horario de una fila', () => {
+  const textos = (page) => leer(page, () => S.goals['2026-12-20'].map((g) => g.text + (g.enProceso ? ' (en proceso)' : '') + (g.time ? ' ' + g.time : '')));
+  const sacarPrimera = (s) => { s.goals['2026-12-20'].shift(); };
+
+  test.beforeEach(async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cmPage.evaluate((hoy) => {
+      S.goalRepeats = []; S.planRecurring = []; S.dayPlan = {};
+      S.goals = { [hoy]: ['Alfa', 'Beta', 'Gama'].map((text, i) => ({ id: 'g' + i, text, done: false, priority: 2, q: 'ni' })) };
+    }, FECHA);
+  });
+
+  // Menú de «Beta», con todas las opciones (--cel: las de pantalla angosta, que suman horario, repetir y eliminar).
+  const menu = (page) => page.evaluate((hoy) => { const a = document.querySelector('.nav-btn'); a.style.setProperty('--cel', '1'); _tlMenuAbrir(a, hoy, 1); }, FECHA);
+  const opcion = (page, a) => page.locator(`.tl-menu [data-a="${a}"]`).click();
+
+  test('eliminar borra la tarea del menú aunque la lista se haya corrido', async ({ cmPage }) => {
+    await menu(cmPage);
+    await remoto(cmPage, sacarPrimera);
+    await opcion(cmPage, 'eliminar');
+    expect(await textos(cmPage)).toEqual(['Gama']);
+  });
+
+  test('en proceso marca la tarea del menú aunque la lista se haya corrido', async ({ cmPage }) => {
+    await menu(cmPage);
+    await remoto(cmPage, sacarPrimera);
+    await opcion(cmPage, 'proceso');
+    expect(await textos(cmPage)).toEqual(['Beta (en proceso)', 'Gama']);
+  });
+
+  test('tarea del menú borrada afuera: avisa y no toca las otras', async ({ cmPage }) => {
+    await menu(cmPage);
+    await remoto(cmPage, (s) => { s.goals['2026-12-20'].splice(1, 1); });
+    const antes = await guardados(cmPage);
+    await opcion(cmPage, 'eliminar');
+    expect(await textos(cmPage)).toEqual(['Alfa', 'Gama']);
+    expect(await guardados(cmPage)).toBe(antes);
+    expect(await toasts(cmPage)).toContain('Esta tarea se borró en el otro equipo');
+  });
+
+  const horario = async (page) => {
+    await page.evaluate((hoy) => { openGoalHora(hoy, 1); }, FECHA);   // «Beta»
+    await page.locator('#ghMode button[data-v="hora"]').click();
+    await page.fill('#ghTime', '15:30');
+  };
+  const guardar = (page) => page.evaluate(() => saveGoalHora());
+
+  test('el horario se guarda en la tarea de la ventana aunque la lista se haya corrido', async ({ cmPage }) => {
+    await horario(cmPage);
+    await remoto(cmPage, sacarPrimera);
+    await guardar(cmPage);
+    expect(await textos(cmPage)).toEqual(['Beta 15:30', 'Gama']);
+  });
+
+  test('horario de una tarea borrada afuera: avisa, la ventana queda abierta y no toca las otras', async ({ cmPage }) => {
+    await horario(cmPage);
+    await remoto(cmPage, (s) => { s.goals['2026-12-20'].splice(1, 1); });
+    await guardar(cmPage);
+    expect(await textos(cmPage)).toEqual(['Alfa', 'Gama']);
+    expect(await toasts(cmPage)).toContain('Esta tarea se borró en el otro equipo');
+    await expect(cmPage.locator('#modal-goal-hora')).toHaveClass(/open/);
+  });
+});
