@@ -1710,7 +1710,8 @@ function _conMudadas(base, local, cloud) {
   if (v === _SIN_TERMINAR) return v;
   return cambiar(v, (g, f) => {
     const o = originales.get(String(g.id)); if (!o) return g;
-    if (f === o.f) return Object.assign({}, g, o.g.repId ? { repId: o.g.repId } : {});
+    // Vuelve a ser la original solo si algún equipo la tiene: si uno la borró, con el id viejo parecería sin cambios y al combinar otra vez se iría.
+    if (f === o.f && (ids[1].has(String(g.id)) || ids[2].has(String(g.id)))) return Object.assign({}, g, o.g.repId ? { repId: o.g.repId } : {});
     const m = Object.assign({}, g, { id: 'mv:' + g.id }); delete m.repId; return m;
   });
 }

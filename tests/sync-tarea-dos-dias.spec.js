@@ -103,3 +103,12 @@ test('repetida movida: dejar de repetir en el otro equipo no revive el vínculo,
   expect([r.m1, r.m2, r.otra].map(sinVacios)).toEqual([hecha, hecha, hecha]);
   expect(r.igual).toEqual({ a: [{ id: 'mv:rep:r1:a', text: 'V', done: false }] });
 });
+
+test('repetida que fue y volvió a su día, borrada en el otro equipo: queda, aunque se combine otra vez', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    window._syncEv = () => {}; const c = o => JSON.parse(JSON.stringify(o));
+    const b = { goals: { a: [{ id: 'rep:r1:a', text: 'T', done: false, repId: 'r1' }] } }, borro = { goals: { a: [] } }, volvio = { goals: { a: [{ id: 'mv:rep:r1:a', text: 'T', done: false }] } };
+    return [[borro, volvio], [volvio, borro]].flatMap(([l, n]) => { const m = _mergeStates(c(b), c(l), c(n)); return [m, _mergeStates(c(b), c(l), c(m)), _mergeStates(c(b), c(m), c(n)), _mergeStates(c(b), c(m), c(m))]; }).map(m => m.goals.a.map(g => g.text));
+  });
+  expect(r).toEqual(Array(8).fill(['T']));
+});
