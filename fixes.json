@@ -2801,6 +2801,13 @@
       "desc": "T89: cargar la hora de levantarse guardaba tambien la de acostarse vacia (y al reves): se descartaba la que venia del otro equipo. Ahora solo se escribe el campo tocado.",
       "file": "app.js",
       "marker": "sueno-solo-hora-tocada"
+    },
+    {
+      "id": "conexiones-meta-por-id",
+      "fecha": "2026-12-26",
+      "desc": "T83: Conexiones ubicaba la meta mensual por posicion: si el otro equipo borraba una, tildar o unir caia en otra. Ahora va por id y avisa si ya no esta.",
+      "file": "objetivos.js",
+      "marker": "conexiones-meta-por-id"
     }
   ]
 }

@@ -2790,12 +2790,16 @@ function _cxCerrarUnir(tab) {
 }
 function _cxDatoDe(tab, k) {   // clave del nodo → el objeto real de S (meta mensual / trimestral / meta del año)
   const p = k.split(':');
-  if (p[0] === 'M') return getMonthlyGoals(tab, p[1])[+p[2]] || null;
+  if (p[0] === 'M') {   // la que se dibujó en ese nodo, buscada por id: su posición pudo cambiar con el otro equipo (conexiones-meta-por-id)
+    const l = getMonthlyGoals(tab, p[1]), n = _cxModelos[tab] && _cxNodo(_cxModelos[tab], k);
+    if (!n) return l[+p[2]] || null;
+    return (l.includes(n.g) ? n.g : n.g.id != null ? l.find(g => g.id === n.g.id) : null) || null;
+  }
   if (p[0] === 'T') { const pid = p.slice(1, -1).join(':'), per = ((S.quarterlyObjectives && S.quarterlyObjectives.periods) || []).find(x => x.id === pid); return per ? (per.objectives || []).find(o => String(o.id) === p[p.length - 1]) || null : null; }
   const f = _annFind(p.slice(1).join(':')); return f ? f.goal : null;
 }
 function _cxUnir(tab, k, par) {
-  const st = _cxEstado(tab), d = _cxDatoDe(tab, k), pd = _cxDatoDe(tab, par); if (!d || !pd) return;
+  const st = _cxEstado(tab), d = _cxDatoDe(tab, k), pd = _cxDatoDe(tab, par); if (!d || !pd) return _cxYaNoEsta(tab, k, d);
   const esM = k.charAt(0) === 'M';
   if (esM) { const mo = _cxModelos[tab], nm = mo && _cxNodo(mo, k), nt = mo && _cxNodo(mo, par); if (!nm || !nt || !nm.per || !nt.per || nm.per.id !== nt.per.id) return; }   // un mensual solo aporta a un trimestral de SU trimestre
   const prev = esM ? d.qobjId : d.annualId;
@@ -2803,14 +2807,14 @@ function _cxUnir(tab, k, par) {
   saveState();
   _cxCerrarUnir(tab);
   st.nuevo = k; st.sel = k; st.entra = false;
-  st.toast = { k, par, prev, txt: `«${d.text}» → «${pd.text}»` };
+  st.toast = { k, par, prev, mk: esM ? k.split(':')[1] : null, id: d.id, txt: `«${d.text}» → «${pd.text}»` };
   _cxRefrescar(tab);
   const el = document.querySelector(`#ov-conexiones .ocx-nd[data-k="${par}"]`); if (el) el.classList.add('flash');
   clearTimeout(st.tt); st.tt = setTimeout(() => { st.toast = null; const t = document.querySelector('#ov-conexiones .ocx-toast'); if (t) t.remove(); }, 6000);
 }
 function _cxDeshacer(tab) {
   const st = _cxEstado(tab), x = st.toast; if (!x) return;
-  const d = _cxDatoDe(tab, x.k);
+  const d = x.mk && x.id != null ? getMonthlyGoals(tab, x.mk).find(g => g.id === x.id) : _cxDatoDe(tab, x.k);   // la que se unió, no la de ese lugar
   if (d) { const campo = x.k.charAt(0) === 'M' ? 'qobjId' : 'annualId'; if (x.prev != null) d[campo] = x.prev; else delete d[campo]; saveState(); }
   clearTimeout(st.tt); st.toast = null; st.sel = null; st.nuevo = null; st.entra = false;
   _cxRefrescar(tab);
@@ -2822,8 +2826,13 @@ function _cxMostrarToast(tab) {
   t.innerHTML = `<b>Unido ✓</b><span>${escHtml(st.toast.txt)}</span><button type="button" data-cx-undo>Deshacer</button>`;
   live.root.appendChild(t);
 }
+// Lo que se tocó ya no existe (lo borró el otro equipo): se avisa y la ventana se redibuja con lo que hay.
+function _cxYaNoEsta(tab, k, sigue) {
+  showToast(!sigue && k.charAt(0) === 'M' ? 'Esta meta se borró en el otro equipo' : 'Ese objetivo se borró en el otro equipo', 5000);
+  _cxCerrarUnir(tab); _cxRefrescar(tab);
+}
 function _cxTildar(tab, k, hecha) {
-  const d = _cxDatoDe(tab, k); if (!d) return;
+  const d = _cxDatoDe(tab, k); if (!d) return _cxYaNoEsta(tab, k);
   d.done = !!hecha; saveState(); _cxRefrescar(tab);
 }
 
