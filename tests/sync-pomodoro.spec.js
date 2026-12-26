@@ -235,7 +235,8 @@ test.describe('un equipo solo no pierde su Pomodoro', () => {
 
 // Cerrar la ventana pausa solo en el equipo que inició o reanudó la sesión; el que solo la mira cierra y no toca nada.
 test.describe('cerrar la ventana', () => {
-  const cerrar = (page) => page.click('#ov-sesion-estudio .cm-ov-close');
+  // Con el reloj detenido el cartel «Sincronizado» no se va y en 390 px tapa la ✕: se toca el botón directo.
+  const cerrar = (page) => page.locator('#ov-sesion-estudio .cm-ov-close').dispatchEvent('click');
   const abrir = (page) => page.evaluate(() => openSesionEstudioOverlay());
   const volverALaApp = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   // La sesión que inició «A», como llega a «B»: el dueño es A.
