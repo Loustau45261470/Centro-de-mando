@@ -2745,6 +2745,20 @@
       "desc": "El chat de JARVIS abierto no mostraba lo que llegaba del otro equipo. Con el panel abierto se agrega lo que falta, sin tocar lo que se escribe ni la posición de lectura, y no durante una respuesta.",
       "file": "jarvis-agent.js",
       "marker": "chat-abierto-al-dia"
+    },
+    {
+      "id": "sesion-sin-id-inequivoca",
+      "fecha": "2026-12-26",
+      "desc": "Series reescritas sin id por un equipo viejo: lo escrito solo se guarda si la serie es inequivoca; si no, avisa",
+      "file": "rutinas.js",
+      "marker": "serie-sin-id-inequivoca"
+    },
+    {
+      "id": "sesion-como-salio-cuenta",
+      "fecha": "2026-12-26",
+      "desc": "Un ejercicio sacado en un equipo con Como salio cargado en el otro no se pierde; uno reemplazado conserva a que historial va",
+      "file": "app.js",
+      "marker": "también es cargar"
     }
   ]
 }
