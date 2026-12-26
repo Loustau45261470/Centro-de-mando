@@ -2612,6 +2612,34 @@
       "desc": "Las ideas capturadas y la memoria de JARVIS no estaban en la red de bajas (se excluían por tener tope, que ya no tienen): si desaparecían sin borrarlas, no se reponían.",
       "file": "red-bajas.js",
       "marker": "red-bajas-jarvis"
+    },
+    {
+      "id": "reacomodar-mismo-bloque",
+      "fecha": "2026-12-26",
+      "desc": "«Reacomodar» en los dos equipos sin verse duplicaba los bloques de estudio al combinar. El bloque de un día que ya tenía uno conserva su id (no se borra y se crea otro con id nuevo).",
+      "file": "finales.js",
+      "marker": "reacomodar-mismo-bloque"
+    },
+    {
+      "id": "unidad-estudiada-en-su-dia",
+      "fecha": "2026-12-26",
+      "desc": "Una unidad marcada como estudiada en un equipo aparecía movida de día porque el otro, atrasado, la reprogramaba. Al dibujar, la estudiada vuelve al día en que se marcó.",
+      "file": "finales.js",
+      "marker": "unidad-estudiada-en-su-dia"
+    },
+    {
+      "id": "voz-deshacer-su-trimestre",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer por voz un alta o un borrado de objetivo trimestral actuaba sobre el trimestre activo y no sobre el de la acción.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-su-trimestre"
+    },
+    {
+      "id": "foco-hora-sin-redibujar",
+      "fecha": "2026-12-26",
+      "desc": "Con la hora de un chequeo a medio cambiar, tocar «Quitar» o «Agregar hora» perdía el toque: el cambio redibujaba Foco y el botón tocado desaparecía.",
+      "file": "foco.js",
+      "marker": "foco-hora-sin-redibujar"
     }
   ]
 }

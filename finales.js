@@ -224,12 +224,12 @@ const Finales = (() => {
     return out;
   }
   // Un bloque por fecha, con su duración en minutos (múltiplos de 5); el inicio se corre si no entra antes de medianoche.
-  function crearBloques(f, p, fechas, mins) {
+  function crearBloques(f, p, fechas, mins, ids) {
     const t0 = _timeToMin(p.hora);
     fechas.forEach((date, i) => {
       const dur = mins[i]; if (!(dur >= 5)) return;
       const ini = Math.max(PCAL_START_MIN, Math.min(t0, PCAL_END_MIN - dur));
-      getDayPlan(date).tasks.push({ id: _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id });
+      getDayPlan(date).tasks.push({ id: (ids && ids.get(date)) || _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id });
     });
   }
   // Horas estudiadas desde que arrancó el plan vs. las que tocaba llevar hasta ayer.
@@ -345,6 +345,9 @@ const Finales = (() => {
     if (diasRest(f.fecha) < 0) return '⏳ El final ya pasó: el plan de estudio no se reacomodó';
     const p = f.plan, pr = progreso(f);
     const rest = Math.max(0, p.totalHoras - pr.est);
+    // El bloque de un día que ya tenía uno sigue siendo el mismo (conserva su id): si los dos equipos reacomodan, al combinar queda uno y no dos. reacomodar-mismo-bloque
+    const ids = new Map();
+    bloquesDe(f).forEach(b => { if (!ids.has(b.date)) ids.set(b.date, b.task.id); });
     borrarBloques(f, hoy());
     const fechas = fechasPlan(f, p);
     p.ajuste = { fecha: hoy(), estudiadas: pr.est };
@@ -357,7 +360,7 @@ const Finales = (() => {
       p.faltan = Math.round((totalMin - colocar) / 60 * 10) / 10;
       if (fechas.length) {
         const u = colocar / 5, base = Math.floor(u / fechas.length), extra = u % fechas.length;
-        crearBloques(f, p, fechas, fechas.map((_, i) => (base + (i < extra ? 1 : 0)) * 5));
+        crearBloques(f, p, fechas, fechas.map((_, i) => (base + (i < extra ? 1 : 0)) * 5), ids);
       }
       aviso = p.faltan > 0 ? `No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana` : '📚 Plan reacomodado: ' + fmtHoras(rest) + ' h repartidas en ' + fechas.length + ' días';
     }
@@ -474,11 +477,29 @@ const Finales = (() => {
   function uRefrescar(f) {
     saveState(); uBloques(f); refrescarPlanner(); renderPrincipal(); uRender();
   }
+  // Una unidad estudiada queda en el día en que se marcó. Un equipo atrasado la podía mover (reacomodar, o darla por «sin marcar») y al
+  // combinar quedaba estudiada en un día posterior: vuelve a su día y sale ese «sin marcar» falso. unidad-estudiada-en-su-dia
+  function fijarEstudiadas(f) {
+    let cambio = false;
+    f.unidades.forEach(u => {
+      if (u.estado !== 'ok') return;
+      const dia = (u.hist || []).filter(x => x.e === 'ok').map(x => x.dia).sort().pop();
+      if (!dia || (u.dia && u.dia <= dia)) return;
+      u.dia = dia; u.hist = u.hist.filter(x => !(x.e === 'sm' && x.dia >= dia)); cambio = true;
+    });
+    return cambio;
+  }
   // En cada pasada de render: reprograma lo que quedó sin marcar en días anteriores (idempotente: sin atrasadas no hace nada).
   function uRevisarPasadas() {
-    let aviso = '';
-    activos().forEach(f => { if (hayU(f) && f.plan) { const a = reprogramarPasadas(f); if (a) { aviso = a; uBloques(f); } } });
-    if (aviso) { saveState(); refrescarPlanner(); notify('📚 ' + aviso + ': se reprogramaron solas'); }
+    let aviso = '', cambio = false;
+    activos().forEach(f => {
+      if (!hayU(f)) return;
+      const fijo = fijarEstudiadas(f), a = f.plan ? reprogramarPasadas(f) : '';
+      if (a) aviso = a;
+      if (fijo || a) { cambio = true; uBloques(f); }
+    });
+    if (cambio) { saveState(); refrescarPlanner(); }
+    if (aviso) notify('📚 ' + aviso + ': se reprogramaron solas');
   }
   // Marca una unidad de hoy: e = 'ok' (estudiada) | 'rp' (a repasar → otro día).
   function uMarcar(fid, uid, e, desde) {

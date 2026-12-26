@@ -908,7 +908,7 @@ function foHtml() {
   const hs = foNormalizarHoras(d.config.horas), prin = _foPrincipal();
   if (prin && prin.frecuencia && prin.frecuencia.tipo !== 'horas') h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">El chequeo ahora es el registro «' + _foEsc(prin.nombre) + '» y avisa con su propio horario. Cambialo desde Registros, en la pestaña Vida.</div></div>';
   else h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">' + (hs.length ? 'Te aviso a estas horas todos los días.' : 'Sin horas: no hay avisos.') + '</div>'
-    + hs.map((x, i) => '<div class="pr-cat"><input data-chg="1" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(x) + '" onchange="Foco.cambiarHora(' + i + ',this.value)"><button type="button" class="pr-btn pr-btn-d fo-btn" onclick="Foco.quitarHora(' + i + ')">Quitar</button></div>').join('')
+    + hs.map(x => '<div class="pr-cat"><input data-chg="1" data-h="' + _foEsc(x) + '" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(x) + '" onchange="Foco.cambiarHora(this)" onblur="this.value=this.dataset.h"><button type="button" class="pr-btn pr-btn-d fo-btn" onclick="Foco.quitarHora(this)">Quitar</button></div>').join('')
     + '<div class="pr-cat"><input id="fo-nueva" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(_foNueva) + '" oninput="Foco.nuevaHora(this.value)"><button type="button" class="pr-btn pr-btn-p fo-btn" onclick="Foco.agregarHora()">Agregar hora</button></div></div>';
 
   // Últimos cierres
@@ -967,14 +967,22 @@ const Foco = {
     if (!foGuardarChequeo(_foData(), foFecha(ahora), p(ahora.getHours()) + ':' + p(ahora.getMinutes()), _foCh.categoria, e)) { _foToast('No se pudo guardar el chequeo'); return; }
     _foChOpen = false; _foCh = { categoria: null }; _foSave(); if (typeof prRender === 'function') prRender(); _foToast('Chequeo guardado');
   },
-  _guardarHoras(arr) { _foData().config.horas = foNormalizarHoras(arr); if (window.Registros && Registros.sincDesdeFoco) Registros.sincDesdeFoco(_foData().config.horas); _foSave(); if (typeof prRender === 'function') prRender(); },
-  cambiarHora(i, v) {
-    const hs = foNormalizarHoras(_foData().config.horas);
-    if (!foNormalizarHoras([v]).length) { _foToast('Hora inválida'); if (typeof prRender === 'function') prRender(); return; }
-    if (hs.some((x, j) => j !== i && x === v)) { _foToast('Esa hora ya está'); if (typeof prRender === 'function') prRender(); return; }
-    hs[i] = v; Foco._guardarHoras(hs);
+  _guardarHoras(arr, sinDibujar) { _foData().config.horas = foNormalizarHoras(arr); if (window.Registros && Registros.sincDesdeFoco) Registros.sincDesdeFoco(_foData().config.horas); _foSave(); if (!sinDibujar && typeof prRender === 'function') prRender(); },
+  // foco-hora-sin-redibujar: en el iPhone el cambio llega en medio del toque, y redibujar acá borraba el botón tocado. No se redibuja:
+  // cada fila se reconoce por su hora guardada (data-h), no por su posición. Lo rechazado vuelve a la hora guardada al salir del campo.
+  cambiarHora(el) {
+    const hs = foNormalizarHoras(_foData().config.horas), antes = el.dataset.h, v = el.value;
+    if (v === antes) return;
+    const valida = foNormalizarHoras([v]).length > 0;
+    if (!valida || hs.includes(v)) {
+      _foToast(valida ? 'Esa hora ya está' : 'Hora inválida');
+      if (document.activeElement !== el) el.value = antes;
+      return;
+    }
+    el.dataset.h = v;
+    Foco._guardarHoras(hs.filter(x => x !== antes).concat(v), true);
   },
-  quitarHora(i) { const hs = foNormalizarHoras(_foData().config.horas); hs.splice(i, 1); Foco._guardarHoras(hs); },
+  quitarHora(b) { const h = b.previousElementSibling.dataset.h; Foco._guardarHoras(foNormalizarHoras(_foData().config.horas).filter(x => x !== h)); },
   nuevaHora(v) { _foNueva = v; },
   agregarHora() {
     const el = document.getElementById('fo-nueva'), v = el ? el.value : '', hs = foNormalizarHoras(_foData().config.horas);
