@@ -363,6 +363,14 @@ test.describe('fallas reproducidas', () => {
     expect(a.sueno.find(x => x.startsWith(Y + '-01-05'))).toBe(Y + '-01-05|1|' + (idb[0] === 'y' ? 556 : 3)); expect(mt(a, 't5')).toBe(idb[0] === 'y' ? '556' : '100');
   });
 
+  for (const pierde of [false, true]) test('se vuelve a una versión de antes de archivar mientras el iPhone edita sin señal' + (pierde ? ' y pierde su copia del archivo' : ''), async ({ browser, baseURL }) => {
+    const raw = await A.p.evaluate(() => JSON.stringify(S)); expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await B.senal(false);
+    await pon(B, 't3', 333); await borrar(B, ['t4']); await B.subir(); if (pierde) await B.sinIdb();
+    await A.p.evaluate(raw => { _forceSaveOnce = true; _applyRemoteState(raw, Date.now()); saveState(); }, raw); await A.subir();
+    await B.reabrir(true); const { a, b, c } = await igualesTodos(browser, baseURL, nube, A, B); expect(b).toEqual(a); expect(c).toEqual(a);
+    expect(a.tx.length).toBe(171); expect(mt(a, 't3')).toBe('333'); expect(a.sueno.length).toBe(80); expect(await A.leer(S => (S._archivo || {}).anios || [])).toEqual([]);
+  });
+
   for (const caso of ['borrado', 'dañado']) for (const op of [{ inicial: true }, undefined, { mejor: true }]) test('V6. archivo ' + caso + ' en la nube y repuesto con ' + JSON.stringify(op || 'respaldo') + ': los tres equipos iguales', async ({ browser, baseURL }) => {
     expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar();
     for (const v of [201, 202, 203]) { await pon(A, 't3', v); await A.subir(); expect((await A.conciliar()).ok).toBe(true); } await B.sincronizar();

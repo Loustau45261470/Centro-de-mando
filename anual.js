@@ -306,6 +306,12 @@ window.CMAnual = (() => {
     aniosDe(o).forEach(a => { const x = version(a, verDe(o, a)); if (x) m[a] = x; else if (verDe(o, a)) delete m[a]; });
     adoptar(m, 'version', false);
   }
+  // Un diario completo, solo para medir su tamaño: con la versión que pide o, si se perdió, con la que haya de ese año.
+  function pleno(o) {
+    const c = cachePara(o);
+    aniosDe(o).forEach(a => { const m = _vers.get(a); if (!c[a]) { const x = _cache[a] || (m && [...m.values()].pop()); if (x) c[a] = Object.assign({}, x, { ver: verDe(o, a) }); } });
+    return conCache(c, () => conArchivo(o));
+  }
   function conCache(c, fn) {
     if (c === _cache) return fn();
     const c0 = _cache, g0 = _global;
@@ -905,7 +911,8 @@ window.CMAnual = (() => {
       aniosDe(o).forEach(a => {
         if (ocultos.includes(a)) return;
         const v = verDe(o, a), key = a + '|' + v, m = _vers.get(a);
-        if (!hechas.has(key)) hechas.set(key, version(a, v) || supuesta(a, v, cN[a] || _cache[a] || (m && [...m.values()].pop()) || null));
+        // Si en la nube ese año no está archivado (se volvió a una versión de antes), lo que este equipo no puede leer es lo que ella tiene escrito.
+        if (!hechas.has(key)) hechas.set(key, version(a, v) || supuesta(a, v, cN[a] || (!aniosDe(nube).includes(a) && combinar(vacio(a), extraer(nube, a, false))) || _cache[a] || (m && [...m.values()].pop()) || null));
         if (hechas.get(key)) c[a] = hechas.get(key);
       });
       return c;
@@ -1245,7 +1252,7 @@ window.CMAnual = (() => {
     return docs.filter(Boolean).map(d => { const c = recordar(leerDoc(a, d, 'local')); if (c) c.enDisco = c.doc; return c; }).filter(Boolean);
   }
   // Arranque: las versiones de la copia local y, de la nube, lo que pida la nube; si se perdió la versión con la que se armó el diario de
-  // este equipo (locales), se la busca en el respaldo. true si quedó todo lo de la nube.
+  // este equipo (locales), se la busca en el archivo y en su respaldo. true si quedó todo lo de la nube.
   async function arrancar(nube, ...locales) {
     const os = [nube, ...locales].filter(Boolean);
     await Promise.all([...new Set(os.flatMap(aniosDe))].map(deDisco));
@@ -1254,7 +1261,7 @@ window.CMAnual = (() => {
     for (const o of locales) for (const a of aniosDe(o)) {
       const v = verDe(o, a);
       if (!v || version(a, v) || !hayDb()) continue;
-      try { await conTope(_db.runTransaction(async tx => { const b = await tx.get(refAnio(a, true)); if (b.exists) recordar(leerDoc(a, b.data(), 'servidor')); }), 12000); } catch (e) {}
+      try { await conTope(_db.runTransaction(async tx => { for (const bak of [true, false]) { const d = await tx.get(refAnio(a, bak)); if (d.exists) recordar(leerDoc(a, d.data(), 'servidor')); } }), 12000); } catch (e) {}
     }
     return true;
   }
@@ -1315,7 +1322,7 @@ window.CMAnual = (() => {
       });
       let nb = 0; cambios.borrados.forEach(st => { nb += st.size; });
       if (!cambios.n && !nb) continue;
-      if (porAnio.size === 4) { resto = true; continue; }   // una transacción escribe hasta 10 MiB: el resto, en la próxima vuelta
+      if (porAnio.size === 3) { resto = true; continue; }   // una transacción escribe hasta 10 MiB (tres documentos por año): el resto, en la próxima vuelta
       pend.forEach(b => hechas.add(b.id));
       porAnio.set(a, cambios);
       res.escritos.push({ anio: a, n: cambios.n, lapidas: nb });
@@ -1385,7 +1392,7 @@ window.CMAnual = (() => {
   Object.assign(api, {
     VERSION_ANUAL, TIPOS,
     diario, conArchivo, cargarAnio, cargarTodos, completo, conciliar, archivar, restaurarArchivo, estable,
-    combinar3, puedeCombinar, puedeAplicar, tengo, traer, arrancar, promover, alinear, frenado, faltan, borrarGrupo, guardarPrevios,
+    combinar3, puedeCombinar, puedeAplicar, tengo, traer, arrancar, promover, pleno, alinear, frenado, faltan, borrarGrupo, guardarPrevios,
     problemas: () => Object.assign({}, _prob),
     marcado: o => _marcados.has(desenvolver(o)),
     // Solo para pruebas.

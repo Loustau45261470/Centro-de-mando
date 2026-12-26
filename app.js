@@ -809,7 +809,7 @@ function _anualExplicito(k, id, grupo) {
   return ['transactions', 'registroRespuestas', 'routineLog'].includes(k) && esta(k + '|' + id);
 }
 // Diario con sus años archivados sumados, para medir tamaños en igualdad de condiciones (el mismo objeto si no hay años archivados).
-function _plena(o) { return o && _anualAnios(o).length ? _conArchivo(JSON.parse(JSON.stringify(o))) : o; }
+function _plena(o) { return o && _anualAnios(o).length ? CMAnual.pleno(JSON.parse(JSON.stringify(o))) : o; }
 // Pone `o` (un diario) en memoria con la versión del archivo que ese diario pide.
 function _anualReponer(o) { if (window.CMAnual) CMAnual.promover(o); return _conArchivo(o); }
 // El último diario confirmado por la nube (el de disco si la sesión todavía no está confirmada). Solo se pide con años archivados.
