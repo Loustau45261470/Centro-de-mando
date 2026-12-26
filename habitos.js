@@ -1120,6 +1120,8 @@ function openEditHabitFor(section, id) {
   document.getElementById('habitArchiveBtn').style.display = '';
   _habitAutoCargar(habit.auto);
   _habitMomCargar(habit);
+  const au = _habitAutoLeer(), mom = _habitMomLeer();
+  _habitVista = { id, orig: _habitDeS(habit), vista: au === undefined || mom === undefined ? _habitDeS(habit) : _habitForma(habit.name.trim(), (habit.emoji || '').trim() || '📌', au, mom) };
   openModal('modal-habit');
 }
 
@@ -1235,6 +1237,11 @@ function _habitComidasSyncAll(solo, dias, forzar) {
   return cambio;
 }
 
+// Ventana de hábito y el otro equipo: momento y marcado automático son una pieza cada uno.
+const _habitForma = (name, emoji, auto, mom) => ({ name, emoji, auto: JSON.stringify(auto || null), mom: JSON.stringify(mom || {}) });
+const _habitDeS = h => _habitForma(h.name, h.emoji || '📌', h.auto, h.momento === 'hora' ? { momento: 'hora', hora: h.hora } : h.momento ? { momento: h.momento } : {});
+let _habitVista = null;   // { id, orig: lo que había al abrir, vista: lo que mostró la ventana }
+
 function saveHabit() {
   const section = document.getElementById('habitSection').value;
   const id      = document.getElementById('habitId').value;
@@ -1250,7 +1257,12 @@ function saveHabit() {
   let hab;
   if (id) {
     const h = arr.find(h => h.id===id);
-    if (h) { h.name=name; h.emoji=emoji; if (auto) h.auto = auto; else delete h.auto; delete h.momento; delete h.hora; Object.assign(h, mom); hab = h; }
+    if (!h) { showToast('Este hábito se borró o se archivó en el otro equipo. Lo que escribiste sigue en la ventana para copiarlo.', 7000); return; }
+    let r = _habitForma(name, emoji, auto, mom);
+    // Solo lo tocado: lo demás queda como está ahora. habito-ventana-solo-lo-tocado
+    if (_habitVista && _habitVista.id === id) r = _combinarEdicion(_habitVista.orig, _habitDeS(h), _habitVista.vista, r);
+    const au = JSON.parse(r.auto);
+    h.name = r.name; h.emoji = r.emoji; if (au) h.auto = au; else delete h.auto; delete h.momento; delete h.hora; Object.assign(h, JSON.parse(r.mom)); hab = h;
   } else {
     const newH = { id:uid(), name, emoji, days:{} };
     if (auto) newH.auto = auto;

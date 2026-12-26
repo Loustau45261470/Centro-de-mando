@@ -2787,6 +2787,13 @@
       "desc": "T86: la ventana de actividad escribia todos sus campos: volvia la hora vieja sobre la del otro equipo, y si la habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
       "file": "app.js",
       "marker": "planner-ventana-solo-lo-tocado"
+    },
+    {
+      "id": "habito-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T87: guardar la ventana de habito deshacia momento y marcado automatico puestos en el otro equipo, y si lo habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
+      "file": "habitos.js",
+      "marker": "habito-ventana-solo-lo-tocado"
     }
   ]
 }
