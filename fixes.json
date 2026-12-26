@@ -2808,6 +2808,13 @@
       "desc": "T106: el mismo resumen pagado desde Cuotas en un equipo y a mano en el otro se descuenta una sola vez",
       "file": "app.js",
       "marker": "function _autoQuitarRepetidos("
+    },
+    {
+      "id": "reintegro-tarjeta-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T108: el mismo reintegro a la tarjeta recreado en los dos equipos queda una vez",
+      "file": "app.js",
+      "marker": "JSON.stringify(['reintegro', p.refundOf"
     }
   ]
 }

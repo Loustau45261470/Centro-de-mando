@@ -2084,8 +2084,11 @@ function _autoDobles(base, local, cloud) {
       out[j][destino].push([l, c][j][0]);
     });
   };
-  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.accountId, Math.round(p.amount * 100)]) : ''), 'pagos');
-  buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, Math.round(c.amount * 100)]) : ''), 'cargos');
+  const cv = x => Math.round(x.amount * 100);
+  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.accountId, cv(p)])
+    : p.kind === 'refund' && p.refundOf ? JSON.stringify(['reintegro', p.refundOf, p.cardId, cv(p)]) : ''), 'pagos');
+  buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, cv(c)])
+    : ''), 'cargos');
   return out;
 }
 // El mismo resumen pagado desde Cuotas en un equipo y a mano en el otro: misma tarjeta, cuenta y monto, uno solo de cada lado y

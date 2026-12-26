@@ -175,4 +175,19 @@ test.describe('tarjeta', () => {
     r.conCompra.forEach(x => expect(x).toEqual({ saldo: 800, pagos: ['cuotas 100', 'manual 100'] }));
     r.completa.forEach(x => expect(x).toEqual({ saldo: 880, pagos: ['cuotas 60', 'manual 20', 'manual 40'] }));
   });
+
+  test('T108: la compra corregida en los dos deja un solo reintegro y el débito es el de un equipo', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const compra = { id: 'c1', cardId: 'v', date: '2026-12-01', amount: 1000, mode: 'now1', name: 'Compra', refund: { pct: 10, amount: 100, cardId: 'v', accountId: '' } };
+      const base = H.equipo(H.base({ cardCharges: [compra] }), '2026-12-01', () => { _addRefund(S.cardCharges[0], 'Compra', '2026-12-01'); materializeCardExpenses(); });
+      const editar = (monto, reintegro) => () => { _txnEditChargeId = 'c1'; _saveEditedCardCharge({ ...S.cardCharges[0], amount: monto, refund: { pct: 10, amount: reintegro, cardId: 'v', accountId: '' } }); };
+      const A = H.equipo(base, '2026-12-02', editar(1200, 120)), B = H.equipo(base, '2026-12-02', editar(1200, 120));
+      const C = H.equipo(base, '2026-12-02', editar(1500, 150));
+      const ver = s => ({ reintegros: s.cardPayments.filter(x => x.kind === 'refund').map(x => x.amount).sort(), saldo: H.saldo(H.equipo(s, '2027-01-10', applyCardAutoPayments)) });
+      return { uno: ver(A), dos: H.dos(base, A, B).map(ver), distintos: H.dos(base, A, C).map(m => ver(m).reintegros) };
+    });
+    expect(r.uno.reintegros).toEqual([120]);
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+    r.distintos.forEach(x => expect(x).toEqual([120, 150]));   // montos distintos: quedan los dos
+  });
 });
