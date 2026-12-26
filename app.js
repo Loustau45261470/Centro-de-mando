@@ -945,10 +945,13 @@ function _anualAvisoFaltante() {
   showToast('Faltan cargar los datos de ' + f.join(' y ') + ' (sin conexión). Se completan solos al volver la señal.', 12000);
 }
 // anual-aviso-con-reponer
+let _anualAvisoEl = null, _anualAvisoEn = 0;
 function _anualAvisoRoto(rotos) {
+  if (_anualAvisoEl) _anualAvisoEl.remove();
+  _anualAvisoEn = Date.now();
   const cuales = rotos.join(' y ');
   showToast('Los datos guardados de ' + cuales + ' están dañados o faltan en la nube. El resto de tus datos está bien. Podés reponer la mejor copia que haya.', 45000, 'warn');
-  const el = document.getElementById('toast').lastElementChild, b = document.createElement('button');
+  const el = _anualAvisoEl = document.getElementById('toast').lastElementChild, b = document.createElement('button');
   b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = 'Reponer ' + cuales; b.style.marginTop = '8px'; b.style.display = 'block';
   b.addEventListener('click', async ev => {
     ev.stopPropagation(); b.disabled = true; b.textContent = 'Reponiendo…';
@@ -1014,7 +1017,7 @@ let _anualConcTid = null;
 function _anualConciliarPronto(ms) {
   if (!window.CMAnual || !_anualAnios(S).length) return;
   clearTimeout(_anualConcTid);
-  _anualConcTid = setTimeout(() => { _anualConcTid = null; CMAnual.conciliar().catch(e => _syncEv('archivo-conciliar-fallo', { msg: String((e && e.message) || e).slice(0, 60) })); }, ms == null ? 10000 : ms);
+  _anualConcTid = setTimeout(() => { _anualConcTid = null; CMAnual.conciliar().then(() => { if (_anualRotos().length && Date.now() - _anualAvisoEn > 600000) _anualAvisoFaltante(); }).catch(e => _syncEv('archivo-conciliar-fallo', { msg: String((e && e.message) || e).slice(0, 60) })); }, ms == null ? 10000 : ms);
 }
 // Llegó el archivo de un año que le faltaba a S (la versión que S dice): lo que no estaba en pantalla se suma.
 window.addEventListener('cm-anual-cargado', ev => {   // anual-sumar-al-llegar

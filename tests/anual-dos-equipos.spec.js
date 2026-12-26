@@ -465,7 +465,7 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
     const q = rnd(NE), e = eq[q], azar = rnd(27), x = !archivado && i >= desde && rnd(2) ? 17 : azar; let t;
     const entero = await e.completo();   // sin el archivo (perdió su copia y no hay señal) no ve el año: no puede editarlo
     if ((x < 9 || x === 20 || x === 21) && !entero) { t = 'no edita: le falta el archivo'; }
-    else if (x < 9 || x === 21) { let n = uno(nombres); if (n === 'categoria' && q === 0) n = 'monto'; const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
+    else if (x < 9 || x === 21) { let n = uno(nombres); if (n === 'categoria' && q !== 1) n = 'monto'; const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
     else if (x === 9) { t = 'subir'; await e.subir(); }
     else if (x <= 11) { const s = !!rnd(3); t = 'señal ' + s; await e.senal(s); await e.p.waitForTimeout(uno([0, 60, 200])); }
     else if (x === 12) { const s = !rnd(2); t = 'sordo ' + s; await e.marca('__sordo', s); }
