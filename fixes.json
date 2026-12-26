@@ -2822,6 +2822,20 @@
       "desc": "T115: la copia diaria bak_<fecha> la pisaba el primer guardado del dia de cada equipo, con el estado ya cambiado. Ahora se crea por transaccion solo si no existe.",
       "file": "app.js",
       "marker": "copia-del-dia-no-se-pisa"
+    },
+    {
+      "id": "cierre-meta-id-fijo",
+      "fecha": "2026-12-26",
+      "desc": "T95: el cierre del anio creaba cada meta con id al azar: dos equipos que confirmaban sin verse dejaban dos. Ahora el id sale del anio nuevo y del origen, tambien el de sus mediciones.",
+      "file": "objetivos.js",
+      "marker": "cierre-meta-id-fijo"
+    },
+    {
+      "id": "cierre-no-duplica",
+      "fecha": "2026-12-26",
+      "desc": "T114: confirmar en diciembre y otra vez en enero creaba la misma meta dos veces. No se arrastra lo que ya tiene meta en el anio nuevo ni lo ya creado y borrado.",
+      "file": "objetivos.js",
+      "marker": "cierre-no-duplica"
     }
   ]
 }
