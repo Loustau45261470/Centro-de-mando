@@ -155,13 +155,15 @@
     return true;
   }
   // Rutas que una operación «ocupa»: el otro equipo no puede tocarlas hasta verla (si no, ganar la nube sería correcto).
+  // Una tarea de día o un proyecto se reconoce por su id, no por dónde está: mudado y después borrado sigue siendo el mismo que el otro editó.
+  const sinLugar = p => { const i = p[0] === 'goals' ? 2 : p[0] === 'proyectos' ? 4 : 0; return i && p[i] && p[i].id ? [p[0], '@'].concat(p.slice(i)) : p; };
   function llaves(op) {
     if (op.k === 'multi') return op.ops.flatMap(llaves);
     if (op.k === 'inc') return [];
-    if (op.k === 'mv') return [texto(op.p) + '/@lugar'];
+    if (op.k === 'mv') return [texto(sinLugar(op.p)) + '/@lugar'];
     if (op.k === 'punto') return [];   // dos puntos del mismo día en los dos equipos no se bloquean (T12)
     if (op.k === 'push' || op.k === 'pull') return [texto(op.p) + '/=' + JSON.stringify(op.v)];
-    return [texto(op.p)];
+    return [texto(sinLugar(op.p))];
   }
   const chocan = (a, b) => a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
 

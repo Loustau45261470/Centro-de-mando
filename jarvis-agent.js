@@ -32,6 +32,11 @@
   let apiKey  = localStorage.getItem(KEY_STORE) || '';
   let apiHist = [];   // full API message history (role + content)
   let displayLog = []; // mensajes visibles {role, text} para re-render al restaurar
+  // Lo agregado en este equipo que todavía no se guardó: al guardar se suma a lo que haya en S en ese momento. chat-agrega-solo-lo-nuevo
+  let apiNuevos = [], logNuevos = [];
+  // Cada mensaje nuevo lleva una marca única (mid): la combinación entre equipos compara por contenido y sin ella dos «sí» iguales
+  // quedaban en uno. No se llama «id» para que las listas sigan combinándose como hasta ahora. chat-mensajes-con-marca
+  function _sumarApi(m) { m.mid = uid(); apiHist.push(m); apiNuevos.push(m); }
   let busy    = false;
   let _persistWarned = false; // toast de error de guardado, una sola vez por sesión
 
@@ -71,6 +76,7 @@
   window.agentClear = function () {
     apiHist = [];
     displayLog = [];
+    apiNuevos = []; logNuevos = [];
     localStorage.removeItem(HIST_STORE);
     if (typeof S !== 'undefined' && S) {
       S.agentChat = { apiHist: [], displayLog: [], updatedAt: Date.now() };
@@ -91,7 +97,7 @@
     if (!text) return;
     inp.value = ''; inp.style.height = 'auto';
     _addMsg('user', text);
-    apiHist.push({ role: 'user', content: text });
+    _sumarApi({ role: 'user', content: text });
     const model = _pickModel(text);
     await _run(model);
   };
@@ -109,7 +115,7 @@
   }
   function _welcome() {
     if (document.getElementById('agent-messages').children.length) return;
-    _addMsg('assistant', 'Hola, Señor. Soy tu asistente integrado en el dashboard.\n\nPuedo ayudarte a:\n• Crear, editar o eliminar proyectos\n• Agregar o completar tareas\n• Registrar tu bienestar\n• Responder preguntas sobre tus datos\n\n¿En qué te ayudo?');
+    _addMsg('assistant', 'Hola, Señor. Soy tu asistente integrado en el dashboard.\n\nPuedo ayudarte a:\n• Crear, editar o eliminar proyectos\n• Agregar o completar tareas\n• Registrar tu bienestar\n• Responder preguntas sobre tus datos\n\n¿En qué te ayudo?', undefined, true);
   }
   function _renderMsg(role, text, model) {
     const el = document.createElement('div');
@@ -123,12 +129,19 @@
     document.getElementById('agent-messages').appendChild(el);
     _scrollBottom();
   }
-  function _addMsg(role, text, model) {
-    displayLog.push({ role, text, model });
+  function _addMsg(role, text, model, saludo) {
+    const m = { mid: saludo ? 'saludo' : uid(), role, text, model, ...(saludo ? { saludo } : {}) };
+    displayLog.push(m); logNuevos.push(m);
     _renderMsg(role, text, model);
   }
   function _persist() {
     try {
+      // Se parte de lo guardado AHORA (el otro equipo pudo escribir o limpiar el chat) y se le agrega solo lo nuevo; la bienvenida
+      // no se mete en medio de un historial que ya existe.
+      const g = (typeof S !== 'undefined' && S && S.agentChat) || JSON.parse(localStorage.getItem(HIST_STORE) || 'null') || {};
+      const previo = g.displayLog || [];
+      displayLog = previo.concat(previo.length ? logNuevos.filter(m => !m.saludo) : logNuevos);
+      apiHist = _sanitizeApiHist(g.apiHist || []).concat(apiNuevos);
       if (displayLog.length > HIST_CAP) displayLog = displayLog.slice(-HIST_CAP);
       if (apiHist.length > HIST_CAP) {
         // Recortar a un historial válido: debe empezar en un mensaje 'user' de texto
@@ -140,9 +153,10 @@
       const updatedAt = Date.now();
       localStorage.setItem(HIST_STORE, JSON.stringify({ apiHist, displayLog, updatedAt }));
       if (typeof S !== 'undefined' && S) {
-        S.agentChat = { apiHist, displayLog, updatedAt };
+        S.agentChat = { apiHist: apiHist.slice(), displayLog: displayLog.slice(), updatedAt };   // copias: S no comparte listas con la memoria
         if (typeof saveState === 'function') saveState();
       }
+      apiNuevos = []; logNuevos = [];
     } catch (e) {
       console.warn('[agent] persist:', e);
       if (!_persistWarned) {
@@ -166,15 +180,11 @@
     try {
       const localSaved = JSON.parse(localStorage.getItem(HIST_STORE) || 'null');
       const cloudSaved  = (typeof S !== 'undefined' && S && S.agentChat) ? S.agentChat : null;
-      let saved = null;
-      if (localSaved && cloudSaved) {
-        saved = (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0) ? cloudSaved : localSaved;
-      } else {
-        saved = cloudSaved || localSaved;
-      }
+      // La misma fuente que al guardar: S ya trae lo combinado con el otro equipo, aunque la copia local tenga una hora más nueva.
+      const saved = cloudSaved || localSaved;
       if (!saved || !Array.isArray(saved.displayLog) || !saved.displayLog.length) return false;
-      apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []);
-      displayLog = saved.displayLog;
+      apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []).slice();
+      displayLog = saved.displayLog.slice();
       document.getElementById('agent-messages').innerHTML = '';
       displayLog.forEach(m => _renderMsg(m.role, m.text, m.model));
       return true;
@@ -369,12 +379,13 @@
     },
     {
       name: 'delete_project',
-      description: 'DESTRUCTIVO: primero preguntale al usuario si confirma; llamá esta tool con confirm:true SOLO después de que el usuario confirme en el chat.',
+      description: 'DESTRUCTIVO: llamala primero SIN confirm: no borra nada y devuelve el proyecto encontrado con su id. Preguntale al usuario nombrando ese proyecto y, SOLO después de que confirme en el chat, llamala con confirm:true y ese id.',
       input_schema: {
         type: 'object',
         properties: {
           tab:     { type: 'string', enum: ['vida','finanzas','salud','conocimiento','ia'] },
           search:  { type: 'string' },
+          id:      { type: 'string', description: 'id que devolvió la llamada sin confirm' },
           confirm: { type: 'boolean', description: 'true solo tras confirmación explícita del usuario' },
         },
         required: ['tab','search'],
@@ -474,6 +485,7 @@
         type: 'object',
         properties: {
           monto:       { type: 'number', description: 'Monto del movimiento, positivo' },
+          moneda:      { type: 'string', enum: ['ARS','USD'], description: 'Moneda del monto. Mandala siempre que el usuario nombre la moneda o la conteste (pesos → ARS; dólares, USD, u$s → USD). Si no la dijo, omitila, no la adivines: se toman pesos, y si la cuenta es en dólares la tool no carga y hay que preguntarle.' },
           descripcion: { type: 'string', description: 'Descripción o comercio' },
           tipo:        { type: 'string', enum: ['gasto','ingreso'] },
           categoria:   { type: 'string', description: 'Nombre de la categoría tal como la tiene el usuario (opcional, no inventar una nueva)' },
@@ -533,13 +545,13 @@
 
   // Igual que _findProjNode pero también devuelve el parentId — lo necesita delete_project
   // para armar el inverse (restore_project) tal como lo hace jarvis-brain.js.
-  function _findProjNodeWithParent(tab, search) {
+  function _findProjNodeWithParent(tab, search, id) {
     if (!window.Proyectos) return null;
     const tree = window.Proyectos.get(tab) || [];
     const s = (search || '').toLowerCase();
     const walk = (nodes, parentId) => {
       for (const n of (nodes || [])) {
-        if ((n.label || '').toLowerCase().includes(s)) return { node: n, parentId };
+        if (id != null ? String(n.id) === String(id) : (n.label || '').toLowerCase().includes(s)) return { node: n, parentId };
         const f = walk(n.children, n.id);
         if (f) return f;
       }
@@ -590,11 +602,9 @@
       const idx = list.findIndex(x => x.id === input.search || x.text.toLowerCase().includes(s));
       if (idx === -1) return `No encontré ninguna meta que coincida con "${input.search}".`;
       const label = list[idx].text;
-      const clone = _clone(list[idx]);
-      list.splice(idx, 1);
-      saveState();
-      if (typeof renderGoals === 'function') renderGoals();
-      window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse: { type: 'restore_goal', date: today, item: clone, idx } });
+      // El mismo camino que la pantalla: una repetida queda salteada ese día y no reaparece.
+      if (window.JARVIS_BRAIN) { const inverse = JARVIS_BRAIN.borrarMeta(today, idx); JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'delete_goal', desc: `Eliminó meta: ${label}`, inverse }); }
+      else deleteGoal(today, idx);
       return `Meta "${label}" eliminada.`;
     }
 
@@ -640,9 +650,11 @@
 
     if (name === 'delete_project') {
       if (!window.Proyectos) return `Proyectos no disponible en esta vista.`;
-      if (!input.confirm) return `Se requiere confirmación del usuario (confirm:true) para borrar.`;
-      const found = _findProjNodeWithParent(input.tab, input.search);
-      if (!found) return `No encontré "${input.search}" en ${input.tab}.`;
+      // Se elige una sola vez (al preguntar) y al confirmar se borra ese id: volver a buscar por texto podía borrar otro. chat-borrar-proyecto-por-id
+      const porId = !!(input.confirm && input.id);
+      const found = _findProjNodeWithParent(input.tab, input.search, porId ? input.id : null);
+      if (!found) return porId ? `Ese proyecto ya no está en ${input.tab}: no borré nada.` : `No encontré "${input.search}" en ${input.tab}.`;
+      if (!porId) return `No borré nada todavía. Encontré "${found.node.label}" en ${input.tab}, id "${found.node.id}". Preguntale al usuario si confirma borrar ese y llamá de nuevo con confirm:true e id "${found.node.id}".`;
       const clone = _clone(found.node);
       window.Proyectos.removeById(input.tab, found.node.id);
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({
@@ -710,8 +722,20 @@
       // escape al pintar, el dato viaja al estado y se sincroniza a todos los devices.
       const desc = (input.descripcion || '').toString().replace(/[<>]/g, '').trim().slice(0, 200);
       if (!desc) return 'Falta la descripción del movimiento.';
-      const date = (input.fecha || today).toString();
+      // Fecha, con las reglas de la pantalla de Finanzas: solo meses que Actividad ofrece, otro mes futuro cae en el día 1 y un gasto
+      // por venir queda pendiente (lo descuenta applyPendingScheduledExpenses cuando llega). chat-gasto-fecha-como-en-pantalla
+      let date = (input.fecha || today).toString().trim();
+      const fechaOk = /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(new Date(date + 'T12:00:00')) && new Date(date + 'T12:00:00').toISOString().slice(0, 10) === date;
+      if (!fechaOk) return `No cargué nada: la fecha "${input.fecha}" no es válida (formato YYYY-MM-DD).`;
+      const mes = date.slice(0, 7);
+      if (typeof getAvailableMonths === 'function' && !getAvailableMonths().includes(mes)) return `No cargué nada: Finanzas no deja cargar en ${mes} (solo meses con registros y hasta un año adelante).`;
+      if (mes > today.slice(0, 7)) date = mes + '-01';
+      const pendiente = tipo === 'expense' && date > today;
+      const aviso = pendiente ? ` Queda pendiente: se descuenta el ${date}.` : '';
       const norm = s => (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+
+      const pedida = input.moneda ? String(input.moneda).toUpperCase() : '';
+      if (pedida && pedida !== 'ARS' && pedida !== 'USD') return `No cargué nada: no reconozco la moneda "${input.moneda}" (pesos ARS o dólares USD).`;
 
       // Categoría y cuenta se resuelven SOLO contra lo que el usuario ya tiene cargado — nunca se inventa una nueva (ver MUST DO del ticket).
       if (typeof ensureTxnCategories === 'function') ensureTxnCategories();
@@ -730,6 +754,13 @@
         const found = exact || S.accounts.find(a => norm(a.name).includes(q) || q.includes(norm(a.name)));
         if (found) accountId = found.id;
       }
+      // Sin moneda son pesos, salvo que la cuenta sea de otra: ahí no se asume nada. chat-moneda-declarada
+      const cta = accountId ? S.accounts.find(a => a.id === accountId) : null;
+      if (!pedida && cta && cta.currency && cta.currency !== 'ARS') return `No cargué nada: "${cta.name}" es una cuenta en ${cta.currency} y no sé si el monto son pesos o dólares. Preguntale al usuario y volvé a llamar con moneda.`;
+      const moneda = pedida || 'ARS';
+      // Igual que el formulario de Finanzas: no entra contra una cuenta en otra moneda (ni se convierte).
+      const errMoneda = typeof _txnCurrencyErr === 'function' ? _txnCurrencyErr(accountId, moneda) : null;   // chat-gasto-moneda-de-la-cuenta
+      if (errMoneda) return `No cargué nada: ${errMoneda}.`;
 
       if (!input.confirm) {
         const catLabel = categoryId ? S.txnCategories[categoryId].label
@@ -737,12 +768,12 @@
         const acc = accountId ? S.accounts.find(a => a.id === accountId) : null;
         const accLabel = acc ? acc.name
           : (input.cuenta ? `sin coincidencia ("${input.cuenta}" no está entre tus cuentas)` : 'sin cuenta');
-        const montoFmt = typeof fmtMoney === 'function' ? fmtMoney(monto, 'ARS') : monto;
-        return `Entendí: ${tipo === 'income' ? 'ingreso' : 'gasto'} de ${montoFmt} — "${desc}" el ${date}. Categoría: ${catLabel}. Cuenta: ${accLabel}. ¿Confirmás que lo cargue?`;
+        const montoFmt = typeof fmtMoney === 'function' ? fmtMoney(monto, moneda) : monto;
+        return `Entendí: ${tipo === 'income' ? 'ingreso' : 'gasto'} de ${montoFmt} — "${desc}" el ${date}. Categoría: ${catLabel}. Cuenta: ${accLabel}.${aviso} ¿Confirmás que lo cargue?`;
       }
 
-      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: 'ARS', accountId, category: categoryId };
-      if (accountId) {
+      const txn = { id: uid(), date, name: desc, type: tipo, amount: monto, currency: moneda, accountId, category: categoryId, ...(pendiente ? { pending: true } : {}) };
+      if (accountId && !pendiente) {
         const acc = S.accounts.find(a => a.id === accountId);
         if (acc) { acc.balance += tipo === 'income' ? monto : -monto; if (typeof snapshotNW === 'function') snapshotNW(); }
       }
@@ -762,7 +793,7 @@
         },
       });
       window.JARVIS_BRAIN && JARVIS_BRAIN.audit({ ts: Date.now(), source: 'chat', action: 'add_transaction', desc: `Agregó ${tipo === 'income' ? 'ingreso' : 'gasto'}: ${desc} (${monto})`, inverse: { type: 'delete_created', kind: 'transaction', id: txn.id, accountId, txnType: tipo, amount: monto } });
-      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}.`;
+      return `${tipo === 'income' ? 'Ingreso' : 'Gasto'} de ${monto} ("${desc}") registrado para el ${date}, en ${moneda}.${aviso}`;
     }
 
     if (name === 'add_reminder') {
@@ -844,6 +875,24 @@
   }
 
   /* ── API call ── */
+  // Lo que se le manda al modelo: solo rol y contenido (la API rechaza campos desconocidos, como la marca), empezando por una
+  // pregunta y sin herramientas sueltas que un recorte o una combinación puedan dejar. Lo guardado no se toca. chat-historial-para-la-api
+  function _paraApi(msgs) {
+    const ids = (m, rol, tipo, campo) => (m && m.role === rol && Array.isArray(m.content)) ? m.content.filter(b => b.type === tipo).map(b => b[campo]) : [];
+    const out = [];
+    msgs.forEach((m, i) => {
+      let content = m.content;
+      if (Array.isArray(content)) {
+        const par = m.role === 'assistant' ? ids(msgs[i + 1], 'user', 'tool_result', 'tool_use_id') : ids(msgs[i - 1], 'assistant', 'tool_use', 'id');
+        content = content.filter(b => b.type === 'tool_use' ? par.includes(b.id) : b.type === 'tool_result' ? par.includes(b.tool_use_id) : true);
+        if (!content.length) return;
+      }
+      if (!out.length && !(m.role === 'user' && typeof content === 'string')) return;
+      out.push({ role: m.role, content });
+    });
+    return out;
+  }
+
   // Bloque estable: persona + instrucciones, byte-idéntico entre requests → se cachea (cache_control ephemeral).
   const SYS_STABLE = `Sos un asistente personal integrado en el "Centro de Mando" de Tobias — su dashboard personal. Hablás en español rioplatense (vos, che). Sos directo, conciso e inteligente.
 
@@ -949,6 +998,7 @@ Instrucciones:
   async function _call(msgs, model) {
     // Bloque dinámico: lo único que cambia por turno/día va DESPUÉS del breakpoint de caching.
     const today = (typeof getActiveDate === 'function') ? getActiveDate() : new Date().toISOString().slice(0, 10);
+    msgs = _paraApi(msgs);
     if (_isGroq()) return _callGroq(msgs, model, today);   // el prompt caching es solo de Anthropic
     const sys = [
       { type: 'text', text: SYS_STABLE, cache_control: { type: 'ephemeral' } },
@@ -986,7 +1036,7 @@ Instrucciones:
       // tool-use loop
       while (data.stop_reason === 'tool_use') {
         // add assistant turn (may include tool_use blocks)
-        apiHist.push({ role: 'assistant', content: data.content });
+        _sumarApi({ role: 'assistant', content: data.content });
 
         const results = [];
         for (const blk of data.content) {
@@ -1006,14 +1056,14 @@ Instrucciones:
         }
         // Este push debe correr SIEMPRE que hubo bloques tool_use (incluso si _exec tiró),
         // para que el historial nunca quede con un tool_use sin su tool_result (400 en toda llamada futura).
-        apiHist.push({ role: 'user', content: results });
+        _sumarApi({ role: 'user', content: results });
         data = await _call(apiHist, model);
       }
 
       // final text
       const txt = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
       if (txt) {
-        apiHist.push({ role: 'assistant', content: txt });
+        _sumarApi({ role: 'assistant', content: txt });
         _hideTyping();
         _addMsg('assistant', txt, model);
       } else {

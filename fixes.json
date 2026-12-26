@@ -2157,6 +2157,216 @@
       "desc": "Lo que el otro equipo borraba en los segundos entre que se escribe el archivo del año y sube el documento principal volvía a aparecer en los dos: la nube ya no lo traía, pero el archivo recién escrito sí. Se anota como borrado. Prueba: tests/anual-dos-equipos.spec.js.",
       "file": "anual.js",
       "marker": "borrado-mientras-se-archiva"
+    },
+    {
+      "id": "debo-una-por-cierre",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar el día en los dos equipos sin sincronizar dejaba cada DEBO dos veces en las metas de mañana. Al combinar, las dos nuevas del cierre con el mismo texto quedan en una (la de la nube). Prueba: tests/sync-menores.spec.js.",
+      "file": "foco.js",
+      "marker": "debo-una-por-cierre"
+    },
+    {
+      "id": "ventana-alimento",
+      "fecha": "2026-12-25",
+      "desc": "Guardar «Editar alimento» escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado cerraba sin guardar ni avisar. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-menores.spec.js.",
+      "file": "comidas.js",
+      "marker": "ventana-alimento-solo-lo-cambiado"
+    },
+    {
+      "id": "peso-por-voz-id-fijo",
+      "fecha": "2026-12-25",
+      "desc": "Dictarle el peso a JARVIS en los dos equipos el mismo día dejaba dos registros de ese día (ids al azar). Ahora el id sale del día. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-id-fijo"
+    },
+    {
+      "id": "peso-en-su-unidad",
+      "fecha": "2026-12-25",
+      "desc": "Con el peso del día en kg, dictar libras en un equipo y kg en el otro dejaba el número de uno con la unidad del otro. Ahora el registro conserva su unidad y se convierte. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-en-su-unidad"
+    },
+    {
+      "id": "peso-sin-unidad",
+      "fecha": "2026-12-25",
+      "desc": "Dictar el peso sin unidad con el registro de hoy en libras lo tomaba como kg («176» guardaba 388 lb). Ahora toma la unidad del registro. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-sin-unidad"
+    },
+    {
+      "id": "pomodoro-dos-equipos",
+      "fecha": "2026-12-25",
+      "desc": "El Pomodoro seguia con su copia en memoria: finalizado, descartado o pausado en el otro equipo, al vencer anotaba bloques no estudiados, marcaba el habito y revivia S.pomodoroRun; iniciar pisaba el que estaba en curso. Ahora antes de avanzar o actuar manda S.pomodoroRun (alDia) e iniciar adopta el que esta.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-dos-equipos"
+    },
+    {
+      "id": "pomodoro-sesion-al-combinar",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, pomodoroRun se mezclaba campo por campo (descanso de 5 min con 20 restantes, ciclo cruzado) y el cierre de una sesion anterior borraba una nueva. Queda una sesion entera: la nueva; si no, la cerrada; si es la misma, la mas avanzada y en empate la de la nube.",
+      "file": "app.js",
+      "marker": "pomodoro-sesion-al-combinar"
+    },
+    {
+      "id": "pomodoro-solo-el-dueno",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar la ventana del Pomodoro pausaba tambien el que habia hecho correr otro equipo. El dueno va en la sesion (S.pomodoroRun.dueno = id del equipo, se escribe al iniciar y al reanudar): el ultimo que la hizo correr es el unico que la pausa al cerrar; los demas cierran sin guardar ni avanzar.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-solo-el-dueno"
+    },
+    {
+      "id": "cierre-por-voz-mueve-repetidas",
+      "fecha": "2026-12-25",
+      "desc": "El cierre del día por voz pasaba a mañana la instancia de una repetida sin saltear su día: se volvía a crear hoy. Ahora usa el mismo camino que «Empujar pendientes» y «undo» devuelve la regla. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "cierre-por-voz-mueve-repetidas"
+    },
+    {
+      "id": "borrar-meta-como-en-pantalla",
+      "fecha": "2026-12-25",
+      "desc": "Borrar por voz o por chat una tarea que se repite la sacaba con splice, sin saltear ese día, y volvía a aparecer (igual con las que vienen de un proyecto). Ahora usan deleteGoal, el mismo camino que la pantalla, y «undo» lo revierte. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-meta-como-en-pantalla"
+    },
+    {
+      "id": "chat-agrega-solo-lo-nuevo",
+      "fecha": "2026-12-25",
+      "desc": "El chat guardaba su copia en memoria del historial entera sobre S.agentChat: pisaba lo que había escrito (o limpiado) el otro equipo. Ahora al guardar parte de lo que hay en S y agrega solo los mensajes nuevos. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-agrega-solo-lo-nuevo"
+    },
+    {
+      "id": "borrar-por-voz-el-elegido",
+      "fecha": "2026-12-25",
+      "desc": "Al confirmar un borrado por voz se volvía a buscar por texto: con un cambio del otro equipo en el medio se borraba otra cosa (movía plata). Ahora al preguntar se guarda el id (jarvis-ears.js) y se borra ese; si ya no existe, avisa y no borra nada. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-por-voz-el-elegido"
+    },
+    {
+      "id": "chat-gasto-moneda-de-la-cuenta",
+      "fecha": "2026-12-25",
+      "desc": "Un gasto cargado por chat (siempre en pesos) contra una cuenta en dólares descontaba el número crudo del saldo en dólares. Ahora se valida con _txnCurrencyErr, igual que el formulario de Finanzas: no se carga y se avisa. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-gasto-moneda-de-la-cuenta"
+    },
+    {
+      "id": "chat-moneda-declarada",
+      "fecha": "2026-12-25",
+      "desc": "La herramienta de movimientos del chat no tenía moneda: todo era pesos y no se podía cargar en una cuenta en dólares. Ahora acepta moneda ARS/USD, se valida con _txnCurrencyErr y, sin moneda contra una cuenta en dólares, no carga y pregunta. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-moneda-declarada"
+    },
+    {
+      "id": "chat-gasto-fecha-como-en-pantalla",
+      "fecha": "2026-12-25",
+      "desc": "Un gasto por chat con fecha futura descontaba al instante y la fecha no se validaba. Ahora sigue a la pantalla de Finanzas: solo meses que Actividad ofrece, otro mes futuro cae en el día 1, el gasto por venir queda pendiente y una fecha inválida no se carga. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-gasto-fecha-como-en-pantalla"
+    },
+    {
+      "id": "chat-borrar-proyecto-por-id",
+      "fecha": "2026-12-25",
+      "desc": "El borrado de proyecto por chat buscaba por texto recién al confirmar: podía borrar otro que hubiera aparecido entretanto. Ahora la llamada sin confirm devuelve el proyecto y su id, y al confirmar se borra ese id; sin id no borra. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-borrar-proyecto-por-id"
+    },
+    {
+      "id": "chat-mensajes-con-marca",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, el historial del chat (listas sin id) se unía por contenido: un segundo «sí» o una respuesta repetida se perdían. Cada mensaje nuevo lleva ahora una marca única (mid) y al volver a entrar al chat se lee S. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-mensajes-con-marca"
+    },
+    {
+      "id": "chat-historial-para-la-api",
+      "fecha": "2026-12-25",
+      "desc": "El pedido al modelo sale solo con rol y contenido (sin la marca), empieza por una pregunta y sin tool_use o tool_result sueltos; lo guardado no se toca. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-historial-para-la-api"
+    },
+    {
+      "id": "voz-movimiento-sin-moneda-pregunta",
+      "fecha": "2026-12-25",
+      "desc": "Por voz, un gasto o ingreso sin moneda contra una cuenta en dólares se cargaba como dólares. Ahora no carga y pregunta; contestar «pesos» o «dólares» (jarvis-ears.js) sigue con la misma cuenta. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-movimiento-sin-moneda-pregunta"
+    },
+    {
+      "id": "libros-toque-lo-que-se-ve",
+      "fecha": "2026-12-25",
+      "desc": "Libros: tocar favorita, «aplicado» o una estrella sobre una pantalla dibujada antes del cambio del otro equipo invertía el valor actual y lo deshacía. Ahora se pone lo contrario de lo que se ve. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "toque-pone-lo-que-se-ve"
+    },
+    {
+      "id": "libros-casilla-para-aplicar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: la casilla «Para aplicar» destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "casilla-para-aplicar-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-casilla-tarea",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: la casilla de una tarea destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "casilla-tarea-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-cobrado-fecha",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: tocar «Cobrado/Pagado» sobre algo ya saldado en el otro equipo le cambiaba la fecha. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "cobrado-ya-puesto-no-cambia"
+    },
+    {
+      "id": "puntos-avance-orden",
+      "fecha": "2026-12-25",
+      "desc": "Seguimiento de avance: puntos agregados en los dos equipos quedaban desordenados (tabla, ventana visible y «esperadas hoy»). Se ordenan por fecha al leer. Prueba: tests/sync-libros.spec.js.",
+      "file": "abogacia.js",
+      "marker": "puntos-avance-orden-al-leer"
+    },
+    {
+      "id": "libros-puntaje-sin-redibujar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: poner un puntaje redibujaba la ficha y borraba lo que se estaba escribiendo. Ahora solo cambian las estrellas. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "puntaje-sin-redibujar"
+    },
+    {
+      "id": "principios-posponer-conserva",
+      "fecha": "2026-12-25",
+      "desc": "Principios: posponer o silenciar un aviso redibujaba la ventana y borraba lo que se estaba escribiendo. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "_prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender)"
+    },
+    {
+      "id": "libros-toque-conserva-escrito",
+      "fecha": "2026-12-25",
+      "desc": "Libros: tocar «aplicado» o favorita redibujaba y borraba el ítem nuevo, el libro nuevo o la frase suelta a medio escribir. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "function _lbRenderSinPerder"
+    },
+    {
+      "id": "negocios-toque-conserva-escrito",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: tildar una tarea o marcar «Cobrado» redibujaba y borraba la tarea nueva o el formulario abierto. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "function _ngRenderSinPerder"
+    },
+    {
+      "id": "principios-posponer-casillas-destino",
+      "fecha": "2026-12-25",
+      "desc": "Principios: posponer un aviso desmarcaba las casillas de importar y volvía a cero el destino al borrar una categoría. Ayuda común para redibujar sin perder lo escrito. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "function cmRedibujarSinPerder"
+    },
+    {
+      "id": "guardado-solo-con-foco-puesto",
+      "fecha": "2026-12-25",
+      "desc": "En el iPhone tocar un botón no saca el foco: lo escrito en un campo que se guarda solo (autor, título, nombre del negocio) se perdía al tocar una casilla. Ahora se guarda antes de redibujar. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "guardado-solo-antes-de-redibujar"
     }
   ]
 }

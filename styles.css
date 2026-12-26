@@ -7429,10 +7429,6 @@ body:has(> .cm-overlay.show, > #notas-overlay.show) > :is(.cm-overlay.show, #not
 .budget-notice-btns, .budget-notice-done { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .budget-notice-done { margin: 0 0 8px; justify-content: space-between; }
 
-/* Presupuesto: nombres largos (estacionales) se parten en vez de ensanchar la fila en pantallas angostas */
-#budgetBody .sub-row { grid-template-columns: minmax(0, 1fr) auto; }
-#budgetBody .sub-info { min-width: 0; overflow-wrap: anywhere; }
-
 /* ── Deuda y flujo (etapa 10) ── */
 #debt-flow-card, #debt-flow-card .df-block, #debt-flow-card .df-ratio-txt { min-width: 0; }
 .df-block { padding: 10px 0 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

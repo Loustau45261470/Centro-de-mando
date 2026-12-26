@@ -36,6 +36,15 @@
     return best;
   }
 
+  // Lo que se va a borrar: al preguntar se busca por texto; al confirmar (a._id) se toma ESE id, aunque entretanto haya llegado algo
+  // que coincida mejor. Si ya no existe no se borra nada. borrar-por-voz-el-elegido
+  function _elegido(list, a, key) {
+    if (a._id == null) return _find(list, a.search, key);
+    const idx = (list || []).findIndex(x => x && x.id === a._id);
+    return idx < 0 ? null : { item: list[idx], idx };
+  }
+  const _preguntar = (item, summary, msg) => ({ ok: false, confirm_required: true, summary, msg, confirmArgs: { _id: item.id } });
+
   // Busca un nodo de proyecto/tarea por label en todas las secciones (mismo algoritmo que PROY_VOICE:
   // mejor match = label más corto que contiene la query). Usado para capturar refs ANTES de mutar
   // (auditoría/inverse) sin duplicar la mutación real, que sigue haciendo PROY_VOICE.
@@ -53,6 +62,16 @@
       })(tree, null);
     });
     return best;
+  }
+
+  function _projectNodeById(id) {
+    let res = null;
+    TABS.forEach(tab => {
+      (function walk(nodes, parentId) {
+        (nodes || []).forEach(n => { if (n.id === id) res = { tab, node: n, parentId }; walk(n.children, n.id); });
+      })(window.Proyectos.get(tab) || [], null);
+    });
+    return res;
   }
 
   // Busca un hábito por nombre en todas las secciones (mismo algoritmo que PROY_VOICE.markHabit).
@@ -414,7 +433,19 @@
   }
   function _clone(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
 
+  // Borra una meta por el mismo camino que la pantalla (deleteGoal: saltea la repetición de ese día y descarta la que viene de un
+  // proyecto) y devuelve lo necesario para deshacerlo. borrar-meta-como-en-pantalla
+  function borrarMeta(date, idx) {
+    const g = S.goals[date][idx], item = _clone(g);
+    const regla = g.repId && (S.goalRepeats || []).find(r => r.id === g.repId);
+    const skip = regla && !(regla.skips || []).includes(date) ? { id: regla.id, fecha: date } : null;
+    deleteGoal(date, idx);
+    return { type: 'restore_goal', date, item, idx, ...(skip ? { skip } : {}), ...(item.fromTask ? { dismissed: item.fromTask } : {}) };
+  }
+
   /* ── Deshacer: aplica el inverse guardado en una entrada de audit ── */
+  // Deshacer un borrado o un cierre le devuelve a la regla el día que se le había salteado.
+  function _sinSaltear(s) { const r = (S.goalRepeats || []).find(x => x.id === s.id); if (r) r.skips = (r.skips || []).filter(d => d !== s.fecha); }
   // Lo borrado puede haber vuelto ya (lo editó el otro equipo): no se duplica ni se mueve plata (voz-deshacer-ya-esta).
   // ok:true para que la entrada quede consumida y el próximo «undo» siga con la anterior.
   const _esta = (lista, item) => !!item && item.id != null && (lista || []).some(x => x && x.id === item.id);
@@ -431,9 +462,15 @@
           const moved = [], enOrigen = new Set(S.goals[inv.fromDate].map(g => g.id));
           S.goals[inv.toDate] = S.goals[inv.toDate].filter(g => {
             if (!(inv.ids || []).includes(g.id)) return true;
-            if (!enOrigen.has(g.id)) moved.push(g);   // la que ya volvió al origen (la editó el otro equipo) se queda esa (voz-deshacer-cierre-sin-repetir)
+            const par = (inv.pares || []).find(p => p[1] === g.id), o = par && (inv.items || []).find(x => x.id === par[0]);
+            // una repetida cambia de id al moverse: vuelve con el de antes y su regla
+            const v = o && o.id !== g.id ? Object.assign({}, g, { id: o.id }, o.repId ? { repId: o.repId } : {}) : g;
+            if (!enOrigen.has(v.id)) moved.push(v);   // la que ya volvió al origen (la editó el otro equipo) se queda esa (voz-deshacer-cierre-sin-repetir)
             return false;
           });
+          // las que no se copiaron porque mañana ya tenía una igual vuelven desde la foto
+          (inv.items || []).forEach(o => { if (!enOrigen.has(o.id) && !(inv.pares || []).some(p => p[0] === o.id)) moved.push(o); });
+          (inv.skips || []).forEach(_sinSaltear);
           S.goals[inv.fromDate] = S.goals[inv.fromDate].concat(moved);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Moved ${moved.length} goals back, sir.` };
@@ -442,6 +479,8 @@
           if (!S.goals[inv.date]) S.goals[inv.date] = [];
           if (Object.values(S.goals).some(l => _esta(l, inv.item))) return _yaEsta('goal', inv.item.text);   // también si la movieron de día
           S.goals[inv.date].splice(inv.idx == null ? S.goals[inv.date].length : inv.idx, 0, inv.item);   // a su lugar; splice acota al largo (voz-deshacer-meta-en-su-lugar)
+          if (inv.skip) _sinSaltear(inv.skip);
+          if (inv.dismissed && (S.goalsDismissed || {})[inv.date]) S.goalsDismissed[inv.date] = S.goalsDismissed[inv.date].filter(x => x !== inv.dismissed);
           saveState(); if (typeof renderGoals === 'function') renderGoals();
           return { ok: true, msg: `Restored the goal '${inv.item.text}', sir.` };
         }
@@ -570,7 +609,7 @@
     'complete_task {search}',
     'mark_habit {search, status?(done|partial|missed|rest)}',
     'add_habit {section, name, emoji?}',
-    'add_transaction {name, type(income|expense), amount(>0), currency?, account (ask the user which one if they have more than one)}',
+    'add_transaction {name, type(income|expense), amount(>0), currency (ARS|USD, only if the user said it, never guess it; optional), account (ask the user which one if they have more than one)}',
     'add_wishlist {name, amount, currency?}',
     'add_reminder {tab, title, datetime(YYYY-MM-DDTHH:MM), priority?(critical|high|medium|low)}',
     'log_bodyweight {value, unit?(kg|lb)}',
@@ -635,13 +674,12 @@
         }
         case 'delete_daily_goal': {
           const td = _today(), tm = (typeof getTomorrow === 'function' ? getTomorrow() : td);
-          let date = td, f = _find(S.goals[td] || [], a.search, 'text');
-          if (!f) { f = _find(S.goals[tm] || [], a.search, 'text'); if (f) date = tm; }
+          let date = td, f = _elegido(S.goals[td] || [], a, 'text');
+          if (!f) { f = _elegido(S.goals[tm] || [], a, 'text'); if (f) date = tm; }
           if (!f) return { ok: false, msg: "I couldn't find that goal, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the goal '${f.item.text}', sir?` };
-          const clone = _clone(f.item);
-          S.goals[date].splice(f.idx, 1); saveState(); if (typeof renderGoals === 'function') renderGoals();
-          _logAudit(a, action, `Borró meta diaria: ${clone.text}`, { type: 'restore_goal', date, item: clone, idx: f.idx });
+          if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the goal '${f.item.text}', sir?`);
+          const inverso = borrarMeta(date, f.idx);
+          _logAudit(a, action, `Borró meta diaria: ${inverso.item.text}`, inverso);
           return { ok: true };
         }
         case 'toggle_quarterly': {
@@ -667,9 +705,9 @@
         case 'delete_quarterly': {
           const p = _activePeriod();
           if (!p) return { ok: false, msg: 'No quarter set up yet, sir.' };
-          const f = _find(p.objectives, a.search, 'text');
+          const f = _elegido(p.objectives, a, 'text');
           if (!f) return { ok: false, msg: "I couldn't find that objective, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the quarterly objective '${f.item.text}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the quarterly objective '${f.item.text}', sir?`);
           const clone = _clone(f.item);
           if (typeof deleteQObj === 'function') deleteQObj(p.id, f.item.id);
           else { p.objectives.splice(f.idx, 1); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); }
@@ -754,11 +792,14 @@
           // La cuenta nunca se elige en silencio: si no se nombró (o no existe) y hay más de una, se pregunta.
           const accs = S.accounts || [], accNames = accs.slice(0, 8).map(x => x.name).join(', ');
           let acc0 = null;
-          if (a.account) { const af = _find(accs, a.account, 'name'); if (!af) return { ok: false, msg: `I couldn't find an account called '${a.account}', sir. Which one: ${accNames}?` }; acc0 = af.item; }
+          if (a._accId) { acc0 = accs.find(x => x.id === a._accId); if (!acc0) return { ok: false, msg: "I couldn't find that account anymore, sir: nothing was added." }; }
+          else if (a.account) { const af = _find(accs, a.account, 'name'); if (!af) return { ok: false, msg: `I couldn't find an account called '${a.account}', sir. Which one: ${accNames}?` }; acc0 = af.item; }
           else if (accs.length === 1) acc0 = accs[0];
           else if (accs.length > 1) return { ok: false, msg: `From which account, sir? ${accNames}.` };
           const accId = acc0 ? acc0.id : null;
-          const cur = a.currency || (acc0 && acc0.currency) || 'ARS';
+          // Sin moneda son pesos, salvo que la cuenta sea de otra: ahí no se asume nada y se pregunta. voz-movimiento-sin-moneda-pregunta
+          if (!a.currency && acc0 && acc0.currency && acc0.currency !== 'ARS') return { ok: false, ask_currency: true, confirmArgs: { _accId: accId }, msg: `The account '${acc0.name}' is in ${acc0.currency}, sir. Is that pesos or dollars?` };
+          const cur = a.currency ? String(a.currency).toUpperCase() : 'ARS';
           if (acc0 && acc0.currency && cur !== acc0.currency) return { ok: false, msg: `The account '${acc0.name}' is in ${acc0.currency}, not ${cur}, sir. Which account should I use?` };
           const nt = { id: uid(), date: _today(), name: a.name || '', type: a.type === 'income' ? 'income' : 'expense', amount: amt, currency: cur, accountId: accId, category: (() => { if (typeof ensureTxnCategories === 'function') ensureTxnCategories(); const q = _norm(a.category); const es = q && S.txnCategories ? Object.entries(S.txnCategories) : []; const hit = es.find(([id, c]) => _norm(c.label) === q || _norm(id) === q) || es.find(([id, c]) => _norm(c.label).includes(q) || q.includes(_norm(c.label))); return hit ? hit[0] : ''; })() };
           if (accId) { const acc = (S.accounts || []).find(x => x.id === accId); if (acc) { acc.balance += nt.type === 'income' ? amt : -amt; if (typeof snapshotNW === 'function') snapshotNW(); } }
@@ -789,10 +830,16 @@
           const date = _today();
           const antes = (S.bodyWeight || []).find(e => e.date === date);
           S.bodyWeight = (S.bodyWeight || []).filter(e => e.date !== date);
-          S.bodyWeight.push({ id: uid(), date, value: v, unit: a.unit || 'kg' });
+          // peso-id-fijo: un registro por día también entre equipos; el que ya había de hoy conserva su id.
+          // peso-en-su-unidad: el registro del día conserva su unidad y lo dictado se convierte; dictado sin unidad,
+          // está en la del registro (peso-sin-unidad). Si cambiaban valor y unidad, la
+          // combinación (campo por campo) podía dejar el número de un equipo con la unidad del otro.
+          const unidad = antes ? antes.unit || 'kg' : a.unit || 'kg', dicha = a.unit || unidad, enLb = u => /^(lb|libra|pound)/i.test(u || '');
+          const valor = enLb(dicha) === enLb(unidad) ? v : Math.round((enLb(dicha) ? v * 0.45359237 : v / 0.45359237) * 10) / 10;
+          S.bodyWeight.push({ id: (antes && antes.id) || 'bw-' + date, date, value: valor, unit: unidad });
           S.bodyWeight.sort((x, y) => x.date.localeCompare(y.date));
           saveState(); if (typeof renderBodyWeight === 'function') renderBodyWeight();
-          if (!antes || antes.value !== v || (antes.unit || 'kg') !== (a.unit || 'kg')) _logAudit(a, action, `Registró peso: ${v}${a.unit || 'kg'}`, null);
+          if (!antes || antes.value !== valor) _logAudit(a, action, `Registró peso: ${v}${dicha}`, null);
           return { ok: true };
         }
         case 'log_sleep': {
@@ -838,9 +885,9 @@
         }
         case 'delete_reminder': {
           for (const tab of TABS) {
-            const f = _find((S.reminders && S.reminders[tab]) || [], a.search, 'title');
+            const f = _elegido((S.reminders && S.reminders[tab]) || [], a, 'title');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.title, msg: `Shall I delete the reminder '${f.item.title}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.title, `Shall I delete the reminder '${f.item.title}', sir?`);
               const clone = _clone(f.item);
               if (typeof deleteReminder === 'function') deleteReminder(tab, f.item.id);
               else { S.reminders[tab].splice(f.idx, 1); saveState(); if (typeof renderReminders === 'function') renderReminders(tab); }
@@ -851,21 +898,21 @@
           return { ok: false, msg: "I couldn't find that reminder, sir." };
         }
         case 'delete_wishlist': {
-          const f = _find(S.wishlist || [], a.search, 'name');
+          const f = _elegido(S.wishlist || [], a, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that wishlist item, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the wishlist item '${f.item.name}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the wishlist item '${f.item.name}', sir?`);
           const clone = _clone(f.item);
           S.wishlist.splice(f.idx, 1); saveState(); if (typeof renderWishlist === 'function') renderWishlist();
           _logAudit(a, action, `Borró objetivo de adquisición: ${clone.name}`, { type: 'restore_wishlist', item: clone });
           return { ok: true };
         }
         case 'delete_transaction': {
-          const f = _find(S.transactions || [], a.search, 'name');
+          const f = _elegido(S.transactions || [], a, 'name');
           if (!f) return { ok: false, msg: "I couldn't find that transaction, sir." };
           // Atados a una compra con tarjeta, un reintegro, un reparto o un gasto que cubre otra persona (type 'cover', mueve también
           // su cuenta «A cobrar»): borrarlos sueltos descuadra la tarjeta o las cuentas.
           if (f.item.cardChargeId || f.item.refundOf || f.item.refund || f.item.repartoId || f.item.type === 'cover') return { ok: false, msg: `'${f.item.name}' is tied to a card purchase, a refund, a split expense or a cost someone else covers, sir: please delete it from Finanzas so the card and the accounts stay right.` };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the transaction '${f.item.name}', sir?` };
+          if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the transaction '${f.item.name}', sir?`);
           const clone = _clone(f.item);
           const txn = f.item;
           // un gasto programado (pending) todavía no salió de la cuenta: no hay nada que devolver
@@ -878,9 +925,9 @@
         }
         case 'delete_habit': {
           for (const sec of TABS) {
-            const f = _find((S.habitTrackers && S.habitTrackers[sec]) || [], a.search, 'name');
+            const f = _elegido((S.habitTrackers && S.habitTrackers[sec]) || [], a, 'name');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.name, msg: `Shall I delete the habit '${f.item.name}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the habit '${f.item.name}', sir?`);
               const clone = _clone(f.item);
               S.habitTrackers[sec] = S.habitTrackers[sec].filter(h => h.id !== f.item.id);
               if (typeof _habitActiveId !== 'undefined' && _habitActiveId[sec] === f.item.id) _habitActiveId[sec] = (S.habitTrackers[sec][0] || {}).id || null;
@@ -892,13 +939,14 @@
           return { ok: false, msg: "I couldn't find that habit, sir." };
         }
         case 'delete_project': {
-          if (!window.PROY_VOICE || !PROY_VOICE.deleteProject) return { ok: false, msg: 'Projects unavailable, sir.' };
-          const found = _findProjectNode(a.search || a.name || '');
+          if (!window.PROY_VOICE || !PROY_VOICE.deleteProject || !window.Proyectos) return { ok: false, msg: 'Projects unavailable, sir.' };
+          const found = a._id == null ? _findProjectNode(a.search || a.name || '') : _projectNodeById(a._id);
           if (!found) return { ok: false, msg: "I couldn't find that project, sir." };
-          if (!a.confirm) return { ok: false, confirm_required: true, summary: found.node.label, msg: `Shall I delete the project '${found.node.label}', sir?` };
-          const clone = _clone(found.node);
-          const r = PROY_VOICE.deleteProject(a.search || a.name || '');
-          if (!r) return { ok: false, msg: "I couldn't find that project, sir." };
+          if (!a.confirm) return _preguntar(found.node, found.node.label, `Shall I delete the project '${found.node.label}', sir?`);
+          const clone = _clone(found.node), r = found.node.label;
+          if (typeof showToast === 'function') showToast(`🎙️ [diag] Voz borró proyecto: "${r}"`, 8000);
+          window.Proyectos.removeById(found.tab, found.node.id);   // por id: PROY_VOICE.deleteProject vuelve a buscar por texto
+          if (window.JARVIS) try { JARVIS.onDeleteProject(); } catch (e) {}
           _logAudit(a, action, `Borró proyecto: ${r}`, { type: 'restore_project', tab: found.tab, parentId: found.parentId, node: clone });
           return { ok: true };
         }
@@ -909,9 +957,9 @@
           const secs2 = TABS.includes(sec1) ? [sec1] : TABS;
           for (const s of secs2) {
             const m = _mgSection(s);
-            const f = _find((m && m[mk3]) || [], a.search, 'text');
+            const f = _elegido((m && m[mk3]) || [], a, 'text');
             if (f) {
-              if (!a.confirm) return { ok: false, confirm_required: true, summary: f.item.text, msg: `Shall I delete the monthly goal '${f.item.text}', sir?` };
+              if (!a.confirm) return _preguntar(f.item, f.item.text, `Shall I delete the monthly goal '${f.item.text}', sir?`);
               const clone = _clone(f.item);
               m[mk3].splice(f.idx, 1); saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(s); if (window.JARVIS_INTEL) try { JARVIS_INTEL.renderCard(s); } catch (e) {}
               _logAudit(a, action, `Borró meta mensual: ${clone.text}`, { type: 'restore_monthly_goal', section: s, month: mk3, item: clone });
@@ -1020,12 +1068,17 @@
           const N = pending.length, M = pending.filter(g => !CMDeadlines.tareaCuenta(g)).length, nC = N - M, enProc = M ? ` (and ${M} in progress)` : '';   // se mueven todas las no hechas; el texto separa las que cuentan de las en proceso
           if (N > 0) {
             if (!a.confirm) return { ok: false, confirm_required: true, summary: 'move ' + N + ' goals', msg: `${summaryMsg} ${nC ? `Shall I move the ${nC} pending goals to tomorrow${enProc}, sir?` : `Shall I move the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow, sir?`}` };
-            if (!S.goals[tomorrow]) S.goals[tomorrow] = [];
-            const movedIds = [];
-            pending.forEach(g => { S.goals[tomorrow].push(g); movedIds.push(g.id); });
-            S.goals[today] = dg.filter(g => g.done);
+            // Mismo camino que «Empujar pendientes» (app.js): una repetida se mueve y no se vuelve a crear en su día. cierre-por-voz-mueve-repetidas
+            const antes = new Set((S.goals[tomorrow] || []).map(g => g.id)), items = _clone(pending), pares = [];   // pares: [id en hoy, id en mañana]
+            const skips = pending.filter(g => g.repId && (S.goalRepeats || []).some(r => r.id === g.repId && !(r.skips || []).includes(today))).map(g => ({ id: g.repId, fecha: today }));
+            _moverMetasPendientes(today, tomorrow);
+            S.goals[tomorrow].filter(c => !antes.has(c.id)).forEach(c => {
+              const libres = pending.filter(g => !pares.some(p => p[0] === g.id));
+              const o = libres.find(g => g.id === c.id) || libres.find(g => g.repId && g.text === c.text) || libres.find(g => g.text === c.text);
+              if (o) pares.push([o.id, c.id]);
+            });
             saveState(); if (typeof renderGoals === 'function') renderGoals();
-            _logAudit(a, action, `Cierre del día: movió ${N} metas a mañana`, { type: 'move_goals_back', fromDate: today, toDate: tomorrow, ids: movedIds });
+            _logAudit(a, action, `Cierre del día: movió ${N} metas a mañana`, { type: 'move_goals_back', fromDate: today, toDate: tomorrow, ids: pares.map(p => p[1]), pares, items, skips });
             return { ok: true, msg: `${summaryMsg} ${nC ? `Moved ${nC} goals to tomorrow${enProc}.` : `Moved the ${M} goal${M === 1 ? "" : "s"} in progress to tomorrow.`} Good night, sir.` };
           }
           return { ok: true, msg: `${summaryMsg} Nothing pending. Good night, sir.` };
@@ -1169,5 +1222,5 @@
     }
   }
 
-  window.JARVIS_BRAIN = { snapshot, execute, ACTIONS_HELP, audit, auditLog, query };
+  window.JARVIS_BRAIN = { snapshot, execute, ACTIONS_HELP, audit, auditLog, query, borrarMeta };
 })();

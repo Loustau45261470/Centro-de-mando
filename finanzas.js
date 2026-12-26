@@ -4807,6 +4807,8 @@ function setBudgetCatFilter(v) { budgetCatFilter = v; renderBudget(); }
 // Motor de dibujo propio (independiente del de Acumulado, que se limpia solo cuando se pinta el Historial): un rAF a ~30 fps, quieto con prefers-reduced-motion, pestaña oculta o fuera de pantalla.
 let _vxCv = [], _vxRaf = 0, _vxLast = 0, _vxObs = [], _vxSig = '';
 const _VX_AMB = '#F5A623';
+const _VX_HC = '<i class="vx-hc tl" aria-hidden="true"></i><i class="vx-hc tr" aria-hidden="true"></i><i class="vx-hc bl" aria-hidden="true"></i><i class="vx-hc br" aria-hidden="true"></i>';
+const _vxPlural = (k, a, c) => `${k} ${k === 1 ? a : c}`;
 const _vxPct = (a, b) => b > 0 ? Math.round(a / b * 100) : 0;
 // El color de una categoría va a un atributo style: solo pasan los formatos de color conocidos.
 function _vxCol(c) { c = String(c || ''); return /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:\s*[,/]\s*[\d.%]+)?\s*\))$/i.test(c) ? c : 'rgba(139,165,192,.85)'; }
@@ -4896,50 +4898,63 @@ function _vxFondo(f, mk) {
   return { f, v, g, p, ln, gan, emo: escHtml(f.emoji || '🪙'), nm: escHtml(f.name) };
 }
 function _vxFila(x, k, T) {
-  const share = T > 0 ? x.v / T : 0, w = (share * 100).toFixed(1), pc = x.v > 0 ? _vxPct(x.v, T) + ' % del total' : '—';
-  const mv = `<div class="vx-mv"><b>${escHtml(fmtMoney(x.v, 'ARS'))}</b><small>${pc}</small></div>`;
   if (x.f) {
+    const w = (T > 0 ? x.v / T * 100 : 0).toFixed(1);
     return `<div class="vx-r fon${x.v ? '' : ' zero'}" style="--ac:${_VX_AMB};--k:${k};--w:${w}%" data-fund-id="${escHtml(x.f.id)}">
       <span class="vx-fr" aria-hidden="true">${_vfRing(x.p)}<span class="vx-fc">${x.emo}</span></span>
       <div class="vx-mn"><div class="vx-nm">${x.nm}</div><div class="vx-ln">${x.ln}</div>${x.gan ? `<div class="vx-l3">${x.gan}</div>` : ''}</div>
-      ${mv}
+      ${_vxMonto(x.v, T)}
       <span class="vx-acts"><button type="button" class="btn btn-ghost btn-sm" onclick="openFundDetail('${escHtml(x.f.id)}')">Detalle</button></span>
       <span class="vx-rail" aria-hidden="true"><i></i></span></div>`;
   }
-  const it = x.it, id = escHtml(it.id), nm = escHtml(it.name);
+  const it = x.it, id = escHtml(it.id);
   const formula = x.v === 0 && !(+it.v1 || +it.v2 || +it.v3) ? '<span>sin monto este mes</span>'
     : `<span class="vx-fml">${_vxN(it.v1)}<em>×</em>${_vxN(it.v2)}<em>×</em>${_vxN(it.v3)}${it.unit ? ' ' + escHtml(it.unit) : ''}</span>`;
-  return `<div class="vx-r${x.v ? '' : ' zero'}" style="--ac:${escHtml(x.col)};--k:${k};--w:${w}%" data-fixed-id="${id}">
-    <span class="vx-gl" aria-hidden="true">${escHtml(x.ci.icon)}</span>
-    <div class="vx-mn"><div class="vx-nm">${nm}</div><div class="vx-ln"><span class="vx-cd"><i></i>${escHtml(x.ci.label) || '—'}</span><i class="vx-sep"></i>${formula}</div></div>
-    ${mv}
-    <span class="vx-acts"><button type="button" class="icon-btn" aria-label="Editar ${nm}" onclick="openBudgetFixed('${id}')">${_EDIT_SVG}</button><button type="button" class="icon-btn" aria-label="Borrar ${nm}" onclick="deleteBudgetFixed('${id}')">${_DEL_SVG}</button></span>
+  return _vxRenglon({ k, T, v: x.v, cat: it.category, nm: it.name, det: formula, data: `data-fixed-id="${id}"`,
+    acts: [['Editar ' + it.name, `openBudgetFixed('${id}')`], ['Borrar ' + it.name, `deleteBudgetFixed('${id}')`]] });
+}
+const _vxMonto = (v, T) => `<div class="vx-mv"><b class="mono">${escHtml(fmtMoney(v, 'ARS'))}</b><small>${v > 0 ? _vxPct(v, T) + ' % del total' : '—'}</small></div>`;
+// La fila de todas las listas del presupuesto (gastos fijos, reservados y estacionales): ícono con luz, categoría, monto con su % de T y riel.
+// det: html ya escapado · acts: [[rótulo de editar, onclick], [rótulo de borrar, onclick]]
+function _vxRenglon({ k, T, v, cat, nm, det, data, acts, cls }) {
+  const ci = getCatInfo(cat, 'expense'), b = ([rot, fn], svg) => `<button type="button" class="icon-btn" aria-label="${escHtml(rot)}" onclick="${fn}">${svg}</button>`;
+  return `<div class="vx-r${cls ? ' ' + cls : ''}${v ? '' : ' zero'}" style="--ac:${escHtml(_vxCol(_varaCatColor(cat)))};--k:${k};--w:${(T > 0 ? v / T * 100 : 0).toFixed(1)}%" ${data}>
+    <span class="vx-gl" aria-hidden="true">${escHtml(ci.icon)}</span>
+    <div class="vx-mn"><div class="vx-nm sub-name">${escHtml(nm)}</div><div class="vx-ln"><span class="vx-cd"><i></i>${escHtml(ci.label) || '—'}</span>${det ? '<i class="vx-sep"></i>' + det : ''}</div></div>
+    ${_vxMonto(v, T)}
+    <span class="vx-acts">${b(acts[0], _EDIT_SVG)}${b(acts[1], _DEL_SVG)}</span>
     <span class="vx-rail" aria-hidden="true"><i></i></span></div>`;
+}
+// Bloque de una lista del presupuesto: panel con esquinas y barrido (título, botón, total, cantidad y su barra) + las filas.
+function _vxLista({ id, ac, titulo, btn, total, cant, nota, barra, filas, vacio }) {
+  return `<section class="vx vx-lista" id="${id}" style="--ac:${ac}" aria-label="${escHtml(titulo)}"><div class="vx-h">${_VX_HC}<i class="vx-scan" aria-hidden="true"></i><div class="vx-s">
+      <div class="budget-block-hdr"><i class="vx-dot" aria-hidden="true"></i><span>${escHtml(titulo)}</span>${btn}</div>
+      <div class="vx-tl"><div class="vx-big" data-vf-n="${Math.round(total)}" data-vf-key="${id}">${escHtml(fmtMoney(total, 'ARS'))}</div><div class="vx-lbl">${cant} · ${nota}</div></div>
+      ${barra}</div></div>
+    ${filas || `<p class="empty-state">${vacio}</p>`}</section>`;
 }
 // Devuelve { html, ring }. Los totales y el anillo son los del mes completo; el filtro y el orden solo cambian qué filas se listan.
 function _vxFijo(mk, b, fixedView, totalFijo, otros) {
-  const funds = _pfFundsOfMonth(mk).map(f => _vxFondo(f, mk)), items = b.fixed.map(it => ({ it, v: _budgetItemTotal(it), ci: getCatInfo(it.category, 'expense'), col: _vxCol(_varaCatColor(it.category)) }));
+  const funds = _pfFundsOfMonth(mk).map(f => _vxFondo(f, mk)), items = b.fixed.map(it => ({ it, v: _budgetItemTotal(it), col: _vxCol(_varaCatColor(it.category)) }));
   const Tf = _pfBudgetTotal(mk), Tc = totalFijo - Tf, budget = totalFijo + otros, n = items.length + funds.length;
   const pctB = _vxPct(totalFijo, budget), E = n === 0;
   const cats = items.concat(funds).filter(x => x.v > 0).sort((a, c) => c.v - a.v).map(x => x.f ? { n: x.f.name, c: _vaRgb(_VX_AMB), real: x.v } : { n: x.it.name, c: _vaRgb(x.col), real: x.v });
   const ring = { cats, ratio: budget > 0 ? totalFijo / budget : 0 };
-  const hc = '<i class="vx-hc tl" aria-hidden="true"></i><i class="vx-hc tr" aria-hidden="true"></i><i class="vx-hc bl" aria-hidden="true"></i><i class="vx-hc br" aria-hidden="true"></i>';
   const cnt = (key, val) => `data-vf-n="${Math.round(val)}" data-vf-key="${key}"`;
   const cv = `<div class="vx-ring"><canvas id="vxCv" role="img" aria-label="${E ? 'Mínimo fijo vacío' : `El mínimo fijo es el ${pctB} % del presupuesto`}"></canvas>
     <div class="vx-ctr"><b>${E ? '0' : `<span ${cnt('vx-pct', pctB)}>${pctB}</span>`}<small>%</small></b><span>del presupuesto</span></div><div class="vx-tip"></div></div>`;
   const btn = `<button type="button" class="vx-btn" onclick="openBudgetFixed()">+ Ítem fijo</button>`;
   if (E) {
-    return { ring, html: `<section class="vx vx-vacio" id="vxFijo" aria-label="Mínimo fijo"><div class="vx-h">${hc}<i class="vx-scan" aria-hidden="true"></i>${cv}
+    return { ring, html: `<section class="vx vx-vacio" id="vxFijo" aria-label="Mínimo fijo"><div class="vx-h">${_VX_HC}<i class="vx-scan" aria-hidden="true"></i>${cv}
       <div class="vx-s"><div class="vx-hd"><h4>Mínimo fijo</h4>${btn}</div><div class="vx-big">$0</div>
       <div class="vx-lbl">Lo que pagás sí o sí cada mes. Todavía no cargaste ninguno.</div>
       <div class="vx-ej"><span class="vx-cd" style="--ac:#8C7BFF"><i></i>Alquiler <span class="vx-fml">1<em>×</em>$ por mes</span></span><span class="vx-cd" style="--ac:#3DE8FF"><i></i>Súper <span class="vx-fml">4 semanas<em>×</em>$ por semana</span></span><span class="vx-cd" style="--ac:${_VX_AMB}"><i></i>Fondo <span class="vx-fml">se llena con un hábito</span></span></div>
       <button type="button" class="vx-btn vx-btn-p" onclick="openBudgetFixed()">+ Primer ítem fijo</button></div></div></section>` };
   }
-  const plural = (k, a, c) => `${k} ${k === 1 ? a : c}`;
-  const hero = `<div class="vx-h">${hc}<i class="vx-scan" aria-hidden="true"></i>${cv}
+  const hero = `<div class="vx-h">${_VX_HC}<i class="vx-scan" aria-hidden="true"></i>${cv}
     <div class="vx-s"><div class="vx-hd"><h4>Mínimo fijo</h4>${btn}</div>
       <div class="vx-big" ${cnt('vx-big', totalFijo)}>${escHtml(fmtMoney(totalFijo, 'ARS'))}</div>
-      <div class="vx-lbl">${plural(n, 'ítem', 'ítems')} · quedan <b>${escHtml(fmtMoney(otros, 'ARS'))}</b> del presupuesto para el resto del mes</div>
+      <div class="vx-lbl">${_vxPlural(n, 'ítem', 'ítems')} · quedan <b>${escHtml(fmtMoney(otros, 'ARS'))}</b> del presupuesto para el resto del mes</div>
       <div class="vx-kv">
         <div style="--ac:#2BD69A;--k:0"><span>Gastos fijos · ${items.length}</span><b ${cnt('vx-tc', Tc)}>${escHtml(fmtMoney(Tc, 'ARS'))}</b>${_varaLed(totalFijo > 0 ? Tc / totalFijo : 0, 18, '#2BD69A', 'thin')}<small>${_vxPct(Tc, totalFijo)} % del mínimo fijo</small></div>
         <div style="--ac:${_VX_AMB};--k:1"><span>Fondos · ${funds.length}</span><b class="wr" ${cnt('vx-tf', Tf)}>${escHtml(fmtMoney(Tf, 'ARS'))}</b>${_varaLed(totalFijo > 0 ? Tf / totalFijo : 0, 18, _VX_AMB, 'thin')}<small>se llenan con hábitos</small></div>
@@ -4948,7 +4963,7 @@ function _vxFijo(mk, b, fixedView, totalFijo, otros) {
   let k = 0, listado = '';
   if (items.length) {
     const vista = fixedView.map(it => items.find(x => x.it === it)).filter(Boolean);
-    listado += grp('Gastos fijos', budgetCatFilter ? `${vista.length} de ${items.length} ítems` : plural(items.length, 'ítem', 'ítems'), Tc, '#2BD69A')
+    listado += grp('Gastos fijos', budgetCatFilter ? `${vista.length} de ${items.length} ítems` : _vxPlural(items.length, 'ítem', 'ítems'), Tc, '#2BD69A')
       + (vista.length ? vista.map(x => _vxFila(x, k++, totalFijo)).join('') : '<p class="empty-state">Sin ítems fijos en esta categoría</p>');
   }
   if (funds.length && !budgetCatFilter) {   // los fondos no tienen categoría: se ocultan si hay un filtro de categoría activo
@@ -4963,9 +4978,9 @@ function _vxMontar(host, ring) {
   // Repintado sin cambios (filtro, orden): el anillo no vuelve a encenderse desde cero. Solo cuenta si ya estaba a la vista.
   const sig = JSON.stringify([ring.cats.map(c => [c.n, c.c, Math.round(c.real * 100)]), Math.round(ring.ratio * 1000)]), visible = cv.clientWidth >= 20, quieto = visible && sig === _vxSig;
   if (visible) _vxSig = sig;
-  root.classList.toggle('vx-still', quieto);
+  host.querySelectorAll('.vx').forEach(el => el.classList.toggle('vx-still', quieto));
   _vxReg(_vxAnillo(cv, ring.cats.map(c => ({ ...c })), ring.ratio, (ct, T) => `<b>${escHtml(ct.n)}</b><br>${escHtml(fmtMoney(ct.real, 'ARS'))} · ${_vxPct(ct.real, T)} % del mínimo fijo`), quieto);
-  _vfCount(root);
+  _vfCount(host);
 }
 
 function renderBudget() {
@@ -5024,60 +5039,45 @@ function renderBudget() {
   let totalRes = 0;
   b.reserved.forEach(it => { totalRes += (+it.amount || 0); });
   const resView = _viewRows(b.reserved, it => (+it.amount || 0));
-  const resRows = resView.length ? resView.map(it => {
-    const ci = getCatInfo(it.category, 'expense');
-    return `<div class="sub-row">
-      <div class="sub-info">
-        <div class="sub-name">${it.name}</div>
-        <div class="sub-detail">${escHtml(ci.icon)} ${escHtml(ci.label) || '—'}</div>
-      </div>
-      <div class="flex gap-8 items-center">
-        <span class="mono bold">${fmtMoney(+it.amount || 0, 'ARS')}</span>
-        <button class="icon-btn" onclick="openBudgetReserved('${it.id}')">${_EDIT_SVG}</button>
-        <button class="icon-btn" onclick="deleteBudgetReserved('${it.id}')">${_DEL_SVG}</button>
-      </div>
-    </div>`;
-  }).join('') : `<p class="empty-state">${budgetCatFilter ? 'Sin reservados en esta categoría' : 'Sin gastos reservados'}</p>`;
+  const resRows = resView.map((it, k) => {
+    const id = escHtml(it.id), v = +it.amount || 0;
+    return _vxRenglon({ k, T: totalRes, v, cat: it.category, nm: it.name, cls: 'sub-row', det: v ? '' : '<span>sin monto este mes</span>', data: `data-reserved-id="${id}"`,
+      acts: [['Editar ' + it.name, `openBudgetReserved('${id}')`], ['Borrar ' + it.name, `deleteBudgetReserved('${id}')`]] });
+  }).join('');
 
   // Gastos estacionales cargados en este mes (línea propia por estacional, monto editable por mes)
   const seasLines = b.seasonal || [];
   let totalSeas = 0;
   seasLines.forEach(it => { totalSeas += (+it.amount || 0); });
   const seasView = _viewRows(seasLines, it => (+it.amount || 0));
-  const seasRows = seasView.map(it => {
-    const ci = getCatInfo(it.category, 'expense');
-    return `<div class="sub-row" data-seasonal-line="${escHtml(it.id)}">
-      <div class="sub-info">
-        <div class="sub-name">${escHtml(it.name)}</div>
-        <div class="sub-detail">${escHtml(ci.icon)} ${escHtml(ci.label) || '—'} · ${it.adjusted ? 'Ajustado para este mes' : 'Monto del estacional'}</div>
-      </div>
-      <div class="flex gap-8 items-center">
-        <span class="mono bold">${fmtMoney(+it.amount || 0, 'ARS')}</span>
-        <button class="icon-btn" aria-label="Cambiar el monto de este mes" onclick="openSeasonalLine('${escHtml(it.id)}')">${_EDIT_SVG}</button>
-        <button class="icon-btn" aria-label="Quitar de este mes" onclick="deleteSeasonalLine('${escHtml(it.id)}')">${_DEL_SVG}</button>
-      </div>
-    </div>`;
+  const seasRows = seasView.map((it, k) => {
+    const id = escHtml(it.id), v = +it.amount || 0;
+    const det = [it.adjusted ? 'Ajustado para este mes' : v ? 'Monto del estacional' : '', v ? '' : 'sin monto este mes'].filter(Boolean).map(t => `<span>${t}</span>`).join('<i class="vx-sep"></i>');
+    return _vxRenglon({ k, T: totalSeas, v, cat: it.category, nm: it.name, det, data: `data-seasonal-line="${id}"`,
+      acts: [['Cambiar el monto de este mes', `openSeasonalLine('${id}')`], ['Quitar de este mes', `deleteSeasonalLine('${id}')`]] });
   }).join('');
-  const seasBlock = seasLines.length ? `
-    <div class="budget-block-hdr"><span>Estacionales de ${monthLabel}</span></div>
-    ${seasRows || '<p class="empty-state">Sin estacionales en esta categoría</p>'}` : '';
+  const totalMes = totalFijo + totalRes + totalSeas;
+  // Encabezado de una lista del mes: cuántos ítems, qué parte del presupuesto es y su barra
+  const listaMes = (o, vista, items) => _vxLista({ ...o, cant: budgetCatFilter ? `${vista.length} de ${items.length} ítems` : _vxPlural(items.length, 'ítem', 'ítems'),
+    nota: `${_vxPct(o.total, totalMes)} % del presupuesto`, barra: _varaLed(totalMes > 0 ? o.total / totalMes : 0, 36, o.ac, 'thin') });
+  const resBlock = listaMes({ id: 'vxReservados', ac: '#3DE8FF', titulo: 'Gastos reservados', total: totalRes, filas: resRows,
+    btn: '<button type="button" class="vx-btn" onclick="openBudgetReserved()">+ Reservado</button>', vacio: budgetCatFilter ? 'Sin reservados en esta categoría' : 'Sin gastos reservados' }, resView, b.reserved);
+  const seasBlock = seasLines.length ? listaMes({ id: 'vxEstMes', ac: '#8C7BFF', titulo: `Estacionales de ${monthLabel}`, total: totalSeas, filas: seasRows, btn: '', vacio: 'Sin estacionales en esta categoría' }, seasView, seasLines) : '';
 
   // Lista base de estacionales (se repiten cada año en su mes)
   const seasBase = [...(S.seasonals || [])].sort((a2, c2) => (a2.month - c2.month) || String(a2.name).localeCompare(String(c2.name)));
-  const seasBaseRows = seasBase.length ? seasBase.map(s => {
-    const ci = getCatInfo(s.category, 'expense');
-    return `<div class="sub-row" data-seasonal="${escHtml(s.id)}">
-      <div class="sub-info">
-        <div class="sub-name">${escHtml(s.name)}</div>
-        <div class="sub-detail">${escHtml(CAL_MONTHS[(+s.month || 1) - 1])} · ${escHtml(ci.icon)} ${escHtml(ci.label) || '—'}</div>
-      </div>
-      <div class="flex gap-8 items-center">
-        <span class="mono bold">${fmtMoney(+s.amount || 0, 'ARS')}</span>
-        <button class="icon-btn" aria-label="Editar estacional" onclick="openSeasonal('${escHtml(s.id)}')">${_EDIT_SVG}</button>
-        <button class="icon-btn" aria-label="Eliminar estacional" onclick="deleteSeasonal('${escHtml(s.id)}')">${_DEL_SVG}</button>
-      </div>
-    </div>`;
-  }).join('') : '<p class="empty-state">Todavía no cargaste ninguno. Ej.: regalo de Navidad, Día de la Madre, un cumpleaños.</p>';
+  const totalAnio = seasBase.reduce((t, x) => t + (+x.amount || 0), 0);
+  const seasBaseRows = seasBase.map((x, k) => {
+    const id = escHtml(x.id), v = +x.amount || 0;
+    return _vxRenglon({ k, T: totalAnio, v, cat: x.category, nm: x.name, data: `data-seasonal="${id}"`,
+      det: `<span>${escHtml(CAL_MONTHS[(+x.month || 1) - 1])}</span>${v ? '' : '<i class="vx-sep"></i><span>sin monto</span>'}`,
+      acts: [['Editar estacional', `openSeasonal('${id}')`], ['Eliminar estacional', `deleteSeasonal('${id}')`]] });
+  }).join('');
+  // Tira del año: se encienden los meses que tienen algún estacional con monto
+  const conGasto = new Set(seasBase.filter(x => +x.amount > 0).map(x => +x.month || 1));
+  const tiraAnio = `<div class="vt-led vx-anio" style="--lc:#8C7BFF" role="img" aria-label="Meses con gastos: ${CAL_MONTHS.filter((_, i) => conGasto.has(i + 1)).join(', ') || 'ninguno'}">${CAL_MONTHS.map((m, i) => `<i${conGasto.has(i + 1) ? ' class="on"' : ''} style="--i:${i * 3}"><em>${m.slice(0, 3).toLowerCase()}</em></i>`).join('')}</div>`;
+  const seasBaseBlock = _vxLista({ id: 'vxEstacionales', ac: '#8C7BFF', titulo: 'Gastos estacionales', total: totalAnio, filas: seasBaseRows, barra: tiraAnio, cant: _vxPlural(seasBase.length, 'ítem', 'ítems'), nota: 'en todo el año',
+    btn: '<button type="button" class="vx-btn" onclick="openSeasonal()">+ Estacional</button>', vacio: 'Todavía no cargaste ninguno. Ej.: regalo de Navidad, Día de la Madre, un cumpleaños.' });
 
   // Aviso: un mes futuro armado por la app es un borrador, no el presupuesto final
   const curMkNow = getActiveDate().slice(0, 7);
@@ -5191,17 +5191,9 @@ function renderBudget() {
     ${provNote}
     ${controls}
     ${fijo.html}
-    <div class="budget-block-hdr">
-      <span>Gastos reservados</span>
-      <button class="btn btn-ghost btn-sm" onclick="openBudgetReserved()">+ Reservado</button>
-    </div>
-    ${resRows}
+    ${resBlock}
     ${seasBlock}
-    <div class="budget-block-hdr">
-      <span>Gastos estacionales</span>
-      <button class="btn btn-ghost btn-sm" onclick="openSeasonal()">+ Estacional</button>
-    </div>
-    ${seasBaseRows}
+    ${seasBaseBlock}
     <div class="budget-block-hdr"><span>Plan vs. real · ${monthLabel}</span></div>
     ${comparison}`;
   _vxMontar(body, fijo.ring);
