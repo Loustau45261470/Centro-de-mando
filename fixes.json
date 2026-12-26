@@ -2521,6 +2521,13 @@
       "desc": "Con la ficha del Radar abierta, «Seguir» y «Agendar» tocados en el otro equipo no se veían: el redibujo por cambio remoto no incluye la ventana de Cartera. Ahora actualiza esos dos botones sin rehacer la ficha. Prueba: tests/radar-vivo.spec.js.",
       "file": "radar-ficha.js",
       "marker": "radar-ficha-se-entera"
+    },
+    {
+      "id": "cuotas-casilla-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Con la vista Cuotas abierta y vieja, tocar la casilla decidía según el estado de ahora: si el otro equipo había pagado el resumen, el toque deshacía el pago (y al revés, lo volvía a pagar). Ahora hace lo que la casilla mostraba; si ya no coincide no mueve plata ni guarda, redibuja y avisa. Prueba: tests/ventanas-cuotas.spec.js.",
+      "file": "cuotas.js",
+      "marker": "cuotas-casilla-hace-lo-que-muestra"
     }
   ]
 }

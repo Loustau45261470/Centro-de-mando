@@ -91,10 +91,22 @@ const CMCuotas = (() => {
   }
 
   // ══════════ Acciones ══════════
-  function toggle(chargeId) {
+  function toggle(chargeId, btn) {
     const d = datos(), it = d.items.find(x => x.ch.id === chargeId);
     if (!it) return;
     const c = casilla(it, d.hoy);
+    // cuotas-casilla-hace-lo-que-muestra: la ventana puede haber quedado vieja (el otro equipo pagó o deshizo, o cerró otro resumen).
+    // Si lo que la casilla mostraba ya no es lo que hay, el toque no mueve plata ni guarda: se redibuja y se avisa.
+    if (btn) {
+      const veia = btn.getAttribute('aria-checked') === 'true', venc = btn.dataset.venc;
+      if (veia !== (c.st === 'paga') || venc !== (c.q ? c.q.dueDate : '')) {
+        const i = it.sched.findIndex(q => q.dueDate === venc);   // el resumen que se veía
+        _refrescar(d.total, null, chargeId);
+        if (i >= 0 && veia !== (it.est[i] === 'pagada')) showToast(veia ? 'Ese pago ya se deshizo en el otro equipo' : 'Ese resumen ya se pagó en el otro equipo', 4500);
+        else showToast('La casilla estaba desactualizada: mirala y tocá de nuevo', 4500);
+        return;
+      }
+    }
     if (c.st === 'espera' || c.st === 'sincuenta') { showToast(c.txt, 4500); return; }
     if (c.st === 'paga' && !c.undo) { showToast(c.txt, 3000); return; }
     const antes = d.total;
@@ -159,7 +171,7 @@ const CMCuotas = (() => {
     const on = c.st === 'paga', lock = (on && !c.undo) || c.st === 'espera' || c.st === 'sincuenta';
     return `<div class="cq-row${fin ? ' dn' : ''}" data-charge-id="${esc(it.ch.id)}">
       <div class="cq-rh"><span class="cq-n">${esc(it.ch.name || 'Compra con tarjeta')}</span><em>${em}</em>
-        <button class="cq-ck${on ? ' on' : ''}${lock ? ' lock' : ''}" type="button" role="checkbox" aria-checked="${on}" title="${esc(c.txt)}" aria-label="${esc(c.txt)}" onclick="CMCuotas.toggle('${esc(it.ch.id)}')"></button></div>
+        <button class="cq-ck${on ? ' on' : ''}${lock ? ' lock' : ''}" type="button" role="checkbox" aria-checked="${on}" title="${esc(c.txt)}" aria-label="${esc(c.txt)}" data-venc="${c.q ? c.q.dueDate : ''}" onclick="CMCuotas.toggle('${esc(it.ch.id)}', this)"></button></div>
       <div class="cq-leds" role="img" aria-label="${it.pag} de ${tot} cuotas pagadas">${_ledsF7(it)}</div>
       <div class="cq-sub">${sub}</div>
     </div>`;
