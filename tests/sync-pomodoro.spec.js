@@ -411,3 +411,17 @@ test.describe('misma sesión cambiada en los dos', () => {
     await queda(cmPage, st(base), st(pausada), st(desordenada), pausada, []);
   });
 });
+
+test('sin ancestro: una copia local vieja no revive la sesión que la nube ya cerró, y la de la nube queda entera', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const run = (id, x) => Object.assign({ id, fase: 'study', cycle: 1, cycles: 4, faseFin: 1000, pausadoRestante: null, bloques: 0, minutos: 0 }, x);
+    const unir = (local, nube) => {
+      const e = (p, h) => Object.assign(JSON.parse(JSON.stringify(S)), { pomodoroRun: p, pomodoroHistory: h });
+      const l = e(local, []), n = e(nube, [{ id: 'pm-r1-1', minutes: 5, date: '2026-12-03' }]);
+      return _rescueLocal(_mergeStates(null, l, n), l).pomodoroRun;
+    };
+    return { cerrada: unir(run('r1'), null), otra: unir(run('r1', { cycle: 3 }), run('r2', { pausadoRestante: 50 })) };
+  });
+  expect(r.cerrada).toBeNull();
+  expect(r.otra).toMatchObject({ id: 'r2', cycle: 1, pausadoRestante: 50 });
+});
