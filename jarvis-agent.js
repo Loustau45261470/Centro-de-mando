@@ -50,6 +50,7 @@
       if (!apiKey) { _showSetup(); return; }
       _showChat();
       if (!document.getElementById('agent-messages').children.length) { if (!_restoreChat()) _welcome(); }
+      else _ponerAlDia();
       _scrollBottom();
       setTimeout(() => document.getElementById('agent-input')?.focus(), 340);
     }
@@ -117,8 +118,10 @@
     if (document.getElementById('agent-messages').children.length) return;
     _addMsg('assistant', 'Hola, Señor. Soy tu asistente integrado en el dashboard.\n\nPuedo ayudarte a:\n• Crear, editar o eliminar proyectos\n• Agregar o completar tareas\n• Registrar tu bienestar\n• Responder preguntas sobre tus datos\n\n¿En qué te ayudo?', undefined, true);
   }
-  function _renderMsg(role, text, model) {
+  const _clave = m => m.mid || (m.role + '|' + m.text);
+  function _crearMsg({ role, text, model, mid }) {
     const el = document.createElement('div');
+    el._clave = _clave({ role, text, mid });
     el.className = 'agent-msg ' + role;
     let html = _fmt(text);
     if (role === 'assistant' && model) {
@@ -126,13 +129,44 @@
       html += ` <span style="opacity:.45;font-size:var(--fs-12-5)">${label}</span>`;
     }
     el.innerHTML = html;
-    document.getElementById('agent-messages').appendChild(el);
+    return el;
+  }
+  function _renderMsg(m) {
+    document.getElementById('agent-messages').appendChild(_crearMsg(m));
     _scrollBottom();
   }
+  // Lo del otro equipo entra en S (al llegar o al combinar) sin avisarle al chat: con el panel abierto se compara lo dibujado con lo
+  // guardado y se agrega lo que falta. No toca el cuadro de texto, no mueve la lectura y no corre con una respuesta en curso. chat-abierto-al-dia
+  function _ponerAlDia() {
+    const panel = document.getElementById('agent-panel'), caja = document.getElementById('agent-messages');
+    const g = typeof S !== 'undefined' && S && S.agentChat;
+    if (busy || !g || !Array.isArray(g.displayLog) || !panel || !panel.classList.contains('open') || !caja || caja.style.display === 'none') return;
+    const previo = g.displayLog;
+    const log = previo.concat(previo.length ? logNuevos.filter(m => !m.saludo) : logNuevos);
+    const hijos = Array.from(caja.children).filter(e => e._clave != null), sueltos = new Map();
+    hijos.forEach(e => { if (!sueltos.has(e._clave)) sueltos.set(e._clave, []); sueltos.get(e._clave).push(e); });
+    let faltan = 0;
+    const filas = log.map(m => { const el = (sueltos.get(_clave(m)) || []).shift(); if (!el) faltan++; return { m, el }; });
+    const limpiado = hijos.length > 0 && !filas.some(f => f.el);   // no queda nada de lo dibujado: el otro equipo limpió el chat
+    if (!faltan && !limpiado) return;
+    displayLog = log.slice();
+    apiHist = _sanitizeApiHist(g.apiHist || []).concat(apiNuevos);
+    const alFinal = caja.scrollHeight - caja.clientHeight - caja.scrollTop < 40;
+    const ancla = !limpiado && hijos.find(e => e.offsetTop + e.offsetHeight > caja.scrollTop), desde = ancla && ancla.offsetTop - caja.scrollTop;
+    if (limpiado) caja.innerHTML = '';
+    let antes = null;
+    filas.forEach(f => {
+      if (!f.el) { f.el = _crearMsg(f.m); caja.insertBefore(f.el, antes ? antes.nextSibling : caja.firstChild); }
+      antes = f.el;
+    });
+    if (limpiado && !log.length) _welcome();
+    if (alFinal) _scrollBottom(); else if (ancla) caja.scrollTop = ancla.offsetTop - desde;
+  }
+  setInterval(() => { try { _ponerAlDia(); } catch (e) { console.warn('[agent] al día:', e); } }, 1000);
   function _addMsg(role, text, model, saludo) {
     const m = { mid: saludo ? 'saludo' : uid(), role, text, model, ...(saludo ? { saludo } : {}) };
     displayLog.push(m); logNuevos.push(m);
-    _renderMsg(role, text, model);
+    _renderMsg(m);
   }
   function _persist() {
     try {
@@ -186,7 +220,7 @@
       apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []).slice();
       displayLog = saved.displayLog.slice();
       document.getElementById('agent-messages').innerHTML = '';
-      displayLog.forEach(m => _renderMsg(m.role, m.text, m.model));
+      displayLog.forEach(_renderMsg);
       return true;
     } catch { return false; }
   }

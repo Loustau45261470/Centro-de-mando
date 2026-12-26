@@ -2738,6 +2738,13 @@
       "desc": "Un número inválido en «Tiempo de pantalla» redibujaba Foco y se perdía el toque dado en otro botón. Ahora el campo vuelve a lo guardado sin redibujar.",
       "file": "foco.js",
       "marker": "pantalla-invalida-sin-redibujar"
+    },
+    {
+      "id": "chat-abierto-al-dia",
+      "fecha": "2026-12-26",
+      "desc": "El chat de JARVIS abierto no mostraba lo que llegaba del otro equipo. Con el panel abierto se agrega lo que falta, sin tocar lo que se escribe ni la posición de lectura, y no durante una respuesta.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-abierto-al-dia"
     }
   ]
 }
