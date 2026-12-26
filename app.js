@@ -2006,7 +2006,7 @@ function _autoLecturaNueva(base, lados, id) {
 // Los automáticos que `x` tiene y el ancestro no.
 function _autoCandidatos(base, x) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
-  const out = { pagos: [], programados: [], fondos: [], meses: [] };
+  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [] };
   out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado);
   const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
   out.programados = tx.filter(t => t.pending === false && txBase.has(t.id) && txBase.get(t.id).pending === true);
@@ -2014,6 +2014,8 @@ function _autoCandidatos(base, x) {
   Object.entries(x.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.entries(meses || {}).forEach(([mes, r]) => {
     const t = r && r.manual === false && r.txnId && !txBase.has(r.txnId) && porId.get(r.txnId);
     if (t) out.fondos.push({ t, fondo, mes });
+    // «No cumplido» que anotó la app sola (sin gasto). El que se marca a mano lleva `manual`.
+    else if (r && r.met === false && !r.credited && !r.txnId && !r.manual && !((base.purchaseFundLog || {})[fondo] || {})[mes]) out.noCumplidos.push({ fondo, mes });
   }));
   return out;
 }
@@ -2031,7 +2033,7 @@ function _autoSacar(base, x, c) {
     s.transactions = s.transactions.filter(t => !(t && fuera.has(t.id)));
     s.transactions.forEach(t => { if (t && prog.has(t.id)) t.pending = true; });
   }
-  c.fondos.forEach(f => {
+  c.fondos.concat(c.noCumplidos).forEach(f => {
     delete s.purchaseFundLog[f.fondo][f.mes];
     if (!Object.keys(s.purchaseFundLog[f.fondo]).length && !(base.purchaseFundLog || {})[f.fondo]) delete s.purchaseFundLog[f.fondo];
   });
@@ -2048,6 +2050,7 @@ function _autoSinTocar(base, x) {
     programados: c.programados.filter(t => _autoMismo(tx.get(t.id), t) && _autoMismo(Object.assign({}, t, { pending: true }), _autoLista(base.transactions).find(b => b.id === t.id))),
     fondos: c.fondos.filter(f => _autoMismo(tx.get(f.t.id), f.t) && _autoMismo(((g.purchaseFundLog || {})[f.fondo] || {})[f.mes], x.purchaseFundLog[f.fondo][f.mes])),
     meses: c.meses.filter(t => _autoMismo(tx.get(t.id), t)),
+    noCumplidos: c.noCumplidos.filter(f => _autoMismo(((g.purchaseFundLog || {})[f.fondo] || {})[f.mes], x.purchaseFundLog[f.fondo][f.mes])),
   };
 }
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.

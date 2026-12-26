@@ -2787,6 +2787,13 @@
       "desc": "El chat abierto se limpia si el otro equipo lo limpio, aunque los dos empiecen con la bienvenida",
       "file": "jarvis-agent.js",
       "marker": "chat-limpiado-con-bienvenida"
+    },
+    {
+      "id": "fondo-no-cumplido-se-reevalua",
+      "fecha": "2026-12-26",
+      "desc": "T110: el no cumplido que anoto solo un equipo atrasado se aparta y se reevalua sobre lo combinado",
+      "file": "app.js",
+      "marker": "out.noCumplidos.push"
     }
   ]
 }

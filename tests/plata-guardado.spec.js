@@ -58,3 +58,35 @@ test('el otro equipo guardó antes su débito automático y el gasto del mes de 
   expect(ev).not.toContain('bajas-frenadas');
   expect(ev).not.toContain('automaticos-error');
 });
+
+test('T110: el otro equipo (sin las marcas) guardó antes «no cumplido»: al guardar acá el fondo se acredita una vez', async ({ cmPage: p }) => {
+  await idle(p);
+  const mes = await p.evaluate(() => {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+    const mes = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    window.confirm = () => true;
+    S.accounts = [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }];
+    S.cards = []; S.cardCharges = []; S.cardPayments = []; S.cardDues = []; S.transactions = []; S.repartos = [];
+    S.purchaseFunds = [{ id: 'f1', name: 'Viaje', monthlyAmount: 100, accountId: 'a', createdMonth: mes, condition: { type: 'habito', section: 'salud', habitId: 'h1', threshold: 50 } }];
+    S.purchaseFundLog = {}; S.purchaseFundSpends = [];
+    S.habitTrackers.salud = [{ id: 'h1', name: 'Gym', days: {} }];
+    saveState();
+    return mes;
+  });
+  await idle(p);
+  await p.evaluate(async mes => {
+    localStorage.setItem('_syncEvents', '[]');
+    const otro = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
+    // Acá: las marcas y el fondo acreditado solo.
+    S.habitTrackers.salud[0].days = Object.fromEntries(Array.from({ length: 28 }, (_, i) => [`${mes}-${String(i + 1).padStart(2, '0')}`, 'done']));
+    pfCatchUp();
+    // El otro equipo, sin las marcas, anota «no cumplido» y guarda primero.
+    otro.purchaseFundLog = { f1: { [mes]: { credited: 0, met: false } } };
+    await _DOC().set({ state: JSON.stringify(otro), _savedAt: Date.now() + 5000, _wid: 'tel-1', _dev: 'Celular' });
+    await _fbDoSave();
+  }, mes);
+  await idle(p);
+  const n = await nube(p);
+  expect([n.accounts[0].balance, n.purchaseFundLog.f1[mes].credited, n.transactions.map(t => t.id)]).toEqual([900, 100, [`pf_f1_${mes}_a`]]);
+  expect(await eventos(p)).not.toContain('automaticos-error');
+});
