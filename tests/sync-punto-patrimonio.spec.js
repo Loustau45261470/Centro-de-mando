@@ -112,8 +112,8 @@ test('cuenta creada en un lado o borrada en un lado', async ({ cmPage: p }) => {
     return { creada: H.ambos(b, creada, y), borrada: H.ambos(b, borrada, y) };
   });
   expect(r.creada).toEqual(dosVeces({ total: [1700], cuentas: { u: 900, e: 500, n: 300 }, cuantos: 3 }));
-  // El punto de «e» del otro equipo queda suelto (ya pasaba antes); la cuenta no existe y el total no la cuenta dos veces.
-  expect(r.borrada).toEqual(dosVeces({ total: [1400], cuentas: { u: 1400, e: 500 }, cuantos: 2 }));
+  // Una baja es una duda: el día queda como antes de juntar (el punto de la nube). punto-previo-solo-si-explicado
+  expect(r.borrada).toEqual([{ total: [1400], cuentas: { u: 900, e: 500 }, cuantos: 2 }, { total: [1500], cuentas: { u: 1500, e: 500 }, cuantos: 2 }]);
 });
 
 test('un equipo que no abrió ese día y el día de hoy quedan como estaban', async ({ cmPage: p }) => {
@@ -172,4 +172,47 @@ test('la cascada de diciembre cierra con los movimientos de los dos', async ({ c
     });
   });
   expect(r).toEqual(dosVeces({ inicio: 1500, final: 800, gas: 700, resto: 0 }));
+});
+
+// Ante cualquier duda, el punto es el de la nube (como antes de juntar). punto-previo-solo-si-explicado
+test('un programado aplicado en los dos y después borrado o reprogramado en uno: el punto no lo cuenta dos veces', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const b = H.base();
+    b.transactions = [{ id: 'alq', date: '2026-12-31', name: 'Alquiler', type: 'expense', amount: 300, currency: 'ARS', accountId: 'u', pending: true }];
+    const aplicar = () => { delete S.transactions.find(t => t.id === 'alq').pending; S.accounts[0].balance -= 300; };
+    const y = H.gastar(H.el(b, '2026-12-31', aplicar), '2026-12-31', 'y', 'e', 50);
+    const sacar = fn => H.el(H.el(b, '2026-12-31', aplicar), '2027-01-01', () => { const t = S.transactions.find(t => t.id === 'alq'); S.accounts[0].balance += 300; fn(t); });
+    const borrado = sacar(t => { S.transactions = S.transactions.filter(q => q !== t); });
+    const otraFecha = sacar(t => { t.pending = true; t.date = '2027-01-10'; });
+    return [borrado, otraFecha].map(x => ({ unidos: H.ambos(b, x, y), deLaNube: [H.punto(y, '2026-12-31'), H.punto(x, '2026-12-31')] }));
+  });
+  for (const c of r) expect(c.unidos).toEqual(c.deLaNube);
+});
+
+test('lo que se cargó y se borró en un equipo, o un guardado sin confirmar que se reintenta: el punto queda el de la nube', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const b = H.base();
+    const cargado = H.gastar(b, '2026-12-31', 'x', 'u', 100);
+    const sacado = H.el(cargado, '2027-01-01', () => { S.transactions = []; S.accounts[0].balance += 100; });
+    const y = H.gastar(b, '2026-12-31', 'y', 'e', 50);
+    const m = H.combinar(b, cargado, y);   // llegó a la nube y no hubo confirmación: el ancestro sigue siendo el viejo
+    return { sacado: H.ambos(b, sacado, y), deLaNube: [H.punto(y, '2026-12-31'), H.punto(sacado, '2026-12-31')], reintento: H.punto(H.combinar(b, cargado, m), '2026-12-31'), nube: H.punto(m, '2026-12-31') };
+  });
+  expect(r.sacado).toEqual(r.deLaNube);
+  expect(r.reintento).toEqual(r.nube);
+});
+
+test('cartera movida en los dos sin saber cuál lectura es la última, o la misma cuenta creada por cada uno: no se junta', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const b = H.base();
+    b.accounts.push({ id: 'c', name: 'Acciones', type: 'invest', balance: 2000, currency: 'ARS', fuente: 'cartera:acciones', carteraGen: new Date('2026-12-29T10:00:00').toISOString() });
+    b.nwHistory[0].value = 3500; b.accountHistory.push({ date: '2026-12-29', accountId: 'c', balance: 2000 });
+    const x = H.el(H.leer(b, '2026-12-31', 'c', 2100, '10:00'), '2027-01-01', () => Object.assign(S.accounts[2], { balance: 2500, carteraGen: new Date('2027-01-01T10:00:00').toISOString() }));
+    const y = H.leer(b, '2026-12-31', 'c', 2300, '17:00');
+    const nueva = (id) => H.el(H.el(b, '2026-12-31', () => S.accounts.push({ id, name: 'Efectivo IOL', type: 'bank', balance: 80, currency: 'ARS', fuente: 'cartera:efectivo' })), '2027-01-01');
+    const n1 = nueva('n1'), n2 = nueva('n2');
+    return { cartera: H.ambos(b, x, y), deLaNube: [H.punto(y, '2026-12-31'), H.punto(x, '2026-12-31')], dobles: H.ambos(b, n1, n2).map(q => q.total) };
+  });
+  expect(r.cartera).toEqual(r.deLaNube);
+  expect(r.dobles).toEqual([[3580], [3580]]);
 });

@@ -2934,6 +2934,13 @@
       "desc": "Bienestar tocado con la pantalla en el dia anterior se guarda en el dia que se ve",
       "file": "app.js",
       "marker": "bienestar-dia-que-se-ve"
+    },
+    {
+      "id": "T122-estricto",
+      "fecha": "2026-12-26",
+      "desc": "Punto de patrimonio de un dia anterior: se junta solo si cada punto se explica con sus registros nuevos; ante baja, edicion, reintento, Cartera dudosa o cuenta repetida queda el de la nube",
+      "file": "app.js",
+      "marker": "punto-previo-solo-si-explicado"
     }
   ]
 }

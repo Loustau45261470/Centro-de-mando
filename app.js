@@ -1834,58 +1834,85 @@ function _cobrosCombinar(base, local, cloud, out) {
   });
   return out;
 }
-// Lo que mueve plata en una copia: registro → qué mueve. Dos equipos que tocaron el mismo no se pueden sumar.
-function _firmasDePlata(st) {
-  const m = new Map(), cada = (k, fn) => (Array.isArray(st[k]) ? st[k] : []).forEach(x => { if (x) { const f = fn(x, k); if (f) m.set(k + ':' + (x.key || x.id), f); } });
-  const saldos = (x, k) => { const e = _saldosEfectos({ [k]: [x] }, new Set()); return e.suma.size || e.mal.size ? JSON.stringify([...e.suma, ...e.mal]) : ''; };
-  ['transactions', 'moves', 'coverCollections', 'repartos'].forEach(k => cada(k, saldos));
-  cada('cardCharges', x => JSON.stringify([x.cardId, x.amount, x.mode, x.toAccountId, x.cover && x.cover.accountId]));
-  cada('cardPayments', x => (x.anulado ? '' : JSON.stringify([x.cardId, x.amount, x.accountId])));
-  cada('cards', x => JSON.stringify([x.openingUsed, x.resetAt]));
-  cada('accounts', x => JSON.stringify(x.ajusteTs || 0));   // cuenta nueva o saldo fijado a mano
+// Registros que mueven plata o el total: 'lista:id' → lista y registro. En las cuentas el saldo y la hora de Cartera cambian solos: no cuentan.
+const _LISTAS_DE_PLATA = ['transactions', 'moves', 'coverCollections', 'repartos', 'cardCharges', 'cardPayments', 'cards', 'accounts'];
+function _registrosDePlata(st) {
+  const m = new Map();
+  _LISTAS_DE_PLATA.forEach(k => (Array.isArray(st[k]) ? st[k] : []).forEach(x => {
+    if (!x) return;
+    let v = x;
+    if (k === 'accounts') { v = Object.assign({}, x); delete v.balance; delete v.carteraGen; }
+    m.set(k + ':' + (x.key || x.id), { k, x: v });
+  }));
   return m;
 }
 // Punto de un día ANTERIOR que quedó en los dos equipos: valía el de la nube, sin lo del otro (cierre de diciembre mal). punto-previo-de-los-dos
-// Se suma lo que movió cada uno desde el último punto que vieron los dos: nube + local − referencia. Solo si se puede asegurar;
-// si no, el día queda como estaba:
+// Se suma lo que movió cada uno desde el último punto que vieron los dos: nube + local − referencia. SOLO si se puede asegurar;
+// ante cualquier duda el día queda como estaba (el de la nube). punto-previo-solo-si-explicado
 //  · la referencia es el último punto del ancestro y dice lo mismo que sus cuentas y su total;
-//  · ningún movimiento de plata lo tocaron los dos (un automático aplicado en ambos, o una copia local que ya trae lo de la nube, se contaría dos veces).
+//  · no hay rastros de una baja en el libro, ni un registro de plata que ya existía fue cambiado o borrado en algún lado;
+//  · ningún registro nuevo está en los dos (copia sin confirmar, ancestro viejo, automático de los dos) y ninguno se perdió al combinar;
+//  · el punto de CADA equipo se explica justo con la referencia más sus registros nuevos (si algo se aplicó y después se sacó, no se explica).
 // Cartera no suma diferencias: vale la lectura más nueva que tenían ese día y, si no se sabe, el lado que la movió o la nube.
-function _puntosPrevios(base, local, cloud) {
+function _puntosPrevios(base, local, cloud, out) {
   const res = new Map(), lados = [base, local, cloud];
   if (!lados.every(s => ['nwHistory', 'accountHistory', 'accounts'].every(k => Array.isArray(s[k])))) return res;
+  if (Object.keys(_bajasLeer()).some(k => _LISTAS_DE_PLATA.includes(k.split('|')[0]))) return res;
   const cent = n => Math.round((+n || 0) * 100), vale = h => h && h.c === 1 && typeof h.value === 'number' && isFinite(h.value);
   const saldos = (s, d) => new Map(s.accountHistory.filter(h => h && h.date === d).map(h => [h.accountId, h.balance]));
   const ref = base.nwHistory.reduce((m, h) => (h && h.date && (!m || h.date > m.date) ? h : m), null);
   if (!vale(ref)) return res;
-  const rs = saldos(base, ref.date), antes = S;
-  let total = NaN;
-  try { S = base; total = calcNetWorth(); } catch (e) {} finally { S = antes; }
-  if (cent(total) !== cent(ref.value) || !base.accounts.every(a => a && rs.has(a.id) && cent(rs.get(a.id)) === cent(a.balance))) return res;
-  const [fb, fl, fc] = lados.map(_firmasDePlata);
-  if ([...fb.keys(), ...fl.keys(), ...fc.keys()].some(k => fl.get(k) !== fb.get(k) && fc.get(k) !== fb.get(k))) return res;
+  const rs = saldos(base, ref.date);
+  const total = st => { const antes = S; try { S = st; return calcNetWorth(); } catch (e) { return NaN; } finally { S = antes; } };
+  if (cent(total(base)) !== cent(ref.value) || !base.accounts.every(a => a && rs.has(a.id) && cent(rs.get(a.id)) === cent(a.balance))) return res;
+  const [rb, rl, rc] = lados.map(_registrosDePlata), ro = _registrosDePlata(out);
+  if ([...rb].some(([k, v]) => !_eq((rl.get(k) || {}).x, v.x) || !_eq((rc.get(k) || {}).x, v.x))) return res;
+  const nuevos = [rl, rc].map(r => [...r].filter(([k]) => !rb.has(k)));
+  if (nuevos[0].some(([k]) => rc.has(k)) || nuevos.some(n => n.some(([k]) => !ro.has(k)))) return res;
+  // La misma cuenta creada por cada uno (p. ej. el efectivo del broker, con otro id): sumadas se contaría dos veces.
+  const cuentasNuevas = n => n.filter(([, v]) => v.k === 'accounts').flatMap(([, v]) => [v.x.fuente, v.x.name && v.x.name + '|' + v.x.currency].filter(Boolean));
+  if (cuentasNuevas(nuevos[0]).some(x => cuentasNuevas(nuevos[1]).includes(x))) return res;
   const anios = new Set(lados.flatMap(_anualAnios).map(String)), hoy = getActiveDate();
   const cartera = new Set(lados.flatMap(s => s.accounts).filter(a => a && (a.carteraGen || /^cartera:/.test(String(a.fuente || '')))).map(a => a.id));
+  const movidos = nuevos.map(n => n.filter(([, v]) => v.k !== 'accounts' && v.k !== 'cards').map(([, v]) => v));
+  if (movidos.some(m => m.some(v => typeof v.x.date !== 'string'))) return res;
+  const porLista = vs => vs.reduce((o, v) => { (o[v.k] || (o[v.k] = [])).push(v.x); return o; }, {});
+  // Plata registrada que toca una cuenta de Cartera: la lectura y el registro se pisan, no se puede separar.
+  if (movidos.some(m => { const e = _saldosEfectos(porLista(m), anios); return e.mal.size || [...e.suma.keys()].some(id => cartera.has(id)); })) return res;
+  // ¿El punto de este equipo es la referencia más sus registros nuevos hasta ese día, ni más ni menos?
+  const explicado = (s, mov, punto, d) => {
+    const h = saldos(s, d), hasta = porLista(mov.filter(v => v.x.date <= d)), suma = _saldosEfectos(hasta, anios).suma;
+    const hay = new Set(s.accounts.map(a => a && a.id));
+    if ([...h.keys()].some(id => !hay.has(id)) || [...rs.keys()].some(id => !h.has(id))) return false;
+    if ([...h].some(([id, v]) => rs.has(id) && !cartera.has(id) && cent(v) !== cent(rs.get(id)) + (suma.get(id) || 0))) return false;
+    return cent(total(Object.assign({}, base, {
+      accounts: s.accounts.filter(a => a && h.has(a.id)).map(a => Object.assign({}, a, { balance: h.get(a.id) })), cards: s.cards,
+      cardCharges: (base.cardCharges || []).concat(hasta.cardCharges || []), cardPayments: (base.cardPayments || []).concat(hasta.cardPayments || []),
+    }))) === cent(punto);
+  };
   // Hora de la lectura de Cartera que tenía ese equipo al final de ese día (0 = leyó después: no se sabe qué tenía).
   const lectura = (s, id, d) => { const t = Date.parse((s.accounts.find(a => a && a.id === id) || {}).carteraGen); return t && localStr(new Date(t)) <= d ? t : 0; };
   cloud.nwHistory.forEach(c => {
     const d = c && c.date, l = d && local.nwHistory.find(h => h && h.date === d);
     if (!vale(c) || !vale(l) || d < ref.date || d >= hoy || anios.has(d.slice(0, 4))) return;
+    if (!explicado(local, movidos[0], l.value, d) || !explicado(cloud, movidos[1], c.value, d)) return;
     const sc = saldos(cloud, d), sl = saldos(local, d), cuentas = new Map();
-    // Idénticos y sin ningún movimiento de un lado: es el mismo cambio sin registro hecho en los dos, no se suma.
-    if (_eq(c.value, l.value) && _eq([...sc].sort(), [...sl].sort()) && [fl, fc].some(f => _eq([...f].sort(), [...fb].sort()))) return;
-    let extra = 0, falta = false;
-    new Set([...sc.keys(), ...sl.keys(), ...rs.keys()]).forEach(id => {
+    let extra = 0, duda = false;
+    new Set([...sc.keys(), ...sl.keys()]).forEach(id => {
       const a = sc.get(id), b = sl.get(id), z = rs.get(id), enLosDos = a !== undefined && b !== undefined;
       if (!cartera.has(id)) { if (enLosDos) cuentas.set(id, (cent(a) + cent(b) - cent(z)) / 100); return; }
-      if (z !== undefined && !enLosDos) { falta = true; return; }   // borrada en un lado: no se sabe cuánto sumaba en su total
-      let v = a === undefined ? b : a;
-      // La lectura más nueva; si no se sabe (misma, o alguno leyó después de ese día), el lado que la movió y, si la movieron los dos, la nube.
-      if (enLosDos && cent(a) !== cent(b)) { const gl = lectura(local, id, d), gc = lectura(cloud, id, d); if (gl && gc && gl !== gc ? gl > gc : cent(a) === cent(z)) v = b; }
-      if (enLosDos) cuentas.set(id, v);
+      if (!enLosDos) return;
+      let v = a;
+      // La lectura más nueva; si no se sabe (misma, o alguno leyó después de ese día), el lado que la movió y, si la movieron los dos, no se asegura.
+      if (cent(a) !== cent(b)) {
+        const gl = lectura(local, id, d), gc = lectura(cloud, id, d), sabe = gl && gc && gl !== gc;
+        if (!sabe && cent(a) !== cent(z) && cent(b) !== cent(z)) duda = true;
+        if (sabe ? gl > gc : cent(a) === cent(z)) v = b;
+      }
+      cuentas.set(id, v);
       extra += cent(v) - (cent(a) + cent(b) - cent(z));
     });
-    if (!falta) res.set(d, { value: (cent(c.value) + cent(l.value) - cent(ref.value) + extra) / 100, cuentas });
+    if (!duda) res.set(d, { value: (cent(c.value) + cent(l.value) - cent(ref.value) + extra) / 100, cuentas });
   });
   return res;
 }
@@ -1917,7 +1944,7 @@ function _historialCombinar(base, local, cloud, out) {
     if (dia) saldo.forEach((balance, accountId) => { if (!conPunto.has(accountId)) out.accountHistory.push({ date: dia, accountId, balance }); });   // cuenta creada en el otro equipo
   }
   let previos = new Map();
-  try { previos = _puntosPrevios(base, local, cloud); } catch (e) { console.warn('[sync] punto previo:', e && e.message); }
+  try { previos = _puntosPrevios(base, local, cloud, out); } catch (e) { console.warn('[sync] punto previo:', e && e.message); }
   if (previos.size && Array.isArray(out.nwHistory) && Array.isArray(out.accountHistory)) {
     const dn = ultimo(out.nwHistory), da = ultimo(out.accountHistory);   // el último día ya se recalculó arriba
     out.nwHistory = out.nwHistory.map(h => h && h.date !== dn && previos.has(h.date) ? Object.assign({}, h, { value: previos.get(h.date).value, c: 1 }) : h);
