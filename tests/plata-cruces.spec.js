@@ -160,7 +160,7 @@ test.describe('tarjeta', () => {
     expect(r.atrasado).toEqual({ saldo: 900, pagos: ['manual 100'] });
     r.dos.forEach(x => expect(x).toEqual(r.uno));
     expect(r.vence).toEqual(r.uno);
-    expect(r.avisos.length).toBe(2);
+    expect(r.avisos.length).toBe(1);   // se avisa una vez aunque se vuelva a combinar
     expect(r.avisos[0]).toContain('quedó un solo pago');
   });
 

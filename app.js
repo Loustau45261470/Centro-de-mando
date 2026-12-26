@@ -2190,7 +2190,8 @@ function _autoQuitarRepetidos(base, lados, out, pares) {
     const a = _autoLista(out.accounts).find(c => c.id === m.accountId);
     if (a && typeof a.balance === 'number' && !_autoLecturaNueva(base, lados, a.id)) a.balance = (Math.round(a.balance * 100) + cv(m)) / 100;
     fuera.push(m.id);
-    showToast(`El resumen de ${card.name} estaba anotado dos veces (desde Cuotas y a mano): quedó un solo pago`, 7000);
+    // Se avisa una sola vez: al volver a combinar (reintento del guardado) el quitado ya está en el libro de bajas. aviso-dos-veces-una
+    if (!_bajasLeer()['cardPayments|' + m.id]) showToast(`El resumen de ${card.name} estaba anotado dos veces (desde Cuotas y a mano): quedó un solo pago`, 7000);
   });
   return fuera;
 }

@@ -62,3 +62,16 @@ test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
   cada(r.unSolo, ['c1 100']);
   cada(r.montos, ['c1 120', 'c1 150']);
 });
+
+test('T106: volver a combinar lo mismo no repite el aviso', async ({ cmPage: p }) => {
+  await preparar(p);
+  const n = await p.evaluate(() => {
+    const base = H.base({ cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 300, mode: 'nowInst', installments: 3, name: 'Tele' }] });
+    const A = H.equipo(base, '2026-12-01', () => CMCuotas.toggle('c1')), B = H.equipo(base, '2026-12-02', H.pagarResumen(100));
+    const avisos = [];
+    window.showToast = t => avisos.push(String(t));
+    for (let i = 0; i < 3; i++) H.dos(base, A, B);
+    return avisos.filter(t => t.includes('un solo pago')).length;
+  });
+  expect(n).toBe(1);
+});
