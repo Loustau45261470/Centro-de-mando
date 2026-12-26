@@ -2241,6 +2241,83 @@
       "desc": "Por voz, un gasto o ingreso sin moneda contra una cuenta en dólares se cargaba como dólares. Ahora no carga y pregunta; contestar «pesos» o «dólares» (jarvis-ears.js) sigue con la misma cuenta. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "voz-movimiento-sin-moneda-pregunta"
+    },
+    {
+      "id": "libros-toque-lo-que-se-ve",
+      "fecha": "2026-12-25",
+      "desc": "Libros: tocar favorita, «aplicado» o una estrella sobre una pantalla dibujada antes del cambio del otro equipo invertía el valor actual y lo deshacía. Ahora se pone lo contrario de lo que se ve. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "toque-pone-lo-que-se-ve"
+    },
+    {
+      "id": "libros-casilla-para-aplicar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: la casilla «Para aplicar» destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "casilla-para-aplicar-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-casilla-tarea",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: la casilla de una tarea destildaba lo que el otro equipo ya había tildado. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "casilla-tarea-lo-que-se-ve"
+    },
+    {
+      "id": "negocios-cobrado-fecha",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: tocar «Cobrado/Pagado» sobre algo ya saldado en el otro equipo le cambiaba la fecha. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "cobrado-ya-puesto-no-cambia"
+    },
+    {
+      "id": "puntos-avance-orden",
+      "fecha": "2026-12-25",
+      "desc": "Seguimiento de avance: puntos agregados en los dos equipos quedaban desordenados (tabla, ventana visible y «esperadas hoy»). Se ordenan por fecha al leer. Prueba: tests/sync-libros.spec.js.",
+      "file": "abogacia.js",
+      "marker": "puntos-avance-orden-al-leer"
+    },
+    {
+      "id": "libros-puntaje-sin-redibujar",
+      "fecha": "2026-12-25",
+      "desc": "Libros: poner un puntaje redibujaba la ficha y borraba lo que se estaba escribiendo. Ahora solo cambian las estrellas. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "puntaje-sin-redibujar"
+    },
+    {
+      "id": "principios-posponer-conserva",
+      "fecha": "2026-12-25",
+      "desc": "Principios: posponer o silenciar un aviso redibujaba la ventana y borraba lo que se estaba escribiendo. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "_prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender)"
+    },
+    {
+      "id": "libros-toque-conserva-escrito",
+      "fecha": "2026-12-25",
+      "desc": "Libros: tocar «aplicado» o favorita redibujaba y borraba el ítem nuevo, el libro nuevo o la frase suelta a medio escribir. Prueba: tests/sync-libros.spec.js.",
+      "file": "libros.js",
+      "marker": "function _lbRenderSinPerder"
+    },
+    {
+      "id": "negocios-toque-conserva-escrito",
+      "fecha": "2026-12-25",
+      "desc": "Negocios: tildar una tarea o marcar «Cobrado» redibujaba y borraba la tarea nueva o el formulario abierto. Prueba: tests/sync-libros.spec.js.",
+      "file": "negocios.js",
+      "marker": "function _ngRenderSinPerder"
+    },
+    {
+      "id": "principios-posponer-casillas-destino",
+      "fecha": "2026-12-25",
+      "desc": "Principios: posponer un aviso desmarcaba las casillas de importar y volvía a cero el destino al borrar una categoría. Ayuda común para redibujar sin perder lo escrito. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "function cmRedibujarSinPerder"
+    },
+    {
+      "id": "guardado-solo-con-foco-puesto",
+      "fecha": "2026-12-25",
+      "desc": "En el iPhone tocar un botón no saca el foco: lo escrito en un campo que se guarda solo (autor, título, nombre del negocio) se perdía al tocar una casilla. Ahora se guarda antes de redibujar. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "guardado-solo-antes-de-redibujar"
     }
   ]
 }

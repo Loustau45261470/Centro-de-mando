@@ -1031,15 +1031,43 @@ function _prAvAbrir(abrir, sinFoco) {
 function _prAvAfuera(e) { if (_prAvAbierto && e.target.isConnected) {   // un botón que re-pinta el panel ya no está en el DOM: no cuenta como clic afuera
     const el = document.getElementById('pr-avisos'); if (el && !el.contains(e.target)) _prAvAbrir(false, true); } }
 function _prAvTecla(e) { if (e.key === 'Escape' && _prAvAbierto) { e.stopPropagation(); _prAvAbrir(false); } }
+// Redibuja sin perder lo que todavía no se guardó (la usan también Libros y Negocios, solo en toques que NO guardan un formulario):
+// lo escrito, tildado o elegido se repone, los formularios abiertos (`forms`) quedan tal cual (el mismo nodo) y vuelven foco y cursor.
+function cmRedibujarSinPerder(root, dibujar, forms) {
+  if (!root) return;
+  const lista = sel => Array.from(root.querySelectorAll(sel)), campos = () => lista('input, textarea, select');
+  const clave = e => e.id || (e.dataset.pr ? e.dataset.pr + '|' + e.value : '');
+  const cambiado = e => e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked
+    : e.tagName === 'SELECT' ? e.selectedIndex !== Math.max(0, Array.from(e.options).findIndex(o => o.defaultSelected))
+    : e.value !== e.defaultValue;
+  const activo = root.contains(document.activeElement) ? document.activeElement : null;
+  const foco = activo && clave(activo), desde = foco && activo.selectionStart, hasta = foco && activo.selectionEnd;
+  // guardado-solo-antes-de-redibujar: en el iPhone tocar un botón no saca el foco. Sacándolo, el navegador guarda por el camino de
+  // siempre (change) solo si la persona escribió y todavía no estaba guardado; abajo vuelven el foco y el cursor.
+  if (activo && activo.dataset.chg) activo.blur();
+  const abiertos = forms ? lista(forms) : [];
+  // los de data-chg se guardan solos: no son algo a medio escribir
+  const sueltos = campos().filter(e => clave(e) && !e.dataset.chg && !abiertos.some(f => f.contains(e)) && cambiado(e)).map(e => [clave(e), e.value, e.checked]);
+  dibujar();
+  if (forms) lista(forms).forEach((f, i) => { if (abiertos[i]) f.replaceWith(abiertos[i]); });
+  const ahora = new Map(campos().map(e => [clave(e), e]));
+  sueltos.forEach(([k, value, checked]) => {
+    const e = ahora.get(k); if (!e || e.disabled) return;
+    if (e.type === 'checkbox' || e.type === 'radio') e.checked = checked;
+    else if (e.tagName !== 'SELECT' || Array.from(e.options).some(o => o.value === value)) e.value = value;
+  });
+  const f = foco && ahora.get(foco);
+  if (f) { f.focus(); if (desde != null) f.setSelectionRange(desde, hasta); }
+}
 function _prSilenciarDias(id, n) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHasta = prSumarDias(_prHoyLocal(), n); delete p.silenciadoHastaTs; _prSave();
-  prChequearAvisos(); if (document.getElementById('principios-root')) prRender();
+  prChequearAvisos(); _prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender);
 }
 function _prSilenciarMin(id, min) {
   const p = ((S.principios && S.principios.principios) || []).find(x => x.id === id); if (!p) return;
   p.silenciadoHastaTs = Date.now() + min * 60000; delete p.silenciadoHasta; _prSave();
-  prChequearAvisos(); if (document.getElementById('principios-root')) prRender();
+  prChequearAvisos(); _prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender);
 }
 Object.assign(Principios, {
   chequearAvisos: prChequearAvisos,

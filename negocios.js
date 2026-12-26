@@ -144,6 +144,13 @@ function _ngRender() {
   body.scrollTop = top;
 }
 
+// Toques que no guardan un formulario (tarea, cobrado): lo que está a medio escribir queda, con la base con la que se abrió.
+function _ngRenderSinPerder() {
+  const bases = [_ngV.nota, _ngV.mov].filter(Boolean).map(x => [x, x.base]);
+  cmRedibujarSinPerder(_ngBody(), _ngRender, '.nt-form');
+  bases.forEach(([x, base]) => { x.base = base; });
+}
+
 // ── Lista de negocios ──────────────────────────────────────────────────────
 function _ngChip(estado) {
   const e = _ngEstado(estado);
@@ -537,8 +544,9 @@ function _ngAct(a, el) {
       n.eco = (n.eco || []).filter(m => m.id !== el.dataset.id); _ngSave(); _ngRender(); break;
     case 'mov-saldar': case 'mov-reabrir': {
       const m = n && (n.eco || []).find(x => x.id === el.dataset.id); if (!m) return;
-      m.saldado = a === 'mov-saldar'; m.fechaSaldado = m.saldado ? _ngToday() : '';
-      _ngSave(); _ngRender(); break;
+      const saldado = a === 'mov-saldar';   // cobrado-ya-puesto-no-cambia: si el otro equipo ya lo puso así, queda su fecha
+      if (!!m.saldado !== saldado) { m.saldado = saldado; m.fechaSaldado = saldado ? _ngToday() : ''; _ngSave(); }
+      _ngRenderSinPerder(); break;
     }
     // Tareas
     case 'vinc-existente': {
@@ -564,7 +572,9 @@ function _ngAct(a, el) {
     }
     case 'tarea-toggle': {
       const nd = window.Proyectos.findById(el.dataset.tab, el.dataset.id); if (!nd) return;
-      window.Proyectos.setDone(el.dataset.tab, el.dataset.id, !nd.done); _ngRender(); break;
+      const quiero = el.getAttribute('aria-checked') !== 'true';   // casilla-tarea-lo-que-se-ve
+      if (!!nd.done !== quiero) window.Proyectos.setDone(el.dataset.tab, el.dataset.id, quiero);
+      _ngRenderSinPerder(); break;
     }
     case 'abrir-proy': {
       const f = n && _ngFolder(n.vinculo); if (!f || !window.ProyectosOverlay) return;
