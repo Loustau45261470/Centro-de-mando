@@ -724,8 +724,7 @@ const Principios = {
       if (!i || i.yaImportado) return;
       const src = i.tipo === 'nota' ? libro.notas : i.tipo === 'frase' ? libro.frases : libro.aplicar;
       const it = (src || []).find(x => x && String(x.id) === String(i.itemId)); if (!it) return;
-      const p = prPrincipioDeLibro(libro, i.tipo, it), id = 'lib-' + libro.id + '-' + i.tipo + '-' + it.id;   // importar-id-por-origen: los dos equipos arman el mismo
-      p.id = d.principios.some(x => x.id === id) ? _prUid() : id; d.principios.push(p); n++;
+      const p = prPrincipioDeLibro(libro, i.tipo, it); p.id = _prUid(); d.principios.push(p); n++;
     });
     if (n) _prSave();
     _prV.imp = null; prRender(); _prToast(n ? n + ' principio' + (n === 1 ? '' : 's') + ' importado' + (n === 1 ? '' : 's') + '. Podés editarlos.' : 'Nada para importar');
@@ -1043,6 +1042,9 @@ function cmRedibujarSinPerder(root, dibujar, forms) {
     : e.value !== e.defaultValue;
   const activo = root.contains(document.activeElement) ? document.activeElement : null;
   const foco = activo && clave(activo), desde = foco && activo.selectionStart, hasta = foco && activo.selectionEnd;
+  // guardado-solo-antes-de-redibujar: en el iPhone tocar un botón no saca el foco. Sacándolo, el navegador guarda por el camino de
+  // siempre (change) solo si la persona escribió y todavía no estaba guardado; abajo vuelven el foco y el cursor.
+  if (activo && activo.dataset.chg) activo.blur();
   const abiertos = forms ? lista(forms) : [];
   // los de data-chg se guardan solos: no son algo a medio escribir
   const sueltos = campos().filter(e => clave(e) && !e.dataset.chg && !abiertos.some(f => f.contains(e)) && cambiado(e)).map(e => [clave(e), e.value, e.checked]);

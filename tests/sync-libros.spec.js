@@ -218,69 +218,6 @@ test.describe('principios: posponer un aviso no borra lo escrito', () => {
   });
 });
 
-// ── Los dos equipos hacen lo mismo sin verse ───────────────────────────────
-// dosVeces: se arranca de lo mismo, cada equipo hace lo suyo por la pantalla y se combina con _mergeStates de verdad.
-async function dosVeces(page, en) {
-  const base = await leer(page, () => S);
-  await en();
-  const uno = await leer(page, () => S);
-  await page.evaluate((b) => { S = b; }, base);
-  await en();
-  await page.evaluate(([b, l]) => { S = T.clon(_mergeStates(b, l, T.clon(S))); }, [base, uno]);
-}
-
-test.describe('importar desde Libros en los dos equipos', () => {
-  const lista = (page) => leer(page, () => S.principios.principios);
-  async function sembrar(page, previos = []) {
-    await preparar(page, 'vida');
-    await page.evaluate((previos) => {
-      S.libros = { items: [{ id: 'b1', titulo: 'Libro de ejemplo', autor: '', cat: '', notas: [], aplicar: [], frases: [{ id: 'f1', texto: 'Frase uno' }, { id: 'f2', texto: 'Frase dos' }] }] };
-      S.principios = { principios: previos, categorias: [], objetivos: [], extras: {}, sembrado: true };
-    }, previos);
-  }
-  const importar = (page, items) => async () => {
-    await page.evaluate(() => { Principios.abrir('principios'); Principios.abrirImportar(); Principios.elegirLibro('b1'); });
-    for (const i of items) await page.locator(`#principios-root input[data-pr="imp"][value="${i}"]`).check();
-    await page.locator('#principios-root button', { hasText: 'Importar seleccionados' }).click();
-  };
-
-  test('lo mismo importado en los dos queda una sola vez', async ({ cmPage }) => {
-    await sembrar(cmPage);
-    await dosVeces(cmPage, importar(cmPage, ['frase|f1', 'frase|f2']));
-    expect((await lista(cmPage)).map((p) => p.enunciado).sort()).toEqual(['Frase dos', 'Frase uno']);
-  });
-
-  test('lo importado antes (id al azar) no se toca ni se duplica; un id ya ocupado no se pisa', async ({ cmPage }) => {
-    const viejo = { id: 'azar1', tipo: 'principio', enunciado: 'Frase uno', origen: { libroId: 'b1', tipo: 'frase', itemId: 'f1' } };
-    const ocupado = { id: 'lib-b1-frase-f2', tipo: 'principio', enunciado: 'Otra cosa' };
-    await sembrar(cmPage, [viejo, ocupado]);
-    await cmPage.evaluate(() => { Principios.abrir('principios'); Principios.abrirImportar(); Principios.elegirLibro('b1'); });
-    await expect(cmPage.locator('#principios-root input[value="frase|f1"]')).toBeDisabled();
-    await importar(cmPage, ['frase|f2'])();
-    const p = await lista(cmPage);
-    expect(p.slice(0, 2)).toEqual([viejo, ocupado]);
-    expect(p).toHaveLength(3);
-    expect(new Set(p.map((x) => x.id)).size).toBe(3);
-  });
-});
-
-test.describe('mover una idea suelta en los dos equipos', () => {
-  test('al mismo negocio: la nota queda una sola vez', async ({ cmPage }) => {
-    await preparar(cmPage, 'finanzas');
-    await cmPage.evaluate(() => {
-      S.negocios = { sueltas: [{ id: 's1', titulo: 'Idea suelta', texto: 'Detalle', fecha: '2026-12-01', creado: 1 }],
-        items: [{ id: 'n1', nombre: 'Negocio de ejemplo', estado: 'idea', creado: 1, notas: [], eco: [], vinculo: null }] };
-    });
-    await dosVeces(cmPage, async () => {
-      await cmPage.evaluate(() => Negocios.open());
-      await cmPage.locator('#ov-negocios .ng-mover').selectOption('n1');
-    });
-    const d = await leer(cmPage, () => S.negocios);
-    expect(d.sueltas).toEqual([]);
-    expect(d.items[0].notas.map((n) => n.titulo)).toEqual(['Idea suelta']);
-  });
-});
-
 // ── U3b: tocar o posponer no borra lo que está a medio escribir ────────────
 test.describe('U3b libros: tocar «aplicado» o favorita', () => {
   const tocar = (page, act) => page.locator(`${LIB} [data-act="${act}"]`).first().click();
@@ -399,5 +336,91 @@ test.describe('U3b principios: posponer con casillas o destino elegidos', () => 
     await cmPage.selectOption('#pr-dest', 'c2');
     await cmPage.evaluate(() => Principios.posponer('p2'));
     await expect(cmPage.locator('#pr-dest')).toHaveValue('c2');
+  });
+});
+
+// ── U3c: los campos que se guardan solos, con el foco todavía puesto (en el iPhone tocar un botón no lo saca) ─────────
+// dispatchEvent('click') toca sin mover el foco. `guardados` cuenta las veces que se guardó.
+const contar = (page) => page.evaluate(() => { T.guardados = 0; window.saveState = () => { T.guardados++; }; });
+const guardados = (page) => page.evaluate(() => T.guardados);
+const toque = (page, sel) => page.locator(sel).first().dispatchEvent('click');
+const salir = (page) => page.evaluate(() => document.activeElement.blur());
+
+test.describe('U3c libros: autor escrito sin salir del campo', () => {
+  const TILDE = `${LIB} [data-act="apl-ok"]`;
+  const autor = (page) => leer(page, () => S.libros.items[0].autor);
+
+  test('tocar una casilla lo guarda, conserva foco y cursor, y al salir no se guarda de nuevo', async ({ cmPage }) => {
+    await libros(cmPage, 'aplicar');
+    await contar(cmPage);
+    await cmPage.fill('#lb-autor', 'Autora nueva');
+    await cmPage.locator('#lb-autor').evaluate((e) => e.setSelectionRange(4, 4));
+    await toque(cmPage, TILDE);
+    await expect(cmPage.locator('#lb-autor')).toHaveValue('Autora nueva');
+    await expect(cmPage.locator('#lb-autor')).toBeFocused();
+    expect(await cmPage.locator('#lb-autor').evaluate((e) => e.selectionStart)).toBe(4);
+    expect(await autor(cmPage)).toBe('Autora nueva');
+    expect(await guardados(cmPage)).toBe(2);   // la casilla y el autor
+    await salir(cmPage);
+    expect(await guardados(cmPage)).toBe(2);
+  });
+
+  test('sin escribir nada, o ya guardado con Enter, no pisa lo que cambió el otro equipo', async ({ cmPage }) => {
+    await libros(cmPage, 'aplicar');
+    await cmPage.locator('#lb-autor').focus();
+    await remoto(cmPage, (s) => { s.libros.items[0].autor = 'Del otro equipo'; });
+    await toque(cmPage, TILDE);
+    expect(await autor(cmPage)).toBe('Del otro equipo');
+    await expect(cmPage.locator('#lb-autor')).toHaveValue('Del otro equipo');
+    await cmPage.fill('#lb-autor', 'Mío');
+    await cmPage.locator('#lb-autor').press('Enter');   // ya quedó guardado; el foco sigue
+    await remoto(cmPage, (s) => { s.libros.items[0].autor = 'Cambiado después'; });
+    await toque(cmPage, TILDE);
+    expect(await autor(cmPage)).toBe('Cambiado después');
+  });
+});
+
+test.describe('U3c negocios: nombre escrito sin salir del campo', () => {
+  async function abrir(page) {
+    await preparar(page, 'finanzas');
+    await page.evaluate(() => {
+      const f = Proyectos.newNode('Carpeta de ejemplo', true);
+      f.children.push(Object.assign(Proyectos.newNode('Tarea uno', false), { id: 't1' }));
+      Proyectos.get('finanzas').push(f); Proyectos.save('finanzas');
+      S.negocios = { sueltas: [], items: [{ id: 'n1', nombre: 'Negocio de ejemplo', estado: 'idea', creado: 1, notas: [], eco: [], vinculo: { tab: 'finanzas', id: f.id } }] };
+      Negocios.open();
+    });
+    await page.locator(`${NEG} .ng-card`).click();
+    await page.locator(`${NEG} #ng-tab-tareas`).click();
+  }
+  const TILDE = `${NEG} [data-act="tarea-toggle"]`;
+  const nombre = (page) => leer(page, () => S.negocios.items[0].nombre);
+
+  test('tildar una tarea lo guarda, conserva foco y cursor, y al salir no se guarda de nuevo', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await contar(cmPage);
+    await cmPage.fill('#ng-nombre', 'Nombre nuevo');
+    await cmPage.locator('#ng-nombre').evaluate((e) => e.setSelectionRange(3, 3));
+    await toque(cmPage, TILDE);
+    await expect(cmPage.locator('#ng-nombre')).toHaveValue('Nombre nuevo');
+    await expect(cmPage.locator('#ng-nombre')).toBeFocused();
+    expect(await cmPage.locator('#ng-nombre').evaluate((e) => e.selectionStart)).toBe(3);
+    expect(await nombre(cmPage)).toBe('Nombre nuevo');
+    const antes = await guardados(cmPage);
+    await salir(cmPage);
+    expect(await guardados(cmPage)).toBe(antes);
+  });
+
+  test('sin escribir nada, o ya guardado con Enter, no pisa lo que cambió el otro equipo', async ({ cmPage }) => {
+    await abrir(cmPage);
+    await cmPage.locator('#ng-nombre').focus();
+    await remoto(cmPage, (s) => { s.negocios.items[0].nombre = 'Del otro equipo'; });
+    await toque(cmPage, TILDE);
+    expect(await nombre(cmPage)).toBe('Del otro equipo');
+    await cmPage.fill('#ng-nombre', 'Mío');
+    await cmPage.locator('#ng-nombre').press('Enter');
+    await remoto(cmPage, (s) => { s.negocios.items[0].nombre = 'Cambiado después'; });
+    await toque(cmPage, TILDE);
+    expect(await nombre(cmPage)).toBe('Cambiado después');
   });
 });

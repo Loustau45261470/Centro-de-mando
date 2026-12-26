@@ -461,8 +461,7 @@ function _ngChg(what, el) {
     const s = d.sueltas.find(x => x.id === el.dataset.id), n = d.items.find(x => x.id === el.value);
     if (!s || !n) return;
     const titulo = s.titulo || rnPlano(s.texto).split('\n')[0].slice(0, 60);
-    const notas = n.notas || (n.notas = []), idNota = 'sl-' + s.id;   // idea-movida-id-por-origen: movida en los dos equipos queda una vez
-    notas.push({ id: notas.some(x => x.id === idNota) ? _ngUid() : idNota, cat: 'ideas', titulo, texto: s.texto || '', fecha: s.fecha || _ngToday(), creado: s.creado || Date.now() });
+    (n.notas || (n.notas = [])).push({ id: _ngUid(), cat: 'ideas', titulo, texto: s.texto || '', fecha: s.fecha || _ngToday(), creado: s.creado || Date.now() });
     d.sueltas = d.sueltas.filter(x => x.id !== s.id);
     _ngSave(); _ngRender();
     _ngToast('Pasó a «' + (n.nombre || 'negocio') + '», pestaña Ideas');

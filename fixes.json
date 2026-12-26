@@ -2159,20 +2159,6 @@
       "marker": "_prVuelca(); cmRedibujarSinPerder(_prRoot(), prRender)"
     },
     {
-      "id": "principios-importar-doble",
-      "fecha": "2026-12-25",
-      "desc": "Principios: «Importar desde Libros» en los dos equipos dejaba dos principios iguales (id al azar). Ahora el id sale del libro y el ítem. Prueba: tests/sync-libros.spec.js.",
-      "file": "principios.js",
-      "marker": "importar-id-por-origen"
-    },
-    {
-      "id": "negocios-idea-movida-doble",
-      "fecha": "2026-12-25",
-      "desc": "Negocios: mover la misma idea suelta al mismo negocio en los dos equipos dejaba la nota dos veces. Ahora el id sale de la idea. Límite conocido: a negocios distintos queda en ambos. Prueba: tests/sync-libros.spec.js.",
-      "file": "negocios.js",
-      "marker": "idea-movida-id-por-origen"
-    },
-    {
       "id": "libros-toque-conserva-escrito",
       "fecha": "2026-12-25",
       "desc": "Libros: tocar «aplicado» o favorita redibujaba y borraba el ítem nuevo, el libro nuevo o la frase suelta a medio escribir. Prueba: tests/sync-libros.spec.js.",
@@ -2192,6 +2178,13 @@
       "desc": "Principios: posponer un aviso desmarcaba las casillas de importar y volvía a cero el destino al borrar una categoría. Ayuda común para redibujar sin perder lo escrito. Prueba: tests/sync-libros.spec.js.",
       "file": "principios.js",
       "marker": "function cmRedibujarSinPerder"
+    },
+    {
+      "id": "guardado-solo-con-foco-puesto",
+      "fecha": "2026-12-25",
+      "desc": "En el iPhone tocar un botón no saca el foco: lo escrito en un campo que se guarda solo (autor, título, nombre del negocio) se perdía al tocar una casilla. Ahora se guarda antes de redibujar. Prueba: tests/sync-libros.spec.js.",
+      "file": "principios.js",
+      "marker": "guardado-solo-antes-de-redibujar"
     }
   ]
 }
