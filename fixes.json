@@ -2920,6 +2920,13 @@
       "desc": "Volver a una version: Listo solo con la subida confirmada; sin confirmar se deshace; confirmacion perdida no se deshace",
       "file": "historial-versiones.js",
       "marker": "subida-confirmada"
+    },
+    {
+      "id": "recuperar-ajusta-saldos",
+      "fecha": "2026-12-26",
+      "desc": "Recuperar lo que falta ajusta el saldo de cada cuenta por los registros que vuelven (Cartera no)",
+      "file": "historial-versiones.js",
+      "marker": "saldo-de-lo-recuperado"
     }
   ]
 }

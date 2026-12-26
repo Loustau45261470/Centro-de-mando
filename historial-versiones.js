@@ -291,6 +291,22 @@ window.CMHistorial = (() => {
     throw avisar(NO_SUBIO);
   }
 
+  // «Recuperar lo que falta»: lo que vuelve también vuelve a mover el saldo de su cuenta. saldo-de-lo-recuperado
+  // Las cuentas de Cartera (saldo = lectura) y las que vuelven con la versión vieja (ya traen su saldo) no se ajustan.
+  function ajustarSaldos(actual, junto) {
+    if (!Array.isArray(actual.accounts) || !Array.isArray(junto.accounts)) return junto;
+    const anios = new Set([actual, junto].flatMap(_anualAnios).map(String));
+    const antes = _saldosEfectos(actual, anios), despues = _saldosEfectos(junto, anios);
+    const habia = new Set(actual.accounts.filter(Boolean).map(a => a.id));
+    junto.accounts = junto.accounts.map(a => {
+      if (!a || !habia.has(a.id) || a.carteraGen || /^cartera:/.test(String(a.fuente || ''))) return a;
+      if (antes.mal.has(a.id) || despues.mal.has(a.id) || typeof a.balance !== 'number' || !isFinite(a.balance)) return a;
+      const d = (despues.suma.get(a.id) || 0) - (antes.suma.get(a.id) || 0);
+      return d ? Object.assign({}, a, { balance: (Math.round(a.balance * 100) + d) / 100 }) : a;
+    });
+    return junto;
+  }
+
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
   async function aplicar(modo, ver, raw, cuando) {
     if (restaurando) return;   // doble toque
@@ -301,7 +317,7 @@ window.CMHistorial = (() => {
 
   async function aplicarYa(modo, ver, raw, cuando) {
     const actualStr = await copiaAlDia();
-    const nuevo = modo === 'falta' ? JSON.stringify(_merge3(undefined, ver, JSON.parse(actualStr))) : raw;
+    const nuevo = modo === 'falta' ? JSON.stringify(ajustarSaldos(JSON.parse(actualStr), _merge3(undefined, ver, JSON.parse(actualStr)))) : raw;
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado
     // y el merge siguiente tomaba la nube vieja como «bajas» y deshacía la recuperación).
