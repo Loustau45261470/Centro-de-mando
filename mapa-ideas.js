@@ -372,9 +372,19 @@ function miBackToList() { _miDestroyGraph(); _miView = 'list'; _miCurrentId = nu
 function miOpenGraph() { _miView = 'graph'; _miRender(); }
 function miEditNote(id) { _miCurrentId = id; _miDetailMode = 'edit'; _miRender(); }
 function miCancelEdit() { _miDetailMode = 'view'; _miRender(); }
+let _miBase = null;   // la idea como la mostró la edición al dibujarse
 function miSaveEdit(id) {
   const ta = document.getElementById('mi-edit-ta'), tg = document.getElementById('mi-edit-tags');
-  miUpdateNote(id, ta ? ta.value : '', tg ? tg.value : '');
+  const texto = ta ? ta.value.trim() : '', tags = (tg ? tg.value : '').split(',').map(t => t.trim()).filter(Boolean);
+  if (!texto) return;
+  const n = _miNotes().find(x => x.id === id);
+  if (!n) {   // no se redibuja: lo escrito sigue en la ventana
+    showToast('Esta idea se borró en el otro equipo. Lo que escribiste sigue acá para copiarlo.', 7000);
+    return;
+  }
+  // Solo lo tocado; un texto cambiado en los dos lados conserva ambos. idea-edicion-solo-lo-tocado
+  const r = rnCombinar(_miBase && _miBase.id === id ? _miBase : n, { texto, tags }, n, ['texto']);
+  miUpdateNote(id, r.texto, (r.tags || []).join(', '));
   _miDetailMode = 'view';
   _miRender();
 }
@@ -458,6 +468,7 @@ function _miRenderListHtml() {
 }
 
 function _miRenderDetailHtml(note) {
+  if (_miDetailMode === 'edit') _miBase = { id: note.id, texto: note.texto, tags: (note.tags || []).slice() };
   const warn = note._contradictionWarn ? (() => {
     const other = _miNotes().find(x => x.id === note._contradictionWarn);
     return other ? `<div class="mi-warn">⚠️ Postura posiblemente contradictoria con: <button type="button" class="mi-link" onclick="miOpenNote('${other.id}')">${_miEsc(_miTitle(other))}</button></div>` : '';
