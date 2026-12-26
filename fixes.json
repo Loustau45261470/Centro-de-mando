@@ -2794,6 +2794,13 @@
       "desc": "T110: el no cumplido que anoto solo un equipo atrasado se aparta y se reevalua sobre lo combinado",
       "file": "app.js",
       "marker": "out.noCumplidos.push"
+    },
+    {
+      "id": "presupuesto-solo-se-rearma",
+      "fecha": "2026-12-26",
+      "desc": "T111-T112: los meses de presupuesto que un equipo armo solo y nadie toco se apartan y se rearman sobre lo combinado",
+      "file": "finanzas.js",
+      "marker": "function autoPresupuesto("
     }
   ]
 }

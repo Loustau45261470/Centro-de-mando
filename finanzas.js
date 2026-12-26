@@ -651,6 +651,21 @@ function autoRehacer(estado) {
   } finally { [S, saveState, snapshotNW, showToast] = antes; }
 }
 
+// Arma en `estado` los meses de presupuesto `meses` que falten, con las mismas funciones que usa la app, y da por llegados los de
+// hasta `hasta`. Lo usa la combinación para rehacer lo que armó la app sola.
+function autoPresupuesto(estado, meses, hasta) {
+  const antes = S;
+  try {
+    S = estado;
+    if (!S.budgets) S.budgets = {};
+    const orden = [...meses].sort();
+    orden.forEach(mk => ensureBudgetMonth(mk));
+    if (hasta) _rollBudgets(hasta);
+    if (orden.length) _syncSeasonalLines(orden[0]);
+    return S;
+  } finally { S = antes; }
+}
+
 // Crea (una por mes de gasto) las transacciones de las compras con tarjeta cuyo mes ya llegó.
 // Los meses futuros no se crean hasta que el mes llega. id = cc:<cargo>:<YYYY-MM>: si ya existe, no se toca.
 function materializeCardExpenses() {

@@ -53,3 +53,72 @@ test.describe('fondos', () => {
     r.anulado.forEach(x => expect([x.saldo, x.log.manual, x.log.credited, x.movs]).toEqual([1000, true, 0, 0]));
   });
 });
+
+// ── T111 y T112: meses de presupuesto que un equipo armó solo ──
+const linea = (mes, id, name, v1) => `{ id: '${mes}:${id}', name: '${name}', category: 'food', unit: 'mes', v1: ${v1}, v2: 1, v3: 1 }`;
+test.describe('presupuesto', () => {
+  test.beforeEach(async ({ cmPage: p }) => {
+    await p.evaluate(ayudas);
+    await p.evaluate(`window.P = {
+      base: () => H.base({ budgets: { '2027-01': { fixed: [${linea('2027-01', 'l1', 'Súper', 100000)}, ${linea('2027-01', 'l2', 'Gimnasio', 30000)}], reserved: [], auto: false, touched: true } }, seasonals: [{ id: 's1', name: 'Regalos', month: 2, category: 'other', amount: 9000 }], monthClosings: {} }),
+      abrir: () => { rollBudgets(); },
+      anio: () => { ensureBudgetYear(2027); },
+      cerrarEnero: () => {
+        rollBudgets();
+        window.renderBudget = window.renderBudgetSummary = window.renderCierreMes = () => {};
+        _cmcDraft = { mk: '2027-01', sel: { food: true }, init: true };
+        _cmcM = { v: { nuevoMes: '2027-02', mes: '2027-01' }, mk: '2027-01', totalBase: 130000, sugs: [{ tipo: 'sug', cat: 'food', tope: 130000, nuevo: 100000, bad: 0 }] };
+        cierreMesCerrar();
+      },
+      ver: s => Object.fromEntries(Object.keys(s.budgets).sort().map(mk => [mk, [s.budgets[mk].fixed.map(l => l.name + ' ' + l.v1).sort(), (s.budgets[mk].seasonal || []).map(l => l.amount)]])),
+    };`);
+  });
+
+  test('T111: «Cerrar mes» le gana al mes que el otro equipo armó solo', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = P.base(), A = H.equipo(base, '2027-02-01', P.cerrarEnero), B = H.equipo(base, '2027-02-01', P.abrir);
+      return { base: P.ver(H.equipo(base, '2027-02-01', P.abrir)), uno: P.ver(A), dos: H.dos(base, A, B).map(P.ver) };
+    });
+    expect(r.uno['2027-02']).not.toEqual(r.base['2027-02']);
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+  });
+
+  test('T111: la estacional sacada de un mes no vuelve con el mes que armó el otro', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = P.base();
+      const A = H.equipo(base, '2027-02-01', () => { rollBudgets(); const b = S.budgets['2027-02']; b.skipSeasonal = ['s1']; b.seasonal = []; _touchBudget(b); });
+      const B = H.equipo(base, '2027-02-01', P.abrir);
+      return { uno: P.ver(A), dos: H.dos(base, A, B).map(P.ver) };
+    });
+    expect(r.uno['2027-02'][1]).toEqual([]);
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+  });
+
+  test('T112: línea y estacional dadas de baja en diciembre no reviven en el año que armó el equipo atrasado', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = H.equipo(P.base(), '2027-01-02', () => {});
+      base.budgets = { '2026-12': base.budgets['2027-01'] };
+      const baja = H.equipo(base, '2026-12-30', () => {
+        S.budgets['2026-12'].fixed = S.budgets['2026-12'].fixed.filter(l => l.name !== 'Gimnasio'); _touchBudget(S.budgets['2026-12']);
+        S.seasonals = [];
+      });
+      const A = H.equipo(baja, '2027-01-01', P.anio), B = H.equipo(base, '2027-01-01', P.anio);
+      return { uno: P.ver(A), atrasado: P.ver(B), dos: H.dos(base, A, B).map(P.ver) };
+    });
+    expect(r.atrasado['2027-02']).toEqual([['Gimnasio 30000', 'Súper 100000'], [9000]]);
+    expect(r.uno['2027-02']).toEqual([['Súper 100000'], []]);
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+  });
+
+  test('T112: el borrador que el equipo atrasado rehizo al llegar el mes se rehace con lo editado en el otro', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = H.equipo(P.base(), '2027-01-02', P.anio);
+      const editar = () => { S.budgets['2027-01'].fixed[0].v1 = 80000; _touchBudget(S.budgets['2027-01']); };
+      const A = H.equipo(base, '2027-01-20', editar), B = H.equipo(base, '2027-02-01', P.abrir);
+      return { uno: P.ver(H.equipo(A, '2027-02-01', P.abrir)), atrasado: P.ver(B), dos: H.dos(base, A, B).map(P.ver) };
+    });
+    expect(r.atrasado['2027-02'][0]).toContain('Súper 100000');
+    expect(r.uno['2027-02'][0]).toContain('Súper 80000');
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+  });
+});
