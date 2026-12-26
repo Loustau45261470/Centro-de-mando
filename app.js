@@ -2075,10 +2075,10 @@ function _autoDobles(base, local, cloud) {
 // Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
 function _autoCombinar(base, local, cloud) {
   if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
-  if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar
   const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
   const hay = lados.map(x => _autoCandidatos(base, x)).concat(dobles).some(c => Object.values(c).some(l => l.length));
   if (!hay) return null;
+  if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar (compara el estado entero: va después de lo liviano)
   if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
   const claves = new Set();
   let rehacer = false;
