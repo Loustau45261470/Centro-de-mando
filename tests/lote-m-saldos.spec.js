@@ -47,9 +47,10 @@ test('«Recuperar lo que falta» ajusta cada cuenta por lo que vuelve (Cartera y
   await preparar(cmPage);
   await recuperar(cmPage, '.hv-falta');
   expect(await saldos(cmPage)).toEqual({ 'acc-main': 10000 - 300 + 1000 - 200 - 40 - 5, 'acc-b': 100 + 200 - 30 + 5, 'acc-c': 500, 'acc-d': 80 });
-  // Recuperar otra vez lo mismo no cuenta nada de nuevo.
-  await recuperar(cmPage, '.hv-falta');
-  expect((await saldos(cmPage))['acc-main']).toBe(10455);
+  // Ya quedó igual a la versión (saldos incluidos): no hay nada para volver a sumar.
+  await cmPage.evaluate(() => CMHistorial.open());
+  await cmPage.locator('.hv-item', { hasText: 'Equipo A' }).click();
+  await expect(cmPage.locator('.hv-falta')).toBeDisabled();
 });
 
 // Un gasto real de 300 en la cuenta principal (saldo 700) y una versión vieja con él; después se va de hoy de la manera que diga 'como'.
