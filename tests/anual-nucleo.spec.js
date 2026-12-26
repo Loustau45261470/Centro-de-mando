@@ -87,7 +87,9 @@ async function preparar(page) {
     window.saveState = () => { window.__guardados++; };
     window.__equiposOriginal = CMAnual.equiposAlDia;
     CMAnual.equiposAlDia = () => true;
-    CMAnual.confirmado = () => ({ estado: S, vigente: () => true });   // acá no hay nube principal: lo confirmado es S (el guardado real se prueba en anual-cableado y anual-dos-equipos)
+    // Acá no hay nube principal: lo confirmado es S (el guardado real, con el principal en la misma transacción, se prueba en anual-dos-equipos).
+    CMAnual.confirmado = () => ({ estado: S, tomar: () => true, tx: fn => _db.runTransaction(tx => fn(tx, async nd => { window.__principal = nd; })), listo: () => { window.__guardados++; }, soltar() {} });
+    CMAnual.ancestro = () => null;
     window.__json = o => JSON.parse(JSON.stringify(o));
     window.__eventos = tipo => JSON.parse(localStorage.getItem('_syncEvents') || '[]').filter(e => e.tipo === tipo);
     // Ciclo completo de un guardado + recarga: lo que se escribe (diario) y lo que vuelve a memoria (conArchivo).
@@ -246,7 +248,7 @@ test('g. freno: borrar 25 registros archivados de una no anota nada y vuelven; t
   expect(r).toEqual({ borrar: 0, ev: 1, vuelven: 25, borrarDia: 0, evDia: 2, vuelvenDia: 2 });
 });
 
-test('h. escribirAnio: respaldo antes de escribir, releer distinto no confirma, restaurarArchivo repone', async ({ cmPage }) => {
+test('h. conciliar: respaldo antes de escribir, releer distinto no confirma, restaurarArchivo repone', async ({ cmPage }) => {
   await preparar(cmPage);
   await tresAnios(cmPage);
   const r = await cmPage.evaluate(async () => {
@@ -257,19 +259,19 @@ test('h. escribirAnio: respaldo antes de escribir, releer distinto no confirma, 
     const v1 = (await ref.get()).data();
     const L = { id: 't-L', date: '2025-12-31', name: 'tarde', type: 'expense', amount: 3, currency: 'ARS', accountId: 'acc-main' };
     S.transactions.unshift(L);
-    window.__cmLecturaVieja = { 'appdata/archive_2025': v1 };   // el releer trae la versión anterior
-    const w = await CMAnual.escribirAnio(2025, { datos: { transactions: [['t-L', L]] } });
-    delete window.__cmLecturaVieja;
+    const conEspia = _db.runTransaction; let vez = 0;   // la segunda transacción es la que relee: trae la versión anterior
+    _db.runTransaction = fn => conEspia(tx => { const g = tx.get, n = ++vez; tx.get = async x => (n === 2 && x.id === 'archive_2025' ? { exists: true, data: () => v1 } : g.call(tx, x)); return fn(tx); });
+    const w = await CMAnual.conciliar();
+    _db.runTransaction = conEspia;
     const ordenEscribir = orden.splice(0);
     const srv = (await ref.get()).data(), bak = (await _db.collection('appdata').doc('archive_2025_bak').get()).data();
     const tras = { verS: S._archivo.ver[2025], verCache: CMAnual._t.cache()[2025].ver, enDiario: CMAnual.diario(S).transactions.some(x => x.id === 't-L'),
       srvVer: srv.ver, bakVer: bak.ver, bakIgualV1: bak.stateZ === v1.stateZ, ev: __eventos('archivo-no-confirmado').length };
     const rest = await CMAnual.restaurarArchivo(2025);
     const srv2 = (await ref.get()).data(), bak2 = (await _db.collection('appdata').doc('archive_2025_bak').get()).data();
-    return { w, orden: ordenEscribir, ordenRestaurar: orden, tras, rest, repuesto: srv2.stateZ === v1.stateZ, ver2: srv2.ver, bak2EsV2: bak2.stateZ === srv.stateZ, verS2: S._archivo.ver[2025],
-      sigueL: CMAnual.diario(S).transactions.some(x => x.id === 't-L') };
+    return { w, orden: ordenEscribir, ordenRestaurar: orden, tras, rest, repuesto: srv2.stateZ === v1.stateZ, ver2: srv2.ver, bak2EsV2: bak2.stateZ === srv.stateZ, sigueL: CMAnual.diario(S).transactions.some(x => x.id === 't-L') };
   });
-  expect(r.w).toEqual({ ok: false, motivo: 'verificacion-fallida' });
+  expect(r.w).toEqual({ ok: false, motivo: 'verificacion-fallida', escritos: [], fallidos: [{ anio: 2025, motivo: 'verificacion-fallida' }] });
   expect(r.orden).toEqual(['archive_2025_bak', 'archive_2025']);   // el respaldo se escribe antes que el año
   expect(r.ordenRestaurar).toEqual(['archive_2025_bak', 'archive_2025']);   // al restaurar, lo vigente pasa a ser el respaldo
   expect(r.tras).toEqual({ verS: 1, verCache: 1, enDiario: true, srvVer: 2, bakVer: 1, bakIgualV1: true, ev: 1 });
@@ -277,7 +279,6 @@ test('h. escribirAnio: respaldo antes de escribir, releer distinto no confirma, 
   expect(r.repuesto).toBe(true);
   expect(r.ver2).toBe(3);
   expect(r.bak2EsV2).toBe(true);
-  expect(r.verS2).toBe(3);
   expect(r.sigueL).toBe(true);   // lo que el archivo repuesto no tiene sigue en el diario
 });
 

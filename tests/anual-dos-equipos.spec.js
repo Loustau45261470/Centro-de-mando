@@ -2,7 +2,7 @@
 // app, contra una nube común que vive en este proceso (transacciones con control de versión, aviso en vivo, señal que se corta).
 // Datos inventados. El año archivado es siempre el anterior al actual.
 //   ANUAL_ROJO=<carpeta>  sirve desde ahí anual.js, app.js, etc. (para ver las pruebas en rojo con el código de antes)
-//   SEM=1,2,3 | N=40      semillas de la prueba al azar · PASOS=22 · TRAZA=1
+//   SEM=1,2,3 | N=40      semillas de la prueba al azar · PASOS=30 · TRAZA=1
 'use strict';
 const fs = require('fs'), path = require('path');
 const base = require('@playwright/test');
@@ -38,8 +38,10 @@ function cliente() {
     Object.keys(data).forEach(k => { const v = data[k]; if (v && v.__fv === 'delete') delete o[k]; else if (v && v.__fv) { const cur = Array.isArray(prev && prev[k]) ? prev[k] : [], s = x => JSON.stringify(x); o[k] = v.__fv === 'union' ? cur.concat(v.els.filter(e => !cur.some(c => s(c) === s(e)))) : cur.filter(c => !v.els.some(e => s(c) === s(e))); } else o[k] = v; });
     return o;
   };
+  // Microcortes: con __micro = n, una de cada n lecturas o escrituras falla (antes de llegar, o llega y se pierde la respuesta).
+  const micro = () => { const n = +SS.getItem('__micro'); if (!n) return false; const s = ((+SS.getItem('__ms') || 7) * 48271) % 2147483647; SS.setItem('__ms', s); return s % n === 0; };
   const caido = p => SS.getItem('__archivoCaido') && /archive_/.test(p);
-  const leer = async p => { if (!red() || caido(p)) throw off(p); if (/archive_/.test(p)) await new Promise(z => setTimeout(z, 120)); /* la red siempre tarda más que la copia local */ const r = await window.__nube('leer', p); if (!red()) throw off(p); return r; };
+  const leer = async p => { if (!red() || caido(p) || micro()) throw off(p); if (/archive_/.test(p)) await new Promise(z => setTimeout(z, +SS.getItem('__lento') || 120)); /* la red siempre tarda más que la copia local */ const r = await window.__nube('leer', p); if (!red() || micro()) throw off(p); return r; };
   const ref = p => ({ id: p.split('/').pop(), __p: p,
     get: async o => {
       if (p === H && ((o && o.source === 'cache') || !red())) { const c = cac(); if (!c) throw off(); return foto(c, true); }
@@ -60,8 +62,8 @@ function cliente() {
           set: (r, d, o) => { w.push([r.__p, d, o && o.merge]); } });
         if (!w.length) return res;
         const l = []; for (const [p, d, m] of w) l.push([p, resolver(m ? (p in vistos ? vistos[p] : (await leer(p)).data) : null, d, m)]);
-        if (!red()) throw off();
-        if (await window.__nube('confirmar', leidos, l)) { if (SS.getItem('__perdido')) { SS.removeItem('__perdido'); throw off(); } return res; }
+        if (!red() || micro()) throw off();
+        if (await window.__nube('confirmar', leidos, l)) { if (micro()) throw off(); if (SS.getItem('__perdido')) { SS.removeItem('__perdido'); throw off(); } return res; }
       }
       throw Object.assign(new Error('contención'), { code: 'aborted' });
     } });
@@ -96,7 +98,7 @@ class Equipo {
   }
   // Cerrar y abrir la app. opts.senal: con o sin señal al abrir.
   async reabrir(senal) { if (senal !== undefined) await this.p.evaluate(s => sessionStorage.setItem('__red', s ? '' : 'no'), senal); await this.p.reload(); await this.lista(); }
-  marca(k, v) { return this.p.evaluate(([k, v]) => { if (v) sessionStorage.setItem(k, '1'); else sessionStorage.removeItem(k); }, [k, v]); }
+  marca(k, v) { return this.p.evaluate(([k, v]) => { if (v) sessionStorage.setItem(k, v === true ? '1' : String(v)); else sessionStorage.removeItem(k); }, [k, v]); }
   senal(si) { return this.p.evaluate(si => __senal(si), si); }
   // Edita S como la app (fn corre en la página) y llama a saveState. Queda en este equipo; subir() lo manda.
   editar(fn, a) { return this.p.evaluate(([c, a]) => { (0, eval)('(' + c + ')')(S, a); saveState(); }, [fn.toString(), a]); }
@@ -108,6 +110,9 @@ class Equipo {
   async conciliar() { const r = await this.p.evaluate(() => CMAnual.conciliar()); await this.subir(); return r; }
   leer(fn, a) { return this.p.evaluate(([c, a]) => { const r = (0, eval)('(' + c + ')')(S, a); return r === undefined ? null : JSON.parse(JSON.stringify(r)); }, [fn.toString(), a]); }
   eventos(tipo) { return this.p.evaluate(t => JSON.parse(localStorage.getItem('_syncEvents') || '[]').filter(e => e.tipo === t), tipo); }
+  // El navegador borra solo IndexedDB (la copia local del archivo).
+  sinIdb() { return this.p.evaluate(() => new Promise(r => { const q = indexedDB.open('cm-archivo', 1); q.onupgradeneeded = () => q.result.createObjectStore('anios'); q.onsuccess = () => { const t = q.result.transaction(['anios'], 'readwrite'); t.objectStore('anios').clear(); t.oncomplete = () => { q.result.close(); r(); }; }; })); }
+  completo() { return this.p.evaluate(() => CMAnual.completo()); }
   // Cuántos registros del año archivado lleva escritos el documento principal de la nube.
   enPrincipal() { return this.p.evaluate(async Y => { const d = await __nube('leer', 'appdata/lifedash_v2'), st = JSON.parse(await _docStateRaw(d.data)); let n = 0;
     CMAnual.TIPOS.forEach(T => { if (T.tipo === 'lista') (st[T.k] || []).forEach(e => { if (String(e.date || e.fecha).startsWith(Y)) n++; });
@@ -137,7 +142,7 @@ function estado() {
   for (let i = 0; i < 50; i++) { st.nwHistory.push({ date: f(Y, i * 7), value: 1000 + i }); st.accountHistory.push({ date: f(Y, i * 7), accountId: 'acc-main', balance: 900 + i }, { date: f(Y, i * 7), accountId: 'acc-vieja', balance: 5 }); }
   return st;
 }
-const abrir = async (browser, baseURL, n = 2) => { const nube = new Nube(estado()), l = []; for (let i = 0; i < n; i++) { const e = new Equipo('AB'[i], nube); await e.abrirPor1ra(browser, baseURL); await e.sincronizar(); l.push(e); } for (const e of l) await e.sincronizar(); return { nube, A: l[0], B: l[1] }; };
+const abrir = async (browser, baseURL, n = 2) => { const nube = new Nube(estado()), l = []; for (let i = 0; i < n; i++) { const e = new Equipo('ABC'[i], nube); await e.abrirPor1ra(browser, baseURL); await e.sincronizar(); l.push(e); } for (const e of l) await e.sincronizar(); return { nube, A: l[0], B: l[1], l }; };
 const cerrar = async (...l) => { for (const e of l) if (e && e.ctx) await e.ctx.close(); };
 const monto = id => [(S, id) => (S.transactions.find(t => t.id === id) || {}).amount, id];
 const cuenta = (S, Y) => S.transactions.filter(t => t.date.startsWith(Y)).length;
@@ -151,7 +156,7 @@ const foto = e => e.leer((S) => ({
 async function igualesTodos(browser, baseURL, nube, A, B) {
   for (let i = 0; i < 2; i++) for (const e of [A, B]) { await e.sincronizar(); await e.conciliar(); }
   await A.sincronizar(); await B.sincronizar();
-  const C = new Equipo('C', nube); await C.abrirPor1ra(browser, baseURL); await C.sincronizar(); await A.sincronizar(); await B.sincronizar();
+  const C = new Equipo('D', nube); await C.abrirPor1ra(browser, baseURL); await C.sincronizar(); await A.sincronizar(); await B.sincronizar();
   const [a, b, c] = [await foto(A), await foto(B), await foto(C)];
   await cerrar(C);
   return { a, b, c };
@@ -239,6 +244,7 @@ test.describe('fallas reproducidas', () => {
   });
 
   // Hallado por la prueba al azar (semilla 41104): entre que se escribe el archivo del año y sube el documento principal pasan unos segundos.
+  // (Desde el 25/12 se escriben juntos: la prueba queda para que esa ventana no vuelva.)
   test('H3. el iPhone borra y corrige justo entre que la PC escribe el archivo y sube el documento principal', async ({ browser, baseURL }) => {
     expect((await A.p.evaluate(Y => CMAnual.archivar(Y, { confirmo: true }), Y)).ok).toBe(true);   // sin subir: el documento principal espera sus 2 s
     await B.editar((S, Y) => { S.transactions = S.transactions.filter(t => !/^t[2-4]\d$/.test(t.id)); S.routineLog.rt2 = S.routineLog.rt2.filter(l => l.id !== 'l10'); delete S.sleepLog[Y + '-01-05']; S.transactions.find(t => t.id === 't7').amount = 777; }, String(Y));
@@ -280,6 +286,103 @@ test.describe('fallas reproducidas', () => {
     expect(await A.leer(S => Object.keys(S.sleepLog).length)).toBe(80);
   });
 
+  // ── Verificación ciega del 25/12 (V1–V6) ──
+  const pon = (e, id, v) => e.editar((S, [id, v]) => { S.transactions.find(t => t.id === id).amount = v; }, [id, v]);
+  const borrar = (e, l) => e.editar((S, l) => { S.transactions = S.transactions.filter(t => !l.includes(t.id)); }, l);
+  const esp = ms => new Promise(z => setTimeout(z, ms)), AR = 'appdata/archive_' + Y;
+  const verPrincipal = async () => A.p.evaluate(async () => JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data))._archivo.ver);
+  const convergen = async (browser, baseURL) => { const { a, b, c } = await igualesTodos(browser, baseURL, nube, A, B); expect(b).toEqual(a); expect(c).toEqual(a); expect(await verPrincipal()).toEqual({ [Y]: nube.leer(AR).data.ver }); return a; };
+  const mt = (f, id) => (f.tx.find(t => t.startsWith(id + '|')) || '').split('|')[2];
+
+  for (const como of ['aviso en vivo', 'al volver a la app']) test('V1. mientras baja el archivo se edita y ese guardado falla: lo cargado no se pisa (' + como + ')', async ({ browser, baseURL }) => {
+    if (como !== 'aviso en vivo') await B.marca('__sordo', true);
+    await B.marca('__lento', 1500); expect((await A.archivar(Y)).ok).toBe(true);
+    if (como !== 'aviso en vivo') await B.p.evaluate(() => { _syncOnFocus(); });
+    await esp(500);   // el iPhone está bajando el archivo
+    await B.editar((S, HOY) => { S.transactions.find(t => t.id === 't6').amount = 222; S.transactions.unshift({ id: 'nuevo', date: HOY + '-03-03', name: 'x', type: 'expense', amount: 9, currency: 'ARS', accountId: 'acc-main', category: 'food' }); }, HOY);
+    await B.p.evaluate(async () => { clearTimeout(_fbSaveTid); _fbSaveTid = null; sessionStorage.setItem('__micro', '1'); const p = _fbDoSave(); await new Promise(z => setTimeout(z, 150)); sessionStorage.removeItem('__micro'); await p; });
+    expect(await B.p.evaluate(() => [localStorage.getItem('_pendingCloudSave'), _fbSaveTid])).toEqual(['1', null]);
+    for (let i = 0; i < 24; i++) { expect(await B.leer(S => [S.transactions.find(t => t.id === 't6').amount, S.transactions.some(t => t.id === 'nuevo')])).toEqual([222, true]); await esp(150); }
+    await B.marca('__lento', false); await B.marca('__sordo', false);
+    const a = await convergen(browser, baseURL); expect(mt(a, 't6')).toBe('222'); expect(mt(a, 'nuevo')).toBe('9');
+  });
+
+  test('V2. volver un dato archivado al valor que tenía, justo cuando el otro equipo acaba de conciliar', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar();
+    await A.editar((S, Y) => { S.transactions.find(t => t.id === 't3').amount = 999; delete S.habitTrackers.vida[0].days[Y + '-01-04']; }, String(Y)); await A.subir(); await B.sincronizar();
+    await A.p.evaluate(() => CMAnual.conciliar());   // y el documento principal todavía espera sus 2 s
+    await B.editar((S, Y) => { S.transactions.find(t => t.id === 't3').amount = 100; S.habitTrackers.vida[0].days[Y + '-01-04'] = 'done'; }, String(Y)); await B.subir(); await A.subir();
+    const a = await convergen(browser, baseURL); expect(mt(a, 't3')).toBe('100'); expect(a.habitos.find(h => h.startsWith('h1:'))).toContain(Y + '-01-04=done');
+  });
+  for (const muere of ['antes', 'después']) test('V2. la PC muere ' + muere + ' de escribir el archivo; el iPhone vuelve el dato a su valor original', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await pon(A, 't3', 999); await A.subir(); await B.sincronizar();
+    const conf = nube.confirmar.bind(nube); let llego = false;
+    nube.confirmar = (l, w) => { if (!llego && w.some(x => x[0] === AR)) { llego = true; if (muere === 'después') conf(l, w); return new Promise(() => {}); } return conf(l, w); };
+    await A.p.evaluate(() => { CMAnual.conciliar(); }); await expect.poll(() => llego).toBe(true); await A.senal(false);
+    await B.sincronizar(); await pon(B, 't3', 100); await B.subir(); await A.reabrir(true);
+    const a = await convergen(browser, baseURL); expect(mt(a, 't3')).toBe('100');
+  });
+  test('V2. los dos archivan a la vez y uno muere; el otro vuelve el dato a su valor original', async ({ browser, baseURL }) => {
+    const [ra] = await Promise.all([A.p.evaluate(Y => CMAnual.archivar(Y, { confirmo: true }), Y), B.p.evaluate(Y => { CMAnual.archivar(Y, { confirmo: true }); }, Y)]);
+    await B.senal(false); await A.subir(); if (!ra.ok) { await A.sincronizar(); await A.archivar(Y); }
+    await pon(A, 't3', 999); await A.subir(); await A.conciliar(); await B.reabrir(true); await B.sincronizar(); await pon(B, 't3', 100); await B.subir();
+    expect(mt(await convergen(browser, baseURL), 't3')).toBe('100');
+  });
+
+  test('V3. borrar a mano 60 gastos archivados de a uno, y 25 de una vez: ninguno revive', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); const id = (n, d) => Array.from({ length: n }, (_, i) => 't' + (d + i));
+    for (const x of id(60, 20)) await borrar(A, [x]);
+    await A.subir(); await borrar(B, id(25, 100)); await B.subir(); await A.reabrir(true); await A.sincronizar();
+    // Y 30 sesiones de entrenamiento con sus series.
+    await A.editar(S => { S.routineLog.rt1 = []; }); await A.subir();
+    const a = await convergen(browser, baseURL); expect(a.tx.length).toBe(172 - 85); expect(a.gym.length).toBe(30);
+    for (const e of [A, B]) expect(await e.eventos('archivo-borrado-masivo-bloqueado')).toEqual([]);
+  });
+  test('V3. la pérdida accidental (sin borrar nada a mano) de más de 20 se sigue frenando', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); const antes = await foto(A);
+    await A.p.evaluate(() => { const c = JSON.parse(JSON.stringify(S)); c.transactions = c.transactions.slice(0, 40); S = CMAnual.conArchivo(S); S.transactions = c.transactions; _bajasRetomar(); saveState(); });
+    await A.subir(); await A.conciliar(); await A.reabrir(true);
+    expect(await convergen(browser, baseURL)).toEqual(antes);
+  });
+
+  test('V4. un hábito borrado desde JARVIS, desde el chat o deshaciendo un alta no deja sus días archivados', async ({ browser, baseURL }) => {
+    await A.editar((S, Y) => { S.habitTrackers.salud.push({ id: 'h3', name: 'Dormir', emoji: 'D', days: Object.assign({}, S.habitTrackers.vida[1].days) }); }); await A.sincronizar(); await B.sincronizar();
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar();
+    expect((await A.p.evaluate(() => JARVIS_BRAIN.execute('delete_habit', { search: 'Leer', confirm: true }))).ok).toBe(true);
+    await A.editar(S => { S.habitTrackers.vida = S.habitTrackers.vida.filter(h => h.id !== 'h2'); });   // cualquier otro camino que lo saque sin avisar al archivo
+    await A.subir(); await A.reabrir(true);
+    const a = await convergen(browser, baseURL); expect(a.habitos.map(h => h.split(':')[0])).toEqual(['h3']);
+  });
+
+  for (const idb of ['solo se pierde la copia', 'y además el otro equipo concilió dos veces']) test('V5. el iPhone pierde IndexedDB con cambios sin subir: ' + idb, async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await B.senal(false);
+    await pon(B, 't3', 333); await borrar(B, ['t4']); await B.editar((S, Y) => { S.sleepLog[Y + '-01-05'].hours = 1; delete S.habitTrackers.vida[0].days[Y + '-01-04']; }, String(Y)); await B.subir(); await B.sinIdb();
+    if (idb[0] === 'y') for (const v of [555, 556]) { await pon(A, 't5', v); await A.editar((S, [Y, v]) => { S.sleepLog[Y + '-01-05'].feeling = v; }, [String(Y), v]); await A.subir(); expect((await A.conciliar()).escritos.length).toBe(1); }
+    await B.reabrir(true); const a = await convergen(browser, baseURL);
+    expect(mt(a, 't3')).toBe('333'); expect(a.tx.some(t => t.startsWith('t4|'))).toBe(false); expect(a.habitos.find(h => h.startsWith('h1:'))).not.toContain(Y + '-01-04');
+    expect(a.sueno.find(x => x.startsWith(Y + '-01-05'))).toBe(Y + '-01-05|1|' + (idb[0] === 'y' ? 556 : 3)); expect(mt(a, 't5')).toBe(idb[0] === 'y' ? '556' : '100');
+  });
+
+  for (const caso of ['borrado', 'dañado']) for (const op of [{ inicial: true }, undefined, { mejor: true }]) test('V6. archivo ' + caso + ' en la nube y repuesto con ' + JSON.stringify(op || 'respaldo') + ': los tres equipos iguales', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar();
+    for (const v of [201, 202, 203]) { await pon(A, 't3', v); await A.subir(); expect((await A.conciliar()).ok).toBe(true); } await B.sincronizar();
+    const d = nube.docs.get(AR); if (caso === 'borrado') nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 400) + 'AAAA' + d.data.stateZ.slice(404); d.v = ++nube.v; }
+    const C = new Equipo('C', nube); await C.abrirPor1ra(browser, baseURL);
+    await expect.poll(() => C.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('están dañados o faltan en la nube');
+    expect(await C.leer(cuenta, String(HOY)), 'lo de este año se ve igual').toBe(12);
+    const z = await (op && op.mejor ? A : B).p.evaluate(([Y, op]) => CMAnual.restaurarArchivo(Y, op || undefined), [Y, op || null]); expect(z.ok).toBe(true);
+    for (const e of [C, A, B]) await e.sincronizar(); const a = await convergen(browser, baseURL); expect(await foto(C)).toEqual(a); await cerrar(C);
+    expect(mt(a, 't3')).toBe(op && op.mejor ? '203' : op ? '100' : '202'); expect(a.tx.length).toBe(172);
+  });
+  test('V6. el botón del aviso repone la mejor copia; sin conexión el aviso es otro y sin botón', async ({ browser, baseURL }) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await pon(A, 't3', 201); await A.subir(); await A.conciliar(); await B.sincronizar();
+    await B.sinIdb(); await B.reabrir(false); await expect.poll(() => B.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('Faltan cargar los datos de ' + Y + ' (sin conexión)');
+    expect(await B.p.evaluate(() => document.querySelectorAll('#toast button').length)).toBe(0);
+    nube.docs.delete(AR); await B.reabrir(true); await expect.poll(() => B.p.evaluate(() => document.querySelectorAll('#toast button').length), { timeout: 8000 }).toBe(1);
+    await B.p.evaluate(() => document.querySelector('#toast button').click()); await expect.poll(() => B.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('repuse los datos de ' + Y);
+    expect((await convergen(browser, baseURL)).tx.length).toBe(172);
+  });
+
   test('H5. copia inicial que no se pisa, y el aviso en «Historial y restaurar»', async () => {
     expect((await A.archivar(Y)).ok).toBe(true);
     const ini = nube.leer('appdata/inicial_archive_' + Y).data; expect(ini.ver).toBe(1); expect(ini.stateZ).toBe(nube.leer('appdata/archive_' + Y).data.stateZ);
@@ -298,7 +401,7 @@ test('sin años archivados nada de esto corre: mismos objetos, cero combinacione
   test.setTimeout(180000);
   const { nube, A, B } = await abrir(browser, baseURL), pedidos = [], leer = nube.leer.bind(nube);
   nube.leer = p => { if (/archive_/.test(p)) pedidos.push(p); return leer(p); };
-  const espiar = e => e.p.evaluate(() => { window.__usos = []; ['combinar3', 'rebasar', 'puedeCombinar', 'traer', 'arrancar', 'frenado', 'escribirAnio', 'cargarAnio'].forEach(k => { const f = CMAnual[k]; CMAnual[k] = function () { __usos.push(k); return f.apply(this, arguments); }; }); });
+  const espiar = e => e.p.evaluate(() => { window.__usos = []; ['combinar3', 'puedeCombinar', 'puedeAplicar', 'traer', 'arrancar', 'frenado', 'alinear', 'cargarAnio', 'restaurarArchivo'].forEach(k => { const f = CMAnual[k]; CMAnual[k] = function () { __usos.push(k); return f.apply(this, arguments); }; }); });
   for (const e of [A, B]) await espiar(e);
   await B.senal(false); await B.editar((S, Y) => { S.sleepLog[Y + '-01-05'].hours = 5; S.transactions = S.transactions.filter(t => t.id !== 't8'); }, String(Y)); await B.subir();
   await A.editar((S, Y) => { S.sleepLog[Y + '-01-05'].feeling = 1; S.transactions.find(t => t.id === 't7').amount = 777; }, String(Y)); await A.subir();
@@ -314,72 +417,91 @@ test('sin años archivados nada de esto corre: mismos objetos, cero combinacione
 });
 
 // ── Propiedad general, al azar ──
-// Dos equipos editan, borran, agregan, archivan, concilian, recargan, pierden señal y la recuperan en cualquier orden. Cada dato lo toca un
-// solo equipo (así el resultado correcto es uno solo, sin «gana el último»), pero comparten registros (campos distintos del mismo gasto o
-// noche), días de tareas y hábitos. Después de cada paso cada equipo ve lo suyo tal como lo dejó; al final los dos, y un tercero que abre
+// Tres equipos editan, borran (de a uno y de a muchos), agregan, vuelven a valores anteriores, archivan, concilian, recargan, pierden señal o
+// la copia local del archivo, sufren microcortes en cualquier lectura o escritura, y a veces el archivo de la nube se daña y se repone. Cada
+// dato lo toca un solo equipo por vez (así el resultado correcto es uno solo, sin «gana el último»; t100 a t109 pasan de mano en mano), pero comparten registros (campos distintos del mismo gasto o
+// noche), días de tareas y hábitos. Después de cada paso cada equipo ve lo suyo tal como lo dejó; al final los tres, y un cuarto que abre
 // de cero, ven exactamente el modelo, sin repetidos y sin nada del año archivado en el documento principal.
 const SEMILLAS = process.env.SEM ? process.env.SEM.split(',').map(Number) : Array.from({ length: +process.env.N || 6 }, (_, i) => (+process.env.DESDE || 0) + 1009 + i * 7919);
 for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, baseURL }) => {
-  test.setTimeout(240000);
+  test.setTimeout(300000);
   let r = semilla; const rnd = n => (r = (r * 48271) % 2147483647) % n, uno = l => l[rnd(l.length)];
-  const { nube, A, B } = await abrir(browser, baseURL), traza = [];
-  // Modelo: 'tipo|clave|campo' → valor (null = borrado). dueño: 0 = A, 1 = B.
+  const NE = 3, { nube, A, B, l: eq } = await abrir(browser, baseURL, NE), traza = [], L3 = 'ABC';
+  // Modelo: 'tipo|clave|campo' → valor (null = borrado). dueño: 0 = A, 1 = B, 2 = C.
   const ini = await A.leer(S => ({ tx: S.transactions, sueno: S.sleepLog, tareas: S.goals, hab: S.habitTrackers.vida, gym: S.routineLog }));
   const M = { tx: new Map(ini.tx.map(t => [t.id, t])), sueno: new Map(Object.entries(ini.sueno)), tareas: new Map(Object.entries(ini.tareas).flatMap(([f, l]) => l.map(g => [g.id, { f, done: g.done }]))),
     hab: new Map(ini.hab.map(h => [h.id, h.days])), gym: new Map(Object.entries(ini.gym).flatMap(([g, l]) => l.map(x => [x.id, { g, vol: x.vol }]))) };
-  const num = id => +id.replace(/\D/g, ''), de = (id, q) => (/^[AB]/.test(id) ? id[0] === 'AB'[q] : num(id) % 2 === q), comp = id => /^t1[2-5]\d$/.test(id);
+  const num = id => +id.replace(/\D/g, ''), comp = id => /^t1[2-5]\d$/.test(id), pasa = id => /^t10\d$/.test(id), de = (id, q) => (/^[ABC]/.test(id) ? id[0] === L3[q] : pasa(id) ? q === mano : num(id) % NE === q);
+  let mano = 0;   // quién tiene ahora t100 a t109
   let k = 0, ediciones = 0;
   const t0 = Date.now();
+  // Un valor nuevo o, una de cada tres veces, uno que ese dato ya tuvo (deshacer a mano).
+  const antes = new Map(), valor = (clave, ini, nuevo) => { const l = antes.get(clave) || [ini]; antes.set(clave, l); const v = rnd(3) ? nuevo : uno(l); l.push(v); return v; };
   const ed = { };
   // Cada una devuelve [fn, dato] para la página y actualiza el modelo.
-  ed.monto = q => { const id = uno([...M.tx.keys()].filter(x => (comp(x) ? q === 0 : de(x, q)))), v = rnd(9000) + 1; M.tx.get(id).amount = v; return [(S, [id, v]) => { S.transactions.find(t => t.id === id).amount = v; }, [id, v]]; };
+  ed.monto = q => { const id = uno([...M.tx.keys()].filter(x => (comp(x) ? q === 0 : de(x, q)))), v = valor('m' + id, M.tx.get(id).amount, rnd(9000) + 1); M.tx.get(id).amount = v; return [(S, [id, v]) => { S.transactions.find(t => t.id === id).amount = v; }, [id, v]]; };
+  ed.dePaso = q => { if (q !== mano) return ed.monto(q); const id = 't10' + rnd(10), v = uno([100, 5, 999]); M.tx.get(id).amount = v; return [(S, [id, v]) => { S.transactions.find(t => t.id === id).amount = v; }, [id, v]]; };
   ed.categoria = () => { const id = 't' + (120 + rnd(40)), v = uno(['home', 'food', 'ocio']); M.tx.get(id).category = v; return [(S, [id, v]) => { S.transactions.find(t => t.id === id).category = v; }, [id, v]]; };
-  ed.bajaTx = q => { const id = uno([...M.tx.keys()].filter(x => !comp(x) && de(x, q))); M.tx.delete(id); return [(S, id) => { S.transactions = S.transactions.filter(t => t.id !== id); }, id]; };
-  ed.altaTx = q => { const t = { id: 'AB'[q] + 't' + k++, date: (rnd(3) ? Y : HOY) + '-0' + (1 + rnd(9)) + '-1' + rnd(9), name: 'alta', type: 'expense', amount: rnd(500) + 1, currency: 'ARS', accountId: 'acc-main', category: 'food' }; M.tx.set(t.id, copia(t)); return [(S, t) => { S.transactions.unshift(t); }, t]; };
-  ed.noche = q => { const l = [...M.sueno.keys()], f = uno(l.slice(40)), c = q ? 'feeling' : 'hours', v = 1 + rnd(9); M.sueno.get(f)[c] = v; return [(S, [f, c, v]) => { S.sleepLog[f][c] = v; }, [f, c, v]]; };
-  ed.bajaNoche = q => { const l = [...M.sueno.keys()].filter(f => ini.sueno[f] && Object.keys(ini.sueno).indexOf(f) < 40 && Object.keys(ini.sueno).indexOf(f) % 2 === q); if (!l.length) return ed.monto(q); const f = uno(l); M.sueno.delete(f); return [(S, f) => { delete S.sleepLog[f]; }, f]; };
+  ed.bajaTx = q => { const id = uno([...M.tx.keys()].filter(x => !comp(x) && !pasa(x) && de(x, q))); M.tx.delete(id); return [(S, id) => { S.transactions = S.transactions.filter(t => t.id !== id); }, id]; };
+  ed.altaTx = q => { const t = { id: L3[q] + 't' + k++, date: (rnd(3) ? Y : HOY) + '-0' + (1 + rnd(9)) + '-1' + rnd(9), name: 'alta', type: 'expense', amount: rnd(500) + 1, currency: 'ARS', accountId: 'acc-main', category: 'food' }; M.tx.set(t.id, copia(t)); return [(S, t) => { S.transactions.unshift(t); }, t]; };
+  ed.noche = q => { if (q === 2) return ed.monto(q); const f = uno(Object.keys(ini.sueno).slice(40)), c = q ? 'feeling' : 'hours', v = valor('n' + f + c, q ? 3 : 7, 1 + rnd(9)); M.sueno.get(f)[c] = v; return [(S, [f, c, v]) => { S.sleepLog[f][c] = v; }, [f, c, v]]; };
+  ed.bajaNoche = q => { const l = [...M.sueno.keys()].filter(f => ini.sueno[f] && Object.keys(ini.sueno).indexOf(f) < 40 && Object.keys(ini.sueno).indexOf(f) % NE === q); if (!l.length) return ed.monto(q); const f = uno(l); M.sueno.delete(f); return [(S, f) => { delete S.sleepLog[f]; }, f]; };
   ed.tarea = q => { const l = [...M.tareas].filter(([id]) => de(id, q)); if (!l.length) return ed.monto(q); const [id, g] = uno(l); g.done = !g.done; return [(S, [f, id, v]) => { S.goals[f].find(g => g.id === id).done = v; }, [g.f, id, g.done]]; };
-  ed.altaTarea = q => { const f = uno(Object.keys(ini.tareas).slice(0, 8)), id = 'AB'[q] + 'g' + k++; M.tareas.set(id, { f, done: false }); return [(S, [f, id]) => { (S.goals[f] = S.goals[f] || []).push({ id, text: id, done: false }); }, [f, id]]; };
-  ed.dia = q => { const vivos = [...M.hab.keys()], h = uno(vivos), i = rnd(60) * 2 + q, f = new Date(Date.UTC(Y, 3, 1 + i)).toISOString().slice(0, 10), v = uno(['done', 'missed', 'partial', null]), d = M.hab.get(h); if (v) d[f] = v; else delete d[f]; return [(S, [h, f, v]) => { const d = S.habitTrackers.vida.find(x => x.id === h).days; if (v) d[f] = v; else delete d[f]; }, [h, f, v]]; };
+  ed.altaTarea = q => { const f = uno(Object.keys(ini.tareas).slice(0, 8)), id = L3[q] + 'g' + k++; M.tareas.set(id, { f, done: false }); return [(S, [f, id]) => { (S.goals[f] = S.goals[f] || []).push({ id, text: id, done: false }); }, [f, id]]; };
+  ed.dia = q => { const vivos = [...M.hab.keys()], h = uno(vivos), i = rnd(40) * NE + q, f = new Date(Date.UTC(Y, 3, 1 + i)).toISOString().slice(0, 10), v = uno(['done', 'missed', 'partial', null]), d = M.hab.get(h); if (v) d[f] = v; else delete d[f]; return [(S, [h, f, v]) => { const d = S.habitTrackers.vida.find(x => x.id === h).days; if (v) d[f] = v; else delete d[f]; }, [h, f, v]]; };
   ed.gym = q => { const l = [...M.gym].filter(([id]) => de(id, q)), o = rnd(3); if (o && l.length) { const [id, x] = uno(l); if (o === 1) { M.gym.delete(id); return [(S, [g, id]) => { S.routineLog[g] = S.routineLog[g].filter(x => x.id !== id); }, [x.g, id]]; } x.vol = rnd(999); return [(S, [g, id, v]) => { S.routineLog[g].find(x => x.id === id).vol = v; }, [x.g, id, x.vol]]; }
-    const id = 'AB'[q] + 'l' + k++, x = { g: uno(['rt1', 'rt2']), vol: 5 }; M.gym.set(id, x); return [(S, [g, id, d]) => { S.routineLog[g].push({ id, date: d, sets: 1, vol: 5, duration: 1, exSets: {} }); }, [x.g, id, Y + '-07-0' + (1 + rnd(9))]]; };
+    const id = L3[q] + 'l' + k++, x = { g: uno(['rt1', 'rt2']), vol: 5 }; M.gym.set(id, x); return [(S, [g, id, d]) => { S.routineLog[g].push({ id, date: d, sets: 1, vol: 5, duration: 1, exSets: {} }); }, [x.g, id, Y + '-07-0' + (1 + rnd(9))]]; };
   const esperado = () => ({ tx: [...M.tx.values()].map(t => [t.id, t.date, t.amount, t.category].join('|')).sort(), sueno: [...M.sueno].map(([f, s]) => f + '|' + s.hours + '|' + s.feeling).sort(),
     tareas: [...M.tareas].map(([id, g]) => g.f + '|' + id + '|' + g.done).sort(), hab: [...M.hab].map(([h, d]) => h + ':' + Object.keys(d).sort().map(f => f + '=' + d[f]).join()).sort(), gym: [...M.gym].map(([id, x]) => x.g + '|' + id + '|' + x.vol).sort() });
   const ve = e => e.leer(S => ({ tx: S.transactions.map(t => [t.id, t.date, t.amount, t.category].join('|')).sort(), sueno: Object.keys(S.sleepLog).map(f => f + '|' + S.sleepLog[f].hours + '|' + S.sleepLog[f].feeling).sort(),
     tareas: Object.keys(S.goals).flatMap(f => (S.goals[f] || []).map(g => f + '|' + g.id + '|' + g.done)).sort(), hab: S.habitTrackers.vida.map(h => h.id + ':' + Object.keys(h.days).sort().map(f => f + '=' + h.days[f]).join()).sort(), gym: Object.keys(S.routineLog).flatMap(g => S.routineLog[g].map(x => g + '|' + x.id + '|' + x.vol)).sort() }));
   // Lo que es de cada equipo tiene que verse en él siempre, pase lo que pase con la señal.
-  const propio = (f, q) => ({ tx: f.tx.map(x => x.split('|')).filter(x => comp(x[0]) || de(x[0], q)).map(x => (comp(x[0]) ? [x[0], q ? x[3] : x[2]] : x).join('|')), gym: f.gym.filter(x => de(x.split('|')[1], q)), tareas: f.tareas.filter(x => de(x.split('|')[1], q)),
-    dias: f.hab.flatMap(x => x.slice(3).split(',').filter(Boolean).map(d => x.slice(0, 3) + d)).filter(d => { const i = Math.round((Date.parse(d.slice(3, 13)) - Date.UTC(Y, 3, 1)) / 864e5); return i >= 0 && i < 120 && i % 2 === q; }).sort() });
-  const nombres = Object.keys(ed), eq = [A, B];
-  let archivado = false; const desde = 2 + rnd(8);   // desde ese paso se intenta archivar hasta lograrlo: el resto de la secuencia corre con el año archivado
+  const propio = (f, q) => ({ tx: f.tx.map(x => x.split('|')).filter(x => comp(x[0]) || de(x[0], q)).map(x => (comp(x[0]) ? (q === 2 ? [x[0]] : [x[0], q ? x[3] : x[2]]) : x).join('|')), gym: f.gym.filter(x => de(x.split('|')[1], q)), tareas: f.tareas.filter(x => de(x.split('|')[1], q)),
+    dias: f.hab.flatMap(x => x.slice(3).split(',').filter(Boolean).map(d => x.slice(0, 3) + d)).filter(d => { const i = Math.round((Date.parse(d.slice(3, 13)) - Date.UTC(Y, 3, 1)) / 864e5); return i >= 0 && i < 120 && i % NE === q; }).sort() });
+  const nombres = Object.keys(ed);
+  let archivado = false, danado = false; const desde = 2 + rnd(8);   // desde ese paso se intenta archivar hasta lograrlo: el resto de la secuencia corre con el año archivado
   const paso = async i => {
-    const q = rnd(2), e = eq[q], azar = rnd(20), x = !archivado && i >= desde && rnd(2) ? 17 : azar; let t;
-    if (x < 9) { let n = uno(nombres); if (n === 'categoria' && q === 0) n = 'monto'; const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
+    const q = rnd(NE), e = eq[q], azar = rnd(27), x = !archivado && i >= desde && rnd(2) ? 17 : azar; let t;
+    const entero = await e.completo();   // sin el archivo (perdió su copia y no hay señal) no ve el año: no puede editarlo
+    if ((x < 9 || x === 20 || x === 21) && !entero) { t = 'no edita: le falta el archivo'; }
+    else if (x < 9 || x === 21) { let n = uno(nombres); if (n === 'categoria' && q === 0) n = 'monto'; const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
     else if (x === 9) { t = 'subir'; await e.subir(); }
     else if (x <= 11) { const s = !!rnd(3); t = 'señal ' + s; await e.senal(s); await e.p.waitForTimeout(uno([0, 60, 200])); }
     else if (x === 12) { const s = !rnd(2); t = 'sordo ' + s; await e.marca('__sordo', s); }
     else if (x === 13) { const s = !rnd(2); t = 'archivo caído ' + s; await e.marca('__archivoCaido', s); }
     else if (x === 14) { t = 'se pierde la próxima confirmación'; await e.marca('__perdido', true); }
     else if (x <= 16) { const s = !!rnd(3); t = 'reabre ' + (s ? 'con' : 'sin') + ' señal'; await e.reabrir(s); await e.p.waitForTimeout(uno([0, 80, 300])); }
+    else if (x === 19) { const n = uno([0, 3, 5, 9]); t = 'microcortes 1/' + n; await e.marca('__ms', 1 + rnd(99999)); await e.marca('__micro', n); }
+    else if (x === 20) { const l = [...M.tx.keys()].filter(z => !comp(z) && !pasa(z) && de(z, q)).slice(0, 8 + rnd(20)); t = 'borra ' + l.length + ' de a uno'; for (const id of l) { M.tx.delete(id); await e.editar((S, id) => { S.transactions = S.transactions.filter(t => t.id !== id); }, id); } if (rnd(2)) await e.subir(); }
+    else if (x === 22) { t = 'pierde IndexedDB'; await e.sinIdb(); if (rnd(3)) { const s = !!rnd(4); t += ' y reabre ' + (s ? 'con' : 'sin') + ' señal'; await e.reabrir(s); await e.p.waitForTimeout(uno([0, 80, 300])); } }
+    else if (x === 23) { const ms = uno([0, 400, 900]); t = 'archivo lento ' + ms; await e.marca('__lento', ms); }
+    else if (x === 24 || x === 25) {   // t100 a t109 cambian de dueño, si el nuevo ya los ve al día
+      const n = (mano + 1 + rnd(NE - 1)) % NE; t = 't10x a ' + L3[n]; for (const z of [mano, n]) await eq[z].sincronizar();
+      const v = await eq[n].leer(S => S.transactions.filter(t => /^t10\d$/.test(t.id)).map(t => t.id + '|' + t.amount).sort());
+      if (JSON.stringify(v) === JSON.stringify([...M.tx.values()].filter(t => pasa(t.id)).map(t => t.id + '|' + t.amount).sort())) mano = n; else t += ' (todavía no)'; }
+    else if (x === 26 && archivado) {   // el archivo de la nube se daña o se borra, y un equipo que está al día repone la mejor copia
+      await e.sincronizar(); const AR = 'appdata/archive_' + Y, d = nube.docs.get(AR), al = await e.p.evaluate(async Y => { const st = JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data)); return CMAnual.completo() && !!st._archivo && !!S._archivo && st._archivo.ver[Y] === S._archivo.ver[Y]; }, Y);
+      t = 'archivo dañado'; if (!al || !d) t += ' (no: ' + L3[q] + ' no está al día)'; else { if (rnd(2)) nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 300) + 'AAAA' + d.data.stateZ.slice(304); d.v = ++nube.v; } danado = true; }
+      for (let i = 0; danado && i < 30; i++) { const z = await e.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); if (z.ok || z.motivo === 'verificacion-fallida') { danado = false; t += ' y repuesto ' + JSON.stringify(z); } else await e.senal(true); } }
     else if (x === 17) { t = 'archivar'; if (await e.p.evaluate(() => !!CMAnual.confirmado())) { const z = await e.archivar(Y); archivado = archivado || z.ok; t += ' ' + JSON.stringify(z); } }
     else { t = 'conciliar ' + JSON.stringify(await e.conciliar()).slice(0, 120); }
-    traza.push('AB'[q] + ' ' + t); if (process.env.TRAZA) console.log(((Date.now() - t0) / 1000).toFixed(1), 'AB'[q], t);
-    const m = esperado(); for (const z of [0, 1]) expect(propio(await ve(eq[z]), z), 'equipo ' + 'AB'[z] + ' ve lo suyo').toEqual(propio(m, z));
+    traza.push(L3[q] + ' ' + t); if (process.env.TRAZA) console.log(((Date.now() - t0) / 1000).toFixed(1), L3[q], t);
+    const m = esperado(); for (let z = 0; z < NE; z++) if (await eq[z].completo()) { const v = await ve(eq[z]); if (await eq[z].completo()) expect(propio(v, z), 'equipo ' + L3[z] + ' ve lo suyo').toEqual(propio(m, z)); }
   };
   try {
-    for (let i = 0, n = +process.env.PASOS || 22; i < n; i++) await paso(i);
-    for (const e of eq) for (const m of ['__sordo', '__archivoCaido', '__perdido']) await e.marca(m, false);
-    if (rnd(2)) { await A.senal(true); await B.senal(true); } else { await B.reabrir(true); await A.reabrir(true); }
+    for (let i = 0, n = +process.env.PASOS || 30; i < n; i++) await paso(i);
+    for (const e of eq) for (const m of ['__sordo', '__archivoCaido', '__perdido', '__micro', '__lento']) await e.marca(m, false);
+    if (rnd(2)) for (const e of eq) await e.senal(true); else for (const e of eq.slice().reverse()) await e.reabrir(true);
     for (const e of eq) await e.sincronizar();
     await A.sincronizar(); traza.push('fin: archivar ' + JSON.stringify(await A.archivar(Y)));
     const antes = await A.enPrincipal(); expect(antes, 'el año no vuelve entero').toBeLessThanOrEqual(ediciones);
     for (let i = 0; i < 2; i++) for (const e of eq) { await e.sincronizar(); await e.conciliar(); }
     for (const e of eq) await e.sincronizar();
-    const C = new Equipo('C', nube); await C.abrirPor1ra(browser, baseURL); await C.sincronizar();
-    const m = esperado(), vs = [await ve(A), await ve(B), await ve(C)], n = await A.enPrincipal(); await cerrar(C);
-    vs.forEach((v, i) => expect(v, 'ABC'[i] + ' ve el modelo').toEqual(m));
+    const D = new Equipo('D', nube); await D.abrirPor1ra(browser, baseURL); await D.sincronizar();
+    const m = esperado(), vs = []; for (const e of [...eq, D]) vs.push(await ve(e)); const n = await A.enPrincipal(); await cerrar(D);
+    vs.forEach((v, i) => expect(v, 'ABCD'[i] + ' ve el modelo').toEqual(m));
     expect(n, 'nada del año archivado en el documento principal').toBe(0);
-    expect([...A.errores, ...B.errores]).toEqual([]);
+    expect(eq.flatMap(e => e.errores)).toEqual([]);
   } catch (e) { e.message = 'semilla ' + semilla + '\n' + traza.join('\n') + '\n' + e.message; throw e; }
-  finally { await cerrar(A, B); }
+  finally { await cerrar(...eq); }
 });

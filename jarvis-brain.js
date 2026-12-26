@@ -555,7 +555,7 @@
             case 'quarterly': { const p = _activePeriod(); if (p) p.objectives = p.objectives.filter(x => x.id !== inv.id); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); break; }
             case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); if (m[inv.month]) m[inv.month] = m[inv.month].filter(x => x.id !== inv.id); saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); break; }
             case 'project': if (window.Proyectos) window.Proyectos.removeById(inv.tab, inv.id); break;
-            case 'habit': S.habitTrackers[inv.section] = (S.habitTrackers[inv.section] || []).filter(h => h.id !== inv.id); saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); break;
+            case 'habit': S.habitTrackers[inv.section] = (S.habitTrackers[inv.section] || []).filter(h => h.id !== inv.id); if (window.CMAnual) CMAnual.borrarGrupo('habitos', inv.section + '|' + inv.id); saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); break;
             case 'transaction': {
               const t = (S.transactions || []).find(x => x.id === inv.id);
               if (!t) return { ok: true, msg: 'That transaction is already gone, sir: nothing to undo.' };
@@ -930,6 +930,7 @@
               if (!a.confirm) return _preguntar(f.item, f.item.name, `Shall I delete the habit '${f.item.name}', sir?`);
               const clone = _clone(f.item);
               S.habitTrackers[sec] = S.habitTrackers[sec].filter(h => h.id !== f.item.id);
+              if (window.CMAnual) CMAnual.borrarGrupo('habitos', sec + '|' + f.item.id);   // también sus días de años archivados
               if (typeof _habitActiveId !== 'undefined' && _habitActiveId[sec] === f.item.id) _habitActiveId[sec] = (S.habitTrackers[sec][0] || {}).id || null;
               saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(sec);
               _logAudit(a, action, `Borró hábito: ${clone.name}`, { type: 'restore_habit', section: sec, item: clone });
