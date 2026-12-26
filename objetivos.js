@@ -2198,13 +2198,12 @@ function cierreAnualConfirmar(sec) {
     descripcion: `Cierre del año: ${nuevas.length} ${nuevas.length === 1 ? 'meta creada' : 'metas creadas'}`,
     deshacer: () => {
       const l = _annList(y1), ids = new Set(nuevas.map(g => g.id)), habia = l.length;
-      const aMano = nuevas.filter(g => !l.some(x => x && x.id === g.id)), origen = g => g.fromId || g.sugKey;   // borradas a mano: siguen sin revivir
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
       const sacadas = l.length < habia;
-      // cierre-deshacer-marcas-ajenas: se liberan solo las que se sacan acá. Las del otro equipo (lo que este no tildó) se quedan, o una borrada a mano revivía.
+      // cierre-deshacer-marcas-ajenas: se liberan todas las que creó este cierre, aunque la meta ya no esté: desde acá no se sabe si la borró la persona o la sacó
+      // el «Deshacer» del otro equipo, y ofrecerla de más es mejor que perderla. Las del otro equipo (lo que este no tildó) se quedan.
       const marcas = { ...(_cieSecEst(year, sec).llevadas || {}) };
-      aMano.forEach(g => { marcas[origen(g)] = 1; });
-      nuevas.filter(g => !aMano.includes(g)).forEach(g => { delete marcas[origen(g)]; });
+      nuevas.forEach(g => { delete marcas[g.fromId || g.sugKey]; });
       let vuelta = _cieDeshacerSec(year, sec, previo, puesto);
       // cierre-deshacer-reconfirma: tras juntar con el otro equipo la marca puede ser la suya (mismas metas). Si al sacarlas no queda ninguna del cierre,
       // esa marca ya no apunta a nada: vuelve a como estaba. Lo que se saca acá se puede volver a crear.

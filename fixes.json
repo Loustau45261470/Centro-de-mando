@@ -2917,7 +2917,7 @@
     {
       "id": "T95-deshacer",
       "fecha": "2026-12-26",
-      "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea las metas; lo borrado a mano no revive",
+      "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea todas las metas de ese cierre, aunque alguna ya no estuviera (pudo sacarla el Deshacer del otro equipo)",
       "file": "objetivos.js",
       "marker": "cierre-deshacer-reconfirma"
     },

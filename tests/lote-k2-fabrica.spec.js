@@ -77,9 +77,10 @@ test('cargada y pasada a mañana: queda en mañana con lo cargado y no vuelve a 
   for (const x of r) expect(x).toEqual([[], [CARGADA]]);
 });
 
-// Cierre confirmado en los dos, ya combinado: Deshacer y volver a confirmar.
+// Cierre confirmado en los dos, ya combinado: Deshacer y volver a confirmar. Si falta una meta no se sabe si la borró la persona o la sacó el «Deshacer»
+// del otro equipo: se vuelve a ofrecer (darla por borrada la perdía).
 for (const aMano of [false, true]) {
-  test('deshacer y volver a confirmar después de juntar los dos equipos' + (aMano ? ': lo borrado a mano no revive' : ''), async ({ cmPage: page }) => {
+  test('deshacer y volver a confirmar después de juntar los dos equipos' + (aMano ? ': la que ya no estaba también se vuelve a ofrecer' : ''), async ({ cmPage: page }) => {
     await page.clock.setFixedTime(ENE);
     const r = await page.evaluate(aMano => {
       window.confirm = () => true; window.showToast = () => {}; window._syncEv = () => {};
@@ -101,7 +102,7 @@ for (const aMano of [false, true]) {
         });
       } finally { window.CMUndo = deshacerApp; }
     }, aMano);
-    for (const x of r) expect(x).toEqual({ tras: [], despues: aMano ? ['g6'] : ['g2', 'g6'] });
+    for (const x of r) expect(x).toEqual({ tras: [], despues: ['g2', 'g6'] });
   });
 }
 
