@@ -2528,6 +2528,13 @@
       "desc": "Con la vista Cuotas abierta y vieja, tocar la casilla decidía según el estado de ahora: si el otro equipo había pagado el resumen, el toque deshacía el pago (y al revés, lo volvía a pagar). Ahora hace lo que la casilla mostraba; si ya no coincide no mueve plata ni guarda, redibuja y avisa. Prueba: tests/ventanas-cuotas.spec.js.",
       "file": "cuotas.js",
       "marker": "cuotas-casilla-hace-lo-que-muestra"
+    },
+    {
+      "id": "cursada-marca-la-fecha-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Con una fila vieja de la Cursada, marcar una clase semanal que el otro equipo ya había marcado la adelantaba otra semana y sumaba otra vez. La casilla lleva la fecha que muestra; si la clase ya no está en esa fecha, no se avanza, se redibuja y se avisa. Sin fecha (vencimientos) sigue igual. Prueba: tests/ventanas-cursada.spec.js.",
+      "file": "cursada.js",
+      "marker": "cursada-marca-la-fecha-que-muestra"
     }
   ]
 }

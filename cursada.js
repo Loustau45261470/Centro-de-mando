@@ -69,7 +69,7 @@ const Cursada = (() => {
       </div>
       <div class="curs-item-est">${etiqueta(it)}</div>
       <label class="curs-check" title="Marcar hecho" onclick="event.stopPropagation()">
-        <input type="checkbox" onclick="Cursada.done('${it.id}')" aria-label="Marcar hecho">
+        <input type="checkbox" onclick="Cursada.done('${it.id}','${it.fecha}')" aria-label="Marcar hecho">
       </label>
     </div>`;
   }
@@ -171,7 +171,7 @@ const Cursada = (() => {
       <span class="curs-row-acts">${etiqueta(it)}
         <button class="btn btn-ghost btn-sm" onclick="Cursada.edit('${it.id}')">✎</button>
         <button class="btn btn-ghost btn-sm curs-row-del" onclick="Cursada.del('${it.id}')">🗑</button></span>
-      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}')" title="Marcar hecho">${aviso}
+      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}','${it.fecha}')" title="Marcar hecho">${aviso}
     </div>`;
   }
 
@@ -241,8 +241,17 @@ const Cursada = (() => {
     notify('✏️ Actualizado');
     refresh();
   }
-  function done(id) {
-    const it = ensureCursada().find(x => x.id === id); if (!it) return;
+  // `fecha` = la que muestra la fila tocada. Desde los vencimientos (deadlines.js) llega sin fecha y marca como siempre.
+  function done(id, fecha) {
+    const it = ensureCursada().find(x => x.id === id);
+    // cursada-marca-la-fecha-que-muestra: si esa clase ya no está en esa fecha (la marcó el otro equipo), no se avanza de nuevo.
+    if (fecha !== undefined && (!it || it.done || it.fecha !== fecha)) {
+      const cual = it && ({ tp: 'Ese TP', foro: 'Ese foro' }[it.tipo] || 'Esa clase');
+      notify(it ? `${cual} ya se marcó o cambió de fecha en el otro equipo` : 'Este ítem se borró en el otro equipo');
+      refresh();
+      return;
+    }
+    if (!it) return;
     if (it.repeat === 'weekly') {
       it.fecha = addDays(it.fecha, 7);
       while (it.fecha < hoy()) it.fecha = addDays(it.fecha, 7);   // vencida hace semanas: salta a la primera clase de hoy en adelante
