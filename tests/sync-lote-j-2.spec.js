@@ -146,6 +146,13 @@ test('4 · con un solo equipo se respeta el orden y lo quitado', async ({ cmPage
   expect(await etiquetas(page)).toEqual(['c', 'a']);
 });
 
+test('4 · con un solo equipo, cambiar solo el orden también se guarda', async ({ cmPage: page }) => {
+  await abrirIdea(page, ['a', 'b']);
+  await page.locator('#mi-edit-tags').fill('b, a');
+  await guardarIdea(page);
+  expect(await etiquetas(page)).toEqual(['b', 'a']);
+});
+
 // ── 5 · Horas de sueño ──
 const sueno = (page, base, local, nube) => page.evaluate(([b, l, c]) => {
   const antes = JSON.stringify([b, l, c]), r = _mergeStates({ sleepLog: b }, { sleepLog: l }, { sleepLog: c }).sleepLog;
@@ -168,4 +175,15 @@ test('5 · cada equipo corrige una hora distinta: la duración se rehace; lo dem
   expect(r.log[B]).toEqual({ hours: 6, wellness: { mood: 4 } });
   expect(r.log[C].hours).toBe(99);
   expect(r.intacto).toBe(true);
+});
+
+test('5 · la pareja final es la de un equipo pero la duración venía del otro: se rehace, en los dos órdenes', async ({ cmPage: page }) => {
+  const casos = [
+    ['23:00', '07:00', 8, '23:30', '07:30', 8, '23:00', '07:30', 8.5],
+    ['22:00', '07:30', 9.5, '22:00', '06:00', 8, '22:00', '07:00', 9],
+  ].map((c) => [0, 3, 6].map((i) => ({ [A]: { bedtime: c[i], waketime: c[i + 1], hours: c[i + 2] } })));
+  for (const [base, uno, otro] of casos) for (const [l, n] of [[uno, otro], [otro, uno]]) {
+    const e = (await sueno(page, base, l, n)).log[A];
+    expect(e.hours, JSON.stringify(e)).toBe(await page.evaluate((x) => _sleepCalcHours(x.bedtime, x.waketime), e));
+  }
 });

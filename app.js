@@ -2096,10 +2096,10 @@ function _planAlinearMovidas(base, local, cloud) {
   return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
 }
 
-// Sueño: si al combinar quedó una pareja de horas que no tenía ningún equipo, la duración guardada es de otra pareja: se rehace.
+// Sueño: si al combinar quedó una pareja de horas con una duración que ningún equipo tenía así, se rehace (pudo venir del otro).
 // sueno-duracion-al-combinar
 function _sleepHorasCombinadas(local, cloud, out) {
-  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '']);
+  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '', (e && e.hours) ?? '']);
   Object.keys(out.sleepLog || {}).forEach(d => {
     const e = out.sleepLog[d], p = par(e);
     if (p === par(local?.sleepLog?.[d]) || p === par(cloud?.sleepLog?.[d])) return;
