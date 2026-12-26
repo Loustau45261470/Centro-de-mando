@@ -6716,8 +6716,11 @@ function saveSleepTimes() {
   const today = getActiveDate();
   if (!S.sleepLog[today]) S.sleepLog[today] = {};
   const entry = S.sleepLog[today];
-  entry.bedtime  = document.getElementById('sleepBedtime').value;
-  entry.waketime = document.getElementById('sleepWaketime').value;
+  // Solo el campo que se tocó: guardar el otro vacío borraba la hora cargada en el otro equipo. sueno-solo-hora-tocada
+  [['bedtime', 'sleepBedtime'], ['waketime', 'sleepWaketime']].forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el.value !== (el.dataset.pintado || '')) entry[k] = el.value;
+  });
   const h = _sleepCalcHours(entry.bedtime, entry.waketime);
   if (h !== null) entry.hours = h;
   if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
@@ -6781,8 +6784,8 @@ function renderSleepTracker() {
   // Time inputs
   const bedEl  = document.getElementById('sleepBedtime');
   const wakeEl = document.getElementById('sleepWaketime');
-  if (bedEl)  bedEl.value  = entry.bedtime  || '';
-  if (wakeEl) wakeEl.value = entry.waketime || '';
+  if (bedEl)  bedEl.value  = bedEl.dataset.pintado  = entry.bedtime  || '';
+  if (wakeEl) wakeEl.value = wakeEl.dataset.pintado = entry.waketime || '';
 
   // Notes
   const notesEl = document.getElementById('sleepNotesText');

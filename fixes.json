@@ -2794,6 +2794,13 @@
       "desc": "T87: guardar la ventana de habito deshacia momento y marcado automatico puestos en el otro equipo, y si lo habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
       "file": "habitos.js",
       "marker": "habito-ventana-solo-lo-tocado"
+    },
+    {
+      "id": "sueno-solo-hora-tocada",
+      "fecha": "2026-12-26",
+      "desc": "T89: cargar la hora de levantarse guardaba tambien la de acostarse vacia (y al reves): se descartaba la que venia del otro equipo. Ahora solo se escribe el campo tocado.",
+      "file": "app.js",
+      "marker": "sueno-solo-hora-tocada"
     }
   ]
 }
