@@ -2927,6 +2927,13 @@
       "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea las metas; lo borrado a mano no revive",
       "file": "objetivos.js",
       "marker": "cierre-deshacer-reconfirma"
+    },
+    {
+      "id": "T118-bienestar",
+      "fecha": "2026-12-26",
+      "desc": "Bienestar tocado con la pantalla en el dia anterior se guarda en el dia que se ve",
+      "file": "app.js",
+      "marker": "bienestar-dia-que-se-ve"
     }
   ]
 }

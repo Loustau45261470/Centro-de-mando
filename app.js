@@ -6906,11 +6906,11 @@ function saveSleepTimes() {
 }
 
 function setWellnessMetric(metricId, val) {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  if (!S.sleepLog[today].wellness) S.sleepLog[today].wellness = {};
-  const cur = S.sleepLog[today].wellness[metricId] || 0;
-  S.sleepLog[today].wellness[metricId] = cur === val ? 0 : val;
+  const dia = _sleepDia(document.getElementById('wellnessGrid'));   // bienestar-dia-que-se-ve
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  if (!S.sleepLog[dia].wellness) S.sleepLog[dia].wellness = {};
+  const cur = S.sleepLog[dia].wellness[metricId] || 0;
+  S.sleepLog[dia].wellness[metricId] = cur === val ? 0 : val;
   saveState();
   renderSleepTracker();
 }
@@ -6937,6 +6937,7 @@ function renderSleepTracker() {
   // Wellness grid
   const grid = document.getElementById('wellnessGrid');
   if (grid) {
+    grid.dataset.dia = today;
     grid.innerHTML = WELLNESS_METRICS.map(m => {
       const sel  = wellness[m.id] || 0;
       const desc = WELLNESS_LABELS[sel];
