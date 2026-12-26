@@ -480,3 +480,13 @@ test('J11 voz: con la moneda dicha se usa; cuenta en pesos sin moneda igual que 
   expect(await nuevo(cmPage)).toMatchObject({ currency: 'ARS', accountId: 'c1' });
   expect(await cmPage.evaluate(() => JARVIS_BRAIN.ACTIONS_HELP)).toMatch(/currency \(ARS\|USD, only if the user said it/);
 });
+
+test('J10 la bienvenida mostrada en los dos equipos queda una sola vez al combinar', async ({ cmPage }) => {
+  await conversar(cmPage, []);
+  const { base, deA, deB } = await dosEquipos(cmPage, () => enviar(cmPage, 'a1'), async () => { await reabrir(cmPage); await enviar(cmPage, 'b1'); });
+  for (const [l, n] of [[deA, deB], [deB, deA]]) {
+    const { log } = await combinar(cmPage, base, l, n);
+    expect(log.filter((t) => t.startsWith('Hola'))).toHaveLength(1);
+    expect(log).toEqual(expect.arrayContaining(['a1', 'b1']));
+  }
+});

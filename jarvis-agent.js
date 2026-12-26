@@ -130,7 +130,7 @@
     _scrollBottom();
   }
   function _addMsg(role, text, model, saludo) {
-    const m = { mid: uid(), role, text, model, ...(saludo ? { saludo } : {}) };
+    const m = { mid: saludo ? 'saludo' : uid(), role, text, model, ...(saludo ? { saludo } : {}) };
     displayLog.push(m); logNuevos.push(m);
     _renderMsg(role, text, model);
   }
