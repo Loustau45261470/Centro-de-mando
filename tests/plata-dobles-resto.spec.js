@@ -75,3 +75,89 @@ test('T106: volver a combinar lo mismo no repite el aviso', async ({ cmPage: p }
   });
   expect(n).toBe(1);
 });
+
+// ── Por el camino real de guardado ──
+const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 30000 });
+function casos() {
+  const cuenta = () => {
+    window.confirm = () => true;
+    S.accounts = [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }];
+    S.cards = [{ id: 'v', name: 'Visa', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'a' }];
+    S.cardCharges = []; S.cardPayments = []; S.cardDues = []; S.transactions = []; S.repartos = []; S.purchaseFunds = [];
+  };
+  const aMano = () => {
+    openCardPaymentModal('v');
+    document.getElementById('ccPayAmount').value = '100';
+    document.getElementById('ccPayAccount').value = 'a';
+    saveCardPayment();
+  };
+  const conciliar = () => {
+    if (!document.getElementById('ccConcilIn-v')) document.body.insertAdjacentHTML('beforeend', '<input id="ccConcilIn-v">');
+    document.getElementById('ccConcilIn-v').value = '105';
+    ccConciliar('v', true);
+  };
+  const conReintegro = () => {
+    cuenta();
+    S.cardCharges = [{ id: 'c1', cardId: 'v', date: '2026-12-01', amount: 1000, mode: 'now1', name: 'Compra', refund: { pct: 10, amount: 100, cardId: 'v', accountId: '' } }];
+    _addRefund(S.cardCharges[0], 'Compra', '2026-12-01'); materializeCardExpenses();
+  };
+  const editar = cambios => () => { _txnEditChargeId = 'c1'; _saveEditedCardCharge(Object.assign({}, S.cardCharges[0], cambios)); };
+  const monto = editar({ amount: 1200, refund: { pct: 10, amount: 120, cardId: 'v', accountId: '' } });
+  window.C = {
+    T106: { fechaBase: '2026-11-20', base: () => { cuenta(); S.cardCharges = [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 300, mode: 'nowInst', installments: 3, name: 'Tele' }]; materializeCardExpenses(); },
+      A: ['2026-12-01', () => CMCuotas.toggle('c1')], B: ['2026-12-02', aMano], vence: '2026-12-10' },
+    T107: { fechaBase: '2026-11-20', base: () => { cuenta(); S.cardCharges = [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 100, mode: 'now1', name: 'Compra' }]; materializeCardExpenses(); },
+      A: ['2026-12-01', conciliar], B: ['2026-12-01', conciliar], vence: '2026-12-10' },
+    'T108 monto': { fechaBase: '2026-12-01', base: conReintegro, A: ['2026-12-02', monto], B: ['2026-12-02', monto], vence: '2027-01-10' },
+    'T108 fecha': { fechaBase: '2026-12-01', base: conReintegro, A: ['2026-12-03', editar({ date: '2026-12-02' })], B: ['2026-12-03', editar({ date: '2026-12-03' })], vence: '2027-01-10' },
+  };
+}
+const ESPERADO = {
+  T106: { antes: { saldo: 900, pagos: ['cuotas 100'], ajustes: [], movs: 1 }, vencido: 900, avisos: 1 },
+  T107: { antes: { saldo: 1000, pagos: [], ajustes: [5], movs: 2 }, vencido: 895, avisos: 0 },
+  'T108 monto': { antes: { saldo: 1000, pagos: ['refund 120'], ajustes: [], movs: 2 }, vencido: -80, avisos: 0 },
+  'T108 fecha': { antes: { saldo: 1000, pagos: ['refund 100'], ajustes: [], movs: 2 }, vencido: 100, avisos: 0 },
+};
+const ver = page => page.evaluate(async () => {
+  const n = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
+  return { saldo: n.accounts[0].balance, pagos: n.cardPayments.map(x => `${x.via || x.kind} ${x.amount}`).sort(), ajustes: n.cardCharges.filter(c => c.ajuste).map(c => c.amount), movs: n.transactions.length };
+});
+
+for (const nombre of Object.keys(ESPERADO)) for (const aca of ['A', 'B']) {
+  test(`${nombre} por el guardado real, acá el equipo ${aca}: una sola vez y la red de bajas no lo repone`, async ({ cmPage: p }) => {
+    await idle(p);
+    await p.evaluate(casos);
+    await p.evaluate(nombre => {
+      let hoy = C[nombre].fechaBase;
+      window.getActiveDate = () => hoy; window.ponerFecha = f => { hoy = f; };
+      window.avisos = []; const toast = showToast; window.showToast = (t, ...r) => { avisos.push(String(t)); return toast(t, ...r); };
+      C[nombre].base(); saveState();
+    }, nombre);
+    await idle(p);
+    await p.evaluate(async ({ nombre, aca }) => {
+      localStorage.setItem('_syncEvents', '[]');
+      const caso = C[nombre], enNube = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
+      // El otro equipo parte de lo mismo, hace lo suyo sin ver lo de acá y guarda primero.
+      const mio = S, guardar = saveState;
+      S = enNube; window.saveState = () => {};
+      const [fo, hacerOtro] = caso[aca === 'A' ? 'B' : 'A']; ponerFecha(fo); hacerOtro();
+      const otro = S; S = mio; window.saveState = guardar;
+      const [f, hacer] = caso[aca]; ponerFecha(f); hacer();
+      await _DOC().set({ state: JSON.stringify(otro), _savedAt: Date.now() + 5000, _wid: 'tel-1', _dev: 'Celular' });
+      await _fbDoSave();
+    }, { nombre, aca });
+    await idle(p);
+    const esp = ESPERADO[nombre];
+    expect(await ver(p)).toEqual(esp.antes);
+    await p.evaluate(() => saveState());   // un guardado más: nada vuelve
+    await idle(p);
+    expect(await ver(p)).toEqual(esp.antes);
+    await p.evaluate(nombre => { ponerFecha(C[nombre].vence); applyCardAutoPayments(); saveState(); }, nombre);
+    await idle(p);
+    expect((await ver(p)).saldo).toBe(esp.vencido);
+    const fin = await p.evaluate(() => ({ avisos: avisos.filter(t => t.includes('un solo pago')).length, ev: JSON.parse(localStorage.getItem('_syncEvents') || '[]').map(e => e.tipo) }));
+    expect(fin.avisos).toBe(esp.avisos);
+    expect(fin.ev).not.toContain('bajas-frenadas');
+    expect(fin.ev).not.toContain('automaticos-error');
+  });
+}
