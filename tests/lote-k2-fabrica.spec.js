@@ -104,3 +104,34 @@ for (const aMano of [false, true]) {
     for (const x of r) expect(x).toEqual({ tras: [], despues: aMano ? ['g6'] : ['g2', 'g6'] });
   });
 }
+
+// A confirma sin una meta (sugerencia o arrastrada) que B sí creó; ya juntados, se borra a mano; A deshace y vuelve a confirmar: no revive.
+for (const fuera of ['gym', 'g6']) {
+  test('lo que creó solo el otro equipo y se borró a mano no revive al deshacer y volver a confirmar (' + fuera + ')', async ({ cmPage: page }) => {
+    await page.clock.setFixedTime(ENE);
+    const r = await page.evaluate(fuera => {
+      window.confirm = () => true; window.showToast = () => {}; window._syncEv = () => {};
+      const c = o => JSON.parse(JSON.stringify(o)), meta = (id, text) => ({ id, text, area: 'salud', why: '', link: null, done: false, milestones: [] });
+      const pila = [], deshacerApp = window.CMUndo; window.CMUndo = { registrar: o => pila.push(o) };
+      S.quarterlyObjectives = { activePeriod: 't4-2026', periods: [{ id: 't4-2026', label: 'T4 2026', flat: false, note: null, objectives: [] }] };
+      S.routineLog = { r1: [{ date: '2026-03-01' }, { date: '2026-03-02' }] };
+      const foto = () => c({ annualGoals: S.annualGoals, annualClosings: S.annualClosings });
+      const poner = s => { S.annualGoals = c(s.annualGoals); S.annualClosings = c(s.annualClosings); _cieDraft = {}; };
+      const base = { annualGoals: { '2026': [meta('g2', 'Maraton'), meta('g6', 'Nadar')] }, annualClosings: {} };
+      const ids = () => (S.annualGoals['2027'] || []).map(g => g.fromId || g.sugKey).sort();
+      const confirmar = sin => { _cieModelo('2026', 'salud'); if (sin === 'gym') _cieDraft.salud.sug.gym = false; else if (sin) _cieDraft.salud.drag[sin].on = false; cierreAnualConfirmar('salud'); return foto(); };
+      try {
+        return [0, 1].flatMap(orden => ['primero', 'segundo'].map(cuando => {
+          poner(base); pila.length = 0; const a = confirmar(fuera), mio = pila.pop();
+          poner(base); const b = confirmar(); b.annualClosings['2026'].secciones.salud.confirmadoAt = cuando === 'primero' ? '2027-01-02T09:00:00.000Z' : '2027-01-02T18:00:00.000Z';
+          poner(orden ? _mergeStates(c(base), c(b), c(a)) : _mergeStates(c(base), c(a), c(b)));
+          const junto = ids();
+          S.annualGoals['2027'] = S.annualGoals['2027'].filter(g => (g.fromId || g.sugKey) !== fuera);
+          mio.deshacer(); const tras = ids(); _cieDraft = {}; cierreAnualConfirmar('salud');
+          return { junto, tras, despues: ids() };
+        }));
+      } finally { window.CMUndo = deshacerApp; }
+    }, fuera);
+    for (const x of r) expect(x).toEqual({ junto: ['g2', 'g6', 'gym'], tras: [], despues: ['g2', 'g6', 'gym'].filter(k => k !== fuera) });
+  });
+}
