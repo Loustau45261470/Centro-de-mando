@@ -1769,26 +1769,12 @@ function _sesUbicar(base, cur, si) {
   const j = _sesPorValor(base, cur, si);
   return j >= 0 && cur[j].id != null && cur[j].id !== id ? -1 : j;   // esa ya se sabe que es otra
 }
-// Para series sin id (sesión empezada antes, o reescrita por un equipo con la versión vieja): se ubica por lo que muestra.
+// Para series sin id (sesión empezada antes, o reescrita por un equipo con la versión vieja): solo si es inequívoca.
+// Ante la duda, -1: no se guarda y avisa, nunca cae en otra serie. serie-sin-id-inequivoca
 function _sesPorValor(base, cur, si) {
-  const n = base.length, m = cur.length, c = cur.map(_sesFila);
-  if (m >= n && _sesIgual(base[si], c[si])) return si;
-  // Las series que no cambiaron (subsecuencia común más larga) marcan dónde quedó cada tramo.
-  const L = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = _sesIgual(base[i], c[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const pares = [];
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (_sesIgual(base[i], c[j])) pares.push([i++, j++]);
-    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
-  }
-  pares.push([n, m]);
-  let i0 = 0, j0 = 0;
-  for (const [i, j] of pares) {
-    if (si === i) return j;
-    if (si < i) return j - j0 >= i - i0 ? j0 + (si - i0) : -1;   // tramo sin bajas: mismo orden
-    i0 = i + 1; j0 = j + 1;
-  }
-  return -1;
+  const c = cur.map(_sesFila), es = f => f[0] === base[si][0] && f[1] === base[si][1];
+  if (c.length >= base.length && es(c[si])) return si;
+  return base.filter(es).length === 1 && c.filter(es).length === 1 ? c.findIndex(es) : -1;
 }
 
 function _sesAviso(texto) {

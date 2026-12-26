@@ -150,3 +150,29 @@ test('G5: si un equipo con la versión vieja reescribió la serie sin id, lo esc
   await kilos(page, 1).blur();
   expect(await series(page)).toEqual(['40x10', '55x8']);
 });
+
+test('H1 y H2: «Cómo salió» cuenta como cargado, y un ejercicio reemplazado allá conserva a qué historial va', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const ses = (f = () => {}) => { const x = { routineId: 'r1', startedAt: 5, exOrder: ['e1', 'e2'], exMeta: { e1: { libId: 'l1' }, e2: { libId: 'l2' } }, exSets: { e1: [{ id: 'a', weight: 10, reps: 5 }], e2: [{ id: 'c', weight: 5, reps: 5 }] }, exMedidas: { e2: { con: 3 } } }; f(x); return { activeRtnSession: x }; };
+    const saca = (id) => (x) => { x.exOrder = x.exOrder.filter((k) => k !== id); delete x.exMeta[id]; delete x.exSets[id]; delete x.exMedidas[id]; };
+    const mide = (id) => (x) => { x.exMedidas[id] = { ...x.exMedidas[id], int: 8 }; };
+    const cambia = (x) => { x.exSets.e1[0].done = true; x.exOrder[0] = 'n'; x.exMeta.n = { libId: 'l3' }; x.exSets.n = [{ id: 'n1', weight: 1, reps: 1 }]; };
+    const ver = (l, c, id) => { const j = _mergeStates(ses(), ses(l), ses(c)).activeRtnSession; return [j.exOrder, !!j.exSets[id], (j.exMeta[id] || {}).libId, j.exMedidas[id]]; };
+    return { h1: ver(saca('e1'), mide('e1'), 'e1'), h1rev: ver(mide('e1'), saca('e1'), 'e1'), conPrevia: ver(saca('e2'), mide('e2'), 'e2'), sinTocar: ver(saca('e2'), () => {}, 'e2'),
+      h2: ver(saca('e1'), cambia, 'e1'), h2rev: ver(cambia, saca('e1'), 'e1') };
+  });
+  const v = [['e1', 'e2'], true, 'l1', { int: 8 }];
+  expect(r.h1).toEqual(v); expect(r.h1rev).toEqual(v);
+  expect(r.conPrevia).toEqual([['e1', 'e2'], true, 'l2', { con: 3, int: 8 }]);
+  expect(r.sinTocar.slice(0, 2)).toEqual([['e1'], false]);
+  for (const k of ['h2', 'h2rev']) { expect([...r[k][0]].sort()).toEqual(['e2', 'n']); expect(r[k].slice(1, 3)).toEqual([true, 'l1']); }
+});
+
+test('H3: con series reescritas sin id, lo escrito nunca cae en otra serie', async ({ cmPage: page }) => {
+  await empezar(page);
+  await kilos(page, 0).fill('45');
+  await llega(page, (o) => { o.activeRtnSession.exSets.e1 = [{ weight: 50, reps: 8, done: true }, { weight: 60, reps: 5 }]; });
+  await kilos(page, 0).blur();
+  await expect(page.locator('#rtn-sets-e1 .ses-row')).toHaveCount(2);
+  expect(await series(page)).toEqual(['50x8 hecha', '60x5']);
+});
