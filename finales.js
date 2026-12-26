@@ -261,6 +261,14 @@ const Finales = (() => {
     return pr.atraso > 0.5 ? { atrasado: true, texto: 'Plan: vas ' + fmtHoras(pr.atraso) + ' h atrasado' } : { atrasado: false, texto: 'Plan: vas al día' };
   }
 
+  // Plan en la forma de la ventana (ver _combinarEdicion): `_planBase` es lo que mostró al abrirse.
+  let _planBase = null;
+  const planForma = p => ({ horas: String(p.horasSemana), dias: JSON.stringify(DIAS_PLAN.map(d => d[1]).filter(n => p.dias.includes(n))), hora: p.hora });
+  function planLeer(ov) {
+    return { horas: document.getElementById('plan-horas')?.value || '',
+      dias: JSON.stringify(Array.from(ov.querySelectorAll('.fin-plan-dias input:checked')).map(i => parseInt(i.value, 10))),
+      hora: document.getElementById('plan-hora')?.value || '' };
+  }
   function planAbrir(id) {
     const f = ensureF().find(x => x.id === id); if (!f) return;
     const p = f.plan || { horasSemana: '', dias: [1, 2, 3, 4, 5], hora: '18:00' };
@@ -287,6 +295,7 @@ const Finales = (() => {
         <button class="btn btn-primary" onclick="Finales.planGuardar()">Guardar plan</button>
       </div>
     </div>`;
+    _planBase = planLeer(ov);
     ov.classList.add('open');
   }
   function planCerrar() { document.getElementById('modal-plan-estudio')?.classList.remove('open'); }
@@ -295,9 +304,11 @@ const Finales = (() => {
     const ov = document.getElementById('modal-plan-estudio'); if (!ov) return;
     const f = ensureF().find(x => x.id === ov.dataset.id); if (!f) { planCerrar(); return; }
     if (!plannerOk()) { notify('El planificador no está disponible'); return; }
-    const horasSemana = parseDecimal(document.getElementById('plan-horas')?.value);
-    const dias = Array.from(ov.querySelectorAll('.fin-plan-dias input:checked')).map(i => parseInt(i.value, 10));
-    const hora = document.getElementById('plan-hora')?.value || '';
+    // Lo que no se tocó en la ventana queda como está ahora (lo pudo cambiar el otro equipo). plan-estudio-solo-lo-tocado
+    const mio = planLeer(ov), r = f.plan ? _combinarEdicion(_planBase, planForma(f.plan), _planBase, mio) : mio;
+    const horasSemana = parseDecimal(r.horas);
+    const dias = JSON.parse(r.dias);
+    const hora = r.hora;
     if (!(horasSemana > 0) || horasSemana > 40) { notify('Poné las horas por semana (entre 0,5 y 40)'); return; }
     if (!dias.length) { notify('Elegí al menos un día'); return; }
     // Cada día entra como mucho TOPE_DIA_MIN: más horas por semana que días × tope no se pueden repartir.

@@ -2465,6 +2465,13 @@
       "desc": "Con la ventana de la nota del final abierta, si el final se aprobaba o borraba en el otro equipo, sus botones pisaban la nota, borraban la marca de aprobado o desvinculaban la fila del plan. Ahora no cambian nada, cierran y avisan. Prueba: tests/auditoria2-t48-nota.spec.js.",
       "file": "finales.js",
       "marker": "nota-final-ya-cerrado"
+    },
+    {
+      "id": "plan-estudio-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "«Guardar plan» de estudio reescribía todo con lo precargado al abrir la ventana y pisaba lo cambiado en el otro equipo. Ahora solo gana lo que se tocó. Prueba: tests/auditoria2-t49-plan.spec.js.",
+      "file": "finales.js",
+      "marker": "plan-estudio-solo-lo-tocado"
     }
   ]
 }
