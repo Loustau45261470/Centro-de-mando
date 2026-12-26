@@ -2822,6 +2822,27 @@
       "desc": "T107: el mismo resumen conciliado en los dos equipos deja un solo ajuste",
       "file": "app.js",
       "marker": "JSON.stringify(['resumen', c.cardId"
+    },
+    {
+      "id": "pago-automatico-por-origen",
+      "fecha": "2026-12-26",
+      "desc": "El debito automatico del equipo atrasado se rehace una vez con lo combinado aunque despues haya cargado una compra vieja u otro pago",
+      "file": "app.js",
+      "marker": "function _autoPagar("
+    },
+    {
+      "id": "gasto-del-mes-por-origen",
+      "fecha": "2026-12-26",
+      "desc": "El gasto del mes de una compra o reparto con un 👎 o categoria se rehace con lo combinado y conserva la anotacion; si se borro el origen no queda huerfano",
+      "file": "app.js",
+      "marker": "const { c, notas: suyas } = _autoSinTocar("
+    },
+    {
+      "id": "programado-y-fondo-con-anotacion",
+      "fecha": "2026-12-26",
+      "desc": "Un programado aplicado o el credito de un fondo al que solo le anotaron categoria o veredicto se sigue rehaciendo con lo combinado",
+      "file": "app.js",
+      "marker": "const _autoSinNotas = t =>"
     }
   ]
 }
