@@ -2836,6 +2836,13 @@
       "desc": "Una actividad suelta editada en un equipo y pasada de dia en el otro, sin verse, quedaba en los dos dias con el mismo id: el planificador se combina dia por dia. Ahora las tres versiones se alinean al dia nuevo antes de combinar (si la movieron los dos, gana la nube).",
       "file": "app.js",
       "marker": "planner-movida-un-solo-dia"
+    },
+    {
+      "id": "idea-etiquetas-como-conjunto",
+      "fecha": "2026-12-26",
+      "desc": "Si los dos equipos agregaban una etiqueta distinta con la edicion de la idea abierta, al guardar se perdia la del otro. Ahora las etiquetas se combinan como conjunto.",
+      "file": "mapa-ideas.js",
+      "marker": "idea-etiquetas-como-conjunto"
     }
   ]
 }

@@ -383,7 +383,11 @@ function miSaveEdit(id) {
   }
   // Solo lo tocado; un texto cambiado en los dos lados conserva ambos. idea-edicion-solo-lo-tocado
   // Con el texto vacío no se guarda nada (miUpdateNote lo ignora) y se vuelve a la vista, como siempre.
-  const r = texto ? rnCombinar(_miBase && _miBase.id === id ? _miBase : n, { texto, tags }, n, ['texto']) : { texto, tags };
+  const base = _miBase && _miBase.id === id ? _miBase : n;
+  const r = texto ? rnCombinar(base, { texto, tags }, n, ['texto']) : { texto, tags };
+  // Etiquetas como conjunto: las de ahora, menos las que saqué acá, más las que agregué acá. idea-etiquetas-como-conjunto
+  const antes = base.tags || [], ahora = n.tags || [];
+  if (ahora.join() !== antes.join()) r.tags = ahora.filter(t => !antes.includes(t) || tags.includes(t)).concat(tags.filter(t => !antes.includes(t) && !ahora.includes(t)));
   miUpdateNote(id, r.texto, (r.tags || []).join(', '));
   _miDetailMode = 'view';
   _miRender();
