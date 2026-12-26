@@ -2451,6 +2451,13 @@
       "desc": "El aviso no dice «Listo» si repuso una copia anterior: da la fecha y avisa que puede faltar lo último.",
       "file": "app.js",
       "marker": "anual-reponer-en-dos-pasos"
+    },
+    {
+      "id": "debo-renombrada-en-tareas",
+      "fecha": "2026-12-26",
+      "desc": "Renombrar en Tareas una DEBO y volver a guardar el cierre de ese día reponía el texto viejo. Si el renglón no se tocó en el cierre, ahora vale el nombre de la meta.",
+      "file": "foco.js",
+      "marker": "debo-renombrada-en-tareas"
     }
   ]
 }

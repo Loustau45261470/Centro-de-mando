@@ -293,14 +293,18 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
     let g = x.goalId && !usadas.has(x.goalId) ? metas.find(m => m && m.id === x.goalId) : null;
     if (g) usadas.add(g.id);
     const nueva = !g;
-    let adoptada = false;
+    let adoptada = false, texto = x.texto;
+    if (g) {   // debo-renombrada-en-tareas: el nombre cambió fuera del cierre y este renglón no se tocó acá → manda el de la meta
+      const antes = (previos || []).filter(p => p && p.goalId === g.id).map(p => String(p.texto).trim());
+      if (g.text && antes.includes(x.texto) && !antes.includes(g.text)) texto = g.text;
+    }
     if (!g) { g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto)); adoptada = !!g && !g.debo; }
     if (!g) { g = { id: nuevoId(), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
-    if (!nueva || !adoptada) g.text = x.texto;
+    if (!nueva || !adoptada) g.text = texto;
     if (adoptada) g.deboAdoptada = true;
     g.debo = true;
     if (x.hora || !nueva) g.time = x.hora || null;
-    return { texto: x.texto, hora: x.hora || '', goalId: g.id };
+    return { texto, hora: x.hora || '', goalId: g.id };
   });
 }
 // debo-una-por-cierre: el cierre hecho en los dos equipos sin verse crea la misma DEBO dos veces. Al combinar (_mergeStatesIn) queda una:
@@ -917,7 +921,8 @@ const Foco = {
     // Las DEBO pasan a metas de mañana (S.goals[mañana], con debo:true): reeditar el cierre actualiza las mismas, no las duplica.
     const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, dr.base.debo, uid_) : debo;
     foGuardarDia(d, dr.ds, dr.atencion, dr.energia, dr.notaTmp, { repetir: dr.repetir, noRepetir: dr.noRepetir, debo: conMeta, pregunta: FO_PREGUNTAS[dr.pi], respuesta: dr.respuesta });
-    dr.debo.forEach(x => { x.goalId = (conMeta.find(c => foNorm(c.texto) === foNorm(x.texto)) || {}).goalId || ''; });
+    let k = 0;   // conMeta va en el orden de los renglones con texto (el texto puede volver cambiado: el de Tareas)
+    dr.debo.forEach(x => { const c = x.texto.trim() ? conMeta[k++] : null; x.goalId = (c && c.goalId) || ''; if (c) x.texto = c.texto; });
     _foSave(); if (typeof renderGoals === 'function') renderGoals(); _foRefrescarAviso();
     if (typeof prRender === 'function') prRender();
     dr.hecho = true; _foDraftBorrar(); _foCierreRender(false); _foToast('Cierre guardado' + (dr.choque.length ? '. El otro equipo tenía otra versión de: ' + dr.choque.join(', ') + '. Quedó la de acá' : ''));
