@@ -2458,6 +2458,13 @@
       "desc": "Renombrar en Tareas una DEBO y volver a guardar el cierre de ese día reponía el texto viejo. Si el renglón no se tocó en el cierre, ahora vale el nombre de la meta.",
       "file": "foco.js",
       "marker": "debo-renombrada-en-tareas"
+    },
+    {
+      "id": "foco-horas-sin-perder-al-posponer",
+      "fecha": "2026-12-26",
+      "desc": "WebKit: posponer un aviso redibujaba Foco y perdía las horas de pantalla o de chequeo a medio escribir. Los campos llevan data-chg: se les saca el foco antes de redibujar y se guardan por su onchange.",
+      "file": "foco.js",
+      "marker": "foco-horas-sin-perder"
     }
   ]
 }

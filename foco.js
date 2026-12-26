@@ -868,7 +868,8 @@ function foHtml() {
   for (let i = 0; i < 6; i++) {
     const k = foSumarDias(lunes, -7 * i), v = d.pantalla[k];
     h += '<div class="pr-cat"><span>' + (i === 0 ? 'Esta semana' : 'Semana del ' + _foFechaCorta(k)) + ' <small class="pr-meta">desde el ' + _foFechaCorta(k) + '</small></span>'
-      + '<input class="pr-in fo-hs" type="text" inputmode="decimal" autocomplete="off" placeholder="horas" value="' + (v == null ? '' : _foEsc(v)) + '" onchange="Foco.guardarPantalla(\'' + k + '\',this.value,this.validity.badInput)"></div>';
+      // foco-horas-sin-perder: data-chg → cmRedibujarSinPerder les saca el foco antes de redibujar (se guardan por su onchange de siempre)
+      + '<input id="fo-pant-' + k + '" data-chg="1" class="pr-in fo-hs" type="text" inputmode="decimal" autocomplete="off" placeholder="horas" value="' + (v == null ? '' : _foEsc(v)) + '" onchange="Foco.guardarPantalla(\'' + k + '\',this.value,this.validity.badInput)"></div>';
   }
   h += '</div>';
 
@@ -893,7 +894,7 @@ function foHtml() {
   const hs = foNormalizarHoras(d.config.horas), prin = _foPrincipal();
   if (prin && prin.frecuencia && prin.frecuencia.tipo !== 'horas') h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">El chequeo ahora es el registro «' + _foEsc(prin.nombre) + '» y avisa con su propio horario. Cambialo desde Registros, en la pestaña Vida.</div></div>';
   else h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">' + (hs.length ? 'Te aviso a estas horas todos los días.' : 'Sin horas: no hay avisos.') + '</div>'
-    + hs.map((x, i) => '<div class="pr-cat"><input class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(x) + '" onchange="Foco.cambiarHora(' + i + ',this.value)"><button type="button" class="pr-btn pr-btn-d fo-btn" onclick="Foco.quitarHora(' + i + ')">Quitar</button></div>').join('')
+    + hs.map((x, i) => '<div class="pr-cat"><input data-chg="1" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(x) + '" onchange="Foco.cambiarHora(' + i + ',this.value)"><button type="button" class="pr-btn pr-btn-d fo-btn" onclick="Foco.quitarHora(' + i + ')">Quitar</button></div>').join('')
     + '<div class="pr-cat"><input id="fo-nueva" class="pr-in fo-hs fo-hora" type="time"><button type="button" class="pr-btn pr-btn-p fo-btn" onclick="Foco.agregarHora()">Agregar hora</button></div></div>';
 
   // Últimos cierres
