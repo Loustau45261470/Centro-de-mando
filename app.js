@@ -2631,6 +2631,13 @@ function _reRenderAll() {
   if (window.JARVIS_INTEL) JARVIS_INTEL.renderCard(tab);
   if (typeof renderProyectos === 'function') renderProyectos(tab);
   if (tab === 'ia'       && typeof renderErroresCard === 'function')       renderErroresCard();
+  // ventanas-tras-combinar: las ventanas abiertas se enteran también cuando lo del otro equipo entra al combinar un guardado (no la Revisión semanal:
+  // repintarla guarda). Va con catch: si una falla, no puede frenar el guardado.
+  try {
+    if (window.RadarFicha && RadarFicha.refrescar) RadarFicha.refrescar();
+    if (window.CMCuotas) CMCuotas.refrescar();
+    if (window.Cursada) Cursada.refrescar();
+  } catch (e) { console.warn('[sync] ventanas abiertas:', e); }
 }
 
 // ── Redibujo diferido (D2-5): un dato remoto no borra lo que se está escribiendo ──
@@ -2651,9 +2658,6 @@ function _arrastreEnCurso() { return typeof Sortable !== 'undefined' && !!Sortab
 function _pantallaOcupada() { return _campoEditableConFoco() || _arrastreEnCurso(); }
 function _redibujarRemoto() {
   _reRenderAll();
-  if (window.RadarFicha && RadarFicha.refrescar) RadarFicha.refrescar();
-  if (window.CMCuotas) CMCuotas.refrescar();   // Cuotas y Cursada abiertas también se enteran (no la Revisión semanal: repintarla guarda)
-  if (window.Cursada) Cursada.refrescar();
   if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
 }
 function _diferirRedibujo() {

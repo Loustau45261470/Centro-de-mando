@@ -2598,6 +2598,13 @@
       "desc": "«Completar» una clase semanal desde Vencimientos con la lista vieja la avanzaba dos semanas: la acción ahora lleva la fecha de la fila.",
       "file": "deadlines.js",
       "marker": "Cursada.done('${c.id}','${c.fecha}')"
+    },
+    {
+      "id": "ventanas-tras-combinar",
+      "fecha": "2026-12-26",
+      "desc": "Cuotas, Cursada y la ficha del Radar abiertas quedaban viejas si lo del otro equipo entraba al combinar un guardado propio (_fbDoSave llama a _reRenderAll, que no las refrescaba).",
+      "file": "app.js",
+      "marker": "ventanas-tras-combinar"
     }
   ]
 }

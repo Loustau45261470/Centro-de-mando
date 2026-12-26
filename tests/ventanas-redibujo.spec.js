@@ -136,3 +136,23 @@ test('Cursada en edición con el cursor en el campo: llega un cambio y «Guardar
   await expect.poll(() => page.evaluate(() => S.cursada[1].titulo)).toBe('Título de acá');
   await expect(fila(page, 'c2')).toContainText('30/12');
 });
+
+// El cambio del otro equipo no siempre llega como aviso: también entra al combinar un guardado propio (_fbDoSave).
+test('Cuotas abierta: el pago del otro equipo también se ve si entra al combinar un guardado de acá', async ({ cmPage: page }) => {
+  await page.evaluate(() => { window.__guardar = saveState; });
+  await cuotas(page);
+  const ck = page.locator('#ov-cuotas .cq-row[data-charge-id="q0"] .cq-ck');
+  await expect(ck).toHaveAttribute('aria-checked', 'false');
+  const rama = await page.evaluate(async () => {
+    __guardar(); clearTimeout(_fbSaveTid); await _fbDoSave();
+    const otro = JSON.parse(JSON.stringify(_lastSyncedState));
+    otro.cardPayments.push({ id: 'auto:visa:2026-12-10', key: 'auto:visa:2026-12-10', cardId: 'visa', date: '2026-12-10', amount: 400000, accountId: 'banco', kind: 'auto', via: 'cuotas' });
+    await _DOC().set({ stateZ: await _comprimirEstado(JSON.stringify(otro)), fmt: 2, _wid: 'otro-equipo', _savedAt: Date.now() + 1, _dev: 'PC de prueba' }, { merge: true });
+    (S.sleepLog || (S.sleepLog = {}))['2026-11-20'] = { hours: 8, quality: 4 };
+    __guardar(); clearTimeout(_fbSaveTid); await _fbDoSave();
+    return [JSON.parse(localStorage.getItem('_saveDiag'))[0].branch, S.cardPayments.length];
+  });
+  expect(rama).toEqual(['merge3way', 1]);
+  await expect(ck).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#cq-total')).toHaveText('$4.400.000');
+});
