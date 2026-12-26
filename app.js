@@ -2133,11 +2133,13 @@ function _autoPagar(out, equipos, pagos) {
   });
 }
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
-// Solo si cada lado aportó exactamente una y el ancestro ninguna.
+// Solo si cada lado aportó exactamente una y el ancestro ninguna. En los reintegros cuenta solo la del ancestro que algún lado
+// conserva: la que los dos quitaron (cambiar la fecha de la compra la recrea) ya no es «la que había».
 function _autoDobles(base, local, cloud) {
   const out = [{ pagos: [], cargos: [] }, { pagos: [], cargos: [] }];
   const buscar = (lista, clave, destino) => {
-    const enBase = new Set(_autoLista(base[lista]).map(x => x.id)), yaHabia = new Set(_autoLista(base[lista]).map(clave));
+    const enBase = new Set(_autoLista(base[lista]).map(x => x.id)), siguen = new Set([local, cloud].flatMap(s => _autoLista(s[lista]).map(x => x.id)));
+    const yaHabia = new Set(_autoLista(base[lista]).filter(x => x.kind !== 'refund' || siguen.has(x.id)).map(clave));   // reintegro-recreado-una-vez
     const nuevos = [local, cloud].map(s => {
       const m = new Map();
       _autoLista(s[lista]).forEach(x => { const k = !enBase.has(x.id) && clave(x); if (k) m.set(k, (m.get(k) || []).concat(x)); });

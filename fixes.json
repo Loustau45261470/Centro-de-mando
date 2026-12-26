@@ -2843,6 +2843,13 @@
       "desc": "Un programado aplicado o el credito de un fondo al que solo le anotaron categoria o veredicto se sigue rehaciendo con lo combinado",
       "file": "app.js",
       "marker": "const _autoSinNotas = t =>"
+    },
+    {
+      "id": "reintegro-recreado-en-los-dos-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T108: cambiar la fecha de la compra en los dos equipos sin cambiar el reintegro deja un solo reintegro",
+      "file": "app.js",
+      "marker": "reintegro-recreado-una-vez"
     }
   ]
 }
