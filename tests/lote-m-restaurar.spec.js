@@ -160,10 +160,15 @@ async function cortarSubida(page, modo) {
       return;
     }
     const orig = _db.runTransaction.bind(_db);
+    window.__tx = orig;   // para mirar la nube aunque la app ya no tenga señal
+    let cortada = false;
     _db.runTransaction = fn => {
-      let escribe = false;
-      return orig(tx => fn({ get: r => tx.get(r), set: (r, d, o) => { escribe = true; if (modo === 'llega') tx.set(r, d, o); } })).then(v => {
+      let escribe = false, despues = null;
+      if (cortada && modo === 'llegaSinVerificar') return Promise.reject(new Error('sin red'));   // llegó y ya no hay señal para comprobarlo
+      return orig(tx => fn({ get: r => tx.get(r), set: (r, d, o) => { escribe = true; if (modo === 'llega' || modo === 'llegaSinVerificar') tx.set(r, d, o); else if (modo === 'tarde') despues = () => tx.set(r, d, o); } })).then(v => {
         if (!escribe) return v;
+        cortada = true;
+        if (modo === 'tarde') return new Promise(res => setTimeout(() => { despues(); res(v); }, 24000));
         if (modo === 'cuelga') return new Promise(() => {});
         const e = new Error('sin red'); e.code = 'unavailable'; throw e;
       });
@@ -171,22 +176,35 @@ async function cortarSubida(page, modo) {
   }, modo);
 }
 const nube = page => page.evaluate(async () => {
-  const d = await (await _db.runTransaction(async tx => tx.get(_db.collection('appdata').doc('lifedash_v2')))).data();
+  const tx0 = window.__tx || _db.runTransaction.bind(_db);
+  const d = await (await tx0(async tx => tx.get(_db.collection('appdata').doc('lifedash_v2')))).data();
   const st = JSON.parse(await _docStateRaw(d));
   return { vieja: (st.goals['2026-11-21'] || []).length, txns: st.transactions.map(t => t.id) };
 });
 const toast = page => page.locator('.toast, #toast, [class*="toast"]');
 
 test.describe('lote M: «Listo» solo con la subida confirmada (T127)', () => {
-  for (const modo of ['falla', 'cuelga', 'sinLectura']) {
-    test(`subida «${modo}»: se deshace y avisa que no se recuperó`, async ({ cmPage }) => {
+  // Si la escritura salió y no se la ve en la nube, no se sabe: el aviso no puede afirmar que no se recuperó.
+  for (const [modo, dice] of [['falla', 'No pude confirmar'], ['cuelga', 'No pude confirmar'], ['tarde', 'No pude confirmar'], ['llegaSinVerificar', 'No pude confirmar'], ['sinLectura', 'no se recuperó']]) {
+    test(`subida «${modo}»: se deshace y avisa «${dice}»`, async ({ cmPage }) => {
       await preparar(cmPage);
       await cortarSubida(cmPage, modo);
       await pedir(cmPage, '.hv-volver');
-      await expect(aviso(cmPage)).toContainText('no se recuperó', { timeout: 45000 });
+      await expect(aviso(cmPage)).toContainText(dice, { timeout: 45000 });
+      if (dice !== 'no se recuperó') {
+        await expect(aviso(cmPage)).not.toContainText('no se recuperó');
+        await expect(toast(cmPage).filter({ hasText: 'no se recuperó' })).toHaveCount(0);
+      }
       await expect(toast(cmPage).filter({ hasText: 'Listo: tus datos' })).toHaveCount(0);
       await nadaRestaurado(cmPage);
-      expect((await nube(cmPage)).vieja).toBe(0);
+      expect((await nube(cmPage)).vieja).toBe(modo === 'llegaSinVerificar' ? 1 : 0);
+      if (modo === 'tarde') {
+        // La escritura llega después: la nube queda con la versión vieja, que es lo que el aviso no descartó.
+        await expect.poll(async () => (await nube(cmPage)).vieja, { timeout: 15000 }).toBe(1);
+        await cmPage.waitForTimeout(1500);
+        expect((await foto(cmPage)).txns).toContain('txn-despues');
+        return;
+      }
       expect(await cmPage.evaluate(() => [localStorage.getItem('_pendingCloudSave'), JSON.parse(localStorage.getItem('lifedash_v2')).transactions.some(t => t.id === 'txn-despues')])).toEqual([null, true]);
     });
   }

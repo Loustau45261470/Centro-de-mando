@@ -274,7 +274,8 @@ window.CMHistorial = (() => {
   }
 
   // «Listo» solo con la subida confirmada: lo restaurado se guarda ya mismo (sin la espera de 2 s) y, si no quedó, se deshace. subida-confirmada
-  const NO_SUBIO = 'No se pudo confirmar que se guardara en la nube: no se recuperó y tus datos quedan como estaban. Probá de nuevo con señal.';
+  const NO_SUBIO = 'No se pudo guardar en la nube: no se recuperó y tus datos quedan como estaban. Probá de nuevo con señal.';
+  const SIN_CONFIRMAR = 'No pude confirmar que se haya guardado en la nube. Acá dejé tus datos como estaban; con señal, fijate cómo quedaron antes de volver a probar.';
   async function confirmarSubida(widAntes) {
     clearTimeout(_fbSaveTid); _fbSaveTid = null;
     await _fbDoSave();
@@ -286,9 +287,11 @@ window.CMHistorial = (() => {
       if (subio) _fbSave();
     }
     if (subio) { _preForzado = null; return; }
+    // La escritura salió, nadie la descartó y no se la ve en la nube: puede haber llegado o llegar tarde. No se afirma lo que no se sabe. sin-confirmar-no-es-no
+    const dudoso = !!wid && !!_preForzado;
     _forceSaveOnce = false;
     if (_preForzado) _deshacerForzado('sin-confirmar');   // si el guardado ya lo deshizo (sin señal, cambió la nube), no se repite
-    throw avisar(NO_SUBIO);
+    throw avisar(dudoso ? SIN_CONFIRMAR : NO_SUBIO);
   }
 
   // «Recuperar lo que falta»: lo que vuelve mueve el saldo solo si el saldo de hoy no lo estaba contando. Se sabe por el «resto» (saldo − movimientos):
