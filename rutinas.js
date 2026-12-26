@@ -1727,6 +1727,7 @@ function renderActiveSession() {
     </div>`;
 
   hojas.forEach(h => { h.style.animation = 'none'; if (h.firstElementChild) h.firstElementChild.style.animation = 'none'; document.getElementById('ses-root').appendChild(h); });
+  if (hojas.length && window.EntrenoNotas) EntrenoNotas.alDia();
   _sesVisto = { at: startedAt, ex: {} };   // después de pintar: un blur disparado al rehacer el HTML compara contra lo anterior
   _orderedExes.forEach(ex => { _sesVisto.ex[ex.id] = (exSets[ex.id] || [{ weight: '', reps: '' }]).map(_sesFila); });
 
@@ -1761,10 +1762,16 @@ function _sesSeries(exId) {
 
 // Posición actual de la serie que mostraba la fila `si`; -1 si se borró allá o no se puede saber cuál es.
 function _sesUbicar(base, cur, si) {
-  const n = base.length, m = cur.length, c = cur.map(_sesFila);
   if (!base[si]) return -1;
-  if (base[si][3] != null && cur.some(s => s.id != null)) return cur.findIndex(s => s.id === base[si][3]);
-  // Sesión empezada antes de que las series tuvieran id: se ubica por lo que muestra.
+  const id = base[si][3], k = id == null ? -1 : cur.findIndex(s => s.id === id);
+  if (k >= 0) return k;
+  if (id != null && cur.every(s => s.id != null)) return -1;
+  const j = _sesPorValor(base, cur, si);
+  return j >= 0 && cur[j].id != null && cur[j].id !== id ? -1 : j;   // esa ya se sabe que es otra
+}
+// Para series sin id (sesión empezada antes, o reescrita por un equipo con la versión vieja): se ubica por lo que muestra.
+function _sesPorValor(base, cur, si) {
+  const n = base.length, m = cur.length, c = cur.map(_sesFila);
   if (m >= n && _sesIgual(base[si], c[si])) return si;
   // Las series que no cambiaron (subsecuencia común más larga) marcan dónde quedó cada tramo.
   const L = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
@@ -2137,11 +2144,11 @@ function finishRtnSession(det) {
   if (det) {
     if (det.intensidad) entry.intensidad = det.intensidad;
     if (det.concentracion) entry.concentracion = det.concentracion;
-    if (det.proposito) entry.proposito = det.proposito;
+    if (det.proposito) entry.proposito = det.proposito;   // si además llegó uno del otro equipo, van los dos (abajo)
   }
   // Propósito fijado ANTES de terminar (en el plan o dentro de la sesión): se guarda y queda registrado si se cumplió.
   if (sess.proposito) {
-    entry.proposito = sess.proposito; entry.propositoPrevio = true;
+    entry.proposito = [...new Set([sess.proposito, entry.proposito].filter(Boolean))].join(' · '); entry.propositoPrevio = true;
     if (det && ['si', 'medias', 'no'].includes(det.cumplido)) entry.cumplido = det.cumplido;
     if (sess.proKey && S.entrenoPropositos) delete S.entrenoPropositos[sess.proKey];
   }

@@ -92,3 +92,61 @@ test('el id de la serie no pasa al historial y dibujar no lo agrega', async ({ c
   await page.evaluate(() => { S.activeRtnSession = { routineId: 'r1', startedAt: 9, exOrder: ['e1'], exMeta: { e1: { libId: 'l1', restSecs: 90 } }, exSets: { e1: [{ weight: 1, reps: 1 }] } }; renderRutinas(); });
   expect(await page.evaluate(() => S.activeRtnSession.exSets.e1)).toEqual([{ weight: 1, reps: 1 }]);
 });
+
+test('G1 a G3: sacar un ejercicio que allá se cargó lo deja a la vista; borrar una serie cada uno no revive; notas y medidas de los dos quedan', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const s = (id, weight, x = {}) => ({ weight, reps: 10, id, ...x }), n = (id) => ({ id, t: 1, instId: null, texto: 'Nota ' + id });
+    const ses = (f = () => {}) => { const x = { routineId: 'r1', startedAt: 5, exOrder: ['e1', 'e2', 'e3'], exMeta: { e1: { libId: 'l1' }, e2: { libId: 'l2' }, e3: { libId: 'l3' } }, exSets: { e1: [s('a', 10), s('b', 20)], e2: [s('c', 5)], e3: [s('d', 6)] }, notas: [n('0')] }; f(x); return { activeRtnSession: x }; };
+    const une = (l, c) => _mergeStates(ses(), ses(l), ses(c)).activeRtnSession;
+    const saca = (x) => { x.exOrder = ['e1', 'e3']; delete x.exMeta.e2; delete x.exSets.e2; }, marca = (x) => { x.exSets.e2[0].done = true; };
+    const ver = (j) => [j.exOrder, Object.keys(j.exMeta).sort(), Object.keys(j.exSets).sort()];
+    const j = une((x) => { x.notas.push(n('A')); x.exMedidas = { e1: { int: 7 } }; }, (x) => { x.notas.push(n('B')); x.exMedidas = { e2: { con: 4 } }; });
+    return { acaSaca: ver(une(saca, marca)), allaSaca: ver(une(marca, saca)), sinTocar: ver(une(saca, () => {})),
+      dosBorradas: une((x) => { x.exSets.e1.shift(); }, (x) => { x.exSets.e1.pop(); }).exSets.e1, notas: j.notas.map((x) => x.id).sort(), med: j.exMedidas };
+  });
+  const todo = [['e1', 'e2', 'e3'], ['e1', 'e2', 'e3'], ['e1', 'e2', 'e3']], sin = [['e1', 'e3'], ['e1', 'e3'], ['e1', 'e3']];
+  expect(r).toEqual({ acaSaca: todo, allaSaca: todo, sinTocar: sin, dosBorradas: [], notas: ['0', 'A', 'B'], med: { e1: { int: 7 }, e2: { con: 4 } } });
+});
+
+test('G2: un ejercicio que quedó sin series se dibuja y deja agregar una', async ({ cmPage: page }) => {
+  await empezar(page);
+  await page.evaluate(() => { S.activeRtnSession.exSets.e1 = []; renderRutinas(); });
+  await page.locator('#ses-ex-e1 .ses-addset').click();
+  expect(await series(page)).toEqual(['0x0']);
+  await expect(page.locator('#rtn-sets-e1 .ses-row')).toHaveCount(1);
+});
+
+test('G4: la hoja abierta no pisa lo que cargó el otro equipo', async ({ cmPage: page }) => {
+  await empezar(page);
+  await page.evaluate(() => { S.activeRtnSession.notas = [{ id: 'n1', t: 1, instId: null, texto: 'Vieja' }, { id: 'n2', t: 2, instId: null, texto: 'Otra' }]; EntrenoNotas.ficha('e1'); });
+  await llega(page, (o) => { o.activeRtnSession.exMedidas = { e1: { int: 7 } }; });
+  await expect(page.locator('#ses-hoja .eno-mb.on')).toHaveText('7');   // la hoja muestra lo vigente
+  await expect(page.locator('#ses-hoja')).toHaveCount(1);
+  const guardar = () => page.locator('#ses-hoja .pe-pri').click();
+  const soltar = () => page.evaluate(() => document.activeElement.blur());
+  await page.evaluate(() => EntrenoNotas.abrir('', 'n1')); await soltar();
+  await llega(page, (o) => { o.activeRtnSession.notas[0].texto = 'Nueva de allá'; });
+  await guardar();
+  await page.evaluate(() => EntrenoNotas.abrir('', 'n2')); await soltar();
+  await llega(page, (o) => { o.activeRtnSession.notas.pop(); });
+  await guardar();
+  expect(await page.evaluate(() => S.activeRtnSession.notas.map((n) => n.texto))).toEqual(['Nueva de allá']);
+  await page.evaluate(() => EntrenoNotas.pro()); await soltar();
+  await llega(page, (o) => { o.activeRtnSession.proposito = 'El de allá'; });
+  await guardar();
+  expect(await page.evaluate(() => S.activeRtnSession.proposito)).toBe('El de allá');
+  // Terminar con un propósito escrito acá mientras allá fijaron otro: quedan los dos.
+  await page.evaluate(() => { delete S.activeRtnSession.proposito; sesFinalizar(); });
+  await page.locator('#ses-d-pro').fill('El de acá'); await soltar();
+  await llega(page, (o) => { o.activeRtnSession.proposito = 'El de allá'; });
+  await page.evaluate(() => sesGuardar());
+  expect(await page.evaluate(() => S.routineLog.r1.at(-1).proposito)).toBe('El de allá · El de acá');
+});
+
+test('G5: si un equipo con la versión vieja reescribió la serie sin id, lo escrito se guarda igual', async ({ cmPage: page }) => {
+  await empezar(page);
+  await kilos(page, 1).fill('55');
+  await llega(page, (o) => { delete o.activeRtnSession.exSets.e1[1].id; });
+  await kilos(page, 1).blur();
+  expect(await series(page)).toEqual(['40x10', '55x8']);
+});

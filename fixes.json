@@ -2703,6 +2703,27 @@
       "desc": "Un cambio del otro equipo cerraba la nota rápida o «Terminar sesión» a medio escribir y se perdía lo escrito.",
       "file": "rutinas.js",
       "marker": "hoja-abierta-sigue"
+    },
+    {
+      "id": "sesion-union-notas-y-sacados",
+      "fecha": "2026-12-26",
+      "desc": "Sesion de entrenamiento en dos equipos: notas y medidas de los dos se juntan, un ejercicio sacado que alla se cargo vuelve a verse, y una serie borrada por cada uno no revive",
+      "file": "app.js",
+      "marker": "ejercicio-sacado-no-queda-escondido"
+    },
+    {
+      "id": "sesion-hoja-no-pisa",
+      "fecha": "2026-12-26",
+      "desc": "Una hoja abierta de la sesion (nota, proposito, como salio) no pisa lo que cargo el otro equipo si aca no se cambio nada",
+      "file": "entreno-historial.js",
+      "marker": "hoja-no-pisa"
+    },
+    {
+      "id": "sesion-serie-sin-id",
+      "fecha": "2026-12-26",
+      "desc": "Si un equipo con version vieja reescribe la serie sin id, lo escrito aca se guarda igual",
+      "file": "rutinas.js",
+      "marker": "esa ya se sabe que es otra"
     }
   ]
 }

@@ -67,7 +67,8 @@ const EntrenoNotas = (() => {
     root.insertAdjacentHTML('beforeend', `<div class="ses-sheet" id="ses-hoja" role="dialog" aria-label="${esc(titulo)}" onclick="if(event.target===this)EntrenoNotas.cerrar()"><div class="ses-sheet-p"><b class="ses-sheet-h">${esc(titulo)}</b>${html}</div></div>`);
     return true;
   }
-  let editando = null;
+  // hoja-no-pisa: lo que mostraba la hoja al abrirse. Guardar sin haber cambiado nada no pisa lo que haya llegado del otro equipo.
+  let editando = null, origen = null;
   function cerrar() { const h = document.getElementById('ses-hoja'); if (h) h.remove(); editando = null; }
 
   function listaHtml() {
@@ -89,7 +90,7 @@ const EntrenoNotas = (() => {
       if (!hoja(n ? 'Editar nota' : 'Nota rápida', `<select id="eno-n-ex" class="eno-sel" aria-label="Ligada a">${ops}</select>
         <textarea id="eno-n-txt" class="eno-txt" rows="3" maxlength="1000" placeholder="Algo que descubriste, cómo te posicionaste, cómo te sentiste…" aria-label="Texto de la nota">${esc(n ? n.texto : '')}</textarea>
         <div class="pe-det-b"><button type="button" class="pe-btn" onclick="EntrenoNotas.cerrar()">Cerrar</button><button type="button" class="pe-btn pe-pri" onclick="EntrenoNotas.guardar()">Guardar nota</button></div>${listaHtml()}`)) return;
-      editando = n ? n.id : null;
+      editando = n ? n.id : null; origen = n ? { texto: n.texto.trim(), inst: dest } : null;
       const t = document.getElementById('eno-n-txt'); if (t) t.focus();
     },
     guardar() {
@@ -99,7 +100,8 @@ const EntrenoNotas = (() => {
       if (!texto) { showToast('Escribí la nota'); return; }
       const inst = (document.getElementById('eno-n-ex') || {}).value || null;
       const n = editando ? notas().find(x => x.id === editando) : null;
-      if (n) { n.texto = texto.slice(0, 1000); n.instId = inst; delete n.exNom; }
+      if (editando && texto === origen.texto && inst === origen.inst) { cerrar(); pintar(); showToast(n ? 'Nota guardada' : 'Esa nota se borró en el otro equipo'); return; }
+      if (n) { if (texto !== origen.texto) n.texto = texto.slice(0, 1000); if (inst !== origen.inst) n.instId = inst; delete n.exNom; }
       else notas().push({ id: uid(), t: Date.now(), instId: inst, texto: texto.slice(0, 1000) });
       saveState(); cerrar(); pintar(); showToast('Nota guardada');
     },
@@ -121,6 +123,7 @@ const EntrenoNotas = (() => {
         <div class="eno-ml">Sensación (comodidad y técnica) <b>${m.sens ? SENS_LBL[m.sens] : '—'}</b></div>
         <div class="eno-mg eno-m5">${[1, 2, 3, 4, 5].map(v => `<button type="button" class="eno-mb${m.sens === v ? ' on' : ''}" aria-pressed="${m.sens === v}" onclick="EntrenoNotas.setMed('${id}','sens',${v})">${SENS_LBL[v]}</button>`).join('')}</div>
         <div class="pe-det-b"><button type="button" class="pe-btn pe-pri" onclick="EntrenoNotas.cerrar()">Listo</button></div>`);
+      const h = document.getElementById('ses-hoja'); if (h) h.dataset.ficha = id;
     },
     setMed(id, k, v) {
       if (!ses()) return;
@@ -129,6 +132,14 @@ const EntrenoNotas = (() => {
       if (m[k] === v) delete m[k]; else m[k] = v;
       if (!hayMed(m)) delete ses().exMedidas[id];
       saveState(); api.ficha(id); pintar();
+    },
+    // La sesión se redibujó con una hoja abierta: la de medidas (cada toque guarda) muestra lo vigente; en las otras queda lo escrito.
+    alDia() {
+      const h = document.getElementById('ses-hoja'), id = h && h.dataset.ficha;
+      if (!id) return;
+      if (!orden().includes(id)) { cerrar(); return; }
+      api.ficha(id);
+      const n = document.getElementById('ses-hoja'); if (n) { n.style.animation = 'none'; n.firstElementChild.style.animation = 'none'; }
     },
     saltear() { pide = null; const p = document.getElementById('ses-pide'); if (p) p.innerHTML = ''; },
     // Al tildar la última serie de un ejercicio sin medidas: se ofrece cargarlas (tira chica en el dock, no tapa nada).
@@ -141,11 +152,13 @@ const EntrenoNotas = (() => {
       hoja('Propósito de hoy', `<p class="ses-sheet-s">Qué querés lograr en este entreno. Al terminar te pregunto si se cumplió.</p>
         <input id="eno-p-in" class="eno-sel" type="text" maxlength="500" value="${esc(ses().proposito || '')}" aria-label="Propósito">
         <div class="pe-det-b"><button type="button" class="pe-btn" onclick="EntrenoNotas.cerrar()">Cerrar</button><button type="button" class="pe-btn pe-pri" onclick="EntrenoNotas.proGuardar()">Guardar</button></div>`);
+      origen = { pro: (ses().proposito || '').trim() };
       const i = document.getElementById('eno-p-in'); if (i) i.focus();
     },
     proGuardar() {
       if (!ses()) return;
       const v = ((document.getElementById('eno-p-in') || {}).value || '').trim().slice(0, 500);
+      if (origen && v === origen.pro) { cerrar(); pintar(); return; }
       if (v) ses().proposito = v; else delete ses().proposito;
       saveState(); cerrar(); pintar();
     },

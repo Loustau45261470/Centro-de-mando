@@ -1613,16 +1613,28 @@ function _mergeSesion(b, l, c) {
   if (!l || !c || typeof l !== 'object' || typeof c !== 'object' || l.startedAt !== c.startedAt || !b || b.startedAt !== l.startedAt) return l;
   const out = {};
   new Set([...Object.keys(l), ...Object.keys(c)]).forEach(k => { if (k !== 'exSets') out[k] = !_eq(l[k], b[k]) ? l[k] : c[k]; });
+  // Notas, medidas y datos de los ejercicios: si cambiaron en los dos lados se juntan.
+  ['notas', 'exMedidas', 'exMeta'].forEach(k => { if (l[k] && c[k]) out[k] = _merge3(b[k], l[k], c[k]); });
   if (Array.isArray(l.exOrder) && Array.isArray(c.exOrder) && Array.isArray(b.exOrder) && !_eq(l.exOrder, b.exOrder)) {
     out.exOrder = l.exOrder.filter(x => c.exOrder.includes(x) || !b.exOrder.includes(x)).concat(c.exOrder.filter(x => !l.exOrder.includes(x) && !b.exOrder.includes(x)));
   }
-  if (l.exMeta && c.exMeta) out.exMeta = _merge3(b.exMeta, l.exMeta, c.exMeta);
   const bs = b.exSets || {}, ls = l.exSets || {}, cs = c.exSets || {}, conId = a => a.every(s => s && s.id != null);
   out.exSets = {};
   new Set([...Object.keys(ls), ...Object.keys(cs)]).forEach(id => {
     const bA = bs[id] || [], lA = ls[id], cA = cs[id];
-    if (!Array.isArray(lA) || !Array.isArray(cA)) { const q = lA !== undefined ? lA : cA; if (!bs[id] || !_eq(q, bs[id])) out.exSets[id] = q; return; }   // sacado en un lado y sin tocar en el otro: se va
-    if (conId(bA) && conId(lA) && conId(cA)) { const m = _merge3(bA, lA, cA); out.exSets[id] = m.length ? m : lA; return; }
+    if (!Array.isArray(lA) || !Array.isArray(cA)) {
+      // Sacado en un lado y sin tocar en el otro: se va. Si en el otro le cargaron algo, gana lo cargado y el ejercicio vuelve a verse
+      // (escondido, igual entraba al historial). ejercicio-sacado-no-queda-escondido
+      const q = lA !== undefined ? lA : cA, de = lA !== undefined ? l : c;
+      if (bs[id] && _eq(q, bs[id])) return;
+      out.exSets[id] = q;
+      if (bs[id] && (de.exOrder || []).includes(id) && Array.isArray(out.exOrder) && !out.exOrder.includes(id)) {
+        out.exOrder = out.exOrder.slice(); out.exOrder.splice(de.exOrder.indexOf(id), 0, id);
+        if (de.exMeta && de.exMeta[id]) out.exMeta = { ...out.exMeta, [id]: de.exMeta[id] };
+      }
+      return;
+    }
+    if (conId(bA) && conId(lA) && conId(cA)) { const m = _merge3(bA, lA, cA); out.exSets[id] = m; return; }
     if (lA.length < bA.length) { out.exSets[id] = lA; return; }   // acá se borró una serie: se respeta la lista local
     const r = [];
     for (let i = 0; i < bA.length; i++) r.push(_eq(lA[i], bA[i]) && i < cA.length ? cA[i] : lA[i]);   // cada serie: la que se tocó
