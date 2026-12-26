@@ -2598,6 +2598,13 @@
       "desc": "«Completar» una clase semanal desde Vencimientos con la lista vieja la avanzaba dos semanas: la acción ahora lleva la fecha de la fila.",
       "file": "deadlines.js",
       "marker": "Cursada.done('${c.id}','${c.fecha}')"
+    },
+    {
+      "id": "reacomodar-mismo-bloque",
+      "fecha": "2026-12-26",
+      "desc": "«Reacomodar» en los dos equipos sin verse duplicaba los bloques de estudio al combinar. El bloque de un día que ya tenía uno conserva su id (no se borra y se crea otro con id nuevo).",
+      "file": "finales.js",
+      "marker": "reacomodar-mismo-bloque"
     }
   ]
 }

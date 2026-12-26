@@ -224,12 +224,12 @@ const Finales = (() => {
     return out;
   }
   // Un bloque por fecha, con su duración en minutos (múltiplos de 5); el inicio se corre si no entra antes de medianoche.
-  function crearBloques(f, p, fechas, mins) {
+  function crearBloques(f, p, fechas, mins, ids) {
     const t0 = _timeToMin(p.hora);
     fechas.forEach((date, i) => {
       const dur = mins[i]; if (!(dur >= 5)) return;
       const ini = Math.max(PCAL_START_MIN, Math.min(t0, PCAL_END_MIN - dur));
-      getDayPlan(date).tasks.push({ id: _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id });
+      getDayPlan(date).tasks.push({ id: (ids && ids.get(date)) || _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id });
     });
   }
   // Horas estudiadas desde que arrancó el plan vs. las que tocaba llevar hasta ayer.
@@ -345,6 +345,9 @@ const Finales = (() => {
     if (diasRest(f.fecha) < 0) return '⏳ El final ya pasó: el plan de estudio no se reacomodó';
     const p = f.plan, pr = progreso(f);
     const rest = Math.max(0, p.totalHoras - pr.est);
+    // El bloque de un día que ya tenía uno sigue siendo el mismo (conserva su id): si los dos equipos reacomodan, al combinar queda uno y no dos. reacomodar-mismo-bloque
+    const ids = new Map();
+    bloquesDe(f).forEach(b => { if (!ids.has(b.date)) ids.set(b.date, b.task.id); });
     borrarBloques(f, hoy());
     const fechas = fechasPlan(f, p);
     p.ajuste = { fecha: hoy(), estudiadas: pr.est };
@@ -357,7 +360,7 @@ const Finales = (() => {
       p.faltan = Math.round((totalMin - colocar) / 60 * 10) / 10;
       if (fechas.length) {
         const u = colocar / 5, base = Math.floor(u / fechas.length), extra = u % fechas.length;
-        crearBloques(f, p, fechas, fechas.map((_, i) => (base + (i < extra ? 1 : 0)) * 5));
+        crearBloques(f, p, fechas, fechas.map((_, i) => (base + (i < extra ? 1 : 0)) * 5), ids);
       }
       aviso = p.faltan > 0 ? `No te alcanza el tiempo: faltan ${fmtHoras(p.faltan)} h. Sumá días u horas por semana` : '📚 Plan reacomodado: ' + fmtHoras(rest) + ' h repartidas en ' + fechas.length + ' días';
     }
