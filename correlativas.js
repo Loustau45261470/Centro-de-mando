@@ -171,10 +171,12 @@ const Correlativas = (() => {
     return 'ninguna';
   }
 
-  function setEstado(code, val, confirmado) {
+  function setEstado(code, val, confirmado, pedido) {
     ensureCarrera();
     const cur = estado(code);
-    const target = confirmado ? confirmado.target : cur === val ? 'ninguna' : val; // ya confirmado: lo que se aceptó en el cartel; click sobre el estado activo → toggle a ninguna
+    // pedido = lo que el botón mostraba que iba a hacer (boton-hace-lo-que-muestra); sin él (otros llamadores), toggle sobre el estado activo.
+    const target = confirmado ? confirmado.target : pedido || (cur === val ? 'ninguna' : val); // ya confirmado: lo que se aceptó en el cartel
+    if (!confirmado && pedido && cur === pedido) { repintar(); return; }   // el otro equipo ya lo hizo: solo se muestra
     const row = _row(code);
     const subId = _SUBID_ALL[code];
     const siblings = _siblings(code);
@@ -546,7 +548,7 @@ const Correlativas = (() => {
     const meta = STATUS_META[status];
     const own = estado(subj.code);
     // El stagger se corta a los 12 ítems: con 49 materias, si no, la última entra un segundo tarde.
-    const btn = (val, lbl) => `<button class="corr-btn ${own === val ? 'on' : ''}" aria-pressed="${own === val}" onclick="Correlativas.setEstado('${subj.code}','${val}')">${lbl}</button>`;
+    const btn = (val, lbl) => `<button class="corr-btn ${own === val ? 'on' : ''}" aria-pressed="${own === val}" onclick="Correlativas.setEstado('${subj.code}','${val}',null,'${own === val ? 'ninguna' : val}')">${lbl}</button>`;
     return `<div class="corr-card st-${status}${_nuevas.has(subj.code) ? ' corr-card-nueva' : ''}" style="--cb:${meta.color};animation-delay:${Math.min(idx, 12) * 25}ms">
       <div class="corr-card-top">
         <div class="corr-card-name">${esc(dispName(subj))}</div>

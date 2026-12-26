@@ -2808,6 +2808,13 @@
       "desc": "T83: Conexiones ubicaba la meta mensual por posicion: si el otro equipo borraba una, tildar o unir caia en otra. Ahora va por id y avisa si ya no esta.",
       "file": "objetivos.js",
       "marker": "conexiones-meta-por-id"
+    },
+    {
+      "id": "boton-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "T88: los botones del Plan de carrera alternaban segun el estado del momento: con la ventana atrasada, tocar Regular para marcarla la desmarcaba. Ahora hacen lo que muestran.",
+      "file": "correlativas.js",
+      "marker": "boton-hace-lo-que-muestra"
     }
   ]
 }
