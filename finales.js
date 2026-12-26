@@ -209,6 +209,27 @@ const Finales = (() => {
       if (d.tasks.length !== antes && !d.tasks.length && Object.keys(d).every(k => k === 'tasks')) delete S.dayPlan[date];
     });
   }
+  // fecha → id del bloque que ese día ya tiene: rehacerlo con el mismo id hace que, si los dos equipos lo rehacen, al combinar quede uno.
+  function idsDe(f) {
+    const ids = new Map();
+    bloquesDe(f).forEach(b => { if (!ids.has(b.date)) ids.set(b.date, b.task.id); });
+    return ids;
+  }
+  // Dos equipos que arman el plan sin verse (alta, días nuevos, reactivar) crean cada uno sus bloques y al combinar quedan los dos. Se saca el
+  // repetido solo si es idéntico en todo menos el id y los dos siguen en el día para el que el plan los creó (planDia): no se pierde nada.
+  // Lo que difiera (hecho, otra duración, movido a mano) queda a la vista. Queda el de id menor, el mismo en los dos equipos. plan-gemelo-exacto
+  function quitarRepetidos() {
+    const huella = t => JSON.stringify(Object.keys(t).filter(k => k !== 'id').sort().map(k => [k, t[k]]));
+    let n = 0;
+    Object.keys(S.dayPlan || {}).forEach(date => {
+      const d = S.dayPlan[date]; if (!d || !Array.isArray(d.tasks)) return;
+      const delPlan = t => !!t.studyPlan && t.planDia === date, queda = new Map();
+      d.tasks.filter(delPlan).forEach(t => { const h = huella(t), ya = queda.get(h); if (!ya || String(t.id) < String(ya.id)) queda.set(h, t); });
+      const sin = d.tasks.filter(t => !delPlan(t) || queda.get(huella(t)) === t);
+      if (sin.length !== d.tasks.length) { n += d.tasks.length - sin.length; d.tasks = sin; }
+    });
+    if (n) saveState();
+  }
   function horaPasada(hora) {
     const n = new Date();
     return _timeToMin(hora) <= n.getHours() * 60 + n.getMinutes();
@@ -229,7 +250,7 @@ const Finales = (() => {
     fechas.forEach((date, i) => {
       const dur = mins[i]; if (!(dur >= 5)) return;
       const ini = Math.max(PCAL_START_MIN, Math.min(t0, PCAL_END_MIN - dur));
-      getDayPlan(date).tasks.push({ id: (ids && ids.get(date)) || _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id });
+      getDayPlan(date).tasks.push({ id: (ids && ids.get(date)) || _pid(), text: 'Estudiar ' + f.materia, area: 'conocimiento', priority: 2, time: _minToTime(ini), duration: dur, habit: null, done: false, studyPlan: f.id, planDia: date });
     });
   }
   // Horas estudiadas desde que arrancó el plan vs. las que tocaba llevar hasta ayer.
@@ -321,10 +342,11 @@ const Finales = (() => {
     const p = { horasSemana: Math.round(horasSemana * 10) / 10, dias, hora, creado: hoy(), totalHoras: Math.round(horasSemana * dEnd / 7 * 2) / 2 };
     const fechas = fechasPlan(f, p);
     if (!fechas.length) { notify('Con esos días no queda ninguno antes del final'); return; }
+    const ids = idsDe(f);   // plan-guardar-mismo-bloque
     borrarBloques(f, hoy());
     f.plan = p;
     const dur = Math.min(TOPE_DIA_MIN, Math.max(5, Math.round(horasSemana * 60 / dias.length / 5) * 5));
-    crearBloques(f, p, fechas, fechas.map(() => dur));
+    crearBloques(f, p, fechas, fechas.map(() => dur), ids);
     if (hayU(f)) { repartirUnidades(f); uBloques(f); }
     saveState(); planCerrar();
     notify('📚 Plan armado: ' + fechas.length + ' bloques en el planificador');
@@ -346,8 +368,7 @@ const Finales = (() => {
     const p = f.plan, pr = progreso(f);
     const rest = Math.max(0, p.totalHoras - pr.est);
     // El bloque de un día que ya tenía uno sigue siendo el mismo (conserva su id): si los dos equipos reacomodan, al combinar queda uno y no dos. reacomodar-mismo-bloque
-    const ids = new Map();
-    bloquesDe(f).forEach(b => { if (!ids.has(b.date)) ids.set(b.date, b.task.id); });
+    const ids = idsDe(f);
     borrarBloques(f, hoy());
     const fechas = fechasPlan(f, p);
     p.ajuste = { fecha: hoy(), estudiadas: pr.est };
@@ -492,6 +513,7 @@ const Finales = (() => {
   // En cada pasada de render: reprograma lo que quedó sin marcar en días anteriores (idempotente: sin atrasadas no hace nada).
   function uRevisarPasadas() {
     let aviso = '', cambio = false;
+    quitarRepetidos();
     activos().forEach(f => {
       if (!hayU(f)) return;
       const fijo = fijarEstudiadas(f), a = f.plan ? reprogramarPasadas(f) : '';
@@ -1588,7 +1610,12 @@ const Finales = (() => {
   }
 
   return { refresh, alAprobar, alDesaprobar, proximoDe, renderPrincipal, renderPrep, estadoPlanDe, open, edit, cancelEdit, saveEdit, done, reactivar, del, subjectIdDe, filaSid, materiaDe, opcionesMateria, avisoFila, avisoSuelto, elegirMateria, elegirMateriaPara, confirmar, confirmarCerrar, confirmarOk, pickCerrar, pickConfirmar, enlazar, notaGuardar, delCerrar, delConfirmar, notaMasTarde, notaDesaprobe, activos, planAbrir, planCerrar, planGuardar, planBorrar, reacomodar, bloquesDe, progreso, TIPOS, estadoFila, cerrarConNota, rendirSinAprobar, resumenFinalDe, t7Llevar, t7Rendi, t7Aprobe, t7Tick, sincronizarDesdePlan, uAbrir, uCerrar, uArchivo, uAMano, uEditar, uBorrarFila, uUnir, uAgregar, uConfirmar, uBorrarTodo, uEditarPlan, uVolver, uCambiarPrograma, uMarcar, uDeshacer, uCerrarAviso, uRepaso, uPomoHtml, U: { textoVisto, uBloques, parsearUnidades, partU, diasU, repartirUnidades, destinoU, reprogramarPasadas, setExtractor, repasoTramos },
-    sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto };
+    sincronizarDesdePlan, alGuardarFila, activoDeFila, sueltos, editarSuelto, quitarRepetidos };
 })();
 window.Finales = Finales;
+// Los repetidos se ven en el planificador: se limpian antes de dibujarlo, sin esperar a que se dibuje Finales.
+if (typeof window.renderDayPlanner === 'function') {
+  const dibujarPlanner = window.renderDayPlanner;
+  window.renderDayPlanner = function () { try { Finales.quitarRepetidos(); } catch (e) { console.warn('[plan] repetidos:', e); } return dibujarPlanner.apply(this, arguments); };
+}
 window.openFinalesOverlay = Finales.open;

@@ -2724,6 +2724,13 @@
       "desc": "Si un equipo con version vieja reescribe la serie sin id, lo escrito aca se guarda igual",
       "file": "rutinas.js",
       "marker": "esa ya se sabe que es otra"
+    },
+    {
+      "id": "plan-bloques-sin-repetir",
+      "fecha": "2026-12-26",
+      "desc": "«Guardar plan» o reactivar un final en los dos equipos sin verse dejaba los bloques de estudio repetidos. Los días con bloque conservan su id; en los demás se quita al dibujar el gemelo exacto creado por el plan para ese día.",
+      "file": "finales.js",
+      "marker": "plan-gemelo-exacto"
     }
   ]
 }
