@@ -2633,6 +2633,13 @@
       "desc": "Negocios «crear carpeta» duplicaba la carpeta y cambiaba el vínculo si el otro equipo ya la había creado.",
       "file": "negocios.js",
       "marker": "negocios-no-duplica-carpeta"
+    },
+    {
+      "id": "radar-valor-justo-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Radar: el valor justo quedaba viejo en la ficha abierta; «Quitar» borraba la regla nueva del otro equipo y tocar la tarjeta elegida revivía la quitada.",
+      "file": "radar-ficha.js",
+      "marker": "radar-valor-justo-hace-lo-que-muestra"
     }
   ]
 }

@@ -496,18 +496,26 @@
     const est = wrap.querySelector('[data-ip-estado]'); if (est) est.textContent = ipEstadoTxt(o.T, k, rk);
     const q = wrap.querySelector('[data-ip-quitar]'); if (q) q.hidden = !E.regla(o.T);
   }
+  let _ipAlDia = null;   // pone al día las tarjetas dibujadas cuando la regla cambia en el otro equipo
   function ipMontar(body, o, k, rk) {
     const wrap = body.querySelector('[data-ip]'); if (!wrap) return;
+    let visto = JSON.stringify(E.regla(o.T));   // la regla que muestran las tarjetas
+    const marcar = nuevo => { ipMarcar(wrap, o, k, rk, nuevo); visto = JSON.stringify(E.regla(o.T)); };
+    const cambiada = () => JSON.stringify(E.regla(o.T)) !== visto;
+    const alDia = aviso => { marcar(false); o.refrescar(); H.toast(aviso); };
+    _ipAlDia = () => { if (wrap.isConnected && cambiada()) marcar(false); };
     wrap.querySelectorAll('button[data-lvl]').forEach(b => b.addEventListener('click', () => {
-      const l = b.dataset.lvl;
-      if (tramoElegido(o.T, k, rk) === l) return;                                  // ya es tu valor justo: no se vuelve a escribir (conserva la fecha en que lo elegiste)
+      const l = b.dataset.lvl, mostraba = b.classList.contains('rda-on'), es = tramoElegido(o.T, k, rk) === l;
+      // Ya elegida (acá a la vista o en S): no se vuelve a escribir (conserva la fecha) ni revive lo quitado allá. radar-valor-justo-hace-lo-que-muestra
+      if (mostraba || es) { if (mostraba !== es) alDia('Tu valor justo cambió en el otro equipo'); return; }
       try { E.setRegla(o.T, { mult: k, ventana: rk, tramo: l }); } catch (_) { H.toast('No se pudo guardar tu valor justo'); return; }
-      ipMarcar(wrap, o, k, rk, true); o.refrescar();
+      marcar(true); o.refrescar();
       H.toast('Tu valor justo: ' + reglaRot(E.regla(o.T)));
     }));
     const q = wrap.querySelector('[data-ip-quitar]');
     if (q) q.addEventListener('click', () => {
-      E.borrarRegla(o.T); ipMarcar(wrap, o, k, rk, false); o.refrescar();
+      if (cambiada()) { alDia('Tu valor justo cambió en el otro equipo: revisalo antes de quitarlo'); return; }
+      E.borrarRegla(o.T); marcar(false); o.refrescar();
       H.toast('Quitaste tu valor justo de ' + o.nombre);
     });
   }
@@ -1027,7 +1035,7 @@
   let _alDia = null;   // pone al día «Seguir» y «Agendar» de la ficha que está dibujada
   // Llegó un cambio del otro equipo (_redibujarRemoto): solo esos botones, sin rehacer la ficha ni mover el scroll. radar-ficha-se-entera
   const refrescar = () => { if (_alDia) _alDia(); };
-  function limpiar() { _alDia = null; if (_io) { _io.disconnect(); _io = null; } }
+  function limpiar() { _alDia = null; _ipAlDia = null; if (_io) { _io.disconnect(); _io = null; } }
 
   // host = el contenedor de la ficha (dentro de #rda). ctx = { estado: 'ok'|'vacio'|'error', emp, datos?, legacy?(), pesoCartera?, hoy? }
   function render(host, ctx) {
@@ -1059,7 +1067,13 @@
       x.classList.toggle('rda-on', ahora); x.setAttribute('aria-pressed', ahora); x.setAttribute('aria-label', (ahora ? 'Siguiendo ' : 'Seguir ') + emp.ticker);
       x.firstChild.nodeValue = ahora ? '★' : '☆'; const l = x.querySelector('.rda-lg'); if (l) l.textContent = ahora ? ' Siguiendo' : ' Seguir';
     });
-    _alDia = () => { pintarSeguir(E.siguiendo(emp.ticker)); host.querySelectorAll('[data-bell]').forEach(pintarCampana); };
+    let vjVisto = JSON.stringify(E.regla(emp.ticker));
+    _alDia = () => {
+      pintarSeguir(E.siguiendo(emp.ticker)); host.querySelectorAll('[data-bell]').forEach(pintarCampana);
+      if (_ipAlDia) _ipAlDia();
+      const r = JSON.stringify(E.regla(emp.ticker));
+      if (r !== vjVisto) { vjVisto = r; refrescarValor(host.querySelector('[data-pane]'), pctx); }
+    };
     host.querySelectorAll('[data-fol]').forEach(b => b.addEventListener('click', () => {
       const ahora = E.toggleSiguiendo(emp.ticker, b.getAttribute('aria-pressed') !== 'true');   // lo que muestra el botón. radar-estrella-hace-lo-que-muestra
       pintarSeguir(ahora);
