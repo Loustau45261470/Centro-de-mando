@@ -2934,6 +2934,13 @@
       "desc": "Deshacer el cierre no libera las marcas de lo que creo solo el otro equipo: borrado a mano no revive al volver a confirmar",
       "file": "objetivos.js",
       "marker": "cierre-deshacer-marcas-ajenas"
+    },
+    {
+      "id": "T113-hecha-reprogramada",
+      "fecha": "2026-12-26",
+      "desc": "Tarea de Proyectos creada en los dos sin verse, pasada a otro dia en uno y tildada en el otro: queda hecha en el dia nuevo con lo cargado, no desaparece",
+      "file": "app.js",
+      "marker": "prj-hecha-en-su-fecha"
     }
   ]
 }

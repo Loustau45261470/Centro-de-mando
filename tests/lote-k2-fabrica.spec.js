@@ -135,3 +135,27 @@ for (const fuera of ['gym', 'g6']) {
     for (const x of r) expect(x).toEqual({ junto: ['g2', 'g6', 'gym'], tras: [], despues: ['g2', 'g6', 'gym'].filter(k => k !== fuera) });
   });
 }
+
+test('creada en los dos, pasada a mañana en uno y tildada en el otro: queda una sola, hecha, visible y con lo cargado', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    window.confirm = () => true; window.showToast = () => {}; window._syncEv = () => {}; ['showFireEffect', 'showFailBanner'].forEach(f => { window[f] = () => {}; });
+    const c = o => JSON.parse(JSON.stringify(o)), hoy = getActiveDate(), man = getTomorrow();
+    const nodo = { id: 'p1', label: 'Entregar TP', tipo: 'tarea', done: false, priority: '', dueDate: hoy, children: [] };
+    const base = { goals: {}, goalsDismissed: {}, proyectos: { vida: [nodo], finanzas: [], salud: [], conocimiento: [], ia: [] }, goalRepeats: [] };
+    const poner = s => ['goals', 'goalsDismissed', 'proyectos', 'goalRepeats'].forEach(k => { S[k] = c(s[k]); });
+    const foto = () => c({ goals: S.goals, goalsDismissed: S.goalsDismissed, proyectos: S.proyectos, goalRepeats: S.goalRepeats });
+    const equipo = f => { poner(base); syncDueProjectsToGoals(); const i = S.goals[hoy].findIndex(g => g.fromTask === 'p1'); f(S.goals[hoy][i], i); return foto(); };
+    const pasada = equipo(g => { g.text = 'Entregar TP con anexos'; g.time = '15:30'; _tareaMoverUndo(hoy, g.id, man, false); });
+    const tildada = equipo((g, i) => toggleGoal(hoy, i));
+    const ver = () => [hoy, man].map(d => (S.goals[d] || []).filter(g => g.fromTask === 'p1').map(g => ({ text: g.text, time: g.time, done: g.done })));
+    return [[pasada, tildada], [tildada, pasada]].map(([l, n]) => {
+      const m = _mergeStates(c(base), c(l), c(n)); poner(m); syncDueProjectsToGoals(); const una = ver();
+      // Segundo guardado, ya con esa unión como ancestro, y el reintento de uno sin confirmar.
+      const mismo = foto(); poner(_mergeStates(c(m), c(m), c(m))); syncDueProjectsToGoals(); const dos = ver();
+      poner(_mergeStates(c(base), c(l), c(m))); syncDueProjectsToGoals();
+      return { una, dos, reintento: ver() };
+    });
+  });
+  const bien = [[], [{ text: 'Entregar TP con anexos', time: '15:30', done: true }]];
+  for (const x of r) expect(x).toEqual({ una: bien, dos: bien, reintento: bien });
+});

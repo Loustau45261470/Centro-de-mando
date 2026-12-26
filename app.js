@@ -2022,6 +2022,8 @@ function _sleepHorasCombinadas(local, cloud, out) {
 // ancestro-de-fabrica: lo que la app crea con id fijo (meta del cierre 'ac-…', meta de una tarea de Proyectos 'prj:…') puede estar en los dos equipos sin
 // estar en el ancestro. Sin él ganaba la nube en todo y lo que la persona había cargado en el otro se perdía. Se arma uno con la versión de fábrica, solo para
 // combinar: campo por campo gana lo que cambió respecto de cómo lo creó la app; si cambiaron los dos, la nube. No toca las entradas. Devuelve solo las claves rearmadas.
+const _tareaEnArbol = (nodes, id) => { for (const n of nodes || []) { if (!n) continue; if (n.id === id) return n; const h = _tareaEnArbol(n.children, id); if (h) return h; } return null; };
+const _tareaDeProyecto = (s, id) => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || _tareaEnArbol(lista, id), null);
 function _ancestroDeFabrica(base, local, cloud) {
   const res = {};
   if (!base || !Object.keys(base).length) return res;   // copia sin ancestro (rescate): no se sabe quién cambió qué, como siempre
@@ -2038,11 +2040,10 @@ function _ancestroDeFabrica(base, local, cloud) {
   };
   // ancestro-de-fabrica-proyecto
   // Tarea de Proyectos: la fábrica sale de la tarea (la del ancestro: un cambio de nombre posterior cuenta como cambio).
-  const nodo = (nodes, id) => { for (const n of nodes || []) { if (!n) continue; if (n.id === id) return n; const h = nodo(n.children, id); if (h) return h; } return null; };
   nuevos('goals', 'prj:').forEach(({ id, l }) => {
     const m = /^prj:(.+):(\d{4}-\d\d-\d\d)$/.exec(id);
     if (!m || _aniosFuera.has(m[2].slice(0, 4))) return;
-    const n = [base, cloud, local].map(s => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || nodo(lista, m[1]), null)).find(Boolean);
+    const n = [base, cloud, local].map(s => _tareaDeProyecto(s, m[1])).find(Boolean);
     if (n) poner('goals', m[2], Object.assign({ id }, _metaDeProyecto(n, l.x.fromTab)));
   });
   // ancestro-de-fabrica-cierre
@@ -2061,6 +2062,20 @@ function _ancestroDeFabrica(base, local, cloud) {
     poner('annualGoals', l.k, anc);
   });
   return res;
+}
+
+// prj-hecha-en-su-fecha: creada en los dos sin verse, pasada a otro día en uno y tildada en el otro: quedaba hecha en el día viejo y el volcado la sacaba de
+// ahí (la tarea vence otro día), así que no se veía en ningún lado. Va, hecha, al día al que se pasó. No toca las entradas.
+function _prjHechaEnSuFecha(base, local, cloud, out) {
+  if (!base || !Object.keys(base).length || !_esObj(out.goals)) return;
+  const dia = (s, id) => Object.keys((s && s.goals) || {}).find(d => Array.isArray(s.goals[d]) && s.goals[d].some(g => g && g.id === id));
+  Object.keys(out.goals).forEach(d => (Array.isArray(out.goals[d]) ? out.goals[d] : []).forEach(g => {
+    const m = g && g.done && /^prj:(.+):\d{4}-\d\d-\d\d$/.exec(String(g.id));
+    if (!m || dia(base, g.id) || !dia(local, g.id) || !dia(cloud, g.id)) return;
+    const va = (_tareaDeProyecto(out, m[1]) || {}).dueDate;
+    if (!va || va === d || ![local, cloud].some(s => dia(s, g.id) === va)) return;
+    out.goals = Object.assign({}, out.goals, { [d]: out.goals[d].filter(x => x !== g), [va]: (out.goals[va] || []).concat([g]) });
+  }));
 }
 
 function _mergeStatesIn(base, local, cloud) {
@@ -2084,6 +2099,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(anc, local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   _sleepHorasCombinadas(local, cloud, out);
+  try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
