@@ -124,11 +124,12 @@ test.describe('Venta sin internet con cuenta vinculada', () => {
     ctl.modo = 'ok';
     // En la prueba el arranque no lee (navigator.webdriver): se apaga antes de recargar para que corra el disparo real de app.js.
     await page.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => false }); });
+    // La llave va antes de recargar: en una máquina lenta la lectura del arranque (4 s) salía antes de ponerla.
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; }));
+    ctl.llamadas.length = 0;
     await page.reload();
     await waitForBoot(page);
     await completeLoginOverlay(page);
-    await conToken(page);
-    ctl.llamadas.length = 0;
     await pasar(page, 5000);
     await expect.poll(() => saldo(page)).toBe(DESPUES);
     expect(await patrimonio(page)).toBeCloseTo(antes, 2);
