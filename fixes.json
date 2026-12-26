@@ -2486,6 +2486,13 @@
       "desc": "Lo mismo con la estrella de «Seguir»: tocar un botón viejo invertía lo hecho en el otro equipo. Prueba: tests/auditoria2-t50-radar.spec.js.",
       "file": "radar-ficha.js",
       "marker": "radar-estrella-hace-lo-que-muestra"
+    },
+    {
+      "id": "cursada-con-hora-avisa-antes",
+      "fecha": "2026-12-26",
+      "desc": "Un TP con hora avisaba solo 10 minutos antes y a la hora (se ignoraban los 30, 15 y 7 días); clase y foro con hora perdían el aviso del día anterior. Prueba: tests/auditoria2-t51-cursada.spec.js.",
+      "file": "deadlines.js",
+      "marker": "cursada-con-hora-avisa-antes"
     }
   ]
 }
