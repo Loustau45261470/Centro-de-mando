@@ -168,7 +168,7 @@ test.describe('fallas reproducidas', () => {
   test.setTimeout(180000);
   let A, B, nube;
   test.beforeEach(async ({ browser, baseURL }) => { ({ A, B, nube } = await abrir(browser, baseURL)); });
-  test.afterEach(async () => { const err = [...A.errores, ...B.errores]; await cerrar(A, B); expect(err).toEqual([]); });
+  test.afterEach(async () => { if (!A) return; const err = [...A.errores, ...B.errores]; await cerrar(A, B); expect(err).toEqual([]); });
 
   test('H1. año corregido en la PC y conciliado: el iPhone reabre con su copia vieja del archivo y no lo revierte', async ({ browser, baseURL }) => {
     expect((await A.archivar(Y)).ok).toBe(true);
@@ -455,7 +455,7 @@ test.describe('fallas reproducidas', () => {
     const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }), E = new Equipo('E', nube); await E.abrirPor1ra(browser, baseURL); await primerToque(D); await primerToque(E);
     const pedia = nube.leer(AR).data.ver; await E.marca('__sordo', true);   // E no se entera de lo que repuso D
     const seg = e => boton(e, '^Reponer igual'); if (juntos) await Promise.all([seg(D), seg(E)]); else { await seg(D); await expect.poll(() => cartel(D), { timeout: 8000 }).toContain('Repuse los datos'); await seg(E); }
-    for (const e of [D, E]) { await expect.poll(() => cartel(e), { timeout: 8000 }).toContain('puede faltar lo último que cambiaste'); expect(await cartel(e)).not.toContain('Listo'); }
+    for (const e of [D, E]) { await expect.poll(() => cartel(e), { timeout: 8000 }).toMatch(/Repuse los datos de .* puede faltar lo último/); expect(await cartel(e)).not.toContain('Listo'); }
     expect(await espera(), 'se espera la misma versión').toBe(pedia);
     const v = nube.leer(AR).v; const r = await D.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true, igual: true }), Y); expect([r.ok, r.vieja, nube.leer(AR).v]).toEqual([true, true, v]);   // con la anterior ya repuesta no se vuelve a escribir
     await E.marca('__sordo', false); await pon(E, 't7', 707); await E.subir(); await A.reabrir(true); await B.senal(true);
