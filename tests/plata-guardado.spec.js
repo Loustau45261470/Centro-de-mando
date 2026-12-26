@@ -90,3 +90,35 @@ test('T110: el otro equipo (sin las marcas) guardó antes «no cumplido»: al gu
   expect([n.accounts[0].balance, n.purchaseFundLog.f1[mes].credited, n.transactions.map(t => t.id)]).toEqual([900, 100, [`pf_f1_${mes}_a`]]);
   expect(await eventos(p)).not.toContain('automaticos-error');
 });
+
+test('T111: el otro equipo guardó antes el mes que armó solo: al guardar acá vale el «Cerrar mes»', async ({ cmPage: p }) => {
+  await idle(p);
+  await p.evaluate(() => {
+    window.getActiveDate = () => '2027-01-15';
+    window.confirm = () => true;
+    S.accounts = [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }];
+    S.cards = []; S.cardCharges = []; S.cardPayments = []; S.cardDues = []; S.transactions = []; S.repartos = []; S.purchaseFunds = []; S.seasonals = []; S.monthClosings = {};
+    S.budgets = { '2027-01': { fixed: [{ id: '2027-01:l1', name: 'Súper', category: 'food', unit: 'mes', v1: 100000, v2: 1, v3: 1 }], reserved: [], auto: false, touched: true } };
+    saveState();
+  });
+  await idle(p);
+  await p.evaluate(async () => {
+    localStorage.setItem('_syncEvents', '[]');
+    const otro = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
+    // Acá: cerrar enero con tope 70000.
+    window.getActiveDate = () => '2027-02-01';
+    rollBudgets();
+    window.renderBudget = window.renderBudgetSummary = window.renderCierreMes = () => {};
+    _cmcDraft = { mk: '2027-01', sel: { food: true }, init: true };
+    _cmcM = { v: { nuevoMes: '2027-02', mes: '2027-01' }, mk: '2027-01', totalBase: 100000, sugs: [{ tipo: 'sug', cat: 'food', tope: 100000, nuevo: 70000, bad: 0 }] };
+    cierreMesCerrar();
+    // El otro equipo solo abrió el 1/2 y guardó primero.
+    otro.budgets['2027-02'] = { fixed: [{ id: '2027-02:l1', name: 'Súper', category: 'food', unit: 'mes', v1: 100000, v2: 1, v3: 1 }], reserved: [], auto: false, touched: false, base: '2027-01' };
+    await _DOC().set({ state: JSON.stringify(otro), _savedAt: Date.now() + 5000, _wid: 'tel-1', _dev: 'Celular' });
+    await _fbDoSave();
+  });
+  await idle(p);
+  const n = await nube(p);
+  expect([n.budgets['2027-02'].fixed.map(l => l.v1), n.budgets['2027-02'].touched, Object.keys(n.monthClosings)]).toEqual([[70000], true, ['2027-01']]);
+  expect(await eventos(p)).not.toContain('automaticos-error');
+});
