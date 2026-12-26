@@ -2514,6 +2514,13 @@
       "desc": "Un TP con hora avisaba solo 10 minutos antes y a la hora (se ignoraban los 30, 15 y 7 días); clase y foro con hora perdían el aviso del día anterior. Prueba: tests/auditoria2-t51-cursada.spec.js.",
       "file": "deadlines.js",
       "marker": "cursada-con-hora-avisa-antes"
+    },
+    {
+      "id": "radar-ficha-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "Con la ficha del Radar abierta, «Seguir» y «Agendar» tocados en el otro equipo no se veían: el redibujo por cambio remoto no incluye la ventana de Cartera. Ahora actualiza esos dos botones sin rehacer la ficha. Prueba: tests/radar-vivo.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-ficha-se-entera"
     }
   ]
 }

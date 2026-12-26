@@ -2651,6 +2651,7 @@ function _arrastreEnCurso() { return typeof Sortable !== 'undefined' && !!Sortab
 function _pantallaOcupada() { return _campoEditableConFoco() || _arrastreEnCurso(); }
 function _redibujarRemoto() {
   _reRenderAll();
+  if (window.RadarFicha && RadarFicha.refrescar) RadarFicha.refrescar();
   if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
 }
 function _diferirRedibujo() {

@@ -213,6 +213,10 @@
 
   // 4 · próximos resultados: dial de días + «+ Agendar»
   const etiquetaAgenda = est => (est === 'chg' ? 'la fecha cambió · reagendar' : est === 'ok' ? '✓ Agendado' : '+ Agendar');
+  function pintarCampana(b) {
+    const est = estadoAgenda(b.dataset.bell, b.dataset.f);
+    b.textContent = etiquetaAgenda(est); b.classList.toggle('rda-on', est === 'ok'); b.classList.toggle('rda-chg', est === 'chg'); b.setAttribute('aria-pressed', est === 'ok');
+  }
   const estadoAgenda = (T, fechaIso) => { const a = E.agendado(T, fechaIso); return !a ? 'no' : a.cambio ? 'chg' : 'ok'; };
   function instRes(dc, emp) {
     const r = dc.resultados, k = '#00E5A0';
@@ -237,8 +241,7 @@
       // Manda lo que el botón muestra, no el estado de ahora (lo pudo cambiar el otro equipo). radar-boton-hace-lo-que-muestra
       if (b.getAttribute('aria-pressed') === 'true') { E.desagendar(T); H.toast('Sacaste los resultados de ' + (emp.nombre || T) + ' de tus recordatorios'); }
       else { if (estadoAgenda(T, f) !== 'ok') E.agendar(T, f, emp.nombre || T); H.toast('Resultados agendados: ' + fecha(f)); }
-      const nuevo = estadoAgenda(T, f);
-      b.textContent = etiquetaAgenda(nuevo); b.classList.toggle('rda-on', nuevo === 'ok'); b.classList.toggle('rda-chg', nuevo === 'chg'); b.setAttribute('aria-pressed', nuevo === 'ok');
+      pintarCampana(b);
     });
     H.fxBind(dx);
   }
@@ -1021,7 +1024,10 @@
     H.fxBind(p);
   }
 
-  function limpiar() { if (_io) { _io.disconnect(); _io = null; } }
+  let _alDia = null;   // pone al día «Seguir» y «Agendar» de la ficha que está dibujada
+  // Llegó un cambio del otro equipo (_redibujarRemoto): solo esos botones, sin rehacer la ficha ni mover el scroll. radar-ficha-se-entera
+  const refrescar = () => { if (_alDia) _alDia(); };
+  function limpiar() { _alDia = null; if (_io) { _io.disconnect(); _io = null; } }
 
   // host = el contenedor de la ficha (dentro de #rda). ctx = { estado: 'ok'|'vacio'|'error', emp, datos?, legacy?(), pesoCartera?, hoy? }
   function render(host, ctx) {
@@ -1049,12 +1055,14 @@
     H.swInit(host.querySelector('.rda-it .rda-sw'), k => { _tab = k; guardarTab(k); pintarPanel(host, pctx); });
     pintarPanel(host, pctx);
     H.fxBind(host.querySelector('.rda-fh')); H.fxBind(host.querySelector('.rda-it'));
+    const pintarSeguir = ahora => host.querySelectorAll('[data-fol]').forEach(x => {
+      x.classList.toggle('rda-on', ahora); x.setAttribute('aria-pressed', ahora); x.setAttribute('aria-label', (ahora ? 'Siguiendo ' : 'Seguir ') + emp.ticker);
+      x.firstChild.nodeValue = ahora ? '★' : '☆'; const l = x.querySelector('.rda-lg'); if (l) l.textContent = ahora ? ' Siguiendo' : ' Seguir';
+    });
+    _alDia = () => { pintarSeguir(E.siguiendo(emp.ticker)); host.querySelectorAll('[data-bell]').forEach(pintarCampana); };
     host.querySelectorAll('[data-fol]').forEach(b => b.addEventListener('click', () => {
       const ahora = E.toggleSiguiendo(emp.ticker, b.getAttribute('aria-pressed') !== 'true');   // lo que muestra el botón. radar-estrella-hace-lo-que-muestra
-      host.querySelectorAll('[data-fol]').forEach(x => {
-        x.classList.toggle('rda-on', ahora); x.setAttribute('aria-pressed', ahora); x.setAttribute('aria-label', (ahora ? 'Siguiendo ' : 'Seguir ') + emp.ticker);
-        x.firstChild.nodeValue = ahora ? '★' : '☆'; const l = x.querySelector('.rda-lg'); if (l) l.textContent = ahora ? ' Siguiendo' : ' Seguir';
-      });
+      pintarSeguir(ahora);
       H.toast(ahora ? 'Siguiendo ' + emp.ticker : 'Dejaste de seguir ' + emp.ticker);
     }));
     const fh = host.querySelector('.rda-fh'), fhs = host.querySelector('.rda-fhs');
@@ -1065,7 +1073,7 @@
   }
 
   window.RadarFicha = {
-    render, limpiar, franjaHTML, pesos, modelo, TABS,
+    render, limpiar, refrescar, franjaHTML, pesos, modelo, TABS,
     registrarPanel: (tab, fn) => { _paneles[tab] = fn; },
     registrarExtra: (tab, fn) => { const l = _extras[tab] || (_extras[tab] = []); if (!l.includes(fn)) l.push(fn); },
     tab: () => _tab,
