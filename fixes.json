@@ -2612,6 +2612,13 @@
       "desc": "Una unidad marcada como estudiada en un equipo aparecía movida de día porque el otro, atrasado, la reprogramaba. Al dibujar, la estudiada vuelve al día en que se marcó.",
       "file": "finales.js",
       "marker": "unidad-estudiada-en-su-dia"
+    },
+    {
+      "id": "voz-deshacer-su-trimestre",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer por voz un alta o un borrado de objetivo trimestral actuaba sobre el trimestre activo y no sobre el de la acción.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-deshacer-su-trimestre"
     }
   ]
 }

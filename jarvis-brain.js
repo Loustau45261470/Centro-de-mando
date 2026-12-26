@@ -94,6 +94,12 @@
     return qo.periods.find(x => x.id === qo.activePeriod) || qo.periods[0];
   }
 
+  // El trimestre donde se hizo la acción (deshacer no va al que esté activo ahora). Sin id: entradas anotadas antes. voz-deshacer-su-trimestre
+  function _periodoDe(id) {
+    if (!id) return _activePeriod();
+    return ((S.quarterlyObjectives || {}).periods || []).find(x => x.id === id) || null;
+  }
+
   // Suma/resta días a una fecha 'YYYY-MM-DD' (aritmética en UTC para evitar corrimientos de huso)
   function _addDays(dateStr, delta) {
     const d = new Date(dateStr + 'T00:00:00Z');
@@ -524,7 +530,7 @@
           return { ok: true, msg: `Restored the monthly goal '${inv.item.text}', sir.` };
         }
         case 'restore_quarterly': {
-          const p = _activePeriod();
+          const p = _periodoDe(inv.periodId);
           if (!p) return { ok: false, msg: 'No quarter set up yet, sir.' };
           if (_esta(p.objectives, inv.item)) return _yaEsta('quarterly objective', inv.item.text);
           p.objectives.push(inv.item);
@@ -552,7 +558,7 @@
         case 'delete_created': {
           switch (inv.kind) {
             case 'daily_goal': S.goals[inv.date] = (S.goals[inv.date] || []).filter(x => x.id !== inv.id); saveState(); if (typeof renderGoals === 'function') renderGoals(); break;
-            case 'quarterly': { const p = _activePeriod(); if (p) p.objectives = p.objectives.filter(x => x.id !== inv.id); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); break; }
+            case 'quarterly': { const p = _periodoDe(inv.periodId); if (p) p.objectives = p.objectives.filter(x => x.id !== inv.id); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); break; }
             case 'monthly_goal': { if (typeof _mgSection !== 'function') return { ok: false, msg: 'Monthly goals unavailable, sir.' }; const m = _mgSection(inv.section); if (m[inv.month]) m[inv.month] = m[inv.month].filter(x => x.id !== inv.id); saveState(); if (typeof renderQObjForTab === 'function') renderQObjForTab(inv.section); break; }
             case 'project': if (window.Proyectos) window.Proyectos.removeById(inv.tab, inv.id); break;
             case 'habit': S.habitTrackers[inv.section] = (S.habitTrackers[inv.section] || []).filter(h => h.id !== inv.id); if (window.CMAnual) CMAnual.borrarGrupo('habitos', inv.section + '|' + inv.id); saveState(); if (typeof renderHabitsCard === 'function') renderHabitsCard(inv.section); break;
@@ -711,7 +717,7 @@
           const clone = _clone(f.item);
           if (typeof deleteQObj === 'function') deleteQObj(p.id, f.item.id);
           else { p.objectives.splice(f.idx, 1); saveState(); if (typeof renderQuarterlyObjectives === 'function') renderQuarterlyObjectives(); }
-          _logAudit(a, action, `Borró objetivo trimestral: ${clone.text}`, { type: 'restore_quarterly', item: clone });
+          _logAudit(a, action, `Borró objetivo trimestral: ${clone.text}`, { type: 'restore_quarterly', periodId: p.id, item: clone });
           return { ok: true };
         }
         case 'add_monthly_goal': {
