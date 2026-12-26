@@ -1213,11 +1213,14 @@ window.CMAnual = (() => {
     }
     try {
       let l = null; await conTope(_db.runTransaction(async tx => { const d = await tx.get(refAnio(anio)); l = d.exists ? d.data() : null; }), 12000);
-      if (!l || l.ver !== esperado.ver || l.stateZ !== esperado.stateZ) return { ok: false, motivo: 'verificacion-fallida' };
+      const siguio = !!l && +l.ver > esperado.ver && !!leerDoc(anio, l, 'restaurar');   // otro equipo ya escribió encima (el que conservaba la última la recuperó)
+      if (!siguio && (!l || l.ver !== esperado.ver || l.stateZ !== esperado.stateZ)) return { ok: false, motivo: 'verificacion-fallida' };
     } catch (e) { return { ok: false, motivo: 'verificacion-fallida' }; }
     recordar(leerDoc(anio, esperado, 'restaurar')); delete _prob[anio];
     ev('archivo-restaurado', { anio, ver: esperado.ver, vieja });
     if (conPrincipal) await api.sincronizar();   // este equipo lo recibe igual que los demás: como una versión nueva de la nube
+    const s = globalS();
+    if (vieja && verDe(s, anio) > esperado.ver && !esperaDe(s, anio)) vieja = false;   // la última ya volvió
     return vieja ? { ok: true, ver: esperado.ver, vieja, fecha } : { ok: true, ver: esperado.ver };
   }
   // ¿El archivo de la nube de cada año está sano? Si se dañó, falta o se repuso una copia anterior, y este equipo tiene la versión exacta que

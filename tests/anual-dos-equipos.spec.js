@@ -440,6 +440,10 @@ test.describe('fallas reproducidas', () => {
     op.confirmar = real; danar(); const E = new Equipo('E', nube); await E.abrirPor1ra(browser, baseURL); await boton(E, '^Reponer ' + Y); await esp(600); if (/no tiene la última/.test(await cartel(E))) await boton(E, '^Reponer igual'); await expect.poll(() => cartel(E), { timeout: 8000 }).toMatch(/Repuse los datos de .* puede faltar lo último/); await E.subir();
     await A.reabrir(true); const f = await todos(A, D, E); expect(v356(f)).toEqual(['203', '505', undefined]); await cerrar(D, E);
   });
+  test('REP. la última se recupera antes de que el que repuso termine de comprobar: el cartel no dice que falló', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL); await primerToque(D); await D.marca('__lento', 1200); await boton(D, '^Reponer igual'); await expect.poll(() => cartel(D), { timeout: 20000 }).toMatch(/epuse los datos de/); expect(await cartel(D)).not.toContain('No pude'); await D.marca('__lento', false);
+    const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '505', undefined]); await cerrar(D);
+  });
   test('REP. mientras se espera la última copia de un año, conciliar otro año no mezcla ni pierde lo editado', async ({ browser, baseURL }) => {
     const V = Y - 1; await A.editar((S, V) => { for (let i = 0; i < 30; i++) S.transactions.push({ id: 'v' + i, date: V + '-03-0' + (1 + i % 9), name: 'v', type: 'expense', amount: 10, currency: 'ARS', accountId: 'acc-main', category: 'food' }); }, String(V)); await A.subir(); expect((await A.archivar(V)).ok).toBe(true);
     const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }); await primerToque(D); await segundoToque(D); await D.subir();
@@ -553,7 +557,7 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
       if (danado && rnd(2)) {   // repone otro, que perdió su copia y quizás solo encuentra el respaldo
         const n = (q + 1 + rnd(NE - 1)) % NE, o = eq[n]; guarda = q; for (const m of ['__archivoCaido', '__micro', '__perdido']) await o.marca(m, false); await o.senal(true); await o.subir(); await o.sinIdb(); await o.reabrir(true);
         let z = await o.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); t += ' y repuesto por ' + L3[n] + ' ' + JSON.stringify(z);
-        if (z.motivo === 'copia-vieja') { viejas++; z = await o.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true, igual: true }), Y); t += ' ' + JSON.stringify(z); } expect(z.ok, 'repuesto por otro').toBe(true); danado = false; }
+        if (z.motivo === 'copia-vieja') { viejas++; z = await o.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true, igual: true }), Y); t += ' ' + JSON.stringify(z); } expect(z.ok || t + ' v' + nube.leer(AR).data.ver, 'repuesto por otro').toBe(true); danado = false; }
       for (let i = 0; danado && i < 31; i++) { if (i === 30) await e.marca('__micro', false);   /* con 1 corte cada 3 operaciones puede no salir nunca: al volver la red sale a la primera */ const z = await e.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); if (z.ok || z.motivo === 'verificacion-fallida') { danado = false; t += ' y repuesto ' + JSON.stringify(z); } } expect(danado, 'repuesto').toBe(false); }
     else if (x === 17) { t = 'archivar'; if (await e.p.evaluate(() => !!CMAnual.confirmado())) { const z = await e.archivar(Y); archivado = archivado || z.ok; t += ' ' + JSON.stringify(z); } }
     else { t = 'conciliar ' + JSON.stringify(await e.conciliar()).slice(0, 120); }
