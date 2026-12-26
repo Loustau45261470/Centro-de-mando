@@ -2857,6 +2857,55 @@
       "desc": "El punto de patrimonio de un día anterior cambiado en los dos equipos quedaba con el valor de la nube: se perdían los movimientos del otro (p. ej. el cierre del 31/12).",
       "file": "app.js",
       "marker": "punto-previo-de-los-dos"
+    },
+    {
+      "id": "planner-horario-combinado",
+      "fecha": "2026-12-26",
+      "desc": "La ventana de actividad validaba el horario antes de combinar con el otro equipo: su hora mas la duracion de aca quedaba fuera de la ventana 05:00-00:00. Ahora se valida tambien el resultado combinado y avisa sin guardar.",
+      "file": "app.js",
+      "marker": "planner-horario-combinado"
+    },
+    {
+      "id": "planner-dia-borrado-alla",
+      "fecha": "2026-12-26",
+      "desc": "Guardar «solo ese dia» de una serie cuando el otro equipo habia borrado o movido ese dia escribia sobre la excepcion borrada: lo escrito quedaba invisible. Ahora avisa y deja la ventana abierta.",
+      "file": "app.js",
+      "marker": "planner-dia-borrado-alla"
+    },
+    {
+      "id": "planner-movida-un-solo-dia",
+      "fecha": "2026-12-26",
+      "desc": "Una actividad suelta editada en un equipo y pasada de dia en el otro, sin verse, quedaba en los dos dias con el mismo id: el planificador se combina dia por dia. Ahora las tres versiones se alinean al dia nuevo antes de combinar (si la movieron los dos, gana la nube).",
+      "file": "app.js",
+      "marker": "planner-movida-un-solo-dia"
+    },
+    {
+      "id": "idea-etiquetas-como-conjunto",
+      "fecha": "2026-12-26",
+      "desc": "Si los dos equipos agregaban una etiqueta distinta con la edicion de la idea abierta, al guardar se perdia la del otro. Ahora las etiquetas se combinan como conjunto.",
+      "file": "mapa-ideas.js",
+      "marker": "idea-etiquetas-como-conjunto"
+    },
+    {
+      "id": "sueno-duracion-al-combinar",
+      "fecha": "2026-12-26",
+      "desc": "Si cada equipo cambiaba una hora de sueno sin verse, las horas se juntaban pero la duracion quedaba vieja o sin calcular. Ahora se recalcula en los dias cuya pareja de horas no era la de ningun equipo.",
+      "file": "app.js",
+      "marker": "sueno-duracion-al-combinar"
+    },
+    {
+      "id": "plan-mismo-que-queda",
+      "fecha": "2026-12-26",
+      "desc": "Guardar plan con repetidos sin limpiar conserva el mismo bloque que la limpieza del otro equipo: ningun dia queda vacio",
+      "file": "finales.js",
+      "marker": "plan-mismo-que-queda"
+    },
+    {
+      "id": "chat-limpiado-con-bienvenida",
+      "fecha": "2026-12-26",
+      "desc": "El chat abierto se limpia si el otro equipo lo limpio, aunque los dos empiecen con la bienvenida",
+      "file": "jarvis-agent.js",
+      "marker": "chat-limpiado-con-bienvenida"
     }
   ]
 }

@@ -2042,9 +2042,49 @@ function _movidosEnUnLugar(base, local, cloud, clave) {
   return _SIN_TERMINAR;
 }
 
+// Actividad suelta pasada de día en un equipo: el planificador se combina día por día, así que tocada en el otro quedaba en los dos días.
+// Se llevan las tres versiones al mismo día (si la movieron los dos, donde dice la nube) y _merge3 combina campo por campo. Sobre copias.
+// planner-movida-un-solo-dia
+function _planAlinearMovidas(base, local, cloud) {
+  const lados = [base, local, cloud].map(s => s && s.dayPlan);
+  if (!lados.every(_esObj)) return [base, local, cloud];
+  const donde = lados.map(dp => {   // id → su día; null si ya venía repetido (no se toca)
+    const m = new Map();
+    Object.keys(dp).forEach(d => ((dp[d] || {}).tasks || []).forEach(t => { if (t && t.id != null) m.set(String(t.id), m.has(String(t.id)) ? null : d); }));
+    return m;
+  });
+  const copias = lados.slice();
+  donde[0].forEach((d0, id) => {
+    const dias = [d0, donde[1].get(id), donde[2].get(id)];
+    if (dias.some(d => d == null) || (dias[1] === d0 && dias[2] === d0) || dias.some(d => _aniosFuera.has(d.slice(0, 4)))) return;
+    const destino = dias[2] !== d0 ? dias[2] : dias[1];
+    dias.forEach((d, i) => {
+      if (d === destino) return;
+      if (copias[i] === lados[i]) copias[i] = { ...lados[i] };
+      const dp = copias[i], t = dp[d].tasks.find(x => x && String(x.id) === id);
+      dp[d] = { ...dp[d], tasks: dp[d].tasks.filter(x => x !== t) };
+      dp[destino] = { ...dp[destino], tasks: [...((dp[destino] || {}).tasks || []), t] };
+    });
+  });
+  return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
+}
+
+// Sueño: si al combinar quedó una pareja de horas que no tenía ningún equipo, la duración guardada es de otra pareja: se rehace.
+// sueno-duracion-al-combinar
+function _sleepHorasCombinadas(local, cloud, out) {
+  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '']);
+  Object.keys(out.sleepLog || {}).forEach(d => {
+    const e = out.sleepLog[d], p = par(e);
+    if (p === par(local?.sleepLog?.[d]) || p === par(cloud?.sleepLog?.[d])) return;
+    const h = _sleepCalcHours(e.bedtime, e.waketime);
+    if (h !== null && h !== e.hours) out.sleepLog = { ...out.sleepLog, [d]: { ...e, hours: h } };
+  });
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
+  if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
   keys.forEach(k => {
@@ -2058,6 +2098,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
+  _sleepHorasCombinadas(local, cloud, out);
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
@@ -5416,9 +5457,12 @@ function savePlanActivity() {
   if (f.repeat.freq === 'weekdays' && !f.repeat.byDays.length) { showToast('Elegí al menos un día'); return; }
   // Las actividades pueden solaparse a propósito (se dibujan lado a lado); sólo se exige
   // que entren en la ventana visible del calendario.
-  if (f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN) {
-    showToast('El horario tiene que estar entre 05:00 y 00:00'); return;
-  }
+  const fueraDeHora = () => {
+    const fuera = f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN;
+    if (fuera) showToast('El horario tiene que estar entre 05:00 y 00:00');
+    return fuera;
+  };
+  if (fueraDeHora()) return;
   const deForm = () => ({ text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit });
   let base = deForm();
   const borrada = () => showToast('Esta actividad se borró en el otro equipo. Lo que escribiste sigue en la ventana para copiarlo.', 7000);
@@ -5432,7 +5476,9 @@ function savePlanActivity() {
   if (_planEdit.mode === 'one') {
     const donde = _planDondeEsta(_planEdit.date, _planEdit.id);
     if (!donde) { borrada(); return; }
-    f = _planCombinar(f); base = deForm(); _planEdit.date = donde;
+    f = _planCombinar(f); base = deForm();
+    if (fueraDeHora()) return;   // la hora de un equipo más la duración del otro puede no entrar: planner-horario-combinado
+    _planEdit.date = donde;
     const t = getDayPlan(donde).tasks.find(x => x.id === _planEdit.id);
     if (f.repeat.freq !== 'none') {                       // puntual → recurrente
       getDayPlan(_planEdit.date).tasks = getDayPlan(_planEdit.date).tasks.filter(x => x.id !== t.id);
@@ -5451,7 +5497,10 @@ function savePlanActivity() {
     const r = _recFind(recId);   // la de ahora: el otro equipo pudo reemplazar S con el cartel abierto (planner-guardar-serie-de-ahora)
     if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return; }   // la ventana queda abierta con lo escrito
     const serie = scope !== 'day';
+    // Ese día borrado o movido allá: escribir sobre la excepción dejaría lo de acá invisible. planner-dia-borrado-alla
+    if (!serie && ((r.exceptions || {})[_planEdit.date] || {}).deleted) { borrada(); return; }
     f = _planCombinar(f, serie); base = deForm();
+    if (fueraDeHora()) return;   // planner-horario-combinado
     // La fecha de la ventana no tocada no corre el comienzo que puso el otro equipo.
     const inicioAjeno = serie && _planEdit.origSerie && r.startDate !== _planEdit.origSerie.inicio && _planReadForm().date === _planEdit.vista.date;
     if (scope === 'day') {
