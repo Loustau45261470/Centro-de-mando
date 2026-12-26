@@ -131,20 +131,20 @@ for (const [accion, armar, cambio, quedan] of [
 }
 
 // ── Historial del chat ──
-async function abrirChat(page, historia) {
+async function abrirChat(page, historia, clave = 'gsk_prueba') {
   await page.route('https://api.groq.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: 'respuesta' } }] }) }));
-  await page.evaluate((textos) => {
+  await page.evaluate(([textos, clave]) => {
     const msgs = textos.map((t, i) => [i % 2 ? 'assistant' : 'user', t]);
     S.agentChat = { apiHist: msgs.map(([role, content]) => ({ role, content })), displayLog: msgs.map(([role, text]) => ({ role, text })), updatedAt: Date.now() };
     localStorage.removeItem('agent_chat_v1');
     const caja = document.getElementById('agent-messages');
     caja.appendChild(document.createElement('i'));   // que guardar la clave no escriba la bienvenida
-    document.getElementById('agent-key-inp').value = 'gsk_prueba';
+    document.getElementById('agent-key-inp').value = clave;
     agentSaveKey();
     caja.innerHTML = '';
     document.getElementById('agent-panel').classList.remove('open');   // en la prueba arranca abierto
     agentToggle();
-  }, historia);
+  }, [historia, clave]);
 }
 const enviar = (page, texto) => page.evaluate(async (t) => { document.getElementById('agent-input').value = t; await agentSend(); }, texto);
 const historial = (page) => page.evaluate(() => ({ log: S.agentChat.displayLog.map((m) => m.text), api: S.agentChat.apiHist.map((m) => m.content) }));
@@ -321,3 +321,123 @@ test('J9 confirmar sin id, o con uno que ya no existe, no borra nada', async ({ 
   expect(await borrarP(cmPage, { id: 'zzz', confirm: true })).toContain('no borré nada');
   expect(await arbol(cmPage)).toEqual(['b', 'a']);
 });
+
+// ── Mensajes repetidos entre equipos ──
+// Con clave de Anthropic el historial viaja tal cual: se guarda cada cuerpo que sale hacia el modelo.
+async function modelo(page) {
+  const cuerpos = [];
+  await page.route('https://api.anthropic.com/**', (r) => { cuerpos.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: 'respuesta' }], stop_reason: 'end_turn' }) }); });
+  return cuerpos;
+}
+const conversar = async (page, historia) => { const cuerpos = await modelo(page); await preparar(page); await abrirChat(page, historia, 'sk-ant-prueba'); return cuerpos; };
+const foto = (page) => page.evaluate(() => JSON.parse(JSON.stringify(S)));
+const poner = (page, s) => page.evaluate((x) => { S = JSON.parse(JSON.stringify(x)); }, s);
+// Volver a entrar al chat: memoria y pantalla salen de lo guardado.
+const reabrir = (page) => page.evaluate(() => { document.getElementById('agent-messages').innerHTML = ''; document.getElementById('agent-panel').classList.remove('open'); agentToggle(); });
+// Dos equipos desde el mismo historial, cada uno sin ver al otro.
+async function dosEquipos(page, enA, enB) {
+  const base = await foto(page);
+  await enA();
+  const deA = await foto(page);
+  await poner(page, base);
+  await enB();
+  return { base, deA, deB: await foto(page) };
+}
+const combinar = (page, base, local, nube) => page.evaluate(([b, l, n]) => {
+  S = JSON.parse(JSON.stringify(_mergeStates(b, l, n)));
+  const h = S.agentChat;
+  return { log: h.displayLog.map((m) => m.text), api: h.apiHist.map((m) => m.content) };
+}, [base, local, nube]);
+const soloRolYContenido = (cuerpo) => expect([...new Set(cuerpo.messages.flatMap((m) => Object.keys(m)))].sort()).toEqual(['content', 'role']);
+
+for (const [caso, textoB] of [['uno escribe «sí» y el otro otra cosa', 'B1'], ['los dos escriben «sí»', 'sí']]) {
+  test(`J10 repetidos: ${caso}; no se pierde ningún mensaje, en los dos sentidos`, async ({ cmPage }) => {
+    const cuerpos = await conversar(cmPage, ['sí', 'ok']);
+    const { base, deA, deB } = await dosEquipos(cmPage, () => enviar(cmPage, 'sí'), () => enviar(cmPage, textoB));
+    const A = ['sí', 'respuesta'], B = [textoB, 'respuesta'];
+    expect(await combinar(cmPage, base, deB, deA)).toEqual(todos(['sí', 'ok', ...A, ...B]));
+    expect(await combinar(cmPage, base, deA, deB)).toEqual(todos(['sí', 'ok', ...B, ...A]));
+    await reabrir(cmPage);
+    await enviar(cmPage, 'sigo');
+    const ultimo = cuerpos[cuerpos.length - 1];
+    soloRolYContenido(ultimo);
+    expect(ultimo.messages.map((m) => m.content)).toEqual(['sí', 'ok', ...B, ...A, 'sigo']);
+    expect(ultimo.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user']);
+    cuerpos.forEach(soloRolYContenido);
+  });
+}
+
+test('J10 repetidos: viejos sin marca y nuevos mezclados; los viejos quedan como están y recombinar no cambia nada', async ({ cmPage }) => {
+  await conversar(cmPage, ['sí', 'ok']);
+  await enviar(cmPage, 'sí');   // ya marcado, forma parte de la base
+  const { base, deA, deB } = await dosEquipos(cmPage, () => enviar(cmPage, 'sí'), () => enviar(cmPage, 'sí'));
+  const esperado = todos(['sí', 'ok', 'sí', 'respuesta', 'sí', 'respuesta', 'sí', 'respuesta']);
+  expect(await combinar(cmPage, base, deA, deB)).toEqual(esperado);
+  const junto = await foto(cmPage);
+  expect(await combinar(cmPage, deB, junto, deB)).toEqual(esperado);
+  expect(await combinar(cmPage, base, junto, junto)).toEqual(esperado);
+  expect(await combinar(cmPage, base, junto, deA)).toEqual(esperado);
+  const marcas = await cmPage.evaluate(() => S.agentChat.apiHist.map((m) => m.mid || null));
+  expect(marcas.slice(0, 2)).toEqual([null, null]);
+  expect(new Set(marcas.slice(2)).size).toBe(6);
+});
+
+test('J10 repetidos con el historial recortado por tamaño: quedan los dos turnos y el pedido empieza por una pregunta', async ({ cmPage }) => {
+  const cuerpos = await conversar(cmPage, Array.from({ length: 40 }, (_, i) => 'v' + i));
+  const { base, deA, deB } = await dosEquipos(cmPage, () => enviar(cmPage, 'sí'), () => enviar(cmPage, 'sí'));
+  const h = await combinar(cmPage, base, deA, deB);
+  expect(h.api.slice(0, 1)).toEqual(['v2']);
+  expect(h.api.slice(-4)).toEqual(['sí', 'respuesta', 'sí', 'respuesta']);
+  expect(h.api).toHaveLength(42);
+  await reabrir(cmPage);
+  await enviar(cmPage, 'sigo');
+  const ultimo = cuerpos[cuerpos.length - 1];
+  soloRolYContenido(ultimo);
+  expect(ultimo.messages[0]).toEqual({ role: 'user', content: 'v2' });
+  expect((await historial(cmPage)).api.length).toBeLessThanOrEqual(40);
+});
+
+test('J10 repetidos: borrar el historial en un equipo saca lo viejo y deja lo nuevo del otro', async ({ cmPage }) => {
+  await conversar(cmPage, ['sí', 'ok']);
+  const { base, deA, deB } = await dosEquipos(cmPage, () => cmPage.evaluate(() => agentClear()), () => enviar(cmPage, 'sí'));
+  for (const [l, n] of [[deA, deB], [deB, deA]]) {
+    const h = await combinar(cmPage, base, l, n);
+    expect(h.api).toEqual(['sí', 'respuesta']);
+    expect(h.log.filter((t) => t === 'ok' || t === 'sí' || t === 'respuesta')).toEqual(['sí', 'respuesta']);
+  }
+});
+
+test('J10 el pedido al modelo sale sin herramientas sueltas; lo guardado no se toca', async ({ cmPage }) => {
+  const cuerpos = await conversar(cmPage, []);
+  await cmPage.evaluate(() => {
+    const uso = (id) => ({ type: 'tool_use', id, name: 'get_app_state', input: {} });
+    const res = (id) => ({ type: 'tool_result', tool_use_id: id, content: 'ok' });
+    S.agentChat = { apiHist: [
+      { role: 'assistant', content: 'resto' },
+      { role: 'user', content: 'p1' }, { role: 'assistant', content: [uso('t1')] },
+      { role: 'user', content: 'p2' }, { role: 'user', content: [res('zz')] }, { role: 'assistant', content: 'r2' },
+      { role: 'user', content: 'p3', mid: 'm1' }, { role: 'assistant', content: [{ type: 'text', text: 'miro' }, uso('t2'), uso('t3')], mid: 'm2' }, { role: 'user', content: [res('t2')], mid: 'm3' },
+    ], displayLog: [{ role: 'user', text: 'p1' }], updatedAt: Date.now() };
+  });
+  await reabrir(cmPage);
+  await enviar(cmPage, 'sigo');
+  const t2 = { type: 'tool_use', id: 't2', name: 'get_app_state', input: {} };
+  expect(cuerpos[0].messages).toEqual([
+    { role: 'user', content: 'p1' }, { role: 'user', content: 'p2' }, { role: 'assistant', content: 'r2' },
+    { role: 'user', content: 'p3' }, { role: 'assistant', content: [{ type: 'text', text: 'miro' }, t2] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: 'ok' }] },
+    { role: 'user', content: 'sigo' },
+  ]);
+  expect(await cmPage.evaluate(() => JSON.stringify(S.agentChat.apiHist))).toContain('"t1"');
+  soloRolYContenido(cuerpos[0]);
+});
+
+// ── Voz: un movimiento sin moneda contra una cuenta en dólares ──
+const enDolares = { name: 'Nafta', amount: 10, type: 'expense', account: 'Dolares' };
+const PREGUNTA = "The account 'Dolares' is in USD, sir. Is that pesos or dollars?";
+const usd = (page) => page.evaluate(() => ({ usd: S.accounts[1].balance, n: S.transactions.length }));
+async function dictar(page, args) {
+  await preparar(page);
+  await plata(page);
+  await escuchar(page, 'add_transaction', args);
+  await oir(page, 'jarvis anotá diez de nafta en la cuenta dolares');
+}

@@ -2185,6 +2185,20 @@
       "desc": "El borrado de proyecto por chat buscaba por texto recién al confirmar: podía borrar otro que hubiera aparecido entretanto. Ahora la llamada sin confirm devuelve el proyecto y su id, y al confirmar se borra ese id; sin id no borra. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-agent.js",
       "marker": "chat-borrar-proyecto-por-id"
+    },
+    {
+      "id": "chat-mensajes-con-marca",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, el historial del chat (listas sin id) se unía por contenido: un segundo «sí» o una respuesta repetida se perdían. Cada mensaje nuevo lleva ahora una marca única (mid) y al volver a entrar al chat se lee S. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-mensajes-con-marca"
+    },
+    {
+      "id": "chat-historial-para-la-api",
+      "fecha": "2026-12-25",
+      "desc": "El pedido al modelo sale solo con rol y contenido (sin la marca), empieza por una pregunta y sin tool_use o tool_result sueltos; lo guardado no se toca. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-historial-para-la-api"
     }
   ]
 }

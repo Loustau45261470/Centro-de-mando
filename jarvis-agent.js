@@ -34,7 +34,9 @@
   let displayLog = []; // mensajes visibles {role, text} para re-render al restaurar
   // Lo agregado en este equipo que todavía no se guardó: al guardar se suma a lo que haya en S en ese momento. chat-agrega-solo-lo-nuevo
   let apiNuevos = [], logNuevos = [];
-  function _sumarApi(m) { apiHist.push(m); apiNuevos.push(m); }
+  // Cada mensaje nuevo lleva una marca única (mid): la combinación entre equipos compara por contenido y sin ella dos «sí» iguales
+  // quedaban en uno. No se llama «id» para que las listas sigan combinándose como hasta ahora. chat-mensajes-con-marca
+  function _sumarApi(m) { m.mid = uid(); apiHist.push(m); apiNuevos.push(m); }
   let busy    = false;
   let _persistWarned = false; // toast de error de guardado, una sola vez por sesión
 
@@ -128,7 +130,7 @@
     _scrollBottom();
   }
   function _addMsg(role, text, model, saludo) {
-    const m = { role, text, model, ...(saludo ? { saludo } : {}) };
+    const m = { mid: uid(), role, text, model, ...(saludo ? { saludo } : {}) };
     displayLog.push(m); logNuevos.push(m);
     _renderMsg(role, text, model);
   }
@@ -178,12 +180,8 @@
     try {
       const localSaved = JSON.parse(localStorage.getItem(HIST_STORE) || 'null');
       const cloudSaved  = (typeof S !== 'undefined' && S && S.agentChat) ? S.agentChat : null;
-      let saved = null;
-      if (localSaved && cloudSaved) {
-        saved = (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0) ? cloudSaved : localSaved;
-      } else {
-        saved = cloudSaved || localSaved;
-      }
+      // La misma fuente que al guardar: S ya trae lo combinado con el otro equipo, aunque la copia local tenga una hora más nueva.
+      const saved = cloudSaved || localSaved;
       if (!saved || !Array.isArray(saved.displayLog) || !saved.displayLog.length) return false;
       apiHist    = _sanitizeApiHist(Array.isArray(saved.apiHist) ? saved.apiHist : []).slice();
       displayLog = saved.displayLog.slice();
@@ -877,6 +875,24 @@
   }
 
   /* ── API call ── */
+  // Lo que se le manda al modelo: solo rol y contenido (la API rechaza campos desconocidos, como la marca), empezando por una
+  // pregunta y sin herramientas sueltas que un recorte o una combinación puedan dejar. Lo guardado no se toca. chat-historial-para-la-api
+  function _paraApi(msgs) {
+    const ids = (m, rol, tipo, campo) => (m && m.role === rol && Array.isArray(m.content)) ? m.content.filter(b => b.type === tipo).map(b => b[campo]) : [];
+    const out = [];
+    msgs.forEach((m, i) => {
+      let content = m.content;
+      if (Array.isArray(content)) {
+        const par = m.role === 'assistant' ? ids(msgs[i + 1], 'user', 'tool_result', 'tool_use_id') : ids(msgs[i - 1], 'assistant', 'tool_use', 'id');
+        content = content.filter(b => b.type === 'tool_use' ? par.includes(b.id) : b.type === 'tool_result' ? par.includes(b.tool_use_id) : true);
+        if (!content.length) return;
+      }
+      if (!out.length && !(m.role === 'user' && typeof content === 'string')) return;
+      out.push({ role: m.role, content });
+    });
+    return out;
+  }
+
   // Bloque estable: persona + instrucciones, byte-idéntico entre requests → se cachea (cache_control ephemeral).
   const SYS_STABLE = `Sos un asistente personal integrado en el "Centro de Mando" de Tobias — su dashboard personal. Hablás en español rioplatense (vos, che). Sos directo, conciso e inteligente.
 
@@ -982,6 +998,7 @@ Instrucciones:
   async function _call(msgs, model) {
     // Bloque dinámico: lo único que cambia por turno/día va DESPUÉS del breakpoint de caching.
     const today = (typeof getActiveDate === 'function') ? getActiveDate() : new Date().toISOString().slice(0, 10);
+    msgs = _paraApi(msgs);
     if (_isGroq()) return _callGroq(msgs, model, today);   // el prompt caching es solo de Anthropic
     const sys = [
       { type: 'text', text: SYS_STABLE, cache_control: { type: 'ephemeral' } },
