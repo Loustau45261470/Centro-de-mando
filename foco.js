@@ -293,6 +293,11 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId, borrada) {
   const existe = id => Object.values(state.goals).some(l => Array.isArray(l) && l.some(m => m && m.id === id));
   return nuevos.map(x => {
     let g = x.goalId && !usadas.has(x.goalId) ? metas.find(m => m && m.id === x.goalId) : null;
+    if (!g && x.goalId && !usadas.has(x.goalId)) {   // debo-movida-en-tareas: pasada a otro día es la misma tarea, se queda donde está
+      const m = Object.values(state.goals).flatMap(l => Array.isArray(l) ? l : []).find(m => m && m.id === x.goalId);
+      // con dos renglones sobre la misma meta, la toma el que dice lo mismo que ella
+      if (m && (x.texto === m.text || !nuevos.some(y => y.goalId === x.goalId && y.texto === m.text))) g = m;
+    }
     if (g) usadas.add(g.id);
     const nueva = !g;
     let adoptada = false, texto = x.texto, hora = x.hora || '';

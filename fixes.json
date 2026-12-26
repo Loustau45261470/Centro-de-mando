@@ -2535,6 +2535,13 @@
       "desc": "Lo escrito en «Agregar hora» de Foco se borraba con «Anotar ahora», «Cancelar», «Quitar» o al cambiar de pestaña de Principios. Ahora se conserva hasta que se agrega.",
       "file": "foco.js",
       "marker": "foco-hora-nueva-sin-perder"
+    },
+    {
+      "id": "debo-movida-en-tareas",
+      "fecha": "2026-12-26",
+      "desc": "Una DEBO pasada a otro día desde Tareas se duplicaba en mañana al volver a guardar el cierre. Ahora se la busca por goalId en todos los días: queda una, donde está, y lo editado en el cierre se aplica a ella.",
+      "file": "foco.js",
+      "marker": "debo-movida-en-tareas"
     }
   ]
 }
