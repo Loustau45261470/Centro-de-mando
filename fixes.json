@@ -2941,6 +2941,13 @@
       "desc": "Tarea de Proyectos creada en los dos sin verse, pasada a otro dia en uno y tildada en el otro: queda hecha en el dia nuevo con lo cargado, no desaparece",
       "file": "app.js",
       "marker": "prj-hecha-en-su-fecha"
+    },
+    {
+      "id": "T95-marcas-campo",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer el cierre conserva la seccion y sus marcas para combinar campo por campo; y no saca la marca del otro equipo si el creo mas metas",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-marcas-campo-a-campo"
     }
   ]
 }

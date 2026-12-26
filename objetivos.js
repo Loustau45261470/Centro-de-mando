@@ -2209,9 +2209,10 @@ function cierreAnualConfirmar(sec) {
       // cierre-deshacer-reconfirma: tras juntar con el otro equipo la marca puede ser la suya (mismas metas). Si al sacarlas no queda ninguna del cierre,
       // esa marca ya no apunta a nada: vuelve a como estaba. Lo que se saca acá se puede volver a crear.
       const cur = _cieSecEst(year, sec);
-      if (!vuelta && sacadas && cur.confirmadoAt && !cur.descartado && !getAnnualGoals(y1).some(g => g && (g.fromId || g.sugKey) && _cieSecDe(g) === sec)) vuelta = _cieDeshacerSec(year, sec, previo, cur);
-      const hay = Object.keys(marcas).length > 0, queda = _cieSecEst(year, sec, hay);
-      if (hay) queda.llevadas = marcas; else delete queda.llevadas;
+      if (!vuelta && sacadas && cur.confirmadoAt && !cur.descartado && (cur.creadas || 0) <= (puesto.creadas || 0) && !getAnnualGoals(y1).some(g => g && (g.fromId || g.sugKey) && _cieSecDe(g) === sec)) vuelta = _cieDeshacerSec(year, sec, previo, cur);
+      // cierre-deshacer-marcas-campo-a-campo: la sección queda aunque antes no existiera y con sus marcas aunque sean ninguna. Borrada entera, al combinar con lo
+      // que el otro equipo sumó ganaba una de las dos completa: se perdían sus marcas (lo borrado a mano revivía) o volvían las liberadas.
+      _cieSecEst(year, sec, true).llevadas = marcas;
       delete _cieDraft[sec];
       saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
       return sacadas || vuelta;
