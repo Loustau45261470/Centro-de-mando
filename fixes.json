@@ -2766,6 +2766,13 @@
       "desc": "T82: corregir el texto de una tarea lo escribia por posicion: si el otro equipo agregaba o borraba una, pisaba otra. Ahora se ubica por id; si se borro, no revive y lo escrito queda en Nueva tarea.",
       "file": "app.js",
       "marker": "tarea-texto-por-id"
+    },
+    {
+      "id": "registro-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T84: la ventana Editar registro guardaba la copia entera de cuando se abrio: deshacia pausa, horario y preguntas del otro equipo y revivia un registro eliminado. Ahora combina solo lo tocado y avisa si ya no esta.",
+      "file": "registros.js",
+      "marker": "registro-ventana-solo-lo-tocado"
     }
   ]
 }
