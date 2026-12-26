@@ -2081,22 +2081,54 @@ function _sleepHorasCombinadas(local, cloud, out) {
   });
 }
 
+// ancestro-de-fabrica: lo que la app crea con id fijo (meta del cierre 'ac-…', meta de una tarea de Proyectos 'prj:…') puede estar en los dos equipos sin
+// estar en el ancestro. Sin él ganaba la nube en todo y lo que la persona había cargado en el otro se perdía. Se arma uno con la versión de fábrica, solo para
+// combinar: campo por campo gana lo que cambió respecto de cómo lo creó la app; si cambiaron los dos, la nube. No toca las entradas. Devuelve solo las claves rearmadas.
+function _ancestroDeFabrica(base, local, cloud) {
+  const res = {};
+  if (!base || !Object.keys(base).length) return res;   // copia sin ancestro (rescate): no se sabe quién cambió qué, como siempre
+  const porId = (bosque, pref) => new Map(Object.keys(bosque || {}).flatMap(k => (Array.isArray(bosque[k]) ? bosque[k] : [])
+    .filter(x => x && String(x.id).startsWith(pref)).map(x => [String(x.id), { k, x }])));
+  const nuevos = (clave, pref) => {
+    const b = porId(base[clave], pref), c = porId(cloud && cloud[clave], pref);
+    return [...porId(local && local[clave], pref)].filter(([id]) => c.has(id) && !b.has(id)).map(([id, l]) => ({ id, l, c: c.get(id) }));
+  };
+  const poner = (clave, k, obj) => {
+    const de = res[clave] || Object.assign({}, base[clave]);
+    de[k] = (Array.isArray(de[k]) ? de[k] : []).concat([obj]);
+    res[clave] = de;
+  };
+  // ancestro-de-fabrica-proyecto
+  // Tarea de Proyectos: la fábrica sale de la tarea (la del ancestro: un cambio de nombre posterior cuenta como cambio).
+  const nodo = (nodes, id) => { for (const n of nodes || []) { if (!n) continue; if (n.id === id) return n; const h = nodo(n.children, id); if (h) return h; } return null; };
+  nuevos('goals', 'prj:').forEach(({ id, l }) => {
+    const m = /^prj:(.+):(\d{4}-\d\d-\d\d)$/.exec(id);
+    if (!m || _aniosFuera.has(m[2].slice(0, 4))) return;
+    const n = [base, cloud, local].map(s => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || nodo(lista, m[1]), null)).find(Boolean);
+    if (n) poner('goals', m[2], Object.assign({ id }, _metaDeProyecto(n, l.x.fromTab)));
+  });
+  return res;
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
   if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
+  let fabrica = {};
+  try { fabrica = _ancestroDeFabrica(base, local, cloud); } catch (e) { console.warn('[sync] fabrica:', e && e.message); }
   keys.forEach(k => {
     if (k === '_savedAt' || k === '_wid') return;
-    const localChanged = !_eq(local?.[k], base[k]);
-    const cloudChanged = !_eq(cloud?.[k], base[k]);
+    const anc = k in fabrica ? fabrica[k] : base[k];
+    const localChanged = !_eq(local?.[k], anc);
+    const cloudChanged = !_eq(cloud?.[k], anc);
     if (localChanged && !cloudChanged) out[k] = local[k];
     // La sesión de gym en curso: mezclar series sin id como conjunto generaba series fantasma (14/12/2026).
     // Va por _mergeSesion: por id, o por posición si la sesión empezó antes de que las series tuvieran id.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
-    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(anc, local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   _sleepHorasCombinadas(local, cloud, out);
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
@@ -3857,6 +3889,11 @@ const PLANNER_PRIO = {
   3: { label: 'Alta',  color: '#FF3358' },   // --danger (llamativo)
 };
 
+// Cómo crea la app la meta de una tarea de Proyectos (sin el id). La usan el volcado y el ancestro de fábrica al combinar.
+function _metaDeProyecto(n, tab) {
+  return { text: n.label || '(sin título)', done: !!n.done, priority: { '1': 'high', '2': 'mid', '3': 'low' }[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab };
+}
+
 // Vuelca a "Metas de hoy" las tareas de Proyectos (todas las secciones) cuyo vencimiento es hoy.
 // Vínculo por g.fromTask: si la tarea se completa/borra/cambia de fecha, la meta se actualiza o se retira.
 function syncDueProjectsToGoals() {
@@ -3864,7 +3901,6 @@ function syncDueProjectsToGoals() {
   const today = getActiveDate();
   if (!S.goals[today]) S.goals[today] = [];
   const todayGoals = S.goals[today];
-  const PRIO_MAP = { '1': 'high', '2': 'mid', '3': 'low' };
   const dismissed = (S.goalsDismissed && S.goalsDismissed[today]) || [];
   const seenTaskIds = new Set();
   let changed = false;
@@ -3878,8 +3914,7 @@ function syncDueProjectsToGoals() {
           // tarea-de-proyecto-id-fijo: el mismo id en los dos equipos, como las repetidas (rep:…): si cada uno la crea antes de ver al otro, al
           // combinar queda una. Si ese id ya está en otro día (se empujó a mañana), va uno nuevo: dos días no comparten id.
           const fijo = `prj:${n.id}:${today}`, usado = Object.values(S.goals).some(d => Array.isArray(d) && d.some(g => g && g.id === fijo));
-          todayGoals.push({ id: usado ? uid() : fijo, text: n.label || '(sin título)', done: !!n.done,
-            priority: PRIO_MAP[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab });
+          todayGoals.push(Object.assign({ id: usado ? uid() : fijo }, _metaDeProyecto(n, tab)));
           changed = true;
         } else if (n.done && !existing.done) {
           // Solo empuja completada tarea→meta; no desmarca una meta que el usuario ya tildó a mano.
