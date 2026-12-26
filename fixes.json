@@ -2850,6 +2850,13 @@
       "desc": "T118: con la app abierta pasada la medianoche, notas y horas de sueno seguian mostrando ayer y lo tipeado caia en hoy con el texto de ayer. Se repinta al cambiar el dia y lo escrito va al dia que se ve.",
       "file": "app.js",
       "marker": "sueno-dia-que-se-ve"
+    },
+    {
+      "id": "punto-previo-de-los-dos",
+      "fecha": "2026-12-26",
+      "desc": "El punto de patrimonio de un día anterior cambiado en los dos equipos quedaba con el valor de la nube: se perdían los movimientos del otro (p. ej. el cierre del 31/12).",
+      "file": "app.js",
+      "marker": "punto-previo-de-los-dos"
     }
   ]
 }
