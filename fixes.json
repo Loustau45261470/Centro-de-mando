@@ -2920,6 +2920,13 @@
       "desc": "Meta del cierre creada en los dos equipos sin verse: la edicion (texto, objetivo, hecha) no se pierde aunque guarde segundo",
       "file": "app.js",
       "marker": "ancestro-de-fabrica-cierre"
+    },
+    {
+      "id": "T95-deshacer",
+      "fecha": "2026-12-26",
+      "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea las metas; lo borrado a mano no revive",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-reconfirma"
     }
   ]
 }

@@ -2198,8 +2198,17 @@ function cierreAnualConfirmar(sec) {
     descripcion: `Cierre del año: ${nuevas.length} ${nuevas.length === 1 ? 'meta creada' : 'metas creadas'}`,
     deshacer: () => {
       const l = _annList(y1), ids = new Set(nuevas.map(g => g.id)), habia = l.length;
+      const aMano = nuevas.filter(g => !l.some(x => x && x.id === g.id)), origen = g => g.fromId || g.sugKey;   // borradas a mano: siguen sin revivir
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
-      const sacadas = l.length < habia, vuelta = _cieDeshacerSec(year, sec, previo, puesto);
+      const sacadas = l.length < habia;
+      let vuelta = _cieDeshacerSec(year, sec, previo, puesto);
+      // cierre-deshacer-reconfirma: tras juntar con el otro equipo la marca puede ser la suya (mismas metas). Si al sacarlas no queda ninguna del cierre,
+      // esa marca ya no apunta a nada: vuelve a como estaba. Lo que se saca acá se puede volver a crear.
+      const cur = _cieSecEst(year, sec);
+      if (!vuelta && sacadas && cur.confirmadoAt && !cur.descartado && !getAnnualGoals(y1).some(g => g && (g.fromId || g.sugKey) && _cieSecDe(g) === sec)) vuelta = _cieDeshacerSec(year, sec, previo, cur);
+      const libres = nuevas.filter(g => !aMano.includes(g)).map(origen), queda = aMano.length ? _cieSecEst(year, sec, true) : _cieSecEst(year, sec);
+      if (queda.llevadas) libres.forEach(k => { delete queda.llevadas[k]; });
+      if (aMano.length) { queda.llevadas = { ...(queda.llevadas || {}) }; aMano.forEach(g => { queda.llevadas[origen(g)] = 1; }); }
       delete _cieDraft[sec];
       saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
       return sacadas || vuelta;
