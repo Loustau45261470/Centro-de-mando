@@ -291,20 +291,31 @@ window.CMHistorial = (() => {
     throw avisar(NO_SUBIO);
   }
 
-  // «Recuperar lo que falta»: lo que vuelve también vuelve a mover el saldo de su cuenta. saldo-de-lo-recuperado
+  // «Recuperar lo que falta»: lo que vuelve mueve el saldo solo si el saldo de hoy no lo estaba contando. Se sabe por el «resto» (saldo − movimientos):
+  // igual que en la versión vieja → el borrado devolvió la plata y se ajusta; corrido justo en lo que vuelve → se perdió sin devolverla y ya cuenta;
+  // otra cosa (saldo corregido a mano, datos que no cierran) → no se toca y se avisa. saldo-de-lo-recuperado
   // Las cuentas de Cartera (saldo = lectura) y las que vuelven con la versión vieja (ya traen su saldo) no se ajustan.
-  function ajustarSaldos(actual, junto) {
-    if (!Array.isArray(actual.accounts) || !Array.isArray(junto.accounts)) return junto;
-    const anios = new Set([actual, junto].flatMap(_anualAnios).map(String));
-    const antes = _saldosEfectos(actual, anios), despues = _saldosEfectos(junto, anios);
-    const habia = new Set(actual.accounts.filter(Boolean).map(a => a.id));
+  function ajustarSaldos(actual, junto, ver) {
+    const dudosas = [];
+    if (!Array.isArray(actual.accounts) || !Array.isArray(junto.accounts)) return { junto, dudosas };
+    const anios = new Set([actual, junto, ver].flatMap(_anualAnios).map(String));
+    const [antes, despues, viejo] = [actual, junto, ver].map(st => _saldosEfectos(st, anios));
+    const deHoy = new Set(actual.accounts.filter(Boolean).map(a => a.id)), deAntes = new Map((ver.accounts || []).filter(Boolean).map(a => [a.id, a]));
+    const num = n => typeof n === 'number' && isFinite(n), suma = (ef, id) => ef.suma.get(id) || 0;
     junto.accounts = junto.accounts.map(a => {
-      if (!a || !habia.has(a.id) || a.carteraGen || /^cartera:/.test(String(a.fuente || ''))) return a;
-      if (antes.mal.has(a.id) || despues.mal.has(a.id) || typeof a.balance !== 'number' || !isFinite(a.balance)) return a;
-      const d = (despues.suma.get(a.id) || 0) - (antes.suma.get(a.id) || 0);
-      return d ? Object.assign({}, a, { balance: (Math.round(a.balance * 100) + d) / 100 }) : a;
+      if (!a || !deHoy.has(a.id) || a.carteraGen || /^cartera:/.test(String(a.fuente || ''))) return a;
+      const d = suma(despues, a.id) - suma(antes, a.id);
+      if (!d) return a;
+      const v = deAntes.get(a.id);
+      if (v && num(a.balance) && num(v.balance) && (a.ajusteTs || 0) === (v.ajusteTs || 0) && ![antes, despues, viejo].some(e => e.mal.has(a.id))) {
+        const corrido = (Math.round(a.balance * 100) - suma(antes, a.id)) - (Math.round(v.balance * 100) - suma(viejo, a.id));
+        if (corrido === d) return a;
+        if (!corrido) return Object.assign({}, a, { balance: (Math.round(a.balance * 100) + d) / 100 });
+      }
+      dudosas.push(a.name || a.id);
+      return a;
     });
-    return junto;
+    return { junto, dudosas };
   }
 
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
@@ -317,7 +328,11 @@ window.CMHistorial = (() => {
 
   async function aplicarYa(modo, ver, raw, cuando) {
     const actualStr = await copiaAlDia();
-    const nuevo = modo === 'falta' ? JSON.stringify(ajustarSaldos(JSON.parse(actualStr), _merge3(undefined, ver, JSON.parse(actualStr)))) : raw;
+    let nuevo = raw, dudosas = [];
+    if (modo === 'falta') {
+      const r = ajustarSaldos(JSON.parse(actualStr), _merge3(undefined, ver, JSON.parse(actualStr)), ver);
+      nuevo = JSON.stringify(r.junto); dudosas = r.dudosas;
+    }
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado
     // y el merge siguiente tomaba la nube vieja como «bajas» y deshacía la recuperación).
@@ -327,7 +342,7 @@ window.CMHistorial = (() => {
     saveState();
     if (modo !== 'falta') await confirmarSubida(widAntes);
     cerrar();
-    if (typeof showToast === 'function') showToast(modo === 'falta' ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' : 'Listo: tus datos quedaron como el ' + cuando + '.', 8000);
+    if (typeof showToast === 'function') showToast(modo === 'falta' ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' + (dudosas.length ? ' Revisá el saldo de ' + dudosas.join(', ') + ': no pude saber si ya contaba lo recuperado y no lo toqué.' : '') : 'Listo: tus datos quedaron como el ' + cuando + '.', dudosas.length ? 20000 : 8000);
   }
 
   function construir() {

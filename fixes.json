@@ -2924,7 +2924,7 @@
     {
       "id": "recuperar-ajusta-saldos",
       "fecha": "2026-12-26",
-      "desc": "Recuperar lo que falta ajusta el saldo de cada cuenta por los registros que vuelven (Cartera no)",
+      "desc": "Recuperar lo que falta ajusta el saldo solo si el de hoy no contaba lo que vuelve (se ve por saldo menos movimientos); si no se puede saber, no lo toca y avisa (Cartera no)",
       "file": "historial-versiones.js",
       "marker": "saldo-de-lo-recuperado"
     },
