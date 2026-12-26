@@ -63,3 +63,30 @@ test('control: en Salud y sin campo en edición, «+ Serie» respeta lo del otro
   await page.locator('#ses-ex-e1 .ses-addset').click();
   expect((await series(page))[1]).toBe('80x8 hecha');
 });
+
+test('escribiendo en un kilo cuando llega lo del otro equipo: queda lo propio y lo ajeno', async ({ cmPage: page }) => {
+  await sesion(page, 'salud');
+  const campo = page.locator('#rtn-sets-e1 input[data-f=w]').first();
+  await campo.fill('45');
+  await llega(page, delCelular);
+  await expect(campo).toHaveValue('45');
+  await campo.blur();
+  expect(await series(page)).toEqual(['45x10', '80x8 hecha']);
+});
+
+test('la serie que se edita fue borrada en el otro equipo: no revive ni se escribe en otra, y avisa', async ({ cmPage: page }) => {
+  await sesion(page, 'vida');
+  await llega(page, (o) => { o.activeRtnSession.exSets.e1.shift(); o.activeRtnSession.exSets.e1.push({ weight: 70, reps: 6, done: true }); o.activeRtnSession.exSets.e1.shift(); });
+  const campo = page.locator('#rtn-sets-e1 input[data-f=w]').first();   // la fila de 40x10, que ya no existe
+  await campo.fill('45');
+  await campo.blur();
+  expect(await series(page)).toEqual(['70x6 hecha']);
+  await expect(page.locator('#rtn-sets-e1 .ses-row')).toHaveCount(1);   // la pantalla se puso al día
+});
+
+test('quitar una serie con la pantalla atrasada quita esa, no la que quedó en su lugar', async ({ cmPage: page }) => {
+  await sesion(page, 'vida');
+  await llega(page, (o) => { o.activeRtnSession.exSets.e1 = [{ weight: 40, reps: 10, done: false }, { weight: 80, reps: 8, done: true }, { weight: '', reps: '' }]; });
+  await page.locator('#rtn-sets-e1 .ses-del').nth(1).click();   // la fila vacía; en S ese número ahora es la de 80x8
+  expect(await series(page)).toEqual(['40x10', '80x8 hecha']);
+});
