@@ -68,7 +68,7 @@ test.describe('puro', () => {
     expect(R.faltantes(con, sinNada, r.bajas)).toEqual([]);
     expect(R.anotar(r.bajas, R.ids(sinNada), R.ids(con), 3000).bajas).toEqual({});
     expect([...R.ids({ cursada: { clases: [it('a')] } }).keys()]).toEqual(['cursada.clases|a']);
-    expect(R.ids({ capturas: [it('x')], jarvisMemory: [it('y')] }).size, 'con tope automático: afuera').toBe(0);
+    expect(R.ids({ listaCualquiera: [it('x')] }).size, 'una lista que no está en la red: afuera').toBe(0);
   });
 });
 

@@ -17,7 +17,7 @@ const CMRedBajas = (() => {
   // Listas protegidas: arrays de registros con `id` en la raíz del estado (o en RUTAS), o un objeto de listas { grupo: [] }.
   // `cursada` lleva la sección en la clave (`cursada.<nombre>`); `routineLog` la rutina delante del id, `monthlyGoals` sección y
   // mes, y las metas trimestrales su período. En tareas, proyectos (árbol), recordatorios, hábitos y metas del año no: mover,
-  // archivar o cambiar de año no es borrar. Ítems sin id: se ignoran. Fuera a propósito: las listas con tope automático (capturas, jarvisMemory).
+  // archivar o cambiar de año no es borrar. Ítems sin id: se ignoran. Una lista con tope automático no puede entrar: lo que el tope saca volvería siempre.
   // PRINCIPALES (plata y cursada): el vigilante nunca les saca la copia para hacerle lugar a las demás.
   const PRINCIPALES = ['cardPayments', 'cardCharges', 'cardDues', 'cards', 'accounts', 'accountTypes', 'transactions', 'moves',
     'subscriptions', 'orders', 'repartos', 'carteraTx', 'coverCollections', 'finObjectives', 'cursada', 'negocios', 'negociosEco',
@@ -26,7 +26,7 @@ const CMRedBajas = (() => {
     'frasesPropias', 'registros', 'registroRespuestas', 'aprendizajes', 'wishlist', 'fichero', 'lawPlan', 'reminders', 'habitTrackers',
     'annualGoals', 'routineLog', 'libros', 'librosNotas', 'librosFrases', 'librosAplicar', 'negociosSueltas', 'negociosNotas',
     'principios', 'principiosObjetivos', 'finales', 'ideas', 'goals', 'proyectos', 'monthlyGoals', 'qPeriodos', 'quarterlyObjectives',
-    'seasonals', 'routines', 'alimentos']);
+    'seasonals', 'routines', 'alimentos', 'capturas', 'jarvisMemory']);   // red-bajas-jarvis: dejaron de tener tope (T47)
   // Listas que no cuelgan de la raíz con el nombre de su clave.
   const RUTAS = { libros: ['libros', 'items'], negocios: ['negocios', 'items'], negociosSueltas: ['negocios', 'sueltas'],
     principios: ['principios', 'principios'], principiosObjetivos: ['principios', 'objetivos'], finales: ['sgc', 'finales'], ideas: ['mapaIdeas', 'notes'],
@@ -71,6 +71,7 @@ const CMRedBajas = (() => {
     purchaseFunds: ['fondo de compra', 'fondos de compra'], purchaseFundSpends: ['compra de un fondo', 'compras de fondos'],
     rendimientoFlujos: ['aporte, retiro o cobro de inversiones', 'aportes, retiros o cobros de inversiones'],
     seasonals: ['gasto estacional', 'gastos estacionales'], routines: ['rutina', 'rutinas'], alimentos: ['alimento', 'alimentos'],
+    capturas: ['idea capturada con JARVIS', 'ideas capturadas con JARVIS'], jarvisMemory: ['recuerdo de JARVIS', 'recuerdos de JARVIS'],
   };
   const DIAS_LIBRO = 30;
 

@@ -2605,6 +2605,13 @@
       "desc": "Cuotas, Cursada y la ficha del Radar abiertas quedaban viejas si lo del otro equipo entraba al combinar un guardado propio (_fbDoSave llama a _reRenderAll, que no las refrescaba).",
       "file": "app.js",
       "marker": "ventanas-tras-combinar"
+    },
+    {
+      "id": "red-bajas-jarvis",
+      "fecha": "2026-12-26",
+      "desc": "Las ideas capturadas y la memoria de JARVIS no estaban en la red de bajas (se excluían por tener tope, que ya no tienen): si desaparecían sin borrarlas, no se reponían.",
+      "file": "red-bajas.js",
+      "marker": "red-bajas-jarvis"
     }
   ]
 }

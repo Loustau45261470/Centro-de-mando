@@ -10,7 +10,7 @@ const claves = (f) => f.map((x) => x.k);
 
 const CASOS = {
   'ids: clave|id, sin id se ignora, repetidos una vez, cursada como lista u objeto': () => {
-    const m = R.ids({ cardPayments: [item('p1', { v: 1 }), item('p1', { v: 2 }), { amount: 3 }, null], cursada: [item('c1')], capturas: [item('n1')] });
+    const m = R.ids({ cardPayments: [item('p1', { v: 1 }), item('p1', { v: 2 }), { amount: 3 }, null], cursada: [item('c1')], listaCualquiera: [item('n1')] });
     assert.deepStrictEqual([...m.keys()], ['cardPayments|p1', 'cursada|c1']);
     assert.strictEqual(m.get('cardPayments|p1').v, 1);
     assert.deepStrictEqual([...R.ids({ cursada: { clases: [item('a')], foros: [item('b')] } }).keys()], ['cursada.clases|a', 'cursada.foros|b']);
