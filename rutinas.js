@@ -699,7 +699,7 @@ function saveRtnEx() {
   if (sess && sess.exMeta && sess.exMeta[exId]) {
     sess.exMeta[exId].restSecs = restSecs;
     const arr = sess.exSets[exId] || (sess.exSets[exId] = []);
-    while (arr.length < sets) arr.push({ weight: '', reps: '' });
+    while (arr.length < sets) arr.push(..._sesNuevas([]));
     // al reducir, no borrar series ya cargadas
     while (arr.length > sets && !((arr[arr.length - 1].reps || 0) > 0 || (arr[arr.length - 1].weight || 0) > 0)) arr.pop();
   } else if (!ex) {
@@ -872,7 +872,7 @@ function _doAddExToRoutine(rtnId, libId) {
     if (!sess.exMeta) sess.exMeta = {};
     sess.exMeta[newEx.id] = { libId, restSecs: lib.defaultRestSecs };
     const prev = _prefillSets(null, null, libId);
-    sess.exSets[newEx.id] = prev.length ? prev : [{ weight: '', reps: '' }];
+    sess.exSets[newEx.id] = _sesNuevas(prev);
     _rtnExpandedEx = new Set([newEx.id]);
   }
   saveState(); renderRutinas();
@@ -1460,6 +1460,10 @@ function _prefillSets(rtnId, exId, libId) {
   return [];
 }
 
+// serie-con-id: cada serie de la sesión abierta lleva un id al azar, para encontrarla y combinarla sin adivinar por posición. Se pone solo al
+// crearla (al dibujar, cada equipo pondría uno distinto) y no pasa al historial.
+const _sesNuevas = sets => (sets.length ? sets : [{ weight: '', reps: '' }]).map(s => ({ ...s, id: uid() }));
+
 function startRutinaSession(rtnId) {
   const rtn = S.routines.find(r => r.id === rtnId);
   if (!rtn) return;
@@ -1469,7 +1473,7 @@ function startRutinaSession(rtnId) {
   rtn.exercises.forEach(ex => {
     const prev = _prefillSets(rtnId, ex.id, ex.libId);
     if (prev.length) prefilled++;
-    exSets[ex.id] = prev.length ? prev : [{ weight: '', reps: '' }];
+    exSets[ex.id] = _sesNuevas(prev);
     const d = exDisplay(ex);
     exMeta[ex.id] = { libId: ex.libId, restSecs: d.restSecs };
   });
@@ -1497,7 +1501,7 @@ function _doSwapSessionEx(oldExId, newLibId) {
   const newId = uid();
   sess.exMeta[newId] = { libId: newLibId, restSecs: lib.defaultRestSecs };
   const _prevSwap = _prefillSets(null, null, newLibId);
-  sess.exSets[newId] = _prevSwap.length ? _prevSwap : [{ weight: '', reps: '' }];
+  sess.exSets[newId] = _sesNuevas(_prevSwap);
   // Reemplazar en el orden visible; el original sale de la vista pero SU exSets/exMeta
   // quedan para loguear su historial al finalizar.
   const order = sess.exOrder || [];
@@ -1697,6 +1701,9 @@ function renderActiveSession() {
 
   const fx = _restFocus != null && _rtnTimerRemaining[_restFocus] !== undefined ? _restFocus : null;
   if (fx == null) _restFocus = null;
+  // hoja-abierta-sigue: redibujar por algo del otro equipo no cierra la hoja abierta (nota, terminar) ni pierde lo escrito en ella.
+  const hojas = _sesVisto && _sesVisto.at === startedAt ? [...wrap.querySelectorAll('.ses-sheet')] : [];
+
   wrap.innerHTML = `
     <div class="ses" id="ses-root">
       <div class="ses-kick">Ejercicio <span id="ses-cur">1</span> de ${_orderedExes.length}</div>
@@ -1719,6 +1726,7 @@ function renderActiveSession() {
       </div>
     </div>`;
 
+  hojas.forEach(h => { h.style.animation = 'none'; if (h.firstElementChild) h.firstElementChild.style.animation = 'none'; document.getElementById('ses-root').appendChild(h); });
   _sesVisto = { at: startedAt, ex: {} };   // después de pintar: un blur disparado al rehacer el HTML compara contra lo anterior
   _orderedExes.forEach(ex => { _sesVisto.ex[ex.id] = (exSets[ex.id] || [{ weight: '', reps: '' }]).map(_sesFila); });
 
@@ -1739,7 +1747,7 @@ function _kgTxt(w) { return w ? String(w).replace('.', ',') : ''; }
 // La pantalla puede estar atrás de S (llegó algo del otro equipo): nunca se reescribe el ejercicio entero ni se ubica una serie por su
 // número sin comprobarlo. `_sesVisto` = lo que muestran las filas: { at: inicio de la sesión, ex: { exId: [[kg, reps, hecha]] } }.
 let _sesVisto = null;
-const _sesFila = s => [_kgNum(s.weight), +s.reps || 0, !!s.done];
+const _sesFila = s => [_kgNum(s.weight), +s.reps || 0, !!s.done, s.id];
 const _sesIgual = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const _sesBase = exId => (_sesVisto && S.activeRtnSession && _sesVisto.at === S.activeRtnSession.startedAt && _sesVisto.ex[exId]) || null;
 
@@ -1755,6 +1763,8 @@ function _sesSeries(exId) {
 function _sesUbicar(base, cur, si) {
   const n = base.length, m = cur.length, c = cur.map(_sesFila);
   if (!base[si]) return -1;
+  if (base[si][3] != null && cur.some(s => s.id != null)) return cur.findIndex(s => s.id === base[si][3]);
+  // Sesión empezada antes de que las series tuvieran id: se ubica por lo que muestra.
   if (m >= n && _sesIgual(base[si], c[si])) return si;
   // Las series que no cambiaron (subsecuencia común más larga) marcan dónde quedó cada tramo.
   const L = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
@@ -1804,7 +1814,7 @@ function _readSaveRtnSets(exId) {
     const s = cur[j];
     cur[j] = { ...s, weight: kg !== base[si][0] ? kg : _kgNum(s.weight), reps: reps !== base[si][1] ? reps : +s.reps || 0, done: !!s.done };
     S.activeRtnSession.exSets[exId] = cur;
-    base[si] = [kg, reps, base[si][2]];
+    base[si] = [kg, reps, base[si][2], base[si][3]];
     cambio = true;
   });
   if (cambio) saveState();
@@ -1815,7 +1825,7 @@ function addRtnSet(exId) {
   _readSaveRtnSets(exId);
   const cur = _sesSeries(exId);
   if (!cur) { _sesAviso(_SES_YA_NO); return; }
-  S.activeRtnSession.exSets[exId] = cur.concat({ weight: '', reps: '' });
+  S.activeRtnSession.exSets[exId] = cur.concat(_sesNuevas([]));
   saveState(); renderRutinas();
 }
 
@@ -2088,6 +2098,7 @@ function sesFinalizar() {
 }
 function sesCerrarSheet() { const s = document.getElementById('ses-sheet'); if (s) s.remove(); }
 function sesGuardar() {
+  if (!S.activeRtnSession) { showToast('Esta sesión ya se terminó en el otro equipo: no se guardó el detalle de acá'); renderRutinas(); return; }
   const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
   const P = window.PlanEntreno;
   const bad = [['ses-d-int', 'Intensidad'], ['ses-d-con', 'Concentración']].find(([id]) => v(id) !== '' && P.escala10(v(id)) === null);
@@ -2108,7 +2119,7 @@ function finishRtnSession(det) {
   (sess.exOrder || []).forEach(id => _readSaveRtnSets(id));
   const { routineId, startedAt, exSets, exMeta } = sess;
   // Al historial van siempre con la misma forma, se hayan tocado o no.
-  Object.keys(exSets).forEach(id => { exSets[id] = exSets[id].map(s => ({ ...s, weight: _kgNum(s.weight), reps: +s.reps || 0, done: !!s.done })); });
+  Object.keys(exSets).forEach(id => { exSets[id] = exSets[id].map(({ id: _i, ...s }) => ({ ...s, weight: _kgNum(s.weight), reps: +s.reps || 0, done: !!s.done })); });
   const date = localStr(new Date(startedAt));   // el día en que EMPEZÓ (una sesión de medianoche cuenta para ese día)
   const duration = Math.floor((Date.now() - startedAt) / 1000);
   let vol = 0, totalSets = 0;

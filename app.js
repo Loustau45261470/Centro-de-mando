@@ -1607,16 +1607,22 @@ function _merge3(base, local, cloud, ruta) {
 }
 
 // Sesión de gym cambiada en los dos lados. Terminada o empezada de cero en un lado → gana el que guarda (local).
-// Misma sesión (mismo startedAt) → campos: lo que cambió local, si no lo de la nube; series de cada ejercicio por posición.
+// Misma sesión (mismo startedAt) → campos: lo que cambió local, si no lo de la nube; ejercicios sumados o sacados en los dos lados se juntan;
+// series de cada ejercicio por id (serie-con-id, rutinas.js) y, si alguna no tiene (sesión empezada antes), por posición.
 function _mergeSesion(b, l, c) {
   if (!l || !c || typeof l !== 'object' || typeof c !== 'object' || l.startedAt !== c.startedAt || !b || b.startedAt !== l.startedAt) return l;
   const out = {};
   new Set([...Object.keys(l), ...Object.keys(c)]).forEach(k => { if (k !== 'exSets') out[k] = !_eq(l[k], b[k]) ? l[k] : c[k]; });
-  const bs = b.exSets || {}, ls = l.exSets || {}, cs = c.exSets || {};
+  if (Array.isArray(l.exOrder) && Array.isArray(c.exOrder) && Array.isArray(b.exOrder) && !_eq(l.exOrder, b.exOrder)) {
+    out.exOrder = l.exOrder.filter(x => c.exOrder.includes(x) || !b.exOrder.includes(x)).concat(c.exOrder.filter(x => !l.exOrder.includes(x) && !b.exOrder.includes(x)));
+  }
+  if (l.exMeta && c.exMeta) out.exMeta = _merge3(b.exMeta, l.exMeta, c.exMeta);
+  const bs = b.exSets || {}, ls = l.exSets || {}, cs = c.exSets || {}, conId = a => a.every(s => s && s.id != null);
   out.exSets = {};
   new Set([...Object.keys(ls), ...Object.keys(cs)]).forEach(id => {
     const bA = bs[id] || [], lA = ls[id], cA = cs[id];
-    if (!Array.isArray(lA) || !Array.isArray(cA)) { out.exSets[id] = lA !== undefined ? lA : cA; return; }
+    if (!Array.isArray(lA) || !Array.isArray(cA)) { const q = lA !== undefined ? lA : cA; if (!bs[id] || !_eq(q, bs[id])) out.exSets[id] = q; return; }   // sacado en un lado y sin tocar en el otro: se va
+    if (conId(bA) && conId(lA) && conId(cA)) { const m = _merge3(bA, lA, cA); out.exSets[id] = m.length ? m : lA; return; }
     if (lA.length < bA.length) { out.exSets[id] = lA; return; }   // acá se borró una serie: se respeta la lista local
     const r = [];
     for (let i = 0; i < bA.length; i++) r.push(_eq(lA[i], bA[i]) && i < cA.length ? cA[i] : lA[i]);   // cada serie: la que se tocó
@@ -1964,8 +1970,8 @@ function _mergeStatesIn(base, local, cloud) {
     const localChanged = !_eq(local?.[k], base[k]);
     const cloudChanged = !_eq(cloud?.[k], base[k]);
     if (localChanged && !cloudChanged) out[k] = local[k];
-    // La sesión de gym en curso: las series no tienen id y mezclarlas como conjunto generaba series fantasma (14/12/2026).
-    // Se combinan POR POSICIÓN (_mergeSesion): cada equipo conserva la serie que tocó; si los dos tocaron la misma, gana el que guarda.
+    // La sesión de gym en curso: mezclar series sin id como conjunto generaba series fantasma (14/12/2026).
+    // Va por _mergeSesion: por id, o por posición si la sesión empezó antes de que las series tuvieran id.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }

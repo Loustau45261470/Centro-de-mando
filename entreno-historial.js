@@ -93,7 +93,7 @@ const EntrenoNotas = (() => {
       const t = document.getElementById('eno-n-txt'); if (t) t.focus();
     },
     guardar() {
-      if (!ses()) return;
+      if (!ses()) { showToast('Esta sesión ya se terminó en el otro equipo: la nota no se guardó'); return; }
       const t = (document.getElementById('eno-n-txt') || {}).value;
       const texto = (t || '').trim();
       if (!texto) { showToast('Escribí la nota'); return; }

@@ -2689,6 +2689,20 @@
       "desc": "«Qué llevar» del final alternaba según S y con la pantalla atrasada destildaba lo tildado en el otro equipo.",
       "file": "finales.js",
       "marker": "llevar-como-la-casilla"
+    },
+    {
+      "id": "serie-con-id",
+      "fecha": "2026-12-26",
+      "desc": "Entrenamiento en dos equipos: sin id, una serie borrada revivía, una editada se duplicaba o lo escrito caía en otra. Cada serie de la sesión abierta lleva id (no pasa al historial) y se combina por id.",
+      "file": "rutinas.js",
+      "marker": "serie-con-id"
+    },
+    {
+      "id": "hoja-abierta-sigue",
+      "fecha": "2026-12-26",
+      "desc": "Un cambio del otro equipo cerraba la nota rápida o «Terminar sesión» a medio escribir y se perdía lo escrito.",
+      "file": "rutinas.js",
+      "marker": "hoja-abierta-sigue"
     }
   ]
 }
