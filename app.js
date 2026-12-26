@@ -1975,9 +1975,37 @@ function _movidosEnUnLugar(base, local, cloud, clave) {
   return _SIN_TERMINAR;
 }
 
+// Actividad suelta pasada de día en un equipo: el planificador se combina día por día, así que tocada en el otro quedaba en los dos días.
+// Se llevan las tres versiones al mismo día (si la movieron los dos, donde dice la nube) y _merge3 combina campo por campo. Sobre copias.
+// planner-movida-un-solo-dia
+function _planAlinearMovidas(base, local, cloud) {
+  const lados = [base, local, cloud].map(s => s && s.dayPlan);
+  if (!lados.every(_esObj)) return [base, local, cloud];
+  const donde = lados.map(dp => {   // id → su día; null si ya venía repetido (no se toca)
+    const m = new Map();
+    Object.keys(dp).forEach(d => ((dp[d] || {}).tasks || []).forEach(t => { if (t && t.id != null) m.set(String(t.id), m.has(String(t.id)) ? null : d); }));
+    return m;
+  });
+  const copias = lados.slice();
+  donde[0].forEach((d0, id) => {
+    const dias = [d0, donde[1].get(id), donde[2].get(id)];
+    if (dias.some(d => d == null) || (dias[1] === d0 && dias[2] === d0) || dias.some(d => _aniosFuera.has(d.slice(0, 4)))) return;
+    const destino = dias[2] !== d0 ? dias[2] : dias[1];
+    dias.forEach((d, i) => {
+      if (d === destino) return;
+      if (copias[i] === lados[i]) copias[i] = { ...lados[i] };
+      const dp = copias[i], t = dp[d].tasks.find(x => x && String(x.id) === id);
+      dp[d] = { ...dp[d], tasks: dp[d].tasks.filter(x => x !== t) };
+      dp[destino] = { ...dp[destino], tasks: [...((dp[destino] || {}).tasks || []), t] };
+    });
+  });
+  return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
+  if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
   keys.forEach(k => {

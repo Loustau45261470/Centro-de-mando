@@ -2829,6 +2829,13 @@
       "desc": "Guardar «solo ese dia» de una serie cuando el otro equipo habia borrado o movido ese dia escribia sobre la excepcion borrada: lo escrito quedaba invisible. Ahora avisa y deja la ventana abierta.",
       "file": "app.js",
       "marker": "planner-dia-borrado-alla"
+    },
+    {
+      "id": "planner-movida-un-solo-dia",
+      "fecha": "2026-12-26",
+      "desc": "Una actividad suelta editada en un equipo y pasada de dia en el otro, sin verse, quedaba en los dos dias con el mismo id: el planificador se combina dia por dia. Ahora las tres versiones se alinean al dia nuevo antes de combinar (si la movieron los dos, gana la nube).",
+      "file": "app.js",
+      "marker": "planner-movida-un-solo-dia"
     }
   ]
 }
