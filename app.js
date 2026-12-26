@@ -3772,7 +3772,10 @@ function syncDueProjectsToGoals() {
         seenTaskIds.add(n.id);
         const existing = todayGoals.find(g => g.fromTask === n.id);
         if (!existing) {
-          todayGoals.push({ id: uid(), text: n.label || '(sin título)', done: !!n.done,
+          // tarea-de-proyecto-id-fijo: el mismo id en los dos equipos, como las repetidas (rep:…): si cada uno la crea antes de ver al otro, al
+          // combinar queda una. Si ese id ya está en otro día (se empujó a mañana), va uno nuevo: dos días no comparten id.
+          const fijo = `prj:${n.id}:${today}`, usado = Object.values(S.goals).some(d => Array.isArray(d) && d.some(g => g && g.id === fijo));
+          todayGoals.push({ id: usado ? uid() : fijo, text: n.label || '(sin título)', done: !!n.done,
             priority: PRIO_MAP[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab });
           changed = true;
         } else if (n.done && !existing.done) {
