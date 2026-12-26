@@ -2514,6 +2514,13 @@
       "desc": "Un TP con hora avisaba solo 10 minutos antes y a la hora (se ignoraban los 30, 15 y 7 días); clase y foro con hora perdían el aviso del día anterior. Prueba: tests/auditoria2-t51-cursada.spec.js.",
       "file": "deadlines.js",
       "marker": "cursada-con-hora-avisa-antes"
+    },
+    {
+      "id": "debo-hora-de-tareas",
+      "fecha": "2026-12-26",
+      "desc": "La hora puesta o sacada en Tareas a una DEBO se pisaba al volver a guardar el cierre del día. Si la hora del renglón no se tocó en el cierre, vale la de la meta.",
+      "file": "foco.js",
+      "marker": "debo-hora-de-tareas"
     }
   ]
 }
