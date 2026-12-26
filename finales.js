@@ -1069,7 +1069,7 @@ const Finales = (() => {
       cuerpo = `<div class="t7-xrow"><div><div class="t7-xmat">${esc(f.materia)}</div><div class="t7-xmeta">${hr ? hr.hora : 'Sin hora cargada'}${com ? ' · ' + esc(comisionTxt(com)) : ''}</div></div>${der}</div>
         ${uExamenHtml(f)}
         <div class="t7-xll"><span class="t7-xllt">Qué llevar · ${llevo} de ${T7_LLEVAR.length}</span>
-        <div class="t7-xck">${T7_LLEVAR.map(([k, n]) => `<label>${esc(n)}<input type="checkbox" class="t7-ck" ${marc.has(k) ? 'checked' : ''} onchange="Finales.t7Llevar('${f.id}','${k}')"></label>`).join('')}</div></div>
+        <div class="t7-xck">${T7_LLEVAR.map(([k, n]) => `<label>${esc(n)}<input type="checkbox" class="t7-ck" ${marc.has(k) ? 'checked' : ''} onchange="Finales.t7Llevar('${f.id}','${k}',this.checked)"></label>`).join('')}</div></div>
         <div class="t7-xpie"><button class="btn btn-ghost btn-sm" onclick="Finales.t7Rendi('${f.id}',true)">Ya rendí</button></div>`;
     } else {
       cuerpo = `<div class="t7-xq">¿Cómo te fue en ${esc(f.materia)}?</div>
@@ -1083,10 +1083,12 @@ const Finales = (() => {
     }
     el.innerHTML = `<div class="t7-xhero"><div class="t7-xey"><span class="t7-dot"></span>Hoy rindés · ${tipo}</div>${cuerpo}</div>`;
   }
-  function t7Llevar(fid, k) {
+  function t7Llevar(fid, k, marcada) {
     const f = ensureF().find(x => x.id === fid); if (!f || !T7_LLEVAR.some(x => x[0] === k)) return;
     const a = Array.isArray(f.llevar) ? f.llevar : [];
-    f.llevar = a.includes(k) ? a.filter(x => x !== k) : a.concat(k);
+    // La casilla deja lo que muestra: si la pantalla estaba atrás, alternar deshacía lo del otro equipo. llevar-como-la-casilla
+    const on = typeof marcada === 'boolean' ? marcada : !a.includes(k);
+    f.llevar = on ? (a.includes(k) ? a : a.concat(k)) : a.filter(x => x !== k);
     saveState(); renderExamen();
   }
   function t7Rendi(fid, on) { _t7Rendi = on ? fid : null; renderExamen(); }

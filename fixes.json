@@ -2640,6 +2640,55 @@
       "desc": "Con la hora de un chequeo a medio cambiar, tocar «Quitar» o «Agregar hora» perdía el toque: el cambio redibujaba Foco y el botón tocado desaparecía.",
       "file": "foco.js",
       "marker": "foco-hora-sin-redibujar"
+    },
+    {
+      "id": "cuenta-tipo-solo-lo-cambiado",
+      "fecha": "2026-12-26",
+      "desc": "Guardar un tipo de cuenta con la ventana abierta revertía «cuenta como cash» y el nombre cambiados en el otro equipo; ahora se guarda solo lo tocado y se avisa si se borró allá.",
+      "file": "finanzas.js",
+      "marker": "cuenta-tipo-solo-lo-cambiado"
+    },
+    {
+      "id": "sesion-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "La sesión de entrenamiento abierta reescribía el ejercicio entero desde una pantalla vieja y borraba series cargadas en el otro equipo; ahora se escribe solo el campo tocado, ubicando la serie con comprobación.",
+      "file": "rutinas.js",
+      "marker": "sesion-solo-lo-tocado"
+    },
+    {
+      "id": "categoria-solo-lo-cambiado",
+      "fecha": "2026-12-26",
+      "desc": "Guardar una categoría de movimiento pisaba el nombre cambiado en el otro equipo o revivía la borrada; ahora se guarda solo lo tocado y se avisa.",
+      "file": "finanzas.js",
+      "marker": "categoria-solo-lo-cambiado"
+    },
+    {
+      "id": "libros-no-duplica-conversion",
+      "fecha": "2026-12-26",
+      "desc": "Libros «→ Hábito / → Tarea» creaba un duplicado si el otro equipo ya había convertido el ítem con el formulario abierto.",
+      "file": "libros.js",
+      "marker": "libros-no-duplica-conversion"
+    },
+    {
+      "id": "negocios-no-duplica-carpeta",
+      "fecha": "2026-12-26",
+      "desc": "Negocios «crear carpeta» duplicaba la carpeta y cambiaba el vínculo si el otro equipo ya la había creado.",
+      "file": "negocios.js",
+      "marker": "negocios-no-duplica-carpeta"
+    },
+    {
+      "id": "radar-valor-justo-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Radar: el valor justo quedaba viejo en la ficha abierta; «Quitar» borraba la regla nueva del otro equipo y tocar la tarjeta elegida revivía la quitada.",
+      "file": "radar-ficha.js",
+      "marker": "radar-valor-justo-hace-lo-que-muestra"
+    },
+    {
+      "id": "llevar-como-la-casilla",
+      "fecha": "2026-12-26",
+      "desc": "«Qué llevar» del final alternaba según S y con la pantalla atrasada destildaba lo tildado en el otro equipo.",
+      "file": "finales.js",
+      "marker": "llevar-como-la-casilla"
     }
   ]
 }
