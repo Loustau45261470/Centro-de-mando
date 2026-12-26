@@ -282,7 +282,7 @@
       ultimoPeso: bw ? `${bw.value} ${bw.unit || 'kg'} (${bw.date})` : 'No registrado',
       objetivosTrimestre: quarter,
       habitosHoy: habitsToday.join(', ') || 'ninguno',
-      jarvisMemory: S.jarvisMemory || [],
+      jarvisMemory: (S.jarvisMemory || []).slice(-40),
       principios: (() => { try { return window.Principios && Principios.paraChat ? Principios.paraChat() : []; } catch { return []; } })(),
     };
   }

@@ -303,6 +303,7 @@ const Finales = (() => {
   function planGuardar() {
     const ov = document.getElementById('modal-plan-estudio'); if (!ov) return;
     const f = ensureF().find(x => x.id === ov.dataset.id); if (!f) { planCerrar(); return; }
+    if (f.done) { planCerrar(); notify('Este final ya se cargó en el otro equipo'); return; }   // sin bloques de estudio para algo ya rendido. plan-final-ya-cerrado
     if (!plannerOk()) { notify('El planificador no está disponible'); return; }
     // Lo que no se tocó en la ventana queda como está ahora (lo pudo cambiar el otro equipo). plan-estudio-solo-lo-tocado
     const mio = planLeer(ov), r = f.plan ? _combinarEdicion(_planBase, planForma(f.plan), _planBase, mio) : mio;
