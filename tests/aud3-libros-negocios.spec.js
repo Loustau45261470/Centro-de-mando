@@ -40,3 +40,21 @@ test('Negocios: «crear carpeta» cuando el otro equipo ya la creó no duplica l
   const r = await page.evaluate(() => ({ carpetas: Proyectos.get('finanzas').filter((n) => n.label === 'Negocio inventado').length, vinculo: S.negocios.items[0].vinculo.id }));
   expect(r).toEqual({ carpetas: 1, vinculo: 'carp-cel' });
 });
+
+test('Libros: «→ Tarea» sobre un ítem ya convertido en el otro equipo no crea una segunda tarea', async ({ cmPage: page }) => {
+  await page.evaluate(() => {
+    S.libros = { items: [{ id: 'b1', titulo: 'Libro inventado', autor: '', estado: 'leyendo', notas: [], frases: [], aplicar: [{ id: 'ap1', texto: 'Ordenar el escritorio' }] }] };
+    Libros.open({ id: 'b1', tab: 'aplicar' });
+  });
+  await llega(page, (o) => {
+    if (!o.proyectos) o.proyectos = {};
+    const tarea = { id: 't-cel', label: 'Ordenar el escritorio', tipo: 'tarea', children: [], done: false };
+    (o.proyectos.vida || (o.proyectos.vida = [])).push({ id: 'c-cel', label: 'Libros', tipo: 'carpeta', children: [tarea], done: false });
+    o.libros.items[0].aplicar[0].tar = 'vida|t-cel';
+  });
+  await page.locator('#ov-libros [data-act="conv"][data-k="tarea"]').click();
+  await page.locator('#lb-c-sec').selectOption('vida');
+  await page.locator('#ov-libros [data-act="conv-crear"]').click();
+  const r = await page.evaluate(() => ({ tareas: Proyectos.get('vida').filter((n) => n.label === 'Libros').flatMap((n) => n.children).length, vinculo: S.libros.items[0].aplicar[0].tar }));
+  expect(r).toEqual({ tareas: 1, vinculo: 'vida|t-cel' });
+});

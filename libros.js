@@ -622,6 +622,8 @@ function _lbAct(a, el) {
       const nombre = _lbVal('lb-c-nombre'), sec = _lbVal('lb-c-sec');
       if (!nombre) { _lbToast('Escribí un nombre'); _lbFocus('lb-c-nombre'); return; }
       if (!LB_SECCIONES.some(s => s[0] === sec)) return;
+      // El otro equipo pudo convertirlo con este formulario abierto: no se crea otro. libros-no-duplica-conversion
+      if (_lbV.conv.k === 'habito' ? _lbHabitoDe(it) : _lbTareaDe(it)) { _lbToast('Eso ya estaba creado: no se hizo otro'); _lbV.conv = null; _lbRender(); break; }
       if (_lbV.conv.k === 'habito') {
         if (typeof addHabitTo !== 'function') { _lbToast('Hábitos no está disponible'); return; }
         const h = addHabitTo(sec, nombre, '📚'); if (!h) { _lbToast('No se pudo crear el hábito'); return; }

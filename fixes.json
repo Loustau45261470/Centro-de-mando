@@ -2619,6 +2619,13 @@
       "desc": "Guardar una categoría de movimiento pisaba el nombre cambiado en el otro equipo o revivía la borrada; ahora se guarda solo lo tocado y se avisa.",
       "file": "finanzas.js",
       "marker": "categoria-solo-lo-cambiado"
+    },
+    {
+      "id": "libros-no-duplica-conversion",
+      "fecha": "2026-12-26",
+      "desc": "Libros «→ Hábito / → Tarea» creaba un duplicado si el otro equipo ya había convertido el ítem con el formulario abierto.",
+      "file": "libros.js",
+      "marker": "libros-no-duplica-conversion"
     }
   ]
 }
