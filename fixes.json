@@ -2640,6 +2640,13 @@
       "desc": "Radar: el valor justo quedaba viejo en la ficha abierta; «Quitar» borraba la regla nueva del otro equipo y tocar la tarjeta elegida revivía la quitada.",
       "file": "radar-ficha.js",
       "marker": "radar-valor-justo-hace-lo-que-muestra"
+    },
+    {
+      "id": "llevar-como-la-casilla",
+      "fecha": "2026-12-26",
+      "desc": "«Qué llevar» del final alternaba según S y con la pantalla atrasada destildaba lo tildado en el otro equipo.",
+      "file": "finales.js",
+      "marker": "llevar-como-la-casilla"
     }
   ]
 }
