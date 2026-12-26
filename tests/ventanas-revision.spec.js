@@ -169,3 +169,27 @@ test('si al combinar quedan más de 3 promesas, se ven todas y se puede sacar la
   await expect(filas).toHaveCount(3);
   expect((await ent(page)).promesas.map((p) => p.id)).toEqual(['m1', 'm2', 'm3']);
 });
+
+const VIEJAS = () => ({ hechaEl: null, promesas: [{ text: 'Sin id "uno" <b>', done: false }, { text: 'Sin id dos', done: true, resuelta: true }], nota: '', movidas: [], archivadas: [] });
+test('promesas viejas sin id: abrir no cambia los datos y los dos equipos les dan el mismo id', async ({ cmPage: page }) => {
+  await abrir(page, VIEJAS());
+  expect((await ent(page)).promesas).toEqual(VIEJAS().promesas);
+  const guardar = async () => { await escribir(page, '.rsm-nota', 'x' + Math.random()); await expect.poll(async () => ((await ent(page)).promesas || []).every((p) => p.id)).toBe(true); return ent(page); };
+  const a = await guardar();
+  await abrir(page, VIEJAS());
+  const b = await guardar();
+  expect(b.promesas).toEqual(a.promesas);
+  const junto = await page.evaluate(({ v, a, b }) => { const e = (x) => ({ revisionSemanal: { '2026-W50': x } }); return _mergeStatesIn(e(v), e(a), e(b)).revisionSemanal['2026-W50']; }, { v: VIEJAS(), a, b });
+  expect([textos(junto.promesas), textos(junto.probar)]).toEqual([textos(VIEJAS().promesas), textos(VIEJAS().promesas)]);
+});
+
+test('promesas viejas sin id: editar una acá mientras llega la versión sin id o la ya guardada allá', async ({ cmPage: page }) => {
+  await abrir(page, VIEJAS());
+  await escribir(page, '.rsm-ed >> nth=1', 'Editada acá');
+  await llega(page, (e) => { e.nota = 'De allá'; });
+  await expect.poll(async () => textos((await ent(page)).probar)).toEqual(['Sin id "uno" <b>', 'Editada acá']);
+  const e = await ent(page);
+  expect([e.promesas.map((p) => [p.text, p.done]), e.nota]).toEqual([[['Sin id "uno" <b>', false], ['Editada acá', true]], 'De allá']);
+  await (await en(page, 'c', '[data-a="unprom"] >> nth=0')).click();
+  expect(textos((await ent(page)).promesas)).toEqual(['Editada acá']);
+});

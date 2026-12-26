@@ -2588,7 +2588,7 @@
     {
       "id": "promesa-sin-id-no-se-pierde",
       "fecha": "2026-12-26",
-      "desc": "Revisión semanal: dos promesas viejas sin id se tomaban por la misma y al guardar se perdía una; la casilla de la semana anterior no respondía. Ahora reciben id al abrir y la casilla las busca por texto.",
+      "desc": "Revisión semanal: dos promesas viejas sin id se tomaban por la misma y al guardar se perdía una; la casilla de la semana anterior no respondía. Ahora se les da un id igual en los dos equipos, sin cambiar los datos al abrir, y la casilla las busca por texto.",
       "file": "revision-semanal-vista.js",
       "marker": "promesa-sin-id-no-se-pierde"
     },

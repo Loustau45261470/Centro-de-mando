@@ -362,8 +362,16 @@
   const itemDe = id => todos().find(x => x.id === id);
   const nuevoId = () => (typeof uid === 'function' ? uid() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   const copia = l => l.map(x => ({ id: x.id, text: x.text, why: x.why || '', from: x.from || '' }));
-  // promesa-sin-id-no-se-pierde: las muy viejas no traen id y todo acá va por id; sin esto, dos sin id se tomaban por la misma.
-  const conTexto = e => ((e && e.promesas) || []).filter(p => p && String(p.text || '').trim()).map(p => { if (!p.id) p.id = nuevoId(); return p; });
+  // promesa-sin-id-no-se-pierde: las muy viejas no traen id y todo acá va por id. Se les da uno que sale igual en los dos equipos (al azar, al
+  // combinar se repetían) y sobre una copia: abrir la ventana no cambia los datos. Queda fijo al guardar, aunque después se edite el texto.
+  const conTexto = e => {
+    const veces = {};
+    return ((e && e.promesas) || []).filter(p => p && String(p.text || '').trim()).map(p => {
+      if (p.id) return p;
+      const n = veces[p.text] = (veces[p.text] || 0) + 1;
+      return { ...p, id: 'vieja-' + n + '-' + escape(p.text) };
+    });
+  };
   // promesas del ritual viejo (sin ítem): quedan como ítems de Probar para poder verlas y editarlas
   function sumarSueltas(L, promesas) {
     promesas.forEach(p => { if (!L.man.concat(L.cam, L.pro).some(x => x.id === p.id)) L.pro.push({ id: p.id, text: p.text, why: 'De tu revisión anterior.', from: '' }); });
@@ -418,7 +426,7 @@
     X.L = { man: copia(r.man), cam: copia(r.cam), pro: copia(r.pro) };
     X.prom = r.prom.map(p => p.id).filter(itemDe);
     X.pregunta = r.pregunta; X.nota = r.nota; X.lmi = r.lmi;
-    const e = RS().entrada(X.claveSig, true), antes = new Map((e.promesas || []).map(p => [p && p.id, p]));
+    const e = RS().entrada(X.claveSig, true), antes = new Map(conTexto(e).map(p => [p.id, p]));
     e.mantener = copia(X.L.man); e.cambiar = copia(X.L.cam); e.probar = copia(X.L.pro);
     e.promesas = X.prom.map(id => { const it = itemDe(id), a = antes.get(id); return it && String(it.text || '').trim() ? { id, text: it.text, why: it.why || '', done: !!(a && a.done), resuelta: !!(a && a.resuelta) } : null; }).filter(Boolean);
     e.pregunta = X.pregunta; e.nota = X.nota; e.lmi = X.lmi;
