@@ -5,6 +5,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ browserName: 'webkit' });
+test.skip(!require('fs').existsSync(require('@playwright/test').webkit.executablePath()), 'WebKit no está instalado (en GitHub solo va Chromium): se corre en la compu');
 
 async function preparar(page) {
   await page.evaluate(() => {
