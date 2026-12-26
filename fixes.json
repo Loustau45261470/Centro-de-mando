@@ -2605,6 +2605,13 @@
       "desc": "Guardar un tipo de cuenta con la ventana abierta revertía «cuenta como cash» y el nombre cambiados en el otro equipo; ahora se guarda solo lo tocado y se avisa si se borró allá.",
       "file": "finanzas.js",
       "marker": "cuenta-tipo-solo-lo-cambiado"
+    },
+    {
+      "id": "sesion-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "La sesión de entrenamiento abierta reescribía el ejercicio entero desde una pantalla vieja y borraba series cargadas en el otro equipo; ahora se escribe solo el campo tocado, ubicando la serie con comprobación.",
+      "file": "rutinas.js",
+      "marker": "sesion-solo-lo-tocado"
     }
   ]
 }

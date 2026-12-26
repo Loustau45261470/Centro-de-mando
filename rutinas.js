@@ -1719,6 +1719,9 @@ function renderActiveSession() {
       </div>
     </div>`;
 
+  _sesVisto = { at: startedAt, ex: {} };   // después de pintar: un blur disparado al rehacer el HTML compara contra lo anterior
+  _orderedExes.forEach(ex => { _sesVisto.ex[ex.id] = (exSets[ex.id] || [{ weight: '', reps: '' }]).map(_sesFila); });
+
   _sesProgress();
   startRtnChrono();
   wrap.querySelectorAll('.ses-row input').forEach(inp => {
@@ -1732,34 +1735,98 @@ function renderActiveSession() {
 function _kgNum(v) { const n = parseFloat(String(v == null ? '' : v).trim().replace(',', '.')); return isFinite(n) ? n : 0; }
 function _kgTxt(w) { return w ? String(w).replace('.', ',') : ''; }
 
+// ── Escribir solo lo tocado acá ── sesion-solo-lo-tocado
+// La pantalla puede estar atrás de S (llegó algo del otro equipo): nunca se reescribe el ejercicio entero ni se ubica una serie por su
+// número sin comprobarlo. `_sesVisto` = lo que muestran las filas: { at: inicio de la sesión, ex: { exId: [[kg, reps, hecha]] } }.
+let _sesVisto = null;
+const _sesFila = s => [_kgNum(s.weight), +s.reps || 0, !!s.done];
+const _sesIgual = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const _sesBase = exId => (_sesVisto && S.activeRtnSession && _sesVisto.at === S.activeRtnSession.startedAt && _sesVisto.ex[exId]) || null;
+
+// Series vigentes del ejercicio; null si la sesión ya no es la de la pantalla o el ejercicio se sacó.
+function _sesSeries(exId) {
+  const sess = S.activeRtnSession;
+  if (!_sesBase(exId)) return null;
+  if (sess.exSets[exId]) return sess.exSets[exId];
+  return !sess.exOrder || sess.exOrder.includes(exId) ? [{ weight: '', reps: '' }] : null;
+}
+
+// Posición actual de la serie que mostraba la fila `si`; -1 si se borró allá o no se puede saber cuál es.
+function _sesUbicar(base, cur, si) {
+  const n = base.length, m = cur.length, c = cur.map(_sesFila);
+  if (!base[si]) return -1;
+  if (m >= n && _sesIgual(base[si], c[si])) return si;
+  // Las series que no cambiaron (subsecuencia común más larga) marcan dónde quedó cada tramo.
+  const L = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = _sesIgual(base[i], c[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const pares = [];
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (_sesIgual(base[i], c[j])) pares.push([i++, j++]);
+    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  pares.push([n, m]);
+  let i0 = 0, j0 = 0;
+  for (const [i, j] of pares) {
+    if (si === i) return j;
+    if (si < i) return j - j0 >= i - i0 ? j0 + (si - i0) : -1;   // tramo sin bajas: mismo orden
+    i0 = i + 1; j0 = j + 1;
+  }
+  return -1;
+}
+
+function _sesAviso(texto) {
+  showToast(texto);
+  setTimeout(refrescarSesion, 0);
+}
+const _SES_YA_NO = 'Eso cambió o se borró en el otro equipo: no se guardó';
+
+// Repinta la sesión abierta con lo que llegó del otro equipo. Con un campo de la sesión en foco no toca nada.
+function refrescarSesion() {
+  const root = document.getElementById('ses-root'), a = document.activeElement;
+  if (!root || (a && a.tagName === 'INPUT' && root.contains(a))) return;
+  renderRutinas();
+}
+window.EntrenoSesion = { refrescar: refrescarSesion };
+
+// Guarda en S, campo por campo, lo que se cambió en pantalla desde que se pintó.
 function _readSaveRtnSets(exId) {
-  if (!S.activeRtnSession) return;
-  const container = document.getElementById('rtn-sets-' + exId);
-  if (!container) return;
-  const sets = [];
-  container.querySelectorAll('.ses-row').forEach(row => {
+  const container = document.getElementById('rtn-sets-' + exId), base = _sesVisto && _sesVisto.ex[exId];
+  if (!container || !base) return;
+  let cambio = false;
+  container.querySelectorAll('.ses-row').forEach((row, si) => {
     const w = row.querySelector('[data-f=w]');
     const r = row.querySelector('[data-f=r]');
-    if (w && r) sets.push({ weight: _kgNum(w.value), reps: +r.value || 0, done: row.classList.contains('ses-row-done') });
+    if (!w || !r) return;
+    const kg = _kgNum(w.value), reps = +r.value || 0;
+    if (!base[si] || (kg === base[si][0] && reps === base[si][1])) return;   // no se tocó
+    const cur = _sesSeries(exId), j = cur ? _sesUbicar(base, cur, si) : -1;
+    if (j < 0) { _sesAviso(_SES_YA_NO); return; }
+    const s = cur[j];
+    cur[j] = { ...s, weight: kg !== base[si][0] ? kg : _kgNum(s.weight), reps: reps !== base[si][1] ? reps : +s.reps || 0, done: !!s.done };
+    S.activeRtnSession.exSets[exId] = cur;
+    base[si] = [kg, reps, base[si][2]];
+    cambio = true;
   });
-  S.activeRtnSession.exSets[exId] = sets;
-  saveState();
+  if (cambio) saveState();
 }
 
 function addRtnSet(exId) {
   if (!S.activeRtnSession) return;
   _readSaveRtnSets(exId);
-  if (!S.activeRtnSession.exSets[exId]) S.activeRtnSession.exSets[exId] = [];
-  S.activeRtnSession.exSets[exId].push({ weight: '', reps: '' });
+  const cur = _sesSeries(exId);
+  if (!cur) { _sesAviso(_SES_YA_NO); return; }
+  S.activeRtnSession.exSets[exId] = cur.concat({ weight: '', reps: '' });
   saveState(); renderRutinas();
 }
 
 function deleteRtnSet(exId, si) {
   if (!S.activeRtnSession) return;
   _readSaveRtnSets(exId);
-  const sets = S.activeRtnSession.exSets[exId] || [];
-  if (sets.length <= 1) return;
-  sets.splice(si, 1);
+  const base = _sesBase(exId), sets = _sesSeries(exId), j = sets ? _sesUbicar(base, sets, si) : -1;
+  // Borrar pide que la serie siga tal cual se ve: lo que cargó el otro equipo no se tira sin verlo.
+  if (j < 0 || !_sesIgual(base[si], _sesFila(sets[j]))) { _sesAviso('Esa serie cambió en el otro equipo: revisala antes de quitarla'); return; }
+  if (sets.length <= 1) { renderRutinas(); return; }
+  sets.splice(j, 1);
   S.activeRtnSession.exSets[exId] = sets;
   saveState(); renderRutinas();
 }
@@ -1773,24 +1840,27 @@ function fmtTimerDisplay(secs) {
 function checkRtnSet(exId, si) {
   if (!S.activeRtnSession) return;
   _readSaveRtnSets(exId);
-  const sets = S.activeRtnSession.exSets[exId] || [];
-  if (!sets[si]) return;
-  sets[si].done = !sets[si].done;
+  const base = _sesBase(exId), sets = _sesSeries(exId), j = sets ? _sesUbicar(base, sets, si) : -1;
+  if (j < 0) { _sesAviso(_SES_YA_NO); return; }
+  const done = !base[si][2];   // el botón hace lo que muestra, no lo contrario de lo que haya en S
+  sets[j] = { ...sets[j], done };
   S.activeRtnSession.exSets[exId] = sets;
+  base[si][2] = done;
   saveState();
   const container = document.getElementById('rtn-sets-' + exId);
   const row = container && container.querySelectorAll('.ses-row')[si];
-  if (row) {
-    row.classList.toggle('ses-row-done', sets[si].done);
+  if (sets.length !== base.length || !sets.every((s, k) => _sesIgual(_sesFila(s), base[k]))) renderRutinas();   // la pantalla estaba atrás
+  else if (row) {
+    row.classList.toggle('ses-row-done', done);
     const btn = row.querySelector('.pe-ck');
     if (btn) {
-      btn.classList.toggle('pe-ck-on', sets[si].done);
+      btn.classList.toggle('pe-ck-on', done);
       btn.classList.remove('pe-flash');
-      if (sets[si].done) { void btn.offsetWidth; btn.classList.add('pe-flash'); }   // destello del color de Salud
+      if (done) { void btn.offsetWidth; btn.classList.add('pe-flash'); }   // destello del color de Salud
     }
   }
   _sesProgress();
-  if (sets[si].done) {
+  if (done) {
     const ex = sessExInfo(exId);
     if (ex && ex.restSecs) startRtnTimerBand(exId, ex.restSecs);
     if (sets.every(s => s.done) && window.EntrenoNotas) EntrenoNotas.alTerminar(exId);   // ofrece cargar "cómo salió" (tira chica, salteable)
@@ -2037,6 +2107,8 @@ function finishRtnSession(det) {
   // Flush de las filas visibles (los swapeados-out ya quedaron guardados antes del swap).
   (sess.exOrder || []).forEach(id => _readSaveRtnSets(id));
   const { routineId, startedAt, exSets, exMeta } = sess;
+  // Al historial van siempre con la misma forma, se hayan tocado o no.
+  Object.keys(exSets).forEach(id => { exSets[id] = exSets[id].map(s => ({ ...s, weight: _kgNum(s.weight), reps: +s.reps || 0, done: !!s.done })); });
   const date = localStr(new Date(startedAt));   // el día en que EMPEZÓ (una sesión de medianoche cuenta para ese día)
   const duration = Math.floor((Date.now() - startedAt) / 1000);
   let vol = 0, totalSets = 0;
