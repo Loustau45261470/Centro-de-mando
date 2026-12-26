@@ -2843,6 +2843,13 @@
       "desc": "T113: la tarea del dia salida de Proyectos tenia id al azar: dos equipos que la creaban sin verse dejaban dos. El id sale de la tarea y la fecha, como las repetidas.",
       "file": "app.js",
       "marker": "tarea-de-proyecto-id-fijo"
+    },
+    {
+      "id": "sueno-dia-que-se-ve",
+      "fecha": "2026-12-26",
+      "desc": "T118: con la app abierta pasada la medianoche, notas y horas de sueno seguian mostrando ayer y lo tipeado caia en hoy con el texto de ayer. Se repinta al cambiar el dia y lo escrito va al dia que se ve.",
+      "file": "app.js",
+      "marker": "sueno-dia-que-se-ve"
     }
   ]
 }

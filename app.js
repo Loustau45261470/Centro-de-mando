@@ -6720,10 +6720,18 @@ function _sleepCalcHours(bedtime, waketime) {
   return h > 0 ? h : null;
 }
 
+// sueno-dia-que-se-ve: con la app abierta al cambiar el día, los campos siguen mostrando el anterior hasta que se repinta. Lo escrito ahí va al
+// día que se está viendo (data-dia), no al nuevo.
+const _sleepDia = el => (el && el.dataset.dia) || getActiveDate();
+function _sleepCambioDia() {
+  const el = document.getElementById('sleepNotesText');
+  if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
+}
+
 function saveSleepTimes() {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  const entry = S.sleepLog[today];
+  const dia = _sleepDia(document.getElementById('sleepBedtime'));
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  const entry = S.sleepLog[dia];
   // Solo el campo que se tocó: guardar el otro vacío borraba la hora cargada en el otro equipo. sueno-solo-hora-tocada
   [['bedtime', 'sleepBedtime'], ['waketime', 'sleepWaketime']].forEach(([k, id]) => {
     const el = document.getElementById(id);
@@ -6731,7 +6739,7 @@ function saveSleepTimes() {
   });
   const h = _sleepCalcHours(entry.bedtime, entry.waketime);
   if (h !== null) entry.hours = h;
-  if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
+  if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, dia === getActiveDate() ? 1 : 2)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
   saveState();
   renderSleepTracker();
 }
@@ -6747,9 +6755,9 @@ function setWellnessMetric(metricId, val) {
 }
 
 function saveSleepNotes() {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  S.sleepLog[today].notes = document.getElementById('sleepNotesText').value;
+  const el = document.getElementById('sleepNotesText'), dia = _sleepDia(el);
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  S.sleepLog[dia].notes = el.value;
   saveState();
 }
 
@@ -6798,6 +6806,7 @@ function renderSleepTracker() {
   // Notes
   const notesEl = document.getElementById('sleepNotesText');
   if (notesEl) notesEl.value = entry.notes || '';
+  [bedEl, wakeEl, notesEl].forEach(el => { if (el) el.dataset.dia = today; });
 
   _renderWellnessStrips();
 
@@ -7649,6 +7658,7 @@ let _lastGoalSyncDay = getActiveDate();
 setInterval(() => {
   const d = getActiveDate();
   if (d !== _lastGoalSyncDay) { _lastGoalSyncDay = d; renderGoals(); }
+  _sleepCambioDia();
 }, 60000);
 setInterval(() => {
   const p = document.querySelector('.tab-panel.active');
@@ -7669,7 +7679,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => _syncEv('pagehide', { timer: !!_fbSaveTid, vuelo: _fbSaveInProgress }));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
+  if (!document.hidden) { _sleepCambioDia(); cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
   else { _fbFlush(); }   // al ocultar: subir cambios pendientes sin esperar el debounce de 2s
 });
 window.addEventListener('pagehide', _fbFlush);
