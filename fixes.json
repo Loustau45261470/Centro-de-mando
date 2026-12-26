@@ -2619,6 +2619,13 @@
       "desc": "Deshacer por voz un alta o un borrado de objetivo trimestral actuaba sobre el trimestre activo y no sobre el de la acción.",
       "file": "jarvis-brain.js",
       "marker": "voz-deshacer-su-trimestre"
+    },
+    {
+      "id": "foco-hora-sin-redibujar",
+      "fecha": "2026-12-26",
+      "desc": "Con la hora de un chequeo a medio cambiar, tocar «Quitar» o «Agregar hora» perdía el toque: el cambio redibujaba Foco y el botón tocado desaparecía.",
+      "file": "foco.js",
+      "marker": "foco-hora-sin-redibujar"
     }
   ]
 }
