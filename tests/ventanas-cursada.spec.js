@@ -16,10 +16,11 @@ async function preparar(page) {
     Cursada.renderPrincipal();
     window.T = { toasts: [], guardados: 0 };
     window.showToast = (m) => T.toasts.push(String(m));
-    const guardar = window.saveState; window.saveState = function () { T.guardados++; return guardar.apply(this, arguments); };
+    window.saveState = () => { T.guardados++; };   // no sube nada: la nube de prueba no tiene lo del otro equipo
   });
 }
 const llegaSinRedibujar = (page, cambio) => page.evaluate((f) => {
+  clearTimeout(_fbSaveTid); window._fbSave = () => {};   // un guardado en espera contra la nube de prueba (sin lo del otro equipo) lo desharía
   window._redibujarRemoto = () => {};
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o); _applyRemoteState(JSON.stringify(o), Date.now());
   T.toasts.length = 0; T.guardados = 0;

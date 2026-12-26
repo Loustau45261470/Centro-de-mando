@@ -289,6 +289,18 @@ const CMCuotas = (() => {
     }
   }
 
+  // ventana-cuotas-se-entera: llegó un cambio del otro equipo con la vista a la vista. Se redibuja sin conteo ni entrada, en el mismo lugar.
+  function refrescar() {
+    const ov = document.getElementById('ov-cuotas');
+    if (!ov || !ov.classList.contains('show')) return;
+    const body = ov.querySelector('.cm-ov-body'), top = body.scrollTop;
+    const fila = ov.contains(document.activeElement) && document.activeElement.closest('.cq-row');
+    render();
+    const b = fila && ov.querySelector(`.cq-row[data-charge-id="${CSS.escape(fila.dataset.chargeId)}"] .cq-ck`);
+    if (b) b.focus({ preventScroll: true });
+    body.scrollTop = top;
+  }
+
   // Lectura del mes bajo el dedo/mouse (J4)
   function _hover(m) {
     const host = document.getElementById('cq-host'), d = host && host._d, ro = document.getElementById('cq-ro');
@@ -342,6 +354,6 @@ const CMCuotas = (() => {
     return { total: d.total || 0, compras: d.items.filter(it => it.resta > 0).length, libre: d.items.length && d.libre > d.cur ? mName(d.libre) : '' };
   }
 
-  return { open, render, toggle, resumen, nuevaCompra, datos };
+  return { open, render, refrescar, toggle, resumen, nuevaCompra, datos };
 })();
 window.CMCuotas = CMCuotas;

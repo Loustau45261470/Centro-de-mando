@@ -2542,6 +2542,20 @@
       "desc": "La Revisión semanal abierta guardaba su copia tomada al abrir (mantener, cambiar, probar, promesas, pregunta, nota y lo más importante) y pisaba lo que había agregado el otro equipo. Ahora combina lo que se abrió, lo tocado acá y lo que hay: listas ítem por ítem y campos sueltos solo si se tocaron. La casilla de la semana pasada va por id y hace lo que mostraba. Prueba: tests/ventanas-revision.spec.js.",
       "file": "revision-semanal-vista.js",
       "marker": "revision-guarda-combinando"
+    },
+    {
+      "id": "ventana-cuotas-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "La vista Cuotas abierta no se enteraba de lo que llegaba del otro equipo. Ahora se redibuja sola desde _redibujarRemoto, sin conteo, en el mismo lugar y con el mismo foco. Prueba: tests/ventanas-redibujo.spec.js.",
+      "file": "cuotas.js",
+      "marker": "ventana-cuotas-se-entera"
+    },
+    {
+      "id": "ventana-cursada-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "La ventana de Cursada abierta no se enteraba de lo que llegaba del otro equipo. Ahora rehace la lista sin tocar el alta, repone la fila en edición tal cual (con lo que mostraba al abrirse) y no mueve el scroll. Prueba: tests/ventanas-redibujo.spec.js.",
+      "file": "cursada.js",
+      "marker": "ventana-cursada-se-entera"
     }
   ]
 }

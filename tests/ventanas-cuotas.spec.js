@@ -17,14 +17,14 @@ async function preparar(page) {
   await page.click('.nav-btn[data-tab="finanzas"]');
   await expect(page.locator('#tab-finanzas')).toHaveClass(/active/);
   await page.evaluate(({ hoy, compras, card }) => {
+    window.T = { toasts: [], guardados: 0 };
+    window.showToast = (m) => T.toasts.push(String(m));
+    window.saveState = () => { T.guardados++; };   // no sube nada: la nube de prueba no tiene lo del otro equipo
     window.getActiveDate = () => hoy;
     S.accounts = [{ id: 'banco', name: 'Banco', type: 'bank', balance: 5000000, currency: 'ARS', icon: '🏦' }];
     S.cards = [card];
     S.transactions = []; S.cardCharges = compras.map((c) => ({ category: '', ...c })); S.cardPayments = []; S.cardDues = []; S.moves = [];
     renderFinanzasTab();
-    window.T = { toasts: [], guardados: 0 };
-    window.showToast = (m) => T.toasts.push(String(m));
-    const guardar = window.saveState; window.saveState = function () { T.guardados++; return guardar.apply(this, arguments); };
   }, { hoy: HOY, compras: COMPRAS, card: VISA });
   await page.locator('#ccCuotasOpen').click();
   await expect(page.locator('#ov-cuotas')).toHaveClass(/show/);
@@ -34,6 +34,7 @@ const plata = (page) => page.evaluate(() => ({ saldo: S.accounts[0].balance, pag
 const casilla = (page, id = 'q1') => page.locator(`#ov-cuotas .cq-row[data-charge-id="${id}"] .cq-ck`);
 // El otro equipo hace `cambio` y llega acá; la ventana no se entera (como con el redibujo en espera).
 const llegaSinRedibujar = (page, cambio) => page.evaluate((f) => {
+  clearTimeout(_fbSaveTid); window._fbSave = () => {};   // un guardado en espera contra la nube de prueba (sin lo del otro equipo) lo desharía
   window._redibujarRemoto = () => {};
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o); _applyRemoteState(JSON.stringify(o), Date.now());
   T.toasts.length = 0; T.guardados = 0;

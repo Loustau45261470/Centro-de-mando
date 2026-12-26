@@ -2652,6 +2652,8 @@ function _pantallaOcupada() { return _campoEditableConFoco() || _arrastreEnCurso
 function _redibujarRemoto() {
   _reRenderAll();
   if (window.RadarFicha && RadarFicha.refrescar) RadarFicha.refrescar();
+  if (window.CMCuotas) CMCuotas.refrescar();   // Cuotas y Cursada abiertas también se enteran (no la Revisión semanal: repintarla guarda)
+  if (window.Cursada) Cursada.refrescar();
   if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
 }
 function _diferirRedibujo() {

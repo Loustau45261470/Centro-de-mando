@@ -22,6 +22,7 @@ async function abrir(page, entrada = ENTRADA) {
   await expect(page.locator('#ov-revision-semana.show')).toBeVisible();
 }
 const llega = (page, cambio) => page.evaluate((f) => {
+  clearTimeout(_fbSaveTid); window._fbSave = () => {};   // un guardado en espera contra la nube de prueba (sin lo del otro equipo) lo desharía
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o.revisionSemanal['2026-W50'] || (o.revisionSemanal['2026-W50'] = {}), o); _applyRemoteState(JSON.stringify(o), Date.now());
 }, String(cambio));
 const ent = (page, k = '2026-W50') => page.evaluate((c) => JSON.parse(JSON.stringify(S.revisionSemanal[c] || null)), k);
@@ -91,7 +92,8 @@ for (const [nombre, sel] of [['el renglón de «agregar»', 'form.rsm-add[data-k
     if (sel.includes('rsm-add')) await campo.fill('a medio escribir'); else await campo.focus();
     await llega(page, allaSumaYEdita);
     await page.evaluate(() => { const n = document.querySelector('#ov-revision-semana .rsm-nota'); n.value = 'Nota de acá'; n.dispatchEvent(new Event('input', { bubbles: true })); });
-    await expect(await en(page, 'c', '.rsm-ed[data-id="m2"]')).toHaveValue('Mantener de allá');
+    // sin `en`: en el celular toca la pestaña y se llevaría el foco
+    await expect(page.locator('#ov-revision-semana .rsm-ed[data-id="m2"]').filter({ visible: true })).toHaveValue('Mantener de allá');
     await expect(campo).toBeFocused();
     await expect(campo).toHaveValue(sel.includes('rsm-add') ? 'a medio escribir' : 'Probar uno');
   });
