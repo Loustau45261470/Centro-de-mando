@@ -159,11 +159,14 @@ test('H1 y H2: «Cómo salió» cuenta como cargado, y un ejercicio reemplazado 
     const cambia = (x) => { x.exSets.e1[0].done = true; x.exOrder[0] = 'n'; x.exMeta.n = { libId: 'l3' }; x.exSets.n = [{ id: 'n1', weight: 1, reps: 1 }]; };
     const ver = (l, c, id) => { const j = _mergeStates(ses(), ses(l), ses(c)).activeRtnSession; return [j.exOrder, !!j.exSets[id], (j.exMeta[id] || {}).libId, j.exMedidas[id]]; };
     return { h1: ver(saca('e1'), mide('e1'), 'e1'), h1rev: ver(mide('e1'), saca('e1'), 'e1'), conPrevia: ver(saca('e2'), mide('e2'), 'e2'), sinTocar: ver(saca('e2'), () => {}, 'e2'),
+      serie: ver(saca('e2'), (x) => { x.exSets.e2[0].done = true; }, 'e2'), serieRev: ver((x) => { x.exSets.e2[0].done = true; }, saca('e2'), 'e2'),
       h2: ver(saca('e1'), cambia, 'e1'), h2rev: ver(cambia, saca('e1'), 'e1') };
   });
   const v = [['e1', 'e2'], true, 'l1', { int: 8 }];
   expect(r.h1).toEqual(v); expect(r.h1rev).toEqual(v);
   expect(r.conPrevia).toEqual([['e1', 'e2'], true, 'l2', { con: 3, int: 8 }]);
+  // Con la medida ya sincronizada: el ejercicio que vuelve porque allá le cargaron una serie, vuelve con ella.
+  for (const k of ['serie', 'serieRev']) expect(r[k]).toEqual([['e1', 'e2'], true, 'l2', { con: 3 }]);
   expect(r.sinTocar.slice(0, 2)).toEqual([['e1'], false]);
   for (const k of ['h2', 'h2rev']) { expect([...r[k][0]].sort()).toEqual(['e2', 'n']); expect(r[k].slice(1, 3)).toEqual([true, 'l1']); }
 });

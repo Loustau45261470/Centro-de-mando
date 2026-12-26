@@ -1629,7 +1629,7 @@ function _mergeSesion(b, l, c) {
       const med = o => (o.exMedidas || {})[id], conMed = med(de) && !_eq(med(de), med(b));   // «Cómo salió» también es cargar
       if (bs[id] && _eq(q, bs[id]) && !conMed) return;
       out.exSets[id] = q;
-      if (conMed) out.exMedidas = { ...out.exMedidas, [id]: med(de) };
+      if (med(de)) out.exMedidas = { ...out.exMedidas, [id]: med(de) };
       // Reemplazado allá: sigue fuera de la vista, pero con sus datos para que vaya a su historial.
       if (de.exMeta && de.exMeta[id]) out.exMeta = { ...out.exMeta, [id]: de.exMeta[id] };
       if (bs[id] && (de.exOrder || []).includes(id) && Array.isArray(out.exOrder) && !out.exOrder.includes(id)) {
