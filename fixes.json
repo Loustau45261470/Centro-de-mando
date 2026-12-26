@@ -1190,7 +1190,7 @@
       "fecha": "2026-12-17",
       "desc": "Mínimo fijo del presupuesto: el nombre del ítem fijo se imprimía sin escapar (XSS); ahora pasa por escHtml",
       "file": "finanzas.js",
-      "marker": "nm = escHtml(it.name)"
+      "marker": "vx-nm sub-name\">${escHtml(nm)}"
     },
     {
       "id": "actividad-solo-pesos",
