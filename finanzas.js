@@ -5533,6 +5533,11 @@ function renderCatManagerList() {
   el.innerHTML = html || '<p class="empty-state">Sin categorías</p>';
 }
 
+// Categoría de movimiento en la forma que se combina (ver _combinarEdicion). categoria-solo-lo-cambiado
+const _catForma = (label, icon, color, section) => ({ label, icon, color, section });
+const _catDeS = c => _catForma(c.label, c.icon || '', c.color || '', c.section || null);
+const _catLeer = () => { const v = x => document.getElementById(x).value; return _catForma(v('catEditName').trim(), v('catEditIcon').trim(), v('catEditColor'), v('catEditSection') || null); };
+let _catEdit = null;
 function openCatEdit(id) {
   ensureTxnCategories();
   const c = id ? S.txnCategories[id] : null;
@@ -5543,6 +5548,7 @@ function openCatEdit(id) {
   document.getElementById('catEditColor').value = (c && c.color) || '#8B5CF6';
   document.getElementById('catEditSection').value = c ? (c.section || '') : '';
   document.getElementById('catEditDel').style.display = c ? '' : 'none';
+  _catEdit = c ? { id, orig: _catDeS(c), base: _catLeer() } : null;
   closeModal('modal-cat-manager');
   openModal('modal-cat-edit');
 }
@@ -5551,11 +5557,18 @@ function saveTxnCategory() {
   const name = document.getElementById('catEditName').value.trim();
   if (!name) { showToast('Escribe el nombre de la categoría'); return; }
   ensureTxnCategories();
-  const id = document.getElementById('catEditId').value || uid();
-  const icon = document.getElementById('catEditIcon').value.trim() || '💸';
-  const color = document.getElementById('catEditColor').value || 'rgba(255,255,255,.06)';
-  const section = document.getElementById('catEditSection').value || null;
-  S.txnCategories[id] = { label: name, icon, color, section };
+  const editId = document.getElementById('catEditId').value, id = editId || uid();
+  let data = _catLeer();
+  if (editId) {
+    const cur = S.txnCategories[editId];
+    if (!cur) {
+      closeModal('modal-cat-edit'); openModal('modal-cat-manager'); renderCatManagerList(); renderFinanzasTab();
+      showToast('Esa categoría se borró en el otro equipo: no se guardó');
+      return;
+    }
+    if (_catEdit && _catEdit.id === editId) data = _combinarEdicion(_catEdit.orig, _catDeS(cur), _catEdit.base, data);   // solo lo cambiado en la ventana
+  }
+  S.txnCategories[id] = { label: data.label, icon: data.icon || '💸', color: data.color || 'rgba(255,255,255,.06)', section: data.section };
   _invalidateCatCache();
   saveState();
   closeModal('modal-cat-edit');

@@ -2612,6 +2612,13 @@
       "desc": "La sesión de entrenamiento abierta reescribía el ejercicio entero desde una pantalla vieja y borraba series cargadas en el otro equipo; ahora se escribe solo el campo tocado, ubicando la serie con comprobación.",
       "file": "rutinas.js",
       "marker": "sesion-solo-lo-tocado"
+    },
+    {
+      "id": "categoria-solo-lo-cambiado",
+      "fecha": "2026-12-26",
+      "desc": "Guardar una categoría de movimiento pisaba el nombre cambiado en el otro equipo o revivía la borrada; ahora se guarda solo lo tocado y se avisa.",
+      "file": "finanzas.js",
+      "marker": "categoria-solo-lo-cambiado"
     }
   ]
 }
