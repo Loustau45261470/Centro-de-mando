@@ -88,3 +88,32 @@ test('T41 si el otro equipo limpió el chat, el abierto también se limpia', asy
   await expect(msgs(page)).toHaveCount(1);
   await expect(msgs(page)).toHaveText(/¿En qué te ayudo\?/);
 });
+
+test('T41 si el otro equipo limpió el chat y siguió, la bienvenida no deja a la vista los mensajes viejos', async ({ cmPage: page }) => {
+  await abrirChat(page, 2);
+  const llega = (lista) => page.evaluate((lista) => {
+    const nube = JSON.parse(JSON.stringify(S));
+    nube.agentChat = { apiHist: [], displayLog: lista.map(([mid, text]) => ({ mid, role: 'assistant', text, ...(mid === 'saludo' ? { saludo: true } : {}) })), updatedAt: Date.now() + 5 };
+    _applyRemoteState(JSON.stringify(nube), Date.now() + 1000);
+  }, lista);
+  await llega([['saludo', 'Hola bienvenida'], ['m0', 'mensaje número 0'], ['m1', 'mensaje número 1']]);
+  await expect(msgs(page)).toHaveCount(3);
+  await llega([['saludo', 'Hola bienvenida'], ['n0', 'nuevo uno'], ['n1', 'nuevo dos']]);
+  await expect(msgs(page)).toHaveText([/bienvenida/, /nuevo uno/, /nuevo dos/]);
+});
+
+for (const escribe of [false, true]) {
+  test('T41 si el otro equipo limpia el chat' + (escribe ? ' y escribe' : '') + ' con una respuesta en curso acá, al terminar se ve lo mismo que quedó guardado', async ({ cmPage: page }) => {
+    await abrirChat(page, 2, 2500);
+    await page.locator('#agent-input').fill('pregunta de acá');
+    await page.locator('#agent-input').press('Enter');
+    await expect(page.locator('#agent-typing')).toBeVisible();
+    await page.evaluate((escribe) => {
+      const nube = JSON.parse(JSON.stringify(S));
+      nube.agentChat = { apiHist: [], displayLog: escribe ? [{ mid: 'n0', role: 'user', text: 'nuevo de allá' }] : [], updatedAt: Date.now() + 5 };
+      _applyRemoteState(JSON.stringify(nube), Date.now() + 1000);
+    }, escribe);
+    await expect(msgs(page)).toHaveText([...(escribe ? [/nuevo de allá/] : []), /pregunta de acá/, /respuesta de acá/]);
+    expect(await page.evaluate(() => S.agentChat.displayLog.length)).toBe(escribe ? 3 : 2);
+  });
+}

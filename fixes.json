@@ -2773,6 +2773,20 @@
       "desc": "T101-T102: la misma plata a favor o el mismo ajuste hecho en los dos equipos cuenta una sola vez",
       "file": "finanzas.js",
       "marker": "compra: ch.id"
+    },
+    {
+      "id": "plan-mismo-que-queda",
+      "fecha": "2026-12-26",
+      "desc": "Guardar plan con repetidos sin limpiar conserva el mismo bloque que la limpieza del otro equipo: ningun dia queda vacio",
+      "file": "finales.js",
+      "marker": "plan-mismo-que-queda"
+    },
+    {
+      "id": "chat-limpiado-con-bienvenida",
+      "fecha": "2026-12-26",
+      "desc": "El chat abierto se limpia si el otro equipo lo limpio, aunque los dos empiecen con la bienvenida",
+      "file": "jarvis-agent.js",
+      "marker": "chat-limpiado-con-bienvenida"
     }
   ]
 }

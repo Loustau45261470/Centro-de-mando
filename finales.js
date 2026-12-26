@@ -210,9 +210,10 @@ const Finales = (() => {
     });
   }
   // fecha → id del bloque que ese día ya tiene: rehacerlo con el mismo id hace que, si los dos equipos lo rehacen, al combinar quede uno.
+  // Con varios, el menor, como en quitarRepetidos: si acá quedara otro, cada equipo borraría el que conservó el otro. plan-mismo-que-queda
   function idsDe(f) {
     const ids = new Map();
-    bloquesDe(f).forEach(b => { if (!ids.has(b.date)) ids.set(b.date, b.task.id); });
+    bloquesDe(f).forEach(b => { if (!ids.has(b.date) || String(b.task.id) < String(ids.get(b.date))) ids.set(b.date, b.task.id); });
     return ids;
   }
   // Dos equipos que arman el plan sin verse (alta, días nuevos, reactivar) crean cada uno sus bloques y al combinar quedan los dos. Se saca el

@@ -83,3 +83,22 @@ test('T78 un bloque pasado a mano a un día que ya tenía uno igual no se borra'
   });
   expect(r).toBe(2);
 });
+
+test('T78 «Guardar plan» o «Reacomodar» con repetidos sin limpiar, mientras el otro los limpia: ningún día queda vacío', async ({ cmPage }) => {
+  await preparar(cmPage, { conPlan: false });
+  const r = await cmPage.evaluate(() => {
+    const clon = (o) => JSON.parse(JSON.stringify(o)), a = T.equipo(() => T.guardar()), b = T.equipo(() => T.guardar()), out = {};
+    for (const [quien, x, y] of [['ab', a, b], ['ba', b, a]]) {
+      const nube = clon(_mergeStates(clon(T.base), clon(x), clon(y)));
+      const hacer = { guardar: () => T.guardar(), reacomodar: () => Finales.reacomodar('f1') };
+      for (const k in hacer) {
+        S = clon(nube); hacer[k](); const uno = clon(S);
+        S = clon(nube); renderDayPlanner(); const otro = clon(S);
+        out[quien + k] = [_mergeStates(clon(nube), clon(uno), clon(otro)), _mergeStates(clon(nube), clon(otro), clon(uno))].map((s) => T.fechas(s).length);
+      }
+    }
+    return { dias: T.fechas(a).length, repetidos: T.fechas(_mergeStates(clon(T.base), clon(a), clon(b))).length, out };
+  });
+  expect(r.repetidos).toBe(r.dias * 2);
+  for (const k in r.out) expect(r.out[k], k).toEqual([r.dias, r.dias]);
+});
