@@ -190,4 +190,18 @@ test.describe('tarjeta', () => {
     r.dos.forEach(x => expect(x).toEqual(r.uno));
     r.distintos.forEach(x => expect(x).toEqual([120, 150]));   // montos distintos: quedan los dos
   });
+
+  test('T107: el mismo resumen conciliado en los dos deja un solo ajuste y se paga lo que dice el banco', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      window.renderCardsOverlay = () => {};
+      const base = H.base({ cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 100, mode: 'now1', name: 'Compra' }] });
+      const conciliar = banco => () => { document.getElementById('ccConcilIn-v') || document.body.insertAdjacentHTML('beforeend', '<input id="ccConcilIn-v">'); document.getElementById('ccConcilIn-v').value = String(banco); ccConciliar('v', true); };
+      const A = H.equipo(base, '2026-12-01', conciliar(105)), B = H.equipo(base, '2026-12-01', conciliar(105)), C = H.equipo(base, '2026-12-01', conciliar(108));
+      const ver = s => ({ ajustes: s.cardCharges.filter(x => x.ajuste).map(x => x.amount).sort(), gastos: s.transactions.map(t => t.amount).sort(), saldo: H.saldo(H.equipo(s, '2026-12-10', applyCardAutoPayments)) });
+      return { uno: ver(A), dos: H.dos(base, A, B).map(ver), distintos: H.dos(base, A, C).map(m => ver(m).ajustes) };
+    });
+    expect(r.uno).toEqual({ ajustes: [5], gastos: [100, 5], saldo: 895 });
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+    r.distintos.forEach(x => expect(x).toEqual([5, 8]));   // diferencias distintas: quedan las dos
+  });
 });

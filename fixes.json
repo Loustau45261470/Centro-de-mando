@@ -2815,6 +2815,13 @@
       "desc": "T108: el mismo reintegro a la tarjeta recreado en los dos equipos queda una vez",
       "file": "app.js",
       "marker": "JSON.stringify(['reintegro', p.refundOf"
+    },
+    {
+      "id": "ajuste-resumen-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T107: el mismo resumen conciliado en los dos equipos deja un solo ajuste",
+      "file": "app.js",
+      "marker": "JSON.stringify(['resumen', c.cardId"
     }
   ]
 }
