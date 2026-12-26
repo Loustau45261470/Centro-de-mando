@@ -2,31 +2,9 @@
 // estado y después se combina en los dos órdenes (quién guarda primero). Cada prueba trae su control con un solo equipo. Datos inventados.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { ayudas } = require('./support/plata');
 test.skip(({ isMobile }) => isMobile, 'lógica de datos: alcanza con escritorio');
 
-function ayudas() {
-  const clon = o => JSON.parse(JSON.stringify(o));
-  window._syncEv = () => {}; window.showToast = () => {}; window.confirm = () => true;
-  window.saveState = () => {}; window.renderFinanzasTab = () => {}; window.snapshotNW = () => {};
-  let hoy = '2026-11-20'; window.getActiveDate = () => hoy;
-  const H = {};
-  H.base = extra => Object.assign({
-    accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }],
-    cards: [{ id: 'v', name: 'Visa', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'a' }],
-    cardCharges: [], cardDues: [], cardPayments: [], transactions: [], moves: [], repartos: [], coverCollections: [], txnCategories: {}, ccSetAtRepair1: true,
-  }, extra);
-  // Un equipo: parte de `estado`, con su fecha, hace `accion` y devuelve su copia.
-  H.equipo = (estado, fecha, accion) => { S = clon(estado); hoy = fecha; accion(); return clon(S); };
-  H.dos = (base, a, b) => [_mergeStates(clon(base), clon(a), clon(b)), _mergeStates(clon(base), clon(b), clon(a))];
-  H.saldo = s => s.accounts.find(x => x.id === 'a').balance;
-  H.pagarResumen = (monto) => () => {
-    openCardPaymentModal('v');
-    document.getElementById('ccPayAmount').value = String(monto);
-    document.getElementById('ccPayAccount').value = 'a';
-    saveCardPayment();
-  };
-  window.H = H;
-}
 const correr = async (p, fn) => { await p.evaluate(ayudas); return p.evaluate(fn); };
 
 test('pago adelantado del resumen en un equipo y débito automático en el otro atrasado: se paga una sola vez', async ({ cmPage: p }) => {

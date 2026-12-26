@@ -901,6 +901,16 @@ function _bajasAnotar() {
     window.CMVigiaBajas && CMVigiaBajas.subir();   // vigilante de la nube (vigia-bajas.js): sube el libro aparte, sin esperar
   } catch (e) { _redError('anotar', e); }
 }
+// Bajas que decide la combinación (automáticos que ya no corresponden, ver _autoCombinar): solo esos ids exactos.
+function _bajasPrevistas(claves) {
+  if (!claves.length) return;
+  try {
+    const libro = Object.assign({}, _bajasLeer()), ahora = Date.now();
+    claves.forEach(k => { libro[k] = ahora; });
+    try { localStorage.setItem(_BAJAS_K, JSON.stringify(libro)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = libro; }
+    window.CMVigiaBajas && CMVigiaBajas.subir();
+  } catch (e) { _redError('previstas', e); }
+}
 // null = no hay nada que reponer (o la red falló: queda registrado y el guardado sigue como siempre).
 // Se compara con conArchivo(aGuardar): lo que pasó al archivo por año no cuenta como baja.
 function _redDeBajas(nube, aGuardar, donde) {
@@ -1975,7 +1985,134 @@ function _movidosEnUnLugar(base, local, cloud, clave) {
   return _SIN_TERMINAR;
 }
 
+// ── Automáticos al combinar (plata, T97–T105) ──
+// Un equipo atrasado aplica solo un movimiento automático con datos viejos (resumen de tarjeta, gasto programado, crédito de un fondo,
+// gasto del mes de una compra o reparto) y la unión lo trataba como algo hecho por la persona. Antes de combinar se apartan de una copia
+// de cada lado los que ese lado hizo desde el ancestro y nadie tocó; se combina como siempre; y los automáticos se rehacen una vez sobre
+// lo combinado. «Nadie lo tocó» = la app, con los datos de ese lado, genera exactamente el mismo registro. automaticos-se-rehacen-al-unir
+const _autoLista = v => (Array.isArray(v) ? v : []).filter(Boolean);
+const _autoCopia = o => JSON.parse(JSON.stringify(o));
+// Igualdad sin importar el orden de las claves (al ir y volver de la nube puede cambiar).
+const _autoTexto = o => JSON.stringify(o, (k, v) => (_esObj(v) ? Object.keys(v).sort().reduce((n, q) => { n[q] = v[q]; return n; }, {}) : v));
+const _autoMismo = (a, b) => a === b || _autoTexto(a) === _autoTexto(b);
+function _autoIgual(a, b) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => k === '_savedAt' || k === '_wid' || _autoMismo(a[k], b[k]));
+}
+// Cuenta de Cartera con una lectura posterior al ancestro: su saldo es el que leyó Cartera y no se le suma ni se le resta nada.
+function _autoLecturaNueva(base, lados, id) {
+  const b = _autoLista(base.accounts).find(a => a.id === id);
+  return !!b && lados.some(s => { const a = _autoLista(s.accounts).find(x => x.id === id); return !!a && !!a.carteraGen && a.carteraGen !== b.carteraGen; });
+}
+// Los automáticos que `x` tiene y el ancestro no.
+function _autoCandidatos(base, x) {
+  const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
+  const out = { pagos: [], programados: [], fondos: [], meses: [] };
+  out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado);
+  const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
+  out.programados = tx.filter(t => t.pending === false && txBase.has(t.id) && txBase.get(t.id).pending === true);
+  out.meses = tx.filter(t => !txBase.has(t.id) && ((t.cardChargeId && String(t.id).startsWith('cc:')) || (t.repartoId && String(t.id).startsWith('rp:'))));
+  Object.entries(x.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.entries(meses || {}).forEach(([mes, r]) => {
+    const t = r && r.manual === false && r.txnId && !txBase.has(r.txnId) && porId.get(r.txnId);
+    if (t) out.fondos.push({ t, fondo, mes });
+  }));
+  return out;
+}
+// Copia de `x` sin esos automáticos, con su efecto devuelto al saldo. El programado vuelve a quedar pendiente.
+function _autoSacar(base, x, c) {
+  const s = _autoCopia(x);
+  const pagos = new Set(c.pagos.map(p => p.id)), fuera = new Set(c.meses.map(t => t.id).concat(c.fondos.map(f => f.t.id))), prog = new Set(c.programados.map(t => t.id));
+  const efectos = { cardPayments: c.pagos, transactions: c.programados.concat(c.fondos.map(f => f.t)).map(t => Object.assign({}, t, { pending: false })) };
+  _saldosEfectos(efectos, new Set()).suma.forEach((cents, id) => {
+    const a = _autoLista(s.accounts).find(q => q.id === id);
+    if (a && typeof a.balance === 'number' && !_autoLecturaNueva(base, [x], id)) a.balance = (Math.round(a.balance * 100) - cents) / 100;
+  });
+  if (pagos.size) s.cardPayments = s.cardPayments.filter(p => !(p && pagos.has(p.id)));
+  if (Array.isArray(s.transactions)) {
+    s.transactions = s.transactions.filter(t => !(t && fuera.has(t.id)));
+    s.transactions.forEach(t => { if (t && prog.has(t.id)) t.pending = true; });
+  }
+  c.fondos.forEach(f => {
+    delete s.purchaseFundLog[f.fondo][f.mes];
+    if (!Object.keys(s.purchaseFundLog[f.fondo]).length && !(base.purchaseFundLog || {})[f.fondo]) delete s.purchaseFundLog[f.fondo];
+  });
+  return s;
+}
+// De los candidatos, los que nadie tocó: la app genera lo mismo con los datos de ese lado.
+function _autoSinTocar(base, x) {
+  const c = _autoCandidatos(base, x);
+  if (!Object.values(c).some(l => l.length)) return c;
+  const g = autoRehacer(_autoSacar(base, x, c));
+  const tx = new Map(_autoLista(g.transactions).map(t => [t.id, t])), pagos = new Map(_autoLista(g.cardPayments).map(p => [p.id, p]));
+  return {
+    pagos: c.pagos.filter(p => _autoMismo(pagos.get(p.id), p)),
+    programados: c.programados.filter(t => _autoMismo(tx.get(t.id), t) && _autoMismo(Object.assign({}, t, { pending: true }), _autoLista(base.transactions).find(b => b.id === t.id))),
+    fondos: c.fondos.filter(f => _autoMismo(tx.get(f.t.id), f.t) && _autoMismo(((g.purchaseFundLog || {})[f.fondo] || {})[f.mes], x.purchaseFundLog[f.fondo][f.mes])),
+    meses: c.meses.filter(t => _autoMismo(tx.get(t.id), t)),
+  };
+}
+// La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
+// Solo si cada lado aportó exactamente una y el ancestro ninguna.
+function _autoDobles(base, local, cloud) {
+  const out = [{ pagos: [], cargos: [] }, { pagos: [], cargos: [] }];
+  const buscar = (lista, clave, destino) => {
+    const enBase = new Set(_autoLista(base[lista]).map(x => x.id)), yaHabia = new Set(_autoLista(base[lista]).map(clave));
+    const nuevos = [local, cloud].map(s => {
+      const m = new Map();
+      _autoLista(s[lista]).forEach(x => { const k = !enBase.has(x.id) && clave(x); if (k) m.set(k, (m.get(k) || []).concat(x)); });
+      return m;
+    });
+    nuevos[0].forEach((l, k) => {
+      const c = nuevos[1].get(k);
+      if (!c || l.length !== 1 || c.length !== 1 || yaHabia.has(k) || l[0].id === c[0].id) return;
+      const j = String(l[0].id) < String(c[0].id) ? 1 : 0;
+      out[j][destino].push([l, c][j][0]);
+    });
+  };
+  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.accountId, Math.round(p.amount * 100)]) : ''), 'pagos');
+  buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, Math.round(c.amount * 100)]) : ''), 'cargos');
+  return out;
+}
+// Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
+function _autoCombinar(base, local, cloud) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
+  if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar
+  const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
+  const hay = lados.map(x => _autoCandidatos(base, x)).concat(dobles).some(c => Object.values(c).some(l => l.length));
+  if (!hay) return null;
+  if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
+  const claves = new Set();
+  let rehacer = false;
+  const copias = lados.map((x, i) => {
+    const c = _autoSinTocar(base, x), d = dobles[i];
+    if (Object.values(c).some(l => l.length)) rehacer = true;
+    c.pagos.concat(d.pagos).forEach(p => claves.add('cardPayments|' + p.id));
+    c.meses.concat(c.fondos.map(f => f.t)).forEach(t => claves.add('transactions|' + t.id));
+    d.cargos.forEach(q => claves.add('cardCharges|' + q.id));
+    const s = _autoSacar(base, x, Object.assign({}, c, { pagos: c.pagos.concat(d.pagos) }));
+    if (d.cargos.length) { const ids = new Set(d.cargos.map(q => q.id)); s.cardCharges = s.cardCharges.filter(q => !(q && ids.has(q.id))); }
+    return s;
+  });
+  const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1]));
+  if (rehacer) {
+    const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);
+    autoRehacer(out);
+    fijas.forEach(([id, saldo]) => { const a = out.accounts.find(q => q.id === id); if (a) a.balance = saldo; });
+  }
+  // Lo apartado que no volvió ya no corresponde: baja prevista, para que la red de bajas no lo reponga.
+  const quedan = new Set(['cardPayments', 'transactions', 'cardCharges'].flatMap(k => _autoLista(out[k]).map(x => k + '|' + x.id)));
+  _bajasPrevistas([...claves].filter(k => !quedan.has(k)));
+  return out;
+}
+
 function _mergeStatesIn(base, local, cloud) {
+  try {
+    const out = _autoCombinar(base, local, cloud);
+    if (out) return out;
+  } catch (e) { console.warn('[sync] automáticos:', e && e.message); _syncEv('automaticos-error', { msg: String((e && e.name) || 'Error') }); }
+  return _mergeStatesNucleo(base, local, cloud);
+}
+
+function _mergeStatesNucleo(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
   const out = { ...(cloud || {}) };

@@ -636,6 +636,21 @@ function cardsCatchUp() {
   applyCardAutoPayments();
 }
 
+// Corre los automáticos de plata sobre `estado` sin guardar, redibujar ni avisar: lo usa la combinación de dos equipos (app.js).
+// Devuelve el mismo objeto, ya modificado. S vuelve siempre a lo que era.
+function autoRehacer(estado) {
+  const antes = [S, saveState, snapshotNW, showToast];
+  try {
+    S = estado; saveState = snapshotNW = showToast = () => {};
+    applyPendingScheduledExpenses();
+    materializeCardExpenses();
+    if (typeof materializeRepartos === 'function') materializeRepartos();
+    applyCardAutoPayments();
+    pfCatchUp();
+    return S;
+  } finally { [S, saveState, snapshotNW, showToast] = antes; }
+}
+
 // Crea (una por mes de gasto) las transacciones de las compras con tarjeta cuyo mes ya llegó.
 // Los meses futuros no se crean hasta que el mes llega. id = cc:<cargo>:<YYYY-MM>: si ya existe, no se toca.
 function materializeCardExpenses() {
@@ -2857,7 +2872,7 @@ function confirmDeleteCardCharge(destino) {
   const today = getActiveDate();
   favor.forEach((cents, accountId) => {
     const pid = uid();
-    S.cardPayments.push({ id: pid, key: `manual:${pid}`, cardId: ch.cardId, date: today, amount: cents / 100, accountId, kind: 'manual', favor: true, note: `A favor: ${ch.name || 'compra'} borrada` });
+    S.cardPayments.push({ id: pid, key: `manual:${pid}`, cardId: ch.cardId, date: today, amount: cents / 100, accountId, kind: 'manual', favor: true, compra: ch.id, note: `A favor: ${ch.name || 'compra'} borrada` });
   });
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   _ccRemoveCharge(ch, acc);
