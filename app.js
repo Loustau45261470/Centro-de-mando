@@ -2017,11 +2017,12 @@ function _autoCandidatos(base, x) {
     // «No cumplido» que anotó la app sola (sin gasto). El que se marca a mano lleva `manual`.
     else if (r && r.met === false && !r.credited && !r.txnId && !r.manual && !((base.purchaseFundLog || {})[fondo] || {})[mes]) out.noCumplidos.push({ fondo, mes });
   }));
-  // Meses de presupuesto que armó la app: nuevos desde el ancestro, o el borrador que rehízo al llegar su día. Sin nada de la persona.
+  // Meses de presupuesto que armó o cambió la app sola (mes nuevo, borrador rehecho al llegar su día, estacionales puestas al día).
+  // Sin nada de la persona.
   Object.entries(x.budgets || {}).forEach(([mes, b]) => {
     if (!b || b.auto === undefined || b.touched || (b.skipSeasonal || []).length || (b.seasonal || []).some(l => l.adjusted)) return;
     const antes = (base.budgets || {})[mes];
-    if (!antes || (antes.auto === true && !antes.touched && b.auto === false)) out.presu.push(mes);
+    if (!antes || (antes.auto !== undefined && !antes.touched && !_autoMismo(_autoMesForma(antes), _autoMesForma(b)))) out.presu.push(mes);
   });
   return out;
 }

@@ -110,6 +110,18 @@ test.describe('presupuesto', () => {
     r.dos.forEach(x => expect(x).toEqual(r.uno));
   });
 
+  test('T112: la estacional sacada de un borrador le gana a la puesta al día que hizo sola la app en el otro', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = H.equipo(P.base(), '2027-01-02', P.anio);
+      const sacar = () => { const b = S.budgets['2027-02']; b.skipSeasonal = ['s1']; b.seasonal = []; _touchBudget(b); };
+      const cambiar = () => { S.seasonals[0].amount = 7000; _syncSeasonalLines('2027-01'); };
+      const A = H.equipo(base, '2027-01-05', sacar), B = H.equipo(base, '2027-01-05', cambiar);
+      return { uno: P.ver(H.equipo(A, '2027-01-05', cambiar)), dos: H.dos(base, A, B).map(P.ver) };
+    });
+    expect(r.uno['2027-02'][1]).toEqual([]);
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+  });
+
   test('T112: el borrador que el equipo atrasado rehizo al llegar el mes se rehace con lo editado en el otro', async ({ cmPage: p }) => {
     const r = await p.evaluate(() => {
       const base = H.equipo(P.base(), '2027-01-02', P.anio);
