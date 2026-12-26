@@ -2164,6 +2164,83 @@
       "desc": "Cerrar la ventana del Pomodoro pausaba tambien el que habia hecho correr otro equipo. El dueno va en la sesion (S.pomodoroRun.dueno = id del equipo, se escribe al iniciar y al reanudar): el ultimo que la hizo correr es el unico que la pausa al cerrar; los demas cierran sin guardar ni avanzar.",
       "file": "pomodoro.js",
       "marker": "pomodoro-solo-el-dueno"
+    },
+    {
+      "id": "cierre-por-voz-mueve-repetidas",
+      "fecha": "2026-12-25",
+      "desc": "El cierre del día por voz pasaba a mañana la instancia de una repetida sin saltear su día: se volvía a crear hoy. Ahora usa el mismo camino que «Empujar pendientes» y «undo» devuelve la regla. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "cierre-por-voz-mueve-repetidas"
+    },
+    {
+      "id": "borrar-meta-como-en-pantalla",
+      "fecha": "2026-12-25",
+      "desc": "Borrar por voz o por chat una tarea que se repite la sacaba con splice, sin saltear ese día, y volvía a aparecer (igual con las que vienen de un proyecto). Ahora usan deleteGoal, el mismo camino que la pantalla, y «undo» lo revierte. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-meta-como-en-pantalla"
+    },
+    {
+      "id": "chat-agrega-solo-lo-nuevo",
+      "fecha": "2026-12-25",
+      "desc": "El chat guardaba su copia en memoria del historial entera sobre S.agentChat: pisaba lo que había escrito (o limpiado) el otro equipo. Ahora al guardar parte de lo que hay en S y agrega solo los mensajes nuevos. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-agrega-solo-lo-nuevo"
+    },
+    {
+      "id": "borrar-por-voz-el-elegido",
+      "fecha": "2026-12-25",
+      "desc": "Al confirmar un borrado por voz se volvía a buscar por texto: con un cambio del otro equipo en el medio se borraba otra cosa (movía plata). Ahora al preguntar se guarda el id (jarvis-ears.js) y se borra ese; si ya no existe, avisa y no borra nada. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "borrar-por-voz-el-elegido"
+    },
+    {
+      "id": "chat-gasto-moneda-de-la-cuenta",
+      "fecha": "2026-12-25",
+      "desc": "Un gasto cargado por chat (siempre en pesos) contra una cuenta en dólares descontaba el número crudo del saldo en dólares. Ahora se valida con _txnCurrencyErr, igual que el formulario de Finanzas: no se carga y se avisa. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-gasto-moneda-de-la-cuenta"
+    },
+    {
+      "id": "chat-moneda-declarada",
+      "fecha": "2026-12-25",
+      "desc": "La herramienta de movimientos del chat no tenía moneda: todo era pesos y no se podía cargar en una cuenta en dólares. Ahora acepta moneda ARS/USD, se valida con _txnCurrencyErr y, sin moneda contra una cuenta en dólares, no carga y pregunta. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-moneda-declarada"
+    },
+    {
+      "id": "chat-gasto-fecha-como-en-pantalla",
+      "fecha": "2026-12-25",
+      "desc": "Un gasto por chat con fecha futura descontaba al instante y la fecha no se validaba. Ahora sigue a la pantalla de Finanzas: solo meses que Actividad ofrece, otro mes futuro cae en el día 1, el gasto por venir queda pendiente y una fecha inválida no se carga. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-gasto-fecha-como-en-pantalla"
+    },
+    {
+      "id": "chat-borrar-proyecto-por-id",
+      "fecha": "2026-12-25",
+      "desc": "El borrado de proyecto por chat buscaba por texto recién al confirmar: podía borrar otro que hubiera aparecido entretanto. Ahora la llamada sin confirm devuelve el proyecto y su id, y al confirmar se borra ese id; sin id no borra. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-borrar-proyecto-por-id"
+    },
+    {
+      "id": "chat-mensajes-con-marca",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, el historial del chat (listas sin id) se unía por contenido: un segundo «sí» o una respuesta repetida se perdían. Cada mensaje nuevo lleva ahora una marca única (mid) y al volver a entrar al chat se lee S. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-mensajes-con-marca"
+    },
+    {
+      "id": "chat-historial-para-la-api",
+      "fecha": "2026-12-25",
+      "desc": "El pedido al modelo sale solo con rol y contenido (sin la marca), empieza por una pregunta y sin tool_use o tool_result sueltos; lo guardado no se toca. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-agent.js",
+      "marker": "chat-historial-para-la-api"
+    },
+    {
+      "id": "voz-movimiento-sin-moneda-pregunta",
+      "fecha": "2026-12-25",
+      "desc": "Por voz, un gasto o ingreso sin moneda contra una cuenta en dólares se cargaba como dólares. Ahora no carga y pregunta; contestar «pesos» o «dólares» (jarvis-ears.js) sigue con la misma cuenta. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-movimiento-sin-moneda-pregunta"
     }
   ]
 }

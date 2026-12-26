@@ -47,6 +47,9 @@
   // y un lookahead negativo para que "si no..." no se confunda con una afirmación.
   const CONFIRM_AFFIRM_RE = /^(s[ií](?!\s*,?\s*no\b)|yes|yep|sure|ok(?:ay)?|dale|confirm(?:o|ado)|hacelo|adelante|do it|affirmative)(?=[\s,.!?]|$)/i;
 
+  // La respuesta a «¿pesos o dólares?» es solo la moneda: una orden que la nombra de paso no cuenta.
+  const MONEDA_RE = /^(?:(?:en|son|es|eran|fueron)\s+)?(d[oó]lar(?:es)?|usd|pesos|ars)(?:\s+(?:estadounidenses|argentinos))?[\s,.!?]*$/i;
+
   // Resuelve la frase como respuesta a una confirmación pendiente, si corresponde.
   // Devuelve true si la consumió (no debe procesarse como comando nuevo).
   function _tryConsumePendingConfirm(raw) {
@@ -54,9 +57,13 @@
     const pc = _pendingConfirm; _pendingConfirm = null;
     if (Date.now() - pc.ts > CONFIRM_WINDOW_MS) return false; // expiró: descartar y seguir como comando normal
     const trimmed = (raw || '').trim();
-    if (CONFIRM_AFFIRM_RE.test(trimmed)) {
+    const moneda = pc.currency ? trimmed.match(MONEDA_RE) : null;
+    if (pc.currency && !moneda) return false;   // no contestó la moneda: es otra orden
+    if (moneda) _convo.push({ role: 'user', text: trimmed });
+    if (moneda || CONFIRM_AFFIRM_RE.test(trimmed)) {
       let res;
-      try { res = window.JARVIS_BRAIN ? JARVIS_BRAIN.execute(pc.action, Object.assign({}, pc.args, { confirm: true, _source: 'voice' })) : null; }
+      const extra = moneda ? { currency: /^(d|usd)/i.test(moneda[1]) ? 'USD' : 'ARS' } : { confirm: true };
+      try { res = window.JARVIS_BRAIN ? JARVIS_BRAIN.execute(pc.action, Object.assign({}, pc.args, extra, { _source: 'voice' })) : null; }
       catch (e) { res = { ok: false, msg: "I'm afraid something went wrong, sir." }; }
       const spoken = (res && res.ok === false) ? (res.msg || "I couldn't do that, sir.") : 'Done, sir.';
       _convo.push({ role: 'model', text: spoken }); if (_convo.length > 12) _convo = _convo.slice(-12);
@@ -604,8 +611,8 @@
       if (!es) { en = (window.JARVIS && JARVIS.GENERIC_EN) || "Sir, I've put the details on screen."; codeEN = true; }
     } else if (parsed.action && parsed.action !== 'none' && window.JARVIS_BRAIN) {
       const res = JARVIS_BRAIN.execute(parsed.action, Object.assign({}, parsed.args || {}, { _source: 'voice' }));
-      if (res && res.confirm_required) {
-        _pendingConfirm = { action: parsed.action, args: parsed.args || {}, ts: Date.now() };
+      if (res && (res.confirm_required || res.ask_currency)) {
+        _pendingConfirm = { action: parsed.action, args: Object.assign({}, parsed.args || {}, res.confirmArgs), ts: Date.now(), currency: !!res.ask_currency };   // con el id de lo elegido
         en = res.msg || 'Shall I proceed, sir?'; codeEN = true;
       } else if (res && Array.isArray(res.segments)) {
         // Plantilla fija ya armada en código (report_balance/report_goals_today/report_habits):
