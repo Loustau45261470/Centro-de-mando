@@ -2451,6 +2451,13 @@
       "desc": "El aviso no dice «Listo» si repuso una copia anterior: da la fecha y avisa que puede faltar lo último.",
       "file": "app.js",
       "marker": "anual-reponer-en-dos-pasos"
+    },
+    {
+      "id": "jarvis-memorias-sin-tope",
+      "fecha": "2026-12-26",
+      "desc": "JARVIS borraba sin avisar las ideas capturadas y las memorias más viejas al pasar de 100 y de 40. Ahora no se borra nada solo; a la IA van las más nuevas. Prueba: tests/auditoria2-t47-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "memorias-sin-tope"
     }
   ]
 }
