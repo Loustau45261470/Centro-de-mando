@@ -212,7 +212,7 @@ window.CMHistorial = (() => {
         ev.currentTarget.disabled = true; msg.textContent = 'Guardando una copia de lo de ahora…';
         try { await aplicar(modo, ver, raw, cuando); } catch (err) {
           console.warn('[historial]', err.code || err.message);
-          msg.textContent = 'No se pudo recuperar (no se tocó nada). Probá de nuevo.'; caja.hidden = true; acc.hidden = false;
+          msg.textContent = err.aviso || 'No se pudo recuperar (no se tocó nada). Probá de nuevo.'; if (err.aviso && typeof showToast === 'function') showToast('⚠️ ' + err.aviso, 8000); caja.hidden = true; acc.hidden = false;
         }
       });
     };
@@ -224,15 +224,65 @@ window.CMHistorial = (() => {
       'Sí, volver a esta versión'));
   }
 
+  // Las escrituras previas a restaurar no pueden quedar colgadas: con tope, y si vencen o fallan no se restaura nada. Lo que se complete
+  // tarde no dispara nada (la espera ya se abandonó). copia-previa-con-tope
+  const TOPE = 15000, SIN_SENAL = 'Sin señal no se puede recuperar. Probá de nuevo con señal.', CAMBIO = 'Tus datos cambiaron mientras guardaba la copia: no se recuperó nada. Probá de nuevo.';
+  let restaurando = false;
+  const avisar = texto => Object.assign(new Error(texto), { aviso: texto });
+  const conTope = p => new Promise((ok, no) => {
+    const tid = setTimeout(() => no(avisar(SIN_SENAL)), TOPE);
+    Promise.resolve(p).then(v => { clearTimeout(tid); ok(v); }, e => { clearTimeout(tid); no(e); });
+  });
+  const diarioAhora = () => window.CMAnual ? CMAnual.diario(S) : S;   // la copia «antes de restaurar» es del diario, como todo snap
+
+  // Espera lo que se esté guardando y trae lo último de la nube, para que la copia tenga lo de los dos equipos.
+  async function ponerAlDia() {
+    const esperar = async () => {
+      const fin = Date.now() + 2 * TOPE;
+      while (_fbSaveTid || _fbSaveInProgress) { if (Date.now() > fin) throw avisar(SIN_SENAL); await new Promise(r => setTimeout(r, 200)); }
+    };
+    await esperar();
+    // Solo si la nube tiene otra versión: volver a aplicar la que ya está no suma nada y pisaría lo que todavía esté solo en memoria.
+    const d = await conTope(_leerServidor()).catch(() => { throw avisar(SIN_SENAL); }), v = d.exists && d.data();
+    if (v && v._savedAt !== _lastSyncedSavedAt && !(v._wid && v._wid === _widActual)) await conTope(_syncOnFocus());
+    await esperar();
+  }
+
+  async function guardarCopia() {
+    const t = Date.now(), id = 'snap_' + t;
+    const actualDiario = diarioAhora();
+    const actualStr = JSON.stringify(actualDiario);
+    // Comprimida como el resto de las copias (stateZ): en claro puede pasar el límite de 1 MB por documento y la copia fallaría sin restaurar nada.
+    const z = typeof _estadoZ === 'function' ? await _estadoZ(actualStr) : null;
+    try {
+      await conTope(col().doc(id).set(Object.assign(typeof _camposEstado === 'function' ? _camposEstado(actualStr, z, false) : { state: actualStr }, { savedAt: t, _dev: 'antes de restaurar' })));
+      await conTope(col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(actualDiario) }) }, { merge: true }));
+    } catch (e) { console.warn('[historial] copia previa', e.code || e.message); throw avisar(SIN_SENAL); }
+    return actualStr;
+  }
+
+  // La copia tiene que ser de lo último: si algo cambió mientras se guardaba (acá o en el otro equipo), se vuelve a empezar, una sola vez.
+  async function copiaAlDia() {
+    for (let intento = 0; intento < 2; intento++) {
+      if (navigator.onLine === false) throw avisar(SIN_SENAL);
+      await ponerAlDia();
+      const actualStr = await guardarCopia();
+      await ponerAlDia();
+      if (JSON.stringify(diarioAhora()) === actualStr) return actualStr;
+    }
+    throw avisar(CAMBIO);
+  }
+
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
   async function aplicar(modo, ver, raw, cuando) {
-    const t = Date.now(), id = 'snap_' + t;
-    const actualDiario = window.CMAnual ? CMAnual.diario(S) : S;   // la copia «antes de restaurar» es del diario, como todo snap
-    const actualStr = JSON.stringify(actualDiario);
-    // Comprimida como el resto de las copias (en texto, cuando el estado pase 1 MB no entraría y no se podría restaurar).
-    const z = typeof _estadoZ === 'function' ? await _estadoZ(actualStr) : null;
-    await col().doc(id).set(Object.assign(typeof _camposEstado === 'function' ? _camposEstado(actualStr, z, false) : { state: actualStr }, { savedAt: t, _dev: 'antes de restaurar' }));
-    await col().doc('snapidx').set({ items: FV().arrayUnion({ id, t, dev: 'antes de restaurar', n: metrica(actualDiario) }) }, { merge: true });
+    if (restaurando) return;   // doble toque
+    restaurando = true;
+    try { await aplicarYa(modo, ver, raw, cuando); }
+    finally { restaurando = false; }
+  }
+
+  async function aplicarYa(modo, ver, raw, cuando) {
+    const actualStr = await copiaAlDia();
     const nuevo = modo === 'falta' ? JSON.stringify(_merge3(undefined, ver, JSON.parse(actualStr))) : raw;
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado

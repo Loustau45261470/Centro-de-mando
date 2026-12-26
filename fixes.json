@@ -2906,6 +2906,13 @@
       "desc": "El chat abierto se limpia si el otro equipo lo limpio, aunque los dos empiecen con la bienvenida",
       "file": "jarvis-agent.js",
       "marker": "chat-limpiado-con-bienvenida"
+    },
+    {
+      "id": "restaurar-copia-con-tope",
+      "fecha": "2026-12-26",
+      "desc": "Recuperar una version: la copia previa tiene tope; sin señal no restaura; si algo cambio mientras se guardaba (aca o en el otro equipo) vuelve a empezar una vez",
+      "file": "historial-versiones.js",
+      "marker": "copia-previa-con-tope"
     }
   ]
 }
