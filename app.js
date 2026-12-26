@@ -1805,6 +1805,8 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
+  // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
+  try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 

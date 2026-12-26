@@ -2108,6 +2108,41 @@
       "desc": "«Empujar restantes a mañana» y mover una repetida solo esta vez creaban la tarea con un id nuevo: si el otro equipo la tildaba sin verlo quedaba en los dos días.",
       "file": "app.js",
       "marker": "repetida-mudada-una-sola"
+    },
+    {
+      "id": "debo-una-por-cierre",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar el día en los dos equipos sin sincronizar dejaba cada DEBO dos veces en las metas de mañana. Al combinar, las dos nuevas del cierre con el mismo texto quedan en una (la de la nube). Prueba: tests/sync-menores.spec.js.",
+      "file": "foco.js",
+      "marker": "debo-una-por-cierre"
+    },
+    {
+      "id": "ventana-alimento",
+      "fecha": "2026-12-25",
+      "desc": "Guardar «Editar alimento» escribía la copia de la ventana sobre lo cambiado en el otro equipo; si se había borrado cerraba sin guardar ni avisar. Ahora aplica solo lo cambiado y avisa. Prueba: tests/sync-menores.spec.js.",
+      "file": "comidas.js",
+      "marker": "ventana-alimento-solo-lo-cambiado"
+    },
+    {
+      "id": "peso-por-voz-id-fijo",
+      "fecha": "2026-12-25",
+      "desc": "Dictarle el peso a JARVIS en los dos equipos el mismo día dejaba dos registros de ese día (ids al azar). Ahora el id sale del día. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-id-fijo"
+    },
+    {
+      "id": "peso-en-su-unidad",
+      "fecha": "2026-12-25",
+      "desc": "Con el peso del día en kg, dictar libras en un equipo y kg en el otro dejaba el número de uno con la unidad del otro. Ahora el registro conserva su unidad y se convierte. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-en-su-unidad"
+    },
+    {
+      "id": "peso-sin-unidad",
+      "fecha": "2026-12-25",
+      "desc": "Dictar el peso sin unidad con el registro de hoy en libras lo tomaba como kg («176» guardaba 388 lb). Ahora toma la unidad del registro. Prueba: tests/sync-menores.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "peso-sin-unidad"
     }
   ]
 }
