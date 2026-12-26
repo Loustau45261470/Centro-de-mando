@@ -1304,10 +1304,15 @@ async function _maybeBackup(cloudStateRaw) {
   if (localStorage.getItem('_lastBackupDay') === today) return;
   try {
     const _zBak = await _estadoZ(cloudStateRaw);
-    await _db.collection('appdata').doc('bak_' + today).set(Object.assign(_camposEstado(cloudStateRaw, _zBak, false), { savedAt: Date.now() }));
+    // copia-del-dia-no-se-pisa: queda la primera del día (otro equipo pudo hacerla antes, con el estado todavía sano). Se crea por transacción
+    // solo si no existe; sin señal la transacción falla, no se escribe nada y se intenta en el próximo guardado.
+    const ref = _db.collection('appdata').doc('bak_' + today);
+    const datos = Object.assign(_camposEstado(cloudStateRaw, _zBak, false), { savedAt: Date.now() });
+    let creada = false;
+    await _db.runTransaction(async tx => { const d = await tx.get(ref); creada = !d.exists; if (creada) tx.set(ref, datos); });
     localStorage.setItem('_lastBackupDay', today);
-    // Índice liviano (appdata/snapidx) para listar versiones sin bajar los documentos: ver historial-versiones.js
-    try {
+    // Índice liviano (appdata/snapidx) para listar versiones sin bajar los documentos: ver historial-versiones.js. La entrada la anota quien creó la copia.
+    if (creada) try {
       let n = 0; try { n = _dataMetric(JSON.parse(cloudStateRaw)); } catch (e) {}
       await _db.collection('appdata').doc('snapidx').set({ items: firebase.firestore.FieldValue.arrayUnion({ id: 'bak_' + today, t: Date.now(), dev: _devInfo(), n }) }, { merge: true });
     } catch (e) { console.warn('[backup-idx]', e.code || e.message); }

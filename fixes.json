@@ -2815,6 +2815,13 @@
       "desc": "T88: los botones del Plan de carrera alternaban segun el estado del momento: con la ventana atrasada, tocar Regular para marcarla la desmarcaba. Ahora hacen lo que muestran.",
       "file": "correlativas.js",
       "marker": "boton-hace-lo-que-muestra"
+    },
+    {
+      "id": "copia-del-dia-no-se-pisa",
+      "fecha": "2026-12-26",
+      "desc": "T115: la copia diaria bak_<fecha> la pisaba el primer guardado del dia de cada equipo, con el estado ya cambiado. Ahora se crea por transaccion solo si no existe.",
+      "file": "app.js",
+      "marker": "copia-del-dia-no-se-pisa"
     }
   ]
 }
