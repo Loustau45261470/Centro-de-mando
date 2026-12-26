@@ -2913,6 +2913,13 @@
       "desc": "Recuperar una version: la copia previa tiene tope; sin señal no restaura; si algo cambio mientras se guardaba (aca o en el otro equipo) vuelve a empezar una vez",
       "file": "historial-versiones.js",
       "marker": "copia-previa-con-tope"
+    },
+    {
+      "id": "restaurar-listo-confirmado",
+      "fecha": "2026-12-26",
+      "desc": "Volver a una version: Listo solo con la subida confirmada; sin confirmar se deshace; confirmacion perdida no se deshace",
+      "file": "historial-versiones.js",
+      "marker": "subida-confirmada"
     }
   ]
 }

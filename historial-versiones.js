@@ -273,6 +273,24 @@ window.CMHistorial = (() => {
     throw avisar(CAMBIO);
   }
 
+  // «Listo» solo con la subida confirmada: lo restaurado se guarda ya mismo (sin la espera de 2 s) y, si no quedó, se deshace. subida-confirmada
+  const NO_SUBIO = 'No se pudo confirmar que se guardara en la nube: no se recuperó y tus datos quedan como estaban. Probá de nuevo con señal.';
+  async function confirmarSubida(widAntes) {
+    clearTimeout(_fbSaveTid); _fbSaveTid = null;
+    await _fbDoSave();
+    const wid = _lastWriteId !== widAntes ? _lastWriteId : null;
+    let subio = !!wid && _widActual === wid;
+    // Confirmación perdida (la escritura llegó, la respuesta no): lo dice la nube. No se deshace; el guardado que sigue la reconoce como propia.
+    if (!subio && wid) {
+      try { const d = await conTope(_leerServidor()); subio = _lecturaDelServidor && d.exists && _linaje(d.data()).includes(wid); } catch (e) {}
+      if (subio) _fbSave();
+    }
+    if (subio) { _preForzado = null; return; }
+    _forceSaveOnce = false;
+    if (_preForzado) _deshacerForzado('sin-confirmar');   // si el guardado ya lo deshizo (sin señal, cambió la nube), no se repite
+    throw avisar(NO_SUBIO);
+  }
+
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
   async function aplicar(modo, ver, raw, cuando) {
     if (restaurando) return;   // doble toque
@@ -287,9 +305,11 @@ window.CMHistorial = (() => {
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado
     // y el merge siguiente tomaba la nube vieja como «bajas» y deshacía la recuperación).
-    if (modo !== 'falta') _forceSaveOnce = true;
+    const widAntes = _lastWriteId;
+    if (modo !== 'falta') { _preForzado = null; _forceSaveOnce = true; }   // una foto anterior que haya quedado no vale para esta vez
     _applyRemoteState(nuevo, modo === 'falta' ? null : Date.now());
     saveState();
+    if (modo !== 'falta') await confirmarSubida(widAntes);
     cerrar();
     if (typeof showToast === 'function') showToast(modo === 'falta' ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' : 'Listo: tus datos quedaron como el ' + cuando + '.', 8000);
   }

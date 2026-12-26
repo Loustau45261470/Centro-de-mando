@@ -150,3 +150,69 @@ test.describe('lote M: copia previa a restaurar (T125/T126)', () => {
     expect((await foto(cmPage)).vieja).toBe(1);
   });
 });
+
+// T127. modo de la subida: 'falla' (no llega), 'cuelga' (sin respuesta, no llega), 'sinLectura' (no se puede leer la nube), 'llega' (llega, se pierde la respuesta).
+async function cortarSubida(page, modo) {
+  await page.evaluate(modo => {
+    if (modo === 'sinLectura') {
+      const orig = _db.collection.bind(_db);
+      _db.collection = n => { const c = orig(n); return Object.assign({}, c, { doc: id => { const r = c.doc(id); if (id === 'lifedash_v2') r.get = () => Promise.reject(new Error('sin red')); return r; } }); };
+      return;
+    }
+    const orig = _db.runTransaction.bind(_db);
+    _db.runTransaction = fn => {
+      let escribe = false;
+      return orig(tx => fn({ get: r => tx.get(r), set: (r, d, o) => { escribe = true; if (modo === 'llega') tx.set(r, d, o); } })).then(v => {
+        if (!escribe) return v;
+        if (modo === 'cuelga') return new Promise(() => {});
+        const e = new Error('sin red'); e.code = 'unavailable'; throw e;
+      });
+    };
+  }, modo);
+}
+const nube = page => page.evaluate(async () => {
+  const d = await (await _db.runTransaction(async tx => tx.get(_db.collection('appdata').doc('lifedash_v2')))).data();
+  const st = JSON.parse(await _docStateRaw(d));
+  return { vieja: (st.goals['2026-11-21'] || []).length, txns: st.transactions.map(t => t.id) };
+});
+const toast = page => page.locator('.toast, #toast, [class*="toast"]');
+
+test.describe('lote M: «Listo» solo con la subida confirmada (T127)', () => {
+  for (const modo of ['falla', 'cuelga', 'sinLectura']) {
+    test(`subida «${modo}»: se deshace y avisa que no se recuperó`, async ({ cmPage }) => {
+      await preparar(cmPage);
+      await cortarSubida(cmPage, modo);
+      await pedir(cmPage, '.hv-volver');
+      await expect(aviso(cmPage)).toContainText('no se recuperó', { timeout: 45000 });
+      await expect(toast(cmPage).filter({ hasText: 'Listo: tus datos' })).toHaveCount(0);
+      await nadaRestaurado(cmPage);
+      expect((await nube(cmPage)).vieja).toBe(0);
+      expect(await cmPage.evaluate(() => [localStorage.getItem('_pendingCloudSave'), JSON.parse(localStorage.getItem('lifedash_v2')).transactions.some(t => t.id === 'txn-despues')])).toEqual([null, true]);
+    });
+  }
+
+  test('confirmación perdida (la escritura llegó): queda recuperado y no se deshace', async ({ cmPage }) => {
+    await preparar(cmPage);
+    await cortarSubida(cmPage, 'llega');
+    await pedir(cmPage, '.hv-volver');
+    await expect(cmPage.locator('#hv-overlay')).not.toHaveClass(/open/, { timeout: 30000 });
+    await expect(toast(cmPage).filter({ hasText: 'Listo: tus datos' }).first()).toBeVisible();
+    expect((await foto(cmPage)).vieja).toBe(1);
+    expect((await nube(cmPage)).vieja).toBe(1);
+    await cmPage.waitForTimeout(3000);
+    await quieto(cmPage);
+    expect((await foto(cmPage)).vieja).toBe(1);
+    expect((await nube(cmPage)).vieja).toBe(1);
+  });
+
+  test('con señal: cuando dice «Listo» ya está en la nube', async ({ cmPage, consoleErrors }) => {
+    await preparar(cmPage);
+    await pedir(cmPage, '.hv-volver');
+    await expect(cmPage.locator('#hv-overlay')).not.toHaveClass(/open/, { timeout: 30000 });
+    const n = await nube(cmPage);
+    expect(n.vieja).toBe(1);
+    expect(n.txns).not.toContain('txn-despues');
+    expect(await copias(cmPage)).toHaveLength(1);
+    expect(consoleErrors).toEqual([]);
+  });
+});
