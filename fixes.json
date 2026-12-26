@@ -2584,6 +2584,20 @@
       "desc": "La ventana de Cursada abierta no se enteraba de lo que llegaba del otro equipo. Ahora rehace la lista sin tocar el alta, repone la fila en edición tal cual (con lo que mostraba al abrirse) y no mueve el scroll. Prueba: tests/ventanas-redibujo.spec.js.",
       "file": "cursada.js",
       "marker": "ventana-cursada-se-entera"
+    },
+    {
+      "id": "promesa-sin-id-no-se-pierde",
+      "fecha": "2026-12-26",
+      "desc": "Revisión semanal: dos promesas viejas sin id se tomaban por la misma y al guardar se perdía una; la casilla de la semana anterior no respondía. Ahora reciben id al abrir y la casilla las busca por texto.",
+      "file": "revision-semanal-vista.js",
+      "marker": "promesa-sin-id-no-se-pierde"
+    },
+    {
+      "id": "vencimientos-cursada-con-fecha",
+      "fecha": "2026-12-26",
+      "desc": "«Completar» una clase semanal desde Vencimientos con la lista vieja la avanzaba dos semanas: la acción ahora lleva la fecha de la fila.",
+      "file": "deadlines.js",
+      "marker": "Cursada.done('${c.id}','${c.fecha}')"
     }
   ]
 }

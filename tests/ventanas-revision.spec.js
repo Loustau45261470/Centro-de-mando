@@ -132,3 +132,40 @@ test('semana pasada: la promesa que ya se marcó allá no se desmarca, y se toca
   await (await boton('Previa dos')).click();   // muestra ✓: tocarla la desmarca, como siempre
   await expect(await boton('Previa dos')).toHaveClass(/no/);
 });
+
+test('semana pasada con promesas viejas sin id: se marca la que se toca', async ({ cmPage: page }) => {
+  await abrir(page);
+  await llega(page, (e, s) => { s.revisionSemanal['2026-W49'].promesas = [{ text: 'Vieja uno', done: false }, { text: 'Vieja dos', done: false }]; });
+  await page.evaluate(() => { CMOverlay.close('ov-revision-semana'); abrirRevisionSemanalVista(); });
+  const boton = (n) => en(page, 'b', `.rsm-pr:has-text("${n}") .rsm-tg`);
+  await (await boton('Vieja dos')).click();
+  await expect(await boton('Vieja dos')).toHaveClass(/ok/);
+  expect((await ent(page, '2026-W49')).promesas.map((p) => [p.text, p.done])).toEqual([['Vieja uno', false], ['Vieja dos', true]]);
+});
+
+test('semana que entra con promesas viejas sin id: guardar no pierde ninguna ni las repite', async ({ cmPage: page }) => {
+  const viejas = [{ text: 'Sin id uno', done: false }, { text: 'Sin id dos', done: true, resuelta: true }];
+  await abrir(page, { hechaEl: null, promesas: viejas, nota: '', movidas: [], archivadas: [] });
+  await escribir(page, '.rsm-nota', 'Nota de acá');
+  await expect.poll(async () => (await ent(page)).nota).toBe('Nota de acá');
+  // llega otra vez la versión sin id (el otro equipo todavía no vio la nuestra)
+  await llega(page, (e) => { e.promesas = [{ text: 'Sin id uno', done: false }, { text: 'Sin id dos', done: true, resuelta: true }]; e.probar = []; });
+  await escribir(page, '.rsm-nota', 'Nota dos');
+  await expect.poll(async () => (await ent(page)).nota).toBe('Nota dos');
+  const e = await ent(page);
+  expect(e.promesas.map((p) => [p.text, p.done])).toEqual([['Sin id uno', false], ['Sin id dos', true]]);
+  expect(textos(e.probar)).toEqual(['Sin id uno', 'Sin id dos']);
+  expect(new Set(e.promesas.map((p) => p.id)).size).toBe(2);
+});
+
+test('si al combinar quedan más de 3 promesas, se ven todas y se puede sacar la que sobra', async ({ cmPage: page }) => {
+  const m = ['m1', 'm2', 'm3', 'm4'].map((i) => it_(i, 'Ítem ' + i));
+  await abrir(page, { ...ENTRADA, mantener: m, cambiar: [], probar: [], promesas: [] });
+  await llega(page, (e) => { e.promesas = ['m1', 'm2', 'm3'].map((i) => ({ id: i, text: 'Ítem ' + i, why: '', done: false, resuelta: false })); });
+  await (await en(page, 'c', '[data-a="prom"][data-id="m4"]')).click();
+  const filas = page.locator('#ov-revision-semana .rsm-pl:not(.pe)').filter({ visible: true });
+  await expect(filas).toHaveCount(4);
+  await (await en(page, 'c', '[data-a="unprom"][data-id="m4"]')).click();
+  await expect(filas).toHaveCount(3);
+  expect((await ent(page)).promesas.map((p) => p.id)).toEqual(['m1', 'm2', 'm3']);
+});

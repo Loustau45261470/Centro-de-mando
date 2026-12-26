@@ -404,7 +404,7 @@ const CMDeadlines = (() => {
             title: c.materia || lbl, sub: c.titulo || '', date: c.fecha, time: c.hora || '',
             allDay: !isTime(c.hora), priority: c.tipo === 'tp' ? 'high' : 'medium',
             leads: c.tipo === 'tp' ? LEADS.tp : LEADS.cursada,
-            doneAction: `Cursada.done('${c.id}')`, openAction: 'Cursada.open()' });
+            doneAction: `Cursada.done('${c.id}','${c.fecha}')`, openAction: 'Cursada.open()' });
     });
 
     // 4b) Hitos de las metas del año (S.annualGoals[año][].milestones): los pendientes de metas sin cumplir, de cualquier año.

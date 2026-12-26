@@ -362,9 +362,11 @@
   const itemDe = id => todos().find(x => x.id === id);
   const nuevoId = () => (typeof uid === 'function' ? uid() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   const copia = l => l.map(x => ({ id: x.id, text: x.text, why: x.why || '', from: x.from || '' }));
+  // promesa-sin-id-no-se-pierde: las muy viejas no traen id y todo acá va por id; sin esto, dos sin id se tomaban por la misma.
+  const conTexto = e => ((e && e.promesas) || []).filter(p => p && String(p.text || '').trim()).map(p => { if (!p.id) p.id = nuevoId(); return p; });
   // promesas del ritual viejo (sin ítem): quedan como ítems de Probar para poder verlas y editarlas
   function sumarSueltas(L, promesas) {
-    (promesas || []).forEach(p => { if (p && String(p.text || '').trim() && !L.man.concat(L.cam, L.pro).some(x => x.id === p.id)) L.pro.push({ id: p.id, text: p.text, why: 'De tu revisión anterior.', from: '' }); });
+    promesas.forEach(p => { if (!L.man.concat(L.cam, L.pro).some(x => x.id === p.id)) L.pro.push({ id: p.id, text: p.text, why: 'De tu revisión anterior.', from: '' }); });
   }
 
   function crearX(M) {
@@ -374,8 +376,8 @@
     const prevCam = ((prev && prev.cambiar) || []).map(x => x.text);
     const L = e && Array.isArray(e.mantener) ? { man: copia(e.mantener), cam: copia(e.cambiar || []), pro: copia(e.probar || []) }
       : C().rsSugeridos(A, prevCam, { parecido: par, dia: f => DIAS[parse(f).getDay()] });
-    const prom = ((e && e.promesas) || []).filter(p => p && String(p.text || '').trim()).map(p => p.id);
-    sumarSueltas(L, e && e.promesas);
+    const viejas = conTexto(e), prom = viejas.map(p => p.id);
+    sumarSueltas(L, viejas);
     X = { M, sem, hoy, lunes, diaLunes: lunes > hoy ? lunes : hoy, claveSig, A, prevCam, L, prom,
       pregunta: (e && e.pregunta) || C().RS_PREGUNTAS[C().rsPreguntaIdx(claveSig)], nota: (e && e.nota) || '', lmi: (e && e.lmi) || '' };
     X.base = formaX();
@@ -405,8 +407,8 @@
     if (!e) return base;
     const de = (campo, k) => copia(Array.isArray(e.mantener) ? e[campo] || [] : base[k]);
     const L = { man: de('mantener', 'man'), cam: de('cambiar', 'cam'), pro: de('probar', 'pro') };
-    sumarSueltas(L, e.promesas);
-    const prom = conId((e.promesas || []).filter(p => p && String(p.text || '').trim()).map(p => p.id));
+    const viejas = conTexto(e), prom = conId(viejas.map(p => p.id));
+    sumarSueltas(L, viejas);
     return { man: L.man, cam: L.cam, pro: L.pro, prom, pregunta: e.pregunta || base.pregunta, nota: e.nota ?? base.nota, lmi: e.lmi ?? base.lmi };
   }
   function guardar() {
@@ -473,7 +475,7 @@
     let h = '<div class="rsm-card"><div class="rsm-ch">Promesas de la semana pasada<small>' + (l.length ? ok + ' de ' + l.length + ' cumplidas' : '') + '</small></div>';
     if (!l.length) return h + '<p class="rsm-vacio">La semana pasada no dejaste promesas. Las que anotes en esta revisión se marcan el domingo que viene.</p></div>';
     h += l.map(p => { const est = p.done ? 'ok' : p.resuelta ? 'no' : 'sin';
-      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-id="' + esc(p.id) + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
+      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-id="' + esc(p.id || '') + '" data-t="' + esc(p.text) + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
         + '<div><div class="t">' + esc(p.text) + '</div>' + (p.why ? '<div class="ev">Cuando la prometiste: ' + esc(p.why) + '</div>' : '') + '</div></div>'; }).join('');
     return h + '<p class="rsm-note">La marca la ponés vos (tocá para cambiarla). «·» es que todavía no la marcaste y cuenta como no cumplida.</p></div>';
   }
@@ -567,7 +569,8 @@
   }
   function promHtml() {
     return '<div class="rsm-card l"><div class="rsm-ch">Promesas de la semana ' + (+X.claveSig.slice(-2)) + '<small>' + X.prom.length + ' de 3</small></div><div class="rsm-promwrap"><div>'
-      + [0, 1, 2].map(i => { const it = itemDe(X.prom[i]); return it ? '<div class="rsm-pl"><span class="dn">' + (i + 1) + '</span><span class="t">' + esc(it.text) + '</span><button type="button" class="rsm-x" data-a="unprom" data-id="' + esc(it.id) + '" aria-label="Sacar de promesas">×</button></div>'
+      + [0, 1, 2].concat(X.prom.map((_, i) => i).slice(3)).map(i => { const it = itemDe(X.prom[i]);   // al combinar pueden quedar más de 3: se ven todas para sacar la que sobra
+        return it ? '<div class="rsm-pl"><span class="dn">' + (i + 1) + '</span><span class="t">' + esc(it.text) + '</span><button type="button" class="rsm-x" data-a="unprom" data-id="' + esc(it.id) + '" aria-label="Sacar de promesas">×</button></div>'
         : '<div class="rsm-pl pe"><span class="dn">' + (i + 1) + '</span><span class="t">Elegí desde Mantener, Cambiar o Probar</span></div>'; }).join('')
       + '</div><p class="rsm-note" style="margin:0">Hasta 3. El lunes aparecen en Inicio, al lado de tus DEBO, y el domingo que viene vuelven a la sección 04 para ver si se cumplieron. «Meta del lunes» la pone en tus metas del día, sin hacerla promesa.</p></div></div>';
   }
@@ -617,8 +620,8 @@
   function accion(b) {
     const a = b.dataset.a, id = b.dataset.id;
     if (a === 'pp') {
-      const prev = (S.revisionSemanal || {})[X.sem.clave], p = ((prev && prev.promesas) || []).find(x => x && x.id === id);
-      // Va por id y hace lo que mostraba la casilla (sin ✓ → cumplida; con ✓ → no), aunque el otro equipo ya la haya cambiado.
+      const prev = (S.revisionSemanal || {})[X.sem.clave], p = ((prev && prev.promesas) || []).find(x => x && (id ? x.id === id : !x.id && x.text === b.dataset.t));
+      // Va por id (las muy viejas no tienen: por texto) y hace lo que mostraba la casilla (sin ✓ → cumplida; con ✓ → no), aunque el otro equipo ya la haya cambiado.
       if (p) { p.done = b.getAttribute('aria-pressed') !== 'true'; p.resuelta = true; saveState(); }
       repintar(); return;
     }

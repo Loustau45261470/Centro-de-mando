@@ -67,11 +67,13 @@ for (const [donde, L] of Object.entries(lugares)) {
   });
 }
 
-test('desde los vencimientos (sin fecha) marcar sigue andando como siempre', async ({ cmPage: page }) => {
+test('desde los vencimientos se marca la fecha que muestra la fila: con la lista vieja no avanza dos semanas', async ({ cmPage: page }) => {
   await preparar(page);
   const acciones = await page.evaluate(() => CMDeadlines.collect(S, { now: Date.now() }).filter((i) => i.kind === 'cursada').map((i) => i.doneAction).sort());
-  expect(acciones).toEqual(["Cursada.done('c1')", "Cursada.done('c2')"]);
-  await page.evaluate(() => { Cursada.done('c1'); Cursada.done('c2'); });
+  expect(acciones).toEqual(["Cursada.done('c1','2026-12-22')", "Cursada.done('c2','2026-12-28')"]);
+  await page.evaluate((l) => l.forEach((x) => (0, eval)(x)), acciones);
   expect(await item(page, 'c1')).toEqual({ fecha: '2026-12-29', hechas: 1, done: false, doneEl: null });
   expect(await item(page, 'c2')).toEqual({ fecha: '2026-12-28', hechas: 0, done: true, doneEl: '2026-12-20' });
+  await page.evaluate((x) => (0, eval)(x), acciones[0]);   // la misma fila, vieja, tocada otra vez
+  expect(await item(page, 'c1')).toEqual({ fecha: '2026-12-29', hechas: 1, done: false, doneEl: null });
 });
