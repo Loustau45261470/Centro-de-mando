@@ -3819,6 +3819,15 @@ function _goalPos(r) {
   if (r.g.id) return arr.findIndex(x => x.id === r.g.id);
   return r.sola ? arr.findIndex(x => !x.id && x.text === r.g.text) : -1;
 }
+// Casilla y ×: ubican la tarea por su id, no por el lugar que tenía al pintarse (el otro equipo puede haber cambiado la lista). casilla-tarea-por-id
+// Tareas viejas sin id: por el lugar, como siempre.
+function _goalDe(el, fn, date, idx) {
+  const fila = el.closest('.mrd-item, .goal-item'), ref = fila && fila._ref;
+  if (!ref || !ref.g || !ref.g.id) return fn(date, idx);
+  const pos = _goalPos(ref);
+  if (pos < 0) { _goalNoEsta(ref); renderGoals(); return; }
+  fn(ref.date, pos);
+}
 function _goalNoEsta(r) { showToast(r.g.id ? 'Esta tarea se borró en el otro equipo' : 'Esta tarea cambió o se borró en el otro equipo: volvé a abrirla', 5000); }
 function openGoalHora(date, idx) {
   const g = (S.goals[date] || [])[idx]; if (!g) return;
@@ -4103,7 +4112,7 @@ function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
     + `${_goalRepBtn(g, gd, idx)}`
     + (full ? `<button class="goal-del" type="button" data-idx="${idx}" data-date="${escHtml(gd)}" title="Eliminar" aria-label="Eliminar tarea">×</button>` : '')
     + (g.done ? (full ? `<button class="goal-more-cel" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>` : '') : `<button class="goal-more" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>`)
-    + `<button class="mrd-check" onclick="toggleGoal('${escHtml(gd)}',${idx})" aria-label="${ep ? 'Marcar tarea (en proceso)' : 'Marcar tarea'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
+    + `<button class="mrd-check" onclick="_goalDe(this,toggleGoal,'${escHtml(gd)}',${idx})" aria-label="${ep ? 'Marcar tarea (en proceso)' : 'Marcar tarea'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></button></div>`;
 }
 function _tlCelda(q, items, vista, ahora, hoy, ahoraMin, full, manual) {
   const pend = items.filter(x => !x.g.done), dn0 = items.filter(x => x.g.done && !_tl.recien.has(x.g)), dn = manual ? _tlOrdenManual(dn0) : dn0;
@@ -4186,7 +4195,7 @@ function _tlRender(body, full) {
     row._ref = _goalRef(rd, S.goals[rd][idx]);
     row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
-    const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => deleteGoal(rd, idx));
+    const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => _goalDe(del, deleteGoal, rd, idx));
     const mas = row.querySelector('.goal-more, .goal-more-cel'); if (mas) mas.addEventListener('click', () => _tlMenuAbrir(mas, rd, idx));
   });
   if (typeof Sortable !== 'undefined') {
@@ -4463,11 +4472,11 @@ function buildGoalItem(g, idx, date, readOnly) {
     <span class="check-box ${g.done?'checked':''}" data-idx="${idx}" data-date="${date}"></span>
   `;
   // Checkbox click
-  li.querySelector('.check-box').addEventListener('click', () => { toggleGoal(date, idx); });
+  li.querySelector('.check-box').addEventListener('click', () => { _goalDe(li, toggleGoal, date, idx); });
   // Cambiar de categoría
   li.querySelector('.goal-q-sel').addEventListener('change', (e) => { setGoalQuad(date, idx, e.target.value); });
   // Delete
-  li.querySelector('.goal-del').addEventListener('click', () => { deleteGoal(date, idx); });
+  li.querySelector('.goal-del').addEventListener('click', () => { _goalDe(li, deleteGoal, date, idx); });
   // Inline edit (text)
   if (!readOnly) _goalTextEditable(li.querySelector('.goal-text-el'), date, idx);
   return li;

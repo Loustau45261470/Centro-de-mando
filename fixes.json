@@ -2927,6 +2927,13 @@
       "desc": "Recuperar lo que falta ajusta el saldo de cada cuenta por los registros que vuelven (Cartera no)",
       "file": "historial-versiones.js",
       "marker": "saldo-de-lo-recuperado"
+    },
+    {
+      "id": "casilla-y-x-tarea-por-id",
+      "fecha": "2026-12-26",
+      "desc": "Casilla y x de las tareas del dia ubican la tarea por id, no por el lugar en la lista",
+      "file": "app.js",
+      "marker": "casilla-tarea-por-id"
     }
   ]
 }
