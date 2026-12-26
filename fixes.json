@@ -2626,6 +2626,13 @@
       "desc": "Libros «→ Hábito / → Tarea» creaba un duplicado si el otro equipo ya había convertido el ítem con el formulario abierto.",
       "file": "libros.js",
       "marker": "libros-no-duplica-conversion"
+    },
+    {
+      "id": "negocios-no-duplica-carpeta",
+      "fecha": "2026-12-26",
+      "desc": "Negocios «crear carpeta» duplicaba la carpeta y cambiaba el vínculo si el otro equipo ya la había creado.",
+      "file": "negocios.js",
+      "marker": "negocios-no-duplica-carpeta"
     }
   ]
 }

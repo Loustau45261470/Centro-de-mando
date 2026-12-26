@@ -557,6 +557,8 @@ function _ngAct(a, el) {
     }
     case 'vinc-crear': {
       if (!n || !window.Proyectos) return;
+      // El otro equipo pudo crearla con este botón todavía en pantalla. negocios-no-duplica-carpeta
+      if (_ngFolder(n.vinculo)) { _ngRender(); _ngToast('Este negocio ya tenía su carpeta: no se creó otra'); break; }
       const nodo = window.Proyectos.newNode(n.nombre || 'Negocio', true);
       window.Proyectos.get('finanzas').push(nodo);
       window.Proyectos.save('finanzas');
