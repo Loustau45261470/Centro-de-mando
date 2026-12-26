@@ -2759,6 +2759,13 @@
       "desc": "Un ejercicio sacado en un equipo con Como salio cargado en el otro no se pierde; uno reemplazado conserva a que historial va",
       "file": "app.js",
       "marker": "también es cargar"
+    },
+    {
+      "id": "tarea-texto-por-id",
+      "fecha": "2026-12-26",
+      "desc": "T82: corregir el texto de una tarea lo escribia por posicion: si el otro equipo agregaba o borraba una, pisaba otra. Ahora se ubica por id; si se borro, no revive y lo escrito queda en Nueva tarea.",
+      "file": "app.js",
+      "marker": "tarea-texto-por-id"
     }
   ]
 }

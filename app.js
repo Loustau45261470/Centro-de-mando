@@ -4260,6 +4260,9 @@ function _goalMatrixReorder(matrix, date, itemSel) {
 
 // Edición en línea del texto de una tarea (clic → editable; Enter guarda, Escape cancela).
 function _goalTextEditable(textEl, date, idx) {
+  // Qué tarea pintó esta fila (no su posición): mientras se escribe, el otro equipo puede agregar o borrar. tarea-texto-por-id
+  const g0 = (S.goals[date] || [])[idx];
+  const ref = g0 ? _goalRef(date, g0) : null;
   textEl.addEventListener('click', () => {
     if (textEl.getAttribute('contenteditable') === 'true') return;
     const orig = textEl.textContent;
@@ -4275,15 +4278,30 @@ function _goalTextEditable(textEl, date, idx) {
       textEl.removeEventListener('keydown', onKey);
       textEl.removeAttribute('contenteditable');
       const v = textEl.textContent.trim();
-      let d = date, i = idx;
-      if (v && v !== orig && _esPasada(date)) { const m = _aHoySiPasada(date, idx); if (m) { d = m.date; i = m.idx; } }   // arrastrada: se edita ya movida a hoy
+      if (!v || v === orig || !ref) { textEl.textContent = orig; return; }
+      let d = date, i = _goalPos(ref);
+      if (i < 0 && ref.g.id) {   // el otro equipo la pasó a otro día: es la misma tarea
+        const otro = Object.keys(S.goals).find(k => (S.goals[k] || []).some(x => x.id === ref.g.id));
+        if (otro) { d = otro; i = S.goals[otro].findIndex(x => x.id === ref.g.id); }
+      }
+      if (i < 0) { _goalTextoSuelto(v, date); return; }
+      if (_esPasada(d)) { const m = _aHoySiPasada(d, i); if (m) { d = m.date; i = m.idx; } }   // arrastrada: se edita ya movida a hoy
       const g = (S.goals[d] || [])[i];
-      if (g && v && v !== orig) { g.text = v; saveState(); if (d !== date) renderGoals(); }
+      if (g) { g.text = v; saveState(); if (d !== date) renderGoals(); }
       else textEl.textContent = orig;
     };
     textEl.addEventListener('blur', commit, { once: true });
     textEl.addEventListener('keydown', onKey);
   });
+}
+
+// La tarea que se estaba corrigiendo se borró en el otro equipo: no revive; lo escrito queda en «Nueva tarea» para guardarlo o copiarlo.
+function _goalTextoSuelto(v, date) {
+  const man = date === getTomorrow();
+  if (man) openAddGoalTom(); else openAddGoalToday();
+  document.getElementById(man ? 'newGoalTextTom' : 'newGoalText').value = v;
+  showToast('Esta tarea se borró en el otro equipo: dejé tu texto en «Nueva tarea» para que no se pierda', 7000);
+  renderGoals();
 }
 
 // ── Orden automático de metas (capa de vista: ordena una copia y conserva el índice real) ──
