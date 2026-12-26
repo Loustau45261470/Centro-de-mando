@@ -1368,8 +1368,17 @@ const Finales = (() => {
     const id = _notaId; _notaId = null;
     return ensureF().find(x => x.id === id);
   }
+  // Con la ventana abierta, el final se pudo cerrar o borrar en el otro equipo: ningún botón cambia nada. nota-final-ya-cerrado
+  function finalDeLaNota() {
+    if (_notaId == null) return null;
+    const f = ensureF().find(x => x.id === _notaId);
+    if (f && !f.done) return f;
+    cerrarModalNota();
+    notify('Este final ya se cargó en el otro equipo');
+    return null;
+  }
   function notaGuardar() {
-    const f = ensureF().find(x => x.id === _notaId); if (!f) { cerrarModalNota(); return; }
+    const f = finalDeLaNota(); if (!f) return;
     const n = parseDecimal(document.getElementById('fin-nota')?.value);
     if (isNaN(n) || n < 1 || n > 10) { notify('Poné una nota entre 1 y 10'); return; }
     let sid = subjectIdDe(f);
@@ -1466,11 +1475,13 @@ const Finales = (() => {
   }
   // Sin nota o desaprobado: el final pasa al historial y la carrera no se toca.
   function notaMasTarde() {
-    const f = cerrarModalNota(); if (!f) return;
+    if (!finalDeLaNota()) return;
+    const f = cerrarModalNota();
     cerrar(f, '✅ ' + f.materia + ' → historial (la carrera no se tocó; cargala desde el plan)');
   }
   function notaDesaprobe() {
-    const f = cerrarModalNota(); if (!f) return;
+    if (!finalDeLaNota()) return;
+    const f = cerrarModalNota();
     desaprobar(f);
   }
   const rendirSinAprobar = id => { const f = ensureF().find(x => x.id === id); if (f && !f.done) desaprobar(f); };

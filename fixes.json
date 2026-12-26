@@ -2458,6 +2458,13 @@
       "desc": "JARVIS borraba sin avisar las ideas capturadas y las memorias más viejas al pasar de 100 y de 40. Ahora no se borra nada solo; a la IA van las más nuevas. Prueba: tests/auditoria2-t47-jarvis.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "memorias-sin-tope"
+    },
+    {
+      "id": "final-nota-ya-cerrado",
+      "fecha": "2026-12-26",
+      "desc": "Con la ventana de la nota del final abierta, si el final se aprobaba o borraba en el otro equipo, sus botones pisaban la nota, borraban la marca de aprobado o desvinculaban la fila del plan. Ahora no cambian nada, cierran y avisan. Prueba: tests/auditoria2-t48-nota.spec.js.",
+      "file": "finales.js",
+      "marker": "nota-final-ya-cerrado"
     }
   ]
 }
