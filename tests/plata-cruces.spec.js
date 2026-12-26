@@ -122,3 +122,57 @@ test.describe('presupuesto', () => {
     r.dos.forEach(x => expect(x).toEqual(r.uno));
   });
 });
+
+// ── T106: un resumen pagado desde Cuotas en un equipo y a mano en el otro ──
+test.describe('tarjeta', () => {
+  test.beforeEach(async ({ cmPage: p }) => {
+    await p.evaluate(ayudas);
+    await p.evaluate(`window.T = {
+      base: extra => H.base(Object.assign({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }],
+        cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 300, mode: 'nowInst', installments: 3, name: 'Tele' }] }, extra)),
+      cuotas: () => { CMCuotas.toggle('c1'); },
+      ver: s => ({ saldo: H.saldo(s), pagos: s.cardPayments.map(x => [x.via || x.kind, x.amount].join(' ')).sort() }),
+    };`);
+  });
+
+  test('T106: queda un solo pago (el de Cuotas), avisa, y da lo mismo que un equipo', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const avisos = [];
+      const base = T.base(), A = H.equipo(base, '2026-12-01', T.cuotas), B = H.equipo(base, '2026-12-02', H.pagarResumen(100));
+      window.showToast = t => avisos.push(t);
+      const dos = H.dos(base, A, B);
+      const vence = H.equipo(dos[0], '2026-12-10', applyCardAutoPayments);
+      return { uno: T.ver(A), atrasado: T.ver(B), dos: dos.map(T.ver), vence: T.ver(vence), avisos };
+    });
+    expect(r.uno).toEqual({ saldo: 900, pagos: ['cuotas 100'] });
+    expect(r.atrasado).toEqual({ saldo: 900, pagos: ['manual 100'] });
+    r.dos.forEach(x => expect(x).toEqual(r.uno));
+    expect(r.vence).toEqual(r.uno);
+    expect(r.avisos.length).toBe(2);
+    expect(r.avisos[0]).toContain('quedó un solo pago');
+  });
+
+  test('T106: si algo no coincide quedan los dos (parcial, otra cuenta, o el resumen alcanza para ambos)', async ({ cmPage: p }) => {
+    const r = await p.evaluate(() => {
+      const base = T.base(), A = H.equipo(base, '2026-12-01', T.cuotas);
+      const parcial = H.equipo(base, '2026-12-02', H.pagarResumen(40));
+      const otraBase = T.base({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }, { id: 'b', name: 'Efectivo', type: 'bank', balance: 500, currency: 'ARS' }] });
+      const otraCuenta = H.equipo(otraBase, '2026-12-02', () => { openCardPaymentModal('v'); document.getElementById('ccPayAmount').value = '100'; document.getElementById('ccPayAccount').value = 'b'; saveCardPayment(); });
+      // El otro equipo cargó una compra en ese mismo resumen: debe 200 y los dos pagos de 100 lo completan.
+      const conCompra = H.equipo(base, '2026-12-02', () => { S.cardCharges.push({ id: 'n', cardId: 'v', date: '2026-11-18', amount: 100, mode: 'now1', name: 'Nueva' }); H.pagarResumen(100)(); });
+      // Parcial ya sincronizado y los dos completan con montos distintos.
+      const conParcial = H.equipo(base, '2026-11-30', H.pagarResumen(40));
+      const completaA = H.equipo(conParcial, '2026-12-01', T.cuotas), completaB = H.equipo(conParcial, '2026-12-02', H.pagarResumen(20));
+      return {
+        parcial: H.dos(base, A, parcial).map(T.ver),
+        otraCuenta: H.dos(otraBase, H.equipo(otraBase, '2026-12-01', T.cuotas), otraCuenta).map(T.ver),
+        conCompra: H.dos(base, A, conCompra).map(T.ver),
+        completa: H.dos(conParcial, completaA, completaB).map(T.ver),
+      };
+    });
+    r.parcial.forEach(x => expect(x).toEqual({ saldo: 860, pagos: ['cuotas 100', 'manual 40'] }));
+    r.otraCuenta.forEach(x => expect(x).toEqual({ saldo: 900, pagos: ['cuotas 100', 'manual 100'] }));
+    r.conCompra.forEach(x => expect(x).toEqual({ saldo: 800, pagos: ['cuotas 100', 'manual 100'] }));
+    r.completa.forEach(x => expect(x).toEqual({ saldo: 880, pagos: ['cuotas 60', 'manual 20', 'manual 40'] }));
+  });
+});

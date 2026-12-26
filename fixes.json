@@ -2801,6 +2801,13 @@
       "desc": "T111-T112: los meses de presupuesto que un equipo armo solo y nadie toco se apartan y se rearman sobre lo combinado",
       "file": "finanzas.js",
       "marker": "function autoPresupuesto("
+    },
+    {
+      "id": "resumen-cuotas-y-a-mano-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T106: el mismo resumen pagado desde Cuotas en un equipo y a mano en el otro se descuenta una sola vez",
+      "file": "app.js",
+      "marker": "function _autoQuitarRepetidos("
     }
   ]
 }
