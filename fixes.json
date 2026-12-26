@@ -1351,7 +1351,7 @@
       "fecha": "2026-12-21",
       "desc": "Archivo por año (S4b): lo que se escribe o se compara con la nube (localObj, localStorage, pendiente, _preForzado) es CMAnual.diario(S); con S entero el merge re-subía los años archivados y el pendiente no se limpiaba nunca.",
       "file": "app.js",
-      "marker": "const localObj = JSON.parse(JSON.stringify(_diario()));"
+      "marker": "let localObj = JSON.parse(JSON.stringify(_diario()));"
     },
     {
       "id": "snapshotnw-sin-poda-400",
@@ -2154,9 +2154,9 @@
     {
       "id": "anual-borrado-mientras-se-archiva",
       "fecha": "2026-12-25",
-      "desc": "Lo que el otro equipo borraba en los segundos entre que se escribe el archivo del año y sube el documento principal volvía a aparecer en los dos: la nube ya no lo traía, pero el archivo recién escrito sí. Se anota como borrado. Prueba: tests/anual-dos-equipos.spec.js.",
+      "desc": "El archivo de un año y el documento principal se escriben en la misma transacción (mudar y restaurarArchivo en anual.js): el principal siempre pide la versión que el archivo tiene. Con dos escrituras separadas por segundos, lo que el otro equipo borraba o volvía a su valor anterior en el medio se revertía (V2). Prueba: tests/anual-dos-equipos.spec.js.",
       "file": "anual.js",
-      "marker": "borrado-mientras-se-archiva"
+      "marker": "archivo-y-principal-juntos"
     },
     {
       "id": "debo-una-por-cierre",
@@ -2367,6 +2367,55 @@
       "desc": "En el iPhone tocar un botón no saca el foco: lo escrito en un campo que se guarda solo (autor, título, nombre del negocio) se perdía al tocar una casilla. Ahora se guarda antes de redibujar. Prueba: tests/sync-libros.spec.js.",
       "file": "principios.js",
       "marker": "guardado-solo-antes-de-redibujar"
+    },
+    {
+      "id": "anual-version-exacta",
+      "fecha": "2026-12-25",
+      "desc": "Cada diario se lee con la versión exacta del archivo con la que se armó, nunca con otra más nueva o más vieja: con otra, un dato que volvía a su valor anterior parecía sin tocar y se perdía (V2). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "version-exacta"
+    },
+    {
+      "id": "anual-recomprobar-tras-esperar",
+      "fecha": "2026-12-25",
+      "desc": "Mientras bajaba el archivo de un año se podía editar y fallar ese guardado: al terminar la bajada la nube se aplicaba encima y lo cargado se perdía. Después de cada espera se vuelve a comprobar todo (pendientes, guardado en curso, versión, ventana, S) (V1). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "app.js",
+      "marker": "anual-recomprobar-tras-esperar"
+    },
+    {
+      "id": "anual-baja-voluntaria-sin-freno",
+      "fecha": "2026-12-25",
+      "desc": "El freno de borrado masivo de años archivados contaba también lo que el usuario borraba a mano: 60 gastos de a uno revivían 10 y 25 juntos revivían todos. Lo anotado en el libro de bajas no cuenta; lo que desaparece sin borrarlo se sigue frenando (V3). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "baja-voluntaria-sin-freno"
+    },
+    {
+      "id": "anual-borrado-de-grupo-sin-aviso",
+      "fecha": "2026-12-25",
+      "desc": "Un hábito, rutina o cuenta borrado por cualquier camino (JARVIS, chat, deshacer un alta) se lleva sus registros archivados aunque ese camino no llame a borrarGrupo: se deduce del libro de bajas (V4). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "borrado-de-grupo-por-libro"
+    },
+    {
+      "id": "anual-previos-al-lado",
+      "fecha": "2026-12-25",
+      "desc": "Si el equipo perdía IndexedDB con cambios sin subir, la edición se perdía y un borrado revivía. Al lado de la copia local quedan los valores previos de lo editado en años archivados y con eso se combina igual (V5). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "previos-al-lado"
+    },
+    {
+      "id": "anual-reponer-version-coherente",
+      "fecha": "2026-12-25",
+      "desc": "Reponer un archivo dañado o borrado escribe también en el principal la versión repuesta: antes el principal seguía pidiendo otra y los equipos no coincidían (V6). Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "reponer-version-coherente"
+    },
+    {
+      "id": "anual-aviso-con-reponer",
+      "fecha": "2026-12-25",
+      "desc": "El aviso distingue «sin conexión» de «el archivo está dañado o falta», y en ese caso ofrece un botón que repone la mejor copia. Prueba: tests/anual-dos-equipos.spec.js.",
+      "file": "app.js",
+      "marker": "anual-aviso-con-reponer"
     }
   ]
 }

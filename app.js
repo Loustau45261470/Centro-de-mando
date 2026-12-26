@@ -843,9 +843,10 @@ function _anualConfirmado() {
   if (!libre()) return null;
   if (localStorage.getItem('_pendingCloudSave')) { _fbSave(); return null; }
   const sa = _lastSyncedSavedAt, estado = _lastSyncedState;
-  let hecho = null, drops = 0;
+  let hecho = null, drops = 0, adelantada = false;
   return {
     estado,
+    sigue: () => !window._ventanaEspera && !_corteVersion,
     tomar() {
       if (!libre() || localStorage.getItem('_pendingCloudSave') || _lastSyncedSavedAt !== sa || _lastSyncedState !== estado) return false;
       _fbSaveInProgress = true; drops = window._snapDrops || 0;
@@ -854,7 +855,7 @@ function _anualConfirmado() {
     tx(fn) {
       const p = _db.runTransaction(async tx => {
         const x = await _anualPrincipal.leer(tx);
-        if (!x || (x.doc._savedAt ?? 0) !== sa || x.raw !== JSON.stringify(estado)) throw Object.assign(new Error('nube-adelantada'), { code: 'nube-adelantada' });
+        if (!x || (x.doc._savedAt ?? 0) !== sa || x.raw !== JSON.stringify(estado)) { adelantada = true; throw Object.assign(new Error('nube-adelantada'), { code: 'nube-adelantada' }); }
         await fn(tx, async nd => { hecho = await _anualPrincipal.escribir(tx, x.doc, nd); });
       });
       p.catch(() => {});
@@ -870,7 +871,7 @@ function _anualConfirmado() {
     soltar() {
       _fbSaveInProgress = false;
       if (_fbSaveOtraVez) { _fbSaveOtraVez = false; localStorage.setItem('_pendingCloudSave', '1'); _fbSave(); }   // lo que se guardó mientras tanto
-      else if ((window._snapDrops || 0) > drops) setTimeout(_syncOnFocus, 0);   // llegó algo de la nube y se descartó por estar escribiendo
+      else if (adelantada || (window._snapDrops || 0) > drops) setTimeout(_syncOnFocus, 0);   // llegó algo de la nube y se descartó por estar escribiendo
     },
   };
 }

@@ -88,7 +88,7 @@ async function preparar(page) {
     window.__equiposOriginal = CMAnual.equiposAlDia;
     CMAnual.equiposAlDia = () => true;
     // Acá no hay nube principal: lo confirmado es S (el guardado real, con el principal en la misma transacción, se prueba en anual-dos-equipos).
-    CMAnual.confirmado = () => ({ estado: S, tomar: () => true, tx: fn => _db.runTransaction(tx => fn(tx, async nd => { window.__principal = nd; })), listo: () => { window.__guardados++; }, soltar() {} });
+    CMAnual.confirmado = () => ({ estado: S, tomar: () => true, sigue: () => true, tx: fn => _db.runTransaction(tx => fn(tx, async nd => { window.__principal = nd; })), listo: () => { window.__guardados++; }, soltar() {} });
     CMAnual.ancestro = () => null;
     window.__json = o => JSON.parse(JSON.stringify(o));
     window.__eventos = tipo => JSON.parse(localStorage.getItem('_syncEvents') || '[]').filter(e => e.tipo === tipo);

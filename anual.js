@@ -597,6 +597,7 @@ window.CMAnual = (() => {
     A.borrar = (Array.isArray(A.borrar) ? A.borrar : []).filter(b => !(b && b.id === l.id)).concat(l);
   }
   // Lo mismo, deducido del libro de bajas: borrado desde JARVIS, el chat o deshacer un alta. vistos: relevamiento anterior de o.
+  // borrado-de-grupo-por-libro
   function gruposBorrados(o, vistos) {
     const ya = new Set(borrarDe(o).map(b => b.id)), hay = new Set(gruposDe(o));
     vistos._grupos.forEach(g => {
@@ -1107,7 +1108,7 @@ window.CMAnual = (() => {
         ev('archivo-no-confirmado', { anios, msg: String((e && (e.code || e.message)) || e).slice(0, 60) });
         return { ok: false, motivo: 'verificacion-fallida' };
       }
-      if (globalS() !== s) return { ok: false, motivo: 'estado-cambio' };   // se restauró otra versión mientras se escribía
+      if (globalS() !== s || !P.sigue()) return { ok: false, motivo: 'estado-cambio' };   // se restauró otra versión, o pasó a mandar otra ventana, mientras se escribía
       adoptar(Object.assign({}, _cache, escritos), 'escritura', false);
       const locales = borrarDe(s);
       s._archivo = Object.assign({}, s._archivo, { anios: nd._archivo.anios.slice(), ver: Object.assign({}, nd._archivo.ver), borrar: tresVias(borrarDe(v), locales, borrarDe(nd), b => String(b.id)).map(b => Object.assign({}, b)) });
@@ -1344,7 +1345,8 @@ window.CMAnual = (() => {
   };
 
   // Último estado confirmado por la nube, sin nada propio por subir; null si no lo hay. Lo pone app.js: { estado, tomar() (ocupa el
-  // guardado; false si ya no vale), tx(fn(tx, escribirPrincipal)) (solo si la nube sigue en esa versión), listo() (lo escrito quedó: es el
+  // guardado; false si ya no vale), tx(fn(tx, escribirPrincipal)) (solo si la nube sigue en esa versión), sigue() (¿esta ventana
+  // sigue mandando?), listo() (lo escrito quedó: es el
   // ancestro), soltar() }. api.principal() → { leer(tx), escribir(tx, doc, estado) }, api.sincronizar(), api.ancestro() y
   // api.explicito(k, id, grupo) también las pone app.js.
   api.confirmado = function () { return typeof _anualConfirmado === 'function' ? _anualConfirmado() : null; };

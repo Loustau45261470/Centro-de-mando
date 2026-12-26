@@ -368,11 +368,12 @@ test.describe('fallas reproducidas', () => {
     for (const v of [201, 202, 203]) { await pon(A, 't3', v); await A.subir(); expect((await A.conciliar()).ok).toBe(true); } await B.sincronizar();
     const d = nube.docs.get(AR); if (caso === 'borrado') nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 400) + 'AAAA' + d.data.stateZ.slice(404); d.v = ++nube.v; }
     const C = new Equipo('C', nube); await C.abrirPor1ra(browser, baseURL);
-    await expect.poll(() => C.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('están dañados o faltan en la nube');
+    let aviso = ''; for (let i = 0; i < 40 && !/dañados/.test(aviso); i++) { aviso = await C.p.evaluate(() => document.getElementById('toast').textContent); await esp(100); }
     expect(await C.leer(cuenta, String(HOY)), 'lo de este año se ve igual').toBe(12);
     const z = await (op && op.mejor ? A : B).p.evaluate(([Y, op]) => CMAnual.restaurarArchivo(Y, op || undefined), [Y, op || null]); expect(z.ok).toBe(true);
     for (const e of [C, A, B]) await e.sincronizar(); const a = await convergen(browser, baseURL); expect(await foto(C)).toEqual(a); await cerrar(C);
     expect(mt(a, 't3')).toBe(op && op.mejor ? '203' : op ? '100' : '202'); expect(a.tx.length).toBe(172);
+    expect(aviso).toContain('están dañados o faltan en la nube');
   });
   test('V6. el botón del aviso repone la mejor copia; sin conexión el aviso es otro y sin botón', async ({ browser, baseURL }) => {
     expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await pon(A, 't3', 201); await A.subir(); await A.conciliar(); await B.sincronizar();
@@ -481,8 +482,8 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
       if (JSON.stringify(v) === JSON.stringify([...M.tx.values()].filter(t => pasa(t.id)).map(t => t.id + '|' + t.amount).sort())) mano = n; else t += ' (todavía no)'; }
     else if (x === 26 && archivado) {   // el archivo de la nube se daña o se borra, y un equipo que está al día repone la mejor copia
       await e.sincronizar(); const AR = 'appdata/archive_' + Y, d = nube.docs.get(AR), al = await e.p.evaluate(async Y => { const st = JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data)); return CMAnual.completo() && !!st._archivo && !!S._archivo && st._archivo.ver[Y] === S._archivo.ver[Y]; }, Y);
-      t = 'archivo dañado'; if (!al || !d) t += ' (no: ' + L3[q] + ' no está al día)'; else { if (rnd(2)) nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 300) + 'AAAA' + d.data.stateZ.slice(304); d.v = ++nube.v; } danado = true; }
-      for (let i = 0; danado && i < 30; i++) { const z = await e.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); if (z.ok || z.motivo === 'verificacion-fallida') { danado = false; t += ' y repuesto ' + JSON.stringify(z); } else await e.senal(true); } }
+      t = 'archivo dañado'; if (!al || !d) t += ' (no: ' + L3[q] + ' no está al día)'; else { if (rnd(2)) nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 300) + 'AAAA' + d.data.stateZ.slice(304); d.v = ++nube.v; } danado = true; await e.senal(true); await e.marca('__archivoCaido', false); }
+      for (let i = 0; danado && i < 30; i++) { const z = await e.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); if (z.ok || z.motivo === 'verificacion-fallida') { danado = false; t += ' y repuesto ' + JSON.stringify(z); } } expect(danado, 'repuesto').toBe(false); }
     else if (x === 17) { t = 'archivar'; if (await e.p.evaluate(() => !!CMAnual.confirmado())) { const z = await e.archivar(Y); archivado = archivado || z.ok; t += ' ' + JSON.stringify(z); } }
     else { t = 'conciliar ' + JSON.stringify(await e.conciliar()).slice(0, 120); }
     traza.push(L3[q] + ' ' + t); if (process.env.TRAZA) console.log(((Date.now() - t0) / 1000).toFixed(1), L3[q], t);
