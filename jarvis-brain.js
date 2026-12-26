@@ -609,7 +609,7 @@
     'complete_task {search}',
     'mark_habit {search, status?(done|partial|missed|rest)}',
     'add_habit {section, name, emoji?}',
-    'add_transaction {name, type(income|expense), amount(>0), currency?, account (ask the user which one if they have more than one)}',
+    'add_transaction {name, type(income|expense), amount(>0), currency (ARS|USD, only if the user said it, never guess it; optional), account (ask the user which one if they have more than one)}',
     'add_wishlist {name, amount, currency?}',
     'add_reminder {tab, title, datetime(YYYY-MM-DDTHH:MM), priority?(critical|high|medium|low)}',
     'log_bodyweight {value, unit?(kg|lb)}',
@@ -792,11 +792,14 @@
           // La cuenta nunca se elige en silencio: si no se nombró (o no existe) y hay más de una, se pregunta.
           const accs = S.accounts || [], accNames = accs.slice(0, 8).map(x => x.name).join(', ');
           let acc0 = null;
-          if (a.account) { const af = _find(accs, a.account, 'name'); if (!af) return { ok: false, msg: `I couldn't find an account called '${a.account}', sir. Which one: ${accNames}?` }; acc0 = af.item; }
+          if (a._accId) { acc0 = accs.find(x => x.id === a._accId); if (!acc0) return { ok: false, msg: "I couldn't find that account anymore, sir: nothing was added." }; }
+          else if (a.account) { const af = _find(accs, a.account, 'name'); if (!af) return { ok: false, msg: `I couldn't find an account called '${a.account}', sir. Which one: ${accNames}?` }; acc0 = af.item; }
           else if (accs.length === 1) acc0 = accs[0];
           else if (accs.length > 1) return { ok: false, msg: `From which account, sir? ${accNames}.` };
           const accId = acc0 ? acc0.id : null;
-          const cur = a.currency || (acc0 && acc0.currency) || 'ARS';
+          // Sin moneda son pesos, salvo que la cuenta sea de otra: ahí no se asume nada y se pregunta. voz-movimiento-sin-moneda-pregunta
+          if (!a.currency && acc0 && acc0.currency && acc0.currency !== 'ARS') return { ok: false, ask_currency: true, confirmArgs: { _accId: accId }, msg: `The account '${acc0.name}' is in ${acc0.currency}, sir. Is that pesos or dollars?` };
+          const cur = a.currency ? String(a.currency).toUpperCase() : 'ARS';
           if (acc0 && acc0.currency && cur !== acc0.currency) return { ok: false, msg: `The account '${acc0.name}' is in ${acc0.currency}, not ${cur}, sir. Which account should I use?` };
           const nt = { id: uid(), date: _today(), name: a.name || '', type: a.type === 'income' ? 'income' : 'expense', amount: amt, currency: cur, accountId: accId, category: (() => { if (typeof ensureTxnCategories === 'function') ensureTxnCategories(); const q = _norm(a.category); const es = q && S.txnCategories ? Object.entries(S.txnCategories) : []; const hit = es.find(([id, c]) => _norm(c.label) === q || _norm(id) === q) || es.find(([id, c]) => _norm(c.label).includes(q) || q.includes(_norm(c.label))); return hit ? hit[0] : ''; })() };
           if (accId) { const acc = (S.accounts || []).find(x => x.id === accId); if (acc) { acc.balance += nt.type === 'income' ? amt : -amt; if (typeof snapshotNW === 'function') snapshotNW(); } }

@@ -2199,6 +2199,13 @@
       "desc": "El pedido al modelo sale solo con rol y contenido (sin la marca), empieza por una pregunta y sin tool_use o tool_result sueltos; lo guardado no se toca. Prueba: tests/sync-jarvis.spec.js.",
       "file": "jarvis-agent.js",
       "marker": "chat-historial-para-la-api"
+    },
+    {
+      "id": "voz-movimiento-sin-moneda-pregunta",
+      "fecha": "2026-12-25",
+      "desc": "Por voz, un gasto o ingreso sin moneda contra una cuenta en dólares se cargaba como dólares. Ahora no carga y pregunta; contestar «pesos» o «dólares» (jarvis-ears.js) sigue con la misma cuenta. Prueba: tests/sync-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "voz-movimiento-sin-moneda-pregunta"
     }
   ]
 }

@@ -441,3 +441,42 @@ async function dictar(page, args) {
   await escuchar(page, 'add_transaction', args);
   await oir(page, 'jarvis anotá diez de nafta en la cuenta dolares');
 }
+
+for (const [tipo, saldo] of [['expense', 490], ['income', 510]]) {
+  test(`J11 voz, ${tipo} sin moneda en cuenta en dólares: pregunta, y «dólares» completa la carga una vez`, async ({ cmPage }) => {
+    await dictar(cmPage, { ...enDolares, type: tipo });
+    await expect.poll(() => dicho(cmPage)).toBe(PREGUNTA);
+    expect(await usd(cmPage)).toEqual({ usd: 500, n: 1 });
+    await oir(cmPage, 'en dólares.');
+    await expect.poll(() => dicho(cmPage)).toBe('Done, sir.');
+    expect(await usd(cmPage)).toEqual({ usd: saldo, n: 2 });
+    expect(await nuevo(cmPage)).toMatchObject({ currency: 'USD', accountId: 'u1' });
+  });
+}
+
+test('J11 voz: contestar «pesos» no carga nada en la cuenta en dólares', async ({ cmPage }) => {
+  await dictar(cmPage, enDolares);
+  await expect.poll(() => dicho(cmPage)).toBe(PREGUNTA);
+  await oir(cmPage, 'pesos');
+  await expect.poll(() => dicho(cmPage)).toContain('is in USD, not ARS');
+  expect(await usd(cmPage)).toEqual({ usd: 500, n: 1 });
+});
+
+test('J11 voz: otra orden en vez de la moneda no se toma como respuesta', async ({ cmPage }) => {
+  await dictar(cmPage, enDolares);
+  await expect.poll(() => dicho(cmPage)).toBe(PREGUNTA);
+  await oir(cmPage, 'gasté quinientos pesos en comida');
+  await expect.poll(() => cmPage.evaluate(() => window.__dicho.length)).toBe(3);
+  expect(await dicho(cmPage)).toBe(PREGUNTA);   // fue al modelo, que repite el pedido
+  expect(await usd(cmPage)).toEqual({ usd: 500, n: 1 });
+});
+
+test('J11 voz: con la moneda dicha se usa; cuenta en pesos sin moneda igual que siempre; la ayuda pide no adivinarla', async ({ cmPage }) => {
+  await plata(cmPage);
+  expect((await voz(cmPage, 'add_transaction', { ...enDolares, currency: 'usd' })).ok).toBe(true);
+  expect(await usd(cmPage)).toEqual({ usd: 490, n: 2 });
+  expect(await nuevo(cmPage)).toMatchObject({ currency: 'USD' });
+  expect((await voz(cmPage, 'add_transaction', { ...enDolares, account: 'Caja' })).ok).toBe(true);
+  expect(await nuevo(cmPage)).toMatchObject({ currency: 'ARS', accountId: 'c1' });
+  expect(await cmPage.evaluate(() => JARVIS_BRAIN.ACTIONS_HELP)).toMatch(/currency \(ARS\|USD, only if the user said it/);
+});
