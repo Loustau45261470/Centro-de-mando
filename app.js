@@ -5346,9 +5346,12 @@ function savePlanActivity() {
   if (f.repeat.freq === 'weekdays' && !f.repeat.byDays.length) { showToast('Elegí al menos un día'); return; }
   // Las actividades pueden solaparse a propósito (se dibujan lado a lado); sólo se exige
   // que entren en la ventana visible del calendario.
-  if (f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN) {
-    showToast('El horario tiene que estar entre 05:00 y 00:00'); return;
-  }
+  const fueraDeHora = () => {
+    const fuera = f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN;
+    if (fuera) showToast('El horario tiene que estar entre 05:00 y 00:00');
+    return fuera;
+  };
+  if (fueraDeHora()) return;
   const deForm = () => ({ text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit });
   let base = deForm();
   const borrada = () => showToast('Esta actividad se borró en el otro equipo. Lo que escribiste sigue en la ventana para copiarlo.', 7000);
@@ -5362,7 +5365,9 @@ function savePlanActivity() {
   if (_planEdit.mode === 'one') {
     const donde = _planDondeEsta(_planEdit.date, _planEdit.id);
     if (!donde) { borrada(); return; }
-    f = _planCombinar(f); base = deForm(); _planEdit.date = donde;
+    f = _planCombinar(f); base = deForm();
+    if (fueraDeHora()) return;   // la hora de un equipo más la duración del otro puede no entrar: planner-horario-combinado
+    _planEdit.date = donde;
     const t = getDayPlan(donde).tasks.find(x => x.id === _planEdit.id);
     if (f.repeat.freq !== 'none') {                       // puntual → recurrente
       getDayPlan(_planEdit.date).tasks = getDayPlan(_planEdit.date).tasks.filter(x => x.id !== t.id);
@@ -5381,7 +5386,10 @@ function savePlanActivity() {
     const r = _recFind(recId);   // la de ahora: el otro equipo pudo reemplazar S con el cartel abierto (planner-guardar-serie-de-ahora)
     if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return; }   // la ventana queda abierta con lo escrito
     const serie = scope !== 'day';
+    // Ese día borrado o movido allá: escribir sobre la excepción dejaría lo de acá invisible. planner-dia-borrado-alla
+    if (!serie && ((r.exceptions || {})[_planEdit.date] || {}).deleted) { borrada(); return; }
     f = _planCombinar(f, serie); base = deForm();
+    if (fueraDeHora()) return;   // planner-horario-combinado
     // La fecha de la ventana no tocada no corre el comienzo que puso el otro equipo.
     const inicioAjeno = serie && _planEdit.origSerie && r.startDate !== _planEdit.origSerie.inicio && _planReadForm().date === _planEdit.vista.date;
     if (scope === 'day') {

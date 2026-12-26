@@ -2815,6 +2815,20 @@
       "desc": "T88: los botones del Plan de carrera alternaban segun el estado del momento: con la ventana atrasada, tocar Regular para marcarla la desmarcaba. Ahora hacen lo que muestran.",
       "file": "correlativas.js",
       "marker": "boton-hace-lo-que-muestra"
+    },
+    {
+      "id": "planner-horario-combinado",
+      "fecha": "2026-12-26",
+      "desc": "La ventana de actividad validaba el horario antes de combinar con el otro equipo: su hora mas la duracion de aca quedaba fuera de la ventana 05:00-00:00. Ahora se valida tambien el resultado combinado y avisa sin guardar.",
+      "file": "app.js",
+      "marker": "planner-horario-combinado"
+    },
+    {
+      "id": "planner-dia-borrado-alla",
+      "fecha": "2026-12-26",
+      "desc": "Guardar «solo ese dia» de una serie cuando el otro equipo habia borrado o movido ese dia escribia sobre la excepcion borrada: lo escrito quedaba invisible. Ahora avisa y deja la ventana abierta.",
+      "file": "app.js",
+      "marker": "planner-dia-borrado-alla"
     }
   ]
 }
