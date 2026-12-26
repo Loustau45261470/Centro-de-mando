@@ -2780,6 +2780,13 @@
       "desc": "T85: guardar una idea en edicion pisaba el texto ampliado en el otro equipo, y si la habian borrado se perdia lo escrito sin aviso. Ahora combina solo lo tocado y avisa dejando el texto a mano.",
       "file": "mapa-ideas.js",
       "marker": "idea-edicion-solo-lo-tocado"
+    },
+    {
+      "id": "planner-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T86: la ventana de actividad escribia todos sus campos: volvia la hora vieja sobre la del otro equipo, y si la habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
+      "file": "app.js",
+      "marker": "planner-ventana-solo-lo-tocado"
     }
   ]
 }

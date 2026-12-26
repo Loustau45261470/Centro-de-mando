@@ -5277,6 +5277,11 @@ function openPlanModal(date, id, presetTime) {
     _pel('planWeekdays').querySelectorAll('button').forEach(b => b.classList.toggle('on', set.has(b.dataset.v)));
   }
   _pel('planDeleteBtn').hidden = _planEdit.mode === 'create';
+  if (_planEdit.mode !== 'create') {   // lo que muestra la ventana y lo que había al abrirla (planner-ventana-solo-lo-tocado)
+    _planEdit.vista = _planForma(_planReadForm());
+    _planEdit.orig = _planDeS();
+    _planEdit.origSerie = _planEdit.mode === 'rec' ? _planDeS(true) : null;
+  }
   openModal('modal-plan-activity');
 }
 
@@ -5298,8 +5303,43 @@ function _planReadForm() {
   };
 }
 
+// ── Ventana de actividad y el otro equipo: solo se escribe lo que se tocó. planner-ventana-solo-lo-tocado ──
+function _planForma(f) {   // lo que dice la ventana, en la forma que se combina (repetición y hábito: una pieza cada uno)
+  return { text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, date: f.date,
+    repeat: JSON.stringify(f.repeat), habit: JSON.stringify(f.habit || null) };
+}
+// Dónde está hoy la actividad suelta (el otro equipo pudo pasarla de día); null si ya no existe.
+function _planDondeEsta(date, id) {
+  const tiene = d => (((S.dayPlan || {})[d] || {}).tasks || []).some(x => x.id === id);
+  return tiene(date) ? date : Object.keys(S.dayPlan || {}).find(tiene) || null;
+}
+// La actividad de S en la misma forma. serie = valores de la serie; si no, los de ese día (con su excepción).
+function _planDeS(serie) {
+  let o, date = _planEdit.date, repeat = { freq: 'none', byDays: [] }, inicio = '';
+  if (_planEdit.mode === 'one') {
+    date = _planDondeEsta(date, _planEdit.id);
+    o = date && S.dayPlan[date].tasks.find(x => x.id === _planEdit.id);
+  } else {
+    const r = _recFind(_planEdit.recId);
+    if (r) { o = serie ? r : { ...r, ...((r.exceptions || {})[date] || {}) }; repeat = r.repeat; inicio = r.startDate; }
+  }
+  if (!o) return null;
+  const byDays = repeat.freq === 'weekdays' ? (repeat.byDays || []).map(Number).sort((a, b) => a - b) : [];
+  return { text: o.text || '', area: o.area || 'vida', priority: o.priority || 2, time: o.time, duration: o.duration || 30, date,
+    repeat: JSON.stringify({ freq: repeat.freq, byDays }), habit: JSON.stringify(o.habit ? { section: o.habit.section, id: o.habit.id } : null), inicio };
+}
+// El formulario combinado con lo que hay ahora (mismos campos que _planReadForm).
+function _planCombinar(f, serie) {
+  const orig = serie ? _planEdit.origSerie : _planEdit.orig, ahora = _planDeS(serie);
+  if (!orig || !ahora || !_planEdit.vista) return f;
+  const r = _combinarEdicion(orig, ahora, _planEdit.vista, _planForma(f));
+  const startMin = _timeToMin(r.time);
+  return { ...f, text: r.text, area: r.area, priority: r.priority, startMin, endMin: startMin + r.duration, duration: r.duration, date: r.date,
+    repeat: JSON.parse(r.repeat), habit: JSON.parse(r.habit) };
+}
+
 function savePlanActivity() {
-  const f = _planReadForm();
+  let f = _planReadForm();
   if (!f.text) { showToast('Escribí la actividad'); return; }
   if (!f.date) { showToast('Elegí una fecha'); return; }
   if (f.endMin <= f.startMin) { showToast('El fin debe ser posterior al inicio'); return; }
@@ -5309,7 +5349,9 @@ function savePlanActivity() {
   if (f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN) {
     showToast('El horario tiene que estar entre 05:00 y 00:00'); return;
   }
-  const base = { text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit };
+  const deForm = () => ({ text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit });
+  let base = deForm();
+  const borrada = () => showToast('Esta actividad se borró en el otro equipo. Lo que escribiste sigue en la ventana para copiarlo.', 7000);
   const commit = () => { saveState(); renderDayPlanner(); closeModal('modal-plan-activity'); };
 
   if (_planEdit.mode === 'create') {
@@ -5318,8 +5360,10 @@ function savePlanActivity() {
     commit(); return;
   }
   if (_planEdit.mode === 'one') {
-    const t = getDayPlan(_planEdit.date).tasks.find(x => x.id === _planEdit.id);
-    if (!t) { closeModal('modal-plan-activity'); return; }
+    const donde = _planDondeEsta(_planEdit.date, _planEdit.id);
+    if (!donde) { borrada(); return; }
+    f = _planCombinar(f); base = deForm(); _planEdit.date = donde;
+    const t = getDayPlan(donde).tasks.find(x => x.id === _planEdit.id);
     if (f.repeat.freq !== 'none') {                       // puntual → recurrente
       getDayPlan(_planEdit.date).tasks = getDayPlan(_planEdit.date).tasks.filter(x => x.id !== t.id);
       _recStore().push({ id: 'r' + _pid(), ...base, startDate: f.date, repeat: _normRepeat(f), exceptions: {} });
@@ -5331,11 +5375,15 @@ function savePlanActivity() {
   }
   // mode 'rec' → preguntar alcance
   const recId = _planEdit.recId;
-  if (!_recFind(recId)) { closeModal('modal-plan-activity'); return; }
+  if (!_recFind(recId)) { borrada(); return; }
   askRecurScope('Esta actividad se repite. ¿Aplicar el cambio a…?').then(scope => {
     if (!scope) return;
     const r = _recFind(recId);   // la de ahora: el otro equipo pudo reemplazar S con el cartel abierto (planner-guardar-serie-de-ahora)
     if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return; }   // la ventana queda abierta con lo escrito
+    const serie = scope !== 'day';
+    f = _planCombinar(f, serie); base = deForm();
+    // La fecha de la ventana no tocada no corre el comienzo que puso el otro equipo.
+    const inicioAjeno = serie && _planEdit.origSerie && r.startDate !== _planEdit.origSerie.inicio && _planReadForm().date === _planEdit.vista.date;
     if (scope === 'day') {
       if (!r.exceptions) r.exceptions = {};
       r.exceptions[_planEdit.date] = { ...(r.exceptions[_planEdit.date] || {}), ...base };
@@ -5343,7 +5391,7 @@ function savePlanActivity() {
       S.planRecurring = _recStore().filter(x => x.id !== r.id);
       getDayPlan(f.date).tasks.push({ id: _pid(), ...base, done: false });
     } else {
-      Object.assign(r, base, { startDate: f.date || r.startDate, repeat: _normRepeat(f) });
+      Object.assign(r, base, { startDate: inicioAjeno ? r.startDate : f.date || r.startDate, repeat: _normRepeat(f) });
     }
     commit();
   });
