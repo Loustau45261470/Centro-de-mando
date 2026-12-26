@@ -2535,6 +2535,13 @@
       "desc": "Con una fila vieja de la Cursada, marcar una clase semanal que el otro equipo ya había marcado la adelantaba otra semana y sumaba otra vez. La casilla lleva la fecha que muestra; si la clase ya no está en esa fecha, no se avanza, se redibuja y se avisa. Sin fecha (vencimientos) sigue igual. Prueba: tests/ventanas-cursada.spec.js.",
       "file": "cursada.js",
       "marker": "cursada-marca-la-fecha-que-muestra"
+    },
+    {
+      "id": "revision-guarda-combinando",
+      "fecha": "2026-12-26",
+      "desc": "La Revisión semanal abierta guardaba su copia tomada al abrir (mantener, cambiar, probar, promesas, pregunta, nota y lo más importante) y pisaba lo que había agregado el otro equipo. Ahora combina lo que se abrió, lo tocado acá y lo que hay: listas ítem por ítem y campos sueltos solo si se tocaron. La casilla de la semana pasada va por id y hace lo que mostraba. Prueba: tests/ventanas-revision.spec.js.",
+      "file": "revision-semanal-vista.js",
+      "marker": "revision-guarda-combinando"
     }
   ]
 }
