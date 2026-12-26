@@ -69,7 +69,7 @@ const Cursada = (() => {
       </div>
       <div class="curs-item-est">${etiqueta(it)}</div>
       <label class="curs-check" title="Marcar hecho" onclick="event.stopPropagation()">
-        <input type="checkbox" onclick="Cursada.done('${it.id}')" aria-label="Marcar hecho">
+        <input type="checkbox" onclick="Cursada.done('${it.id}','${it.fecha}')" aria-label="Marcar hecho">
       </label>
     </div>`;
   }
@@ -146,7 +146,7 @@ const Cursada = (() => {
     const orig = formaDe(it);
     _editBase = { orig, base: { ...orig, titulo: orig.titulo.trim() }, hecha: !!it.done };
     const inp = 'background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:6px 8px;font-size:var(--fs-12-5);color:inherit';
-    return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--c-conocimiento);border-radius:8px;margin-bottom:6px">
+    return `<div class="curs-edit" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--c-conocimiento);border-radius:8px;margin-bottom:6px">
       <select id="curs-e-tipo" style="${inp}">${Object.keys(TIPOS).map(k => `<option value="${k}" ${k === it.tipo ? 'selected' : ''}>${TIPOS[k].icon} ${TIPOS[k].label}</option>`).join('')}</select>
       <select id="curs-e-materia" aria-label="Materia" style="${inp};flex:1;min-width:100px;max-width:100%">${opcionesMateria(sidDe(it))}</select>
       <input id="curs-e-titulo" value="${esc(it.titulo || '')}" placeholder="Título / consigna" style="${inp};flex:1;min-width:120px">
@@ -171,7 +171,7 @@ const Cursada = (() => {
       <span class="curs-row-acts">${etiqueta(it)}
         <button class="btn btn-ghost btn-sm" onclick="Cursada.edit('${it.id}')">✎</button>
         <button class="btn btn-ghost btn-sm curs-row-del" onclick="Cursada.del('${it.id}')">🗑</button></span>
-      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}')" title="Marcar hecho">${aviso}
+      <input type="checkbox" id="curs-chk-${it.id}" class="curs-row-chk" onclick="Cursada.done('${it.id}','${it.fecha}')" title="Marcar hecho">${aviso}
     </div>`;
   }
 
@@ -197,6 +197,21 @@ const Cursada = (() => {
   }
 
   function refresh() { renderList(); renderPrincipal(); if (typeof refreshRemindersView === 'function') refreshRemindersView('conocimiento'); }
+
+  // ventana-cursada-se-entera: llegó un cambio del otro equipo con la ventana abierta. El alta de arriba no se toca y la fila en edición se repone tal
+  // cual, con lo que mostraba al abrirse (aunque el ítem ya no esté: lo escrito no desaparece y «Guardar» avisa).
+  function refrescar() {
+    const ov = document.getElementById('ov-cursada'), list = document.getElementById('ov-cursada-list');
+    if (!ov || !list || !ov.classList.contains('show')) return;
+    // Con la lista apretada (el redibujo en espera corre al salir del campo, justo al tocar «Guardar») rehacerla se comería el clic: se hace al soltar.
+    if (list.matches(':active')) { document.addEventListener('pointerup', () => setTimeout(refrescar, 0), { once: true }); return; }
+    const body = ov.querySelector('.cm-ov-body'), top = body.scrollTop;
+    const fila = _editId ? list.querySelector('.curs-edit') : null, base = _editBase;
+    list.querySelectorAll('.curs-row-chk').forEach(c => { c.checked = false; });   // la casilla es una acción, no algo a medio escribir: no se repone tildada
+    cmRedibujarSinPerder(list, () => { renderList(); if (fila && !list.querySelector('.curs-edit')) list.prepend(fila); }, '.curs-edit');
+    if (fila) _editBase = base;
+    body.scrollTop = top;
+  }
 
   // ══════════ CRUD ══════════
   function add() {
@@ -241,8 +256,17 @@ const Cursada = (() => {
     notify('✏️ Actualizado');
     refresh();
   }
-  function done(id) {
-    const it = ensureCursada().find(x => x.id === id); if (!it) return;
+  // `fecha` = la que muestra la fila tocada. Desde los vencimientos (deadlines.js) llega sin fecha y marca como siempre.
+  function done(id, fecha) {
+    const it = ensureCursada().find(x => x.id === id);
+    // cursada-marca-la-fecha-que-muestra: si esa clase ya no está en esa fecha (la marcó el otro equipo), no se avanza de nuevo.
+    if (fecha !== undefined && (!it || it.done || it.fecha !== fecha)) {
+      const cual = it && ({ tp: 'Ese TP', foro: 'Ese foro' }[it.tipo] || 'Esa clase');
+      notify(it ? `${cual} ya se marcó o cambió de fecha en el otro equipo` : 'Este ítem se borró en el otro equipo');
+      refrescar(); renderPrincipal(); if (typeof refreshRemindersView === 'function') refreshRemindersView('conocimiento');
+      return;
+    }
+    if (!it) return;
     if (it.repeat === 'weekly') {
       it.fecha = addDays(it.fecha, 7);
       while (it.fecha < hoy()) it.fecha = addDays(it.fecha, 7);   // vencida hace semanas: salta a la primera clase de hoy en adelante
@@ -290,6 +314,6 @@ const Cursada = (() => {
     });
   }
 
-  return { ensureCursada, renderPrincipal, open, add, edit, cancelEdit, saveEdit, done, reactivar, del, setFiltro, elegirMateria };
+  return { ensureCursada, renderPrincipal, refrescar, open, add, edit, cancelEdit, saveEdit, done, reactivar, del, setFiltro, elegirMateria };
 })();
 window.Cursada = Cursada;

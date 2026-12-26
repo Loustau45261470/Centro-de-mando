@@ -2542,6 +2542,48 @@
       "desc": "Una DEBO pasada a otro día desde Tareas se duplicaba en mañana al volver a guardar el cierre. Ahora se la busca por goalId en todos los días: queda una, donde está, y lo editado en el cierre se aplica a ella.",
       "file": "foco.js",
       "marker": "debo-movida-en-tareas"
+    },
+    {
+      "id": "radar-ficha-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "Con la ficha del Radar abierta, «Seguir» y «Agendar» tocados en el otro equipo no se veían: el redibujo por cambio remoto no incluye la ventana de Cartera. Ahora actualiza esos dos botones sin rehacer la ficha. Prueba: tests/radar-vivo.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-ficha-se-entera"
+    },
+    {
+      "id": "cuotas-casilla-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Con la vista Cuotas abierta y vieja, tocar la casilla decidía según el estado de ahora: si el otro equipo había pagado el resumen, el toque deshacía el pago (y al revés, lo volvía a pagar). Ahora hace lo que la casilla mostraba; si ya no coincide no mueve plata ni guarda, redibuja y avisa. Prueba: tests/ventanas-cuotas.spec.js.",
+      "file": "cuotas.js",
+      "marker": "cuotas-casilla-hace-lo-que-muestra"
+    },
+    {
+      "id": "cursada-marca-la-fecha-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Con una fila vieja de la Cursada, marcar una clase semanal que el otro equipo ya había marcado la adelantaba otra semana y sumaba otra vez. La casilla lleva la fecha que muestra; si la clase ya no está en esa fecha, no se avanza, se redibuja y se avisa. Sin fecha (vencimientos) sigue igual. Prueba: tests/ventanas-cursada.spec.js.",
+      "file": "cursada.js",
+      "marker": "cursada-marca-la-fecha-que-muestra"
+    },
+    {
+      "id": "revision-guarda-combinando",
+      "fecha": "2026-12-26",
+      "desc": "La Revisión semanal abierta guardaba su copia tomada al abrir (mantener, cambiar, probar, promesas, pregunta, nota y lo más importante) y pisaba lo que había agregado el otro equipo. Ahora combina lo que se abrió, lo tocado acá y lo que hay: listas ítem por ítem y campos sueltos solo si se tocaron. La casilla de la semana pasada va por id y hace lo que mostraba. Prueba: tests/ventanas-revision.spec.js.",
+      "file": "revision-semanal-vista.js",
+      "marker": "revision-guarda-combinando"
+    },
+    {
+      "id": "ventana-cuotas-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "La vista Cuotas abierta no se enteraba de lo que llegaba del otro equipo. Ahora se redibuja sola desde _redibujarRemoto, sin conteo, en el mismo lugar y con el mismo foco. Prueba: tests/ventanas-redibujo.spec.js.",
+      "file": "cuotas.js",
+      "marker": "ventana-cuotas-se-entera"
+    },
+    {
+      "id": "ventana-cursada-se-entera",
+      "fecha": "2026-12-26",
+      "desc": "La ventana de Cursada abierta no se enteraba de lo que llegaba del otro equipo. Ahora rehace la lista sin tocar el alta, repone la fila en edición tal cual (con lo que mostraba al abrirse) y no mueve el scroll. Prueba: tests/ventanas-redibujo.spec.js.",
+      "file": "cursada.js",
+      "marker": "ventana-cursada-se-entera"
     }
   ]
 }

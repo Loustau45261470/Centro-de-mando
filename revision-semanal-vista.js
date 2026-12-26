@@ -362,6 +362,10 @@
   const itemDe = id => todos().find(x => x.id === id);
   const nuevoId = () => (typeof uid === 'function' ? uid() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   const copia = l => l.map(x => ({ id: x.id, text: x.text, why: x.why || '', from: x.from || '' }));
+  // promesas del ritual viejo (sin ítem): quedan como ítems de Probar para poder verlas y editarlas
+  function sumarSueltas(L, promesas) {
+    (promesas || []).forEach(p => { if (p && String(p.text || '').trim() && !L.man.concat(L.cam, L.pro).some(x => x.id === p.id)) L.pro.push({ id: p.id, text: p.text, why: 'De tu revisión anterior.', from: '' }); });
+  }
 
   function crearX(M) {
     const r = R(), sem = M.sem, lunes = r.repSumarDias(sem.hasta, 1), claveSig = r.repClaveDe('semanal', lunes), hoy = sem.hoy;
@@ -371,10 +375,10 @@
     const L = e && Array.isArray(e.mantener) ? { man: copia(e.mantener), cam: copia(e.cambiar || []), pro: copia(e.probar || []) }
       : C().rsSugeridos(A, prevCam, { parecido: par, dia: f => DIAS[parse(f).getDay()] });
     const prom = ((e && e.promesas) || []).filter(p => p && String(p.text || '').trim()).map(p => p.id);
-    // promesas del ritual viejo (sin ítem): quedan como ítems de Probar para poder verlas y editarlas
-    ((e && e.promesas) || []).forEach(p => { if (p && String(p.text || '').trim() && !L.man.concat(L.cam, L.pro).some(x => x.id === p.id)) L.pro.push({ id: p.id, text: p.text, why: 'De tu revisión anterior.', from: '' }); });
+    sumarSueltas(L, e && e.promesas);
     X = { M, sem, hoy, lunes, diaLunes: lunes > hoy ? lunes : hoy, claveSig, A, prevCam, L, prom,
       pregunta: (e && e.pregunta) || C().RS_PREGUNTAS[C().rsPreguntaIdx(claveSig)], nota: (e && e.nota) || '', lmi: (e && e.lmi) || '' };
+    X.base = formaX();
     X.arr = C().rsArrastradas(M.D.goals, sem.cerrado, 3).slice(0, 1);
     X.agenda = agendaSemana();
   }
@@ -393,14 +397,54 @@
   }
 
   // ── guardado ──
+  // revision-guarda-combinando: `X.base` es lo que se abrió (o lo último que se escribió), X lo que hay acá y la entrada de S lo que hay ahora, quizás con lo
+  // del otro equipo. Se guarda la combinación: lo tocado acá gana y lo no tocado queda como está en S; las listas van ítem por ítem, por id.
+  const conId = ids => ids.map(id => ({ id }));
+  const formaX = () => ({ man: copia(X.L.man), cam: copia(X.L.cam), pro: copia(X.L.pro), prom: conId(X.prom), pregunta: X.pregunta, nota: X.nota, lmi: X.lmi });
+  function formaDe(e, base) {   // la entrada de S en la misma forma; lo que todavía no tiene guardado cuenta como sin cambios
+    if (!e) return base;
+    const de = (campo, k) => copia(Array.isArray(e.mantener) ? e[campo] || [] : base[k]);
+    const L = { man: de('mantener', 'man'), cam: de('cambiar', 'cam'), pro: de('probar', 'pro') };
+    sumarSueltas(L, e.promesas);
+    const prom = conId((e.promesas || []).filter(p => p && String(p.text || '').trim()).map(p => p.id));
+    return { man: L.man, cam: L.cam, pro: L.pro, prom, pregunta: e.pregunta || base.pregunta, nota: e.nota ?? base.nota, lmi: e.lmi ?? base.lmi };
+  }
   function guardar() {
     clearTimeout(_tmr); _tmr = null;
     if (!X) return;
+    const mio = formaX(), r = _combinarEdicion(X.base, formaDe(RS().entrada(X.claveSig, false), X.base), X.base, mio);
+    X.L = { man: copia(r.man), cam: copia(r.cam), pro: copia(r.pro) };
+    X.prom = r.prom.map(p => p.id).filter(itemDe);
+    X.pregunta = r.pregunta; X.nota = r.nota; X.lmi = r.lmi;
     const e = RS().entrada(X.claveSig, true), antes = new Map((e.promesas || []).map(p => [p && p.id, p]));
     e.mantener = copia(X.L.man); e.cambiar = copia(X.L.cam); e.probar = copia(X.L.pro);
     e.promesas = X.prom.map(id => { const it = itemDe(id), a = antes.get(id); return it && String(it.text || '').trim() ? { id, text: it.text, why: it.why || '', done: !!(a && a.done), resuelta: !!(a && a.resuelta) } : null; }).filter(Boolean);
     e.pregunta = X.pregunta; e.nota = X.nota; e.lmi = X.lmi;
+    X.base = formaDe(e, formaX());
     saveState();
+    mostrarCombinado(mio);
+  }
+  // Si entró algo del otro equipo, se muestra: con la pantalla vieja, lo próximo que se escriba ahí lo volvería a pisar.
+  function mostrarCombinado(mio) {
+    const ahora = formaX();
+    if (!_ovBody || _eq(mio, ahora)) return;
+    const armado = f => JSON.stringify([f.man, f.cam, f.pro].map(l => l.map(x => [x.id, x.why, x.from])).concat(f.prom.map(p => p.id)));
+    if (armado(mio) !== armado(ahora)) repintarListas();
+    const poner = (sel, v) => _ovBody.querySelectorAll(sel).forEach(el => { if (el.value !== v) el.value = v; });
+    todos().forEach(it => poner('.rsm-ed[data-id="' + it.id + '"]', it.text));
+    poner('.rsm-nota', X.nota); poner('.rsm-lmi', X.lmi);
+    _ovBody.querySelectorAll('[data-pq]').forEach(el => { el.textContent = X.pregunta; });
+    pintar('prom');
+  }
+  function repintarListas() {   // las tres columnas, sin perder lo escrito a medias en «agregar», el foco ni el cursor
+    const lista = sel => Array.from(_ovBody.querySelectorAll(sel)), a = _ovBody.contains(document.activeElement) ? document.activeElement : null;
+    const sel = !a ? '' : a.matches('.rsm-ed') ? '.rsm-ed[data-id="' + a.dataset.id + '"]' : a.matches('.rsm-add input') ? '.rsm-add input' : '';
+    const i = sel ? lista(sel).indexOf(a) : -1, desde = sel && a.selectionStart, hasta = sel && a.selectionEnd;
+    const escrito = lista('.rsm-add input').map(x => x.value);
+    pintar('mcp', 'hot');
+    lista('.rsm-add input').forEach((x, n) => { x.value = escrito[n] || ''; });
+    const f = i >= 0 && lista(sel)[i];
+    if (f) { f.focus({ preventScroll: true }); f.setSelectionRange(desde, hasta); }
   }
   function diferido() { clearTimeout(_tmr); _tmr = setTimeout(guardar, 500); }
 
@@ -428,8 +472,8 @@
     const ok = l.filter(p => p.done).length;
     let h = '<div class="rsm-card"><div class="rsm-ch">Promesas de la semana pasada<small>' + (l.length ? ok + ' de ' + l.length + ' cumplidas' : '') + '</small></div>';
     if (!l.length) return h + '<p class="rsm-vacio">La semana pasada no dejaste promesas. Las que anotes en esta revisión se marcan el domingo que viene.</p></div>';
-    h += l.map((p, i) => { const est = p.done ? 'ok' : p.resuelta ? 'no' : 'sin';
-      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-i="' + i + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
+    h += l.map(p => { const est = p.done ? 'ok' : p.resuelta ? 'no' : 'sin';
+      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-id="' + esc(p.id) + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
         + '<div><div class="t">' + esc(p.text) + '</div>' + (p.why ? '<div class="ev">Cuando la prometiste: ' + esc(p.why) + '</div>' : '') + '</div></div>'; }).join('');
     return h + '<p class="rsm-note">La marca la ponés vos (tocá para cambiarla). «·» es que todavía no la marcaste y cuenta como no cumplida.</p></div>';
   }
@@ -573,10 +617,10 @@
   function accion(b) {
     const a = b.dataset.a, id = b.dataset.id;
     if (a === 'pp') {
-      const prev = (S.revisionSemanal || {})[X.sem.clave], l = ((prev && prev.promesas) || []).filter(p => p && String(p.text || '').trim()), p = l[+b.dataset.i];
-      if (!p) return;
-      p.done = !p.done; p.resuelta = true;
-      saveState(); repintar(); return;
+      const prev = (S.revisionSemanal || {})[X.sem.clave], p = ((prev && prev.promesas) || []).find(x => x && x.id === id);
+      // Va por id y hace lo que mostraba la casilla (sin ✓ → cumplida; con ✓ → no), aunque el otro equipo ya la haya cambiado.
+      if (p) { p.done = b.getAttribute('aria-pressed') !== 'true'; p.resuelta = true; saveState(); }
+      repintar(); return;
     }
     if (a === 'mover' || a === 'archivar') { guardar(); RS()[a === 'mover' ? 'moverMeta' : 'archivarMeta'](b.dataset.d, id); repintar(); return; }
     if (a === 'carry') { carry(b.dataset.k); return; }
