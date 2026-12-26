@@ -2913,6 +2913,13 @@
       "desc": "Meta de una tarea de Proyectos creada en los dos equipos sin verse: campo por campo gana lo que la persona cargo, no la version de fabrica; pasada a manana sigue alla",
       "file": "app.js",
       "marker": "ancestro-de-fabrica-proyecto"
+    },
+    {
+      "id": "T95-fabrica",
+      "fecha": "2026-12-26",
+      "desc": "Meta del cierre creada en los dos equipos sin verse: la edicion (texto, objetivo, hecha) no se pierde aunque guarde segundo",
+      "file": "app.js",
+      "marker": "ancestro-de-fabrica-cierre"
     }
   ]
 }

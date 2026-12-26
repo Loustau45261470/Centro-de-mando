@@ -2153,23 +2153,36 @@ function cierreAnualConfirmar(sec) {
     return;
   }
   const M = _cieModelo(year, sec), y1 = M.y1, nuevas = [];
+  // ancestro-de-fabrica: cómo la crea la app sin tocar nada del panel. Al combinar dos equipos, lo que difiere de esto es lo que cargó la persona (app.js).
+  const fab = ({ text, why, area, link, links }) => JSON.parse(JSON.stringify({ text, why, area, link, links }));
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
-    const g = r.g;
+    const g = r.g, id = _cieIdNuevo(y1, g.id), def = aj ? _cieDefecto(aj.v, aj.t, aj.pct, aj.money) : null;
     if (d.malo) { showToast('No entiendo el monto «' + d.malo + '» de «' + g.text + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error'); return; }
     if (r.a && r.a.multi) {   // varias mediciones: se copian con ids nuevos; de las materias elegidas pasan solo las que faltan; una sola acumulada puede cambiar de objetivo
       let v = null;
       if (aj) { v = d.val; if (!(v > 0)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; } }
-      const links = _annArrastrarLinks(g, v, _cieIdNuevo(y1, g.id));
-      nuevas.push({ id: _cieIdNuevo(y1, g.id), text: aj ? _cieTextoNuevo(g.text, Math.round(aj.t * 100) / 100 / (aj.money && aj.esc > 1 ? aj.esc : 1), v / (aj.money && aj.esc > 1 ? aj.esc : 1)) : g.text, area: g.area, why: g.why || '', link: links[0] ? _annSinId(links[0]) : null, links, done: false, milestones: [], fromId: g.id });
+      const armar = v => {
+        const links = _annArrastrarLinks(g, v, id);
+        return { text: aj ? _cieTextoNuevo(g.text, Math.round(aj.t * 100) / 100 / (aj.money && aj.esc > 1 ? aj.esc : 1), v / (aj.money && aj.esc > 1 ? aj.esc : 1)) : g.text, area: g.area, why: g.why || '', link: links[0] ? _annSinId(links[0]) : null, links };
+      };
+      nuevas.push({ id, ...armar(v), done: false, milestones: [], fromId: g.id, fab: fab(armar(def)) });
     } else if (aj) {
       const v = d.val;
       if (!(v > 0) || (aj.pct && v > 100)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; }
       const t = Math.round(aj.t * 100) / 100, sc = aj.money && aj.esc > 1 ? aj.esc : 1;
-      nuevas.push({ id: _cieIdNuevo(y1, g.id), text: _cieTextoNuevo(g.text, t / sc, v / sc), area: g.area, why: g.why || '', link: { ...g.link, target: v }, done: false, milestones: [], fromId: g.id });
-    } else nuevas.push({ id: _cieIdNuevo(y1, g.id), text: g.text, area: g.area, why: g.why || '', link: g.link ? { ...g.link } : null, done: false, milestones: [], fromId: g.id });
+      const armar = v => ({ text: _cieTextoNuevo(g.text, t / sc, v / sc), area: g.area, why: g.why || '', link: { ...g.link, target: v } });
+      nuevas.push({ id, ...armar(v), done: false, milestones: [], fromId: g.id, fab: fab(armar(def)) });
+    } else {
+      const n = { id, text: g.text, area: g.area, why: g.why || '', link: g.link ? { ...g.link } : null, done: false, milestones: [], fromId: g.id };
+      nuevas.push({ ...n, fab: fab(n) });
+    }
   }
-  M.sugs.forEach(s => { if (s.on) nuevas.push({ id: _cieIdNuevo(y1, 's-' + s.key), text: s.title, area: s.area, why: '', link: s.link ? { ...s.link } : null, done: false, milestones: [], sugKey: s.key }); });
+  M.sugs.forEach(s => {
+    if (!s.on) return;
+    const n = { id: _cieIdNuevo(y1, 's-' + s.key), text: s.title, area: s.area, why: '', link: s.link ? { ...s.link } : null, done: false, milestones: [], sugKey: s.key };
+    nuevas.push({ ...n, fab: fab(n) });
+  });
   if (!nuevas.length) return renderCierreAnual(sec, true);   // ya estaba todo creado (botón de una pantalla vieja): se repinta
   const lista = _annList(y1);
   nuevas.forEach(g => { g.creado = getActiveDate(); lista.push(g); });   // creado: desde ahí cuenta (ALTA-1); antes salía del id

@@ -2107,6 +2107,21 @@ function _ancestroDeFabrica(base, local, cloud) {
     const n = [base, cloud, local].map(s => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || nodo(lista, m[1]), null)).find(Boolean);
     if (n) poner('goals', m[2], Object.assign({ id }, _metaDeProyecto(n, l.x.fromTab)));
   });
+  // ancestro-de-fabrica-cierre
+  // Meta del cierre: cada una guarda cómo la creó la app en ese equipo (g.fab).
+  const SIN_CARGAR = { done: false, milestones: [] };
+  nuevos('annualGoals', 'ac-').forEach(({ l, c }) => {
+    const lg = l.x, cg = c.x;
+    if (l.k !== c.k || !_esObj(lg.fab) || !_esObj(cg.fab)) return;
+    const fabrica = (g, k) => (Object.prototype.hasOwnProperty.call(SIN_CARGAR, k) ? SIN_CARGAR[k] : g.fab[k]);
+    const anc = {};
+    new Set([...Object.keys(lg), ...Object.keys(cg)]).forEach(k => {
+      // Lo que coincide con su fábrica no lo cambió la persona: en el ancestro va ese valor y gana el otro lado.
+      const v = k === 'id' || k === 'fab' ? lg[k] : _eq(lg[k], fabrica(lg, k)) ? lg[k] : _eq(cg[k], fabrica(cg, k)) ? cg[k] : fabrica(cg, k);
+      if (v !== undefined) anc[k] = v;
+    });
+    poner('annualGoals', l.k, anc);
+  });
   return res;
 }
 
