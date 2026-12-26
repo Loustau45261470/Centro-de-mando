@@ -147,13 +147,14 @@
     hijos.forEach(e => { if (!sueltos.has(e._clave)) sueltos.set(e._clave, []); sueltos.get(e._clave).push(e); });
     let faltan = 0;
     const filas = log.map(m => { const el = (sueltos.get(_clave(m)) || []).shift(); if (!el) faltan++; return { m, el }; });
-    const limpiado = hijos.length > 0 && !filas.some(f => f.el);   // no queda nada de lo dibujado: el otro equipo limpió el chat
+    // No queda nada de lo dibujado (la bienvenida no cuenta: es igual en todos los chats): el otro equipo limpió el chat. chat-limpiado-con-bienvenida
+    const limpiado = hijos.some(e => e._clave !== 'saludo') && !filas.some(f => f.el && f.el._clave !== 'saludo');
     if (!faltan && !limpiado) return;
     displayLog = log.slice();
     apiHist = _sanitizeApiHist(g.apiHist || []).concat(apiNuevos);
     const alFinal = caja.scrollHeight - caja.clientHeight - caja.scrollTop < 40;
     const ancla = !limpiado && hijos.find(e => e.offsetTop + e.offsetHeight > caja.scrollTop), desde = ancla && ancla.offsetTop - caja.scrollTop;
-    if (limpiado) caja.innerHTML = '';
+    if (limpiado) { caja.innerHTML = ''; filas.forEach(f => { f.el = null; }); }
     let antes = null;
     filas.forEach(f => {
       if (!f.el) { f.el = _crearMsg(f.m); caja.insertBefore(f.el, antes ? antes.nextSibling : caja.firstChild); }

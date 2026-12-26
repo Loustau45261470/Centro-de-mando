@@ -2759,6 +2759,34 @@
       "desc": "Un ejercicio sacado en un equipo con Como salio cargado en el otro no se pierde; uno reemplazado conserva a que historial va",
       "file": "app.js",
       "marker": "también es cargar"
+    },
+    {
+      "id": "plata-automaticos-se-rehacen-al-unir",
+      "fecha": "2026-12-26",
+      "desc": "T97-T100, T103-T105: los automaticos de un equipo atrasado (pago de resumen, programado, fondo, gasto del mes) se apartan al combinar y se rehacen sobre lo combinado",
+      "file": "app.js",
+      "marker": "automaticos-se-rehacen-al-unir"
+    },
+    {
+      "id": "plata-favor-y-ajuste-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T101-T102: la misma plata a favor o el mismo ajuste hecho en los dos equipos cuenta una sola vez",
+      "file": "finanzas.js",
+      "marker": "compra: ch.id"
+    },
+    {
+      "id": "plata-automaticos-se-rehacen-al-unir",
+      "fecha": "2026-12-26",
+      "desc": "T97-T100, T103-T105: los automaticos de un equipo atrasado (pago de resumen, programado, fondo, gasto del mes) se apartan al combinar y se rehacen sobre lo combinado",
+      "file": "app.js",
+      "marker": "automaticos-se-rehacen-al-unir"
+    },
+    {
+      "id": "plata-favor-y-ajuste-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T101-T102: la misma plata a favor o el mismo ajuste hecho en los dos equipos cuenta una sola vez",
+      "file": "finanzas.js",
+      "marker": "compra: ch.id"
     }
   ]
 }
