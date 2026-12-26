@@ -2143,6 +2143,27 @@
       "desc": "Dictar el peso sin unidad con el registro de hoy en libras lo tomaba como kg («176» guardaba 388 lb). Ahora toma la unidad del registro. Prueba: tests/sync-menores.spec.js.",
       "file": "jarvis-brain.js",
       "marker": "peso-sin-unidad"
+    },
+    {
+      "id": "pomodoro-dos-equipos",
+      "fecha": "2026-12-25",
+      "desc": "El Pomodoro seguia con su copia en memoria: finalizado, descartado o pausado en el otro equipo, al vencer anotaba bloques no estudiados, marcaba el habito y revivia S.pomodoroRun; iniciar pisaba el que estaba en curso. Ahora antes de avanzar o actuar manda S.pomodoroRun (alDia) e iniciar adopta el que esta.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-dos-equipos"
+    },
+    {
+      "id": "pomodoro-sesion-al-combinar",
+      "fecha": "2026-12-25",
+      "desc": "Al combinar dos equipos, pomodoroRun se mezclaba campo por campo (descanso de 5 min con 20 restantes, ciclo cruzado) y el cierre de una sesion anterior borraba una nueva. Queda una sesion entera: la nueva; si no, la cerrada; si es la misma, la mas avanzada y en empate la de la nube.",
+      "file": "app.js",
+      "marker": "pomodoro-sesion-al-combinar"
+    },
+    {
+      "id": "pomodoro-solo-el-dueno",
+      "fecha": "2026-12-25",
+      "desc": "Cerrar la ventana del Pomodoro pausaba tambien el que habia hecho correr otro equipo. El dueno va en la sesion (S.pomodoroRun.dueno = id del equipo, se escribe al iniciar y al reanudar): el ultimo que la hizo correr es el unico que la pausa al cerrar; los demas cierran sin guardar ni avanzar.",
+      "file": "pomodoro.js",
+      "marker": "pomodoro-solo-el-dueno"
     }
   ]
 }
