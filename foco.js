@@ -278,7 +278,8 @@ function foAgendaDelDia(state, fecha, ahoraMs) {
 }
 // DEBO → metas de mañana. nuevos = [{texto,hora,goalId}], previos = los del cierre anterior del mismo día (para sacar los que ya no están).
 // No duplica: reusa la meta por goalId o, si no, una de mañana con el mismo texto. Devuelve los DEBO con su goalId.
-function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
+// borrada(id) = este equipo anotó la baja de esa meta (libro _bajasManuales). Sin esa prueba no se la da por borrada.
+function foSincronizarDebo(state, manana, nuevos, previos, nuevoId, borrada) {
   if (!state.goals || typeof state.goals !== 'object') state.goals = {};
   const metas = state.goals[manana] = Array.isArray(state.goals[manana]) ? state.goals[manana] : [];
   const quedan = new Set(nuevos.map(x => x.goalId).filter(Boolean));
@@ -289,6 +290,7 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
     if (metas[i].deboAdoptada) { delete metas[i].debo; delete metas[i].deboAdoptada; } else metas.splice(i, 1);   // una meta que ya existía antes del DEBO se conserva
   });
   const usadas = new Set();   // dos renglones con el mismo goalId (cada equipo lo cambió distinto): el segundo no pisa al primero
+  const existe = id => Object.values(state.goals).some(l => Array.isArray(l) && l.some(m => m && m.id === id));
   return nuevos.map(x => {
     let g = x.goalId && !usadas.has(x.goalId) ? metas.find(m => m && m.id === x.goalId) : null;
     if (g) usadas.add(g.id);
@@ -298,6 +300,11 @@ function foSincronizarDebo(state, manana, nuevos, previos, nuevoId) {
       const antes = (previos || []).filter(p => p && p.goalId === g.id), textos = antes.map(p => String(p.texto).trim()), horas = antes.map(p => p.hora || '');
       if (g.text && textos.includes(x.texto) && !textos.includes(g.text)) texto = g.text;
       if (horas.includes(hora) && !horas.includes(g.time || '')) hora = g.time || '';   // debo-hora-de-tareas: lo mismo con la hora
+    } else if (borrada && x.goalId && !existe(x.goalId) && borrada(x.goalId)
+      && (previos || []).some(p => p && p.goalId === x.goalId && String(p.texto).trim() === x.texto && (p.hora || '') === hora)) {
+      // debo-borrada-en-tareas: se borró en Tareas y el renglón no se tocó acá → no vuelve (salvo que otra DEBO de mañana diga lo mismo)
+      g = metas.find(m => m && m.debo && !m.repId && foNorm(m.text) === foNorm(x.texto));
+      if (!g) return { texto: x.texto, hora, goalId: '', borrada: true };
     }
     if (!g) { g = metas.find(m => m && !m.repId && foNorm(m.text) === foNorm(x.texto)); adoptada = !!g && !g.debo; }
     if (!g) { g = { id: nuevoId(), text: x.texto, done: false, priority: 'high', q: 'ui', time: null }; metas.push(g); }
@@ -921,10 +928,11 @@ const Foco = {
     if (debo.some(x => x.hora === null)) { dr.paso = 3; _foCierreRender(true); _foToast('La hora va así: 08:30'); return; }
     const d = _foData(), uid_ = () => (typeof uid === 'function' ? uid() : Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     // Las DEBO pasan a metas de mañana (S.goals[mañana], con debo:true): reeditar el cierre actualiza las mismas, no las duplica.
-    const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, dr.base.debo, uid_) : debo;
-    foGuardarDia(d, dr.ds, dr.atencion, dr.energia, dr.notaTmp, { repetir: dr.repetir, noRepetir: dr.noRepetir, debo: conMeta, pregunta: FO_PREGUNTAS[dr.pi], respuesta: dr.respuesta });
+    const borrada = id => typeof _bajasLeer === 'function' && !!_bajasLeer()['goals|' + id];
+    const conMeta = typeof S !== 'undefined' ? foSincronizarDebo(S, foSumarDias(dr.ds, 1), debo, dr.base.debo, uid_, borrada) : debo;
+    foGuardarDia(d, dr.ds, dr.atencion, dr.energia, dr.notaTmp, { repetir: dr.repetir, noRepetir: dr.noRepetir, debo: conMeta.filter(c => !c.borrada), pregunta: FO_PREGUNTAS[dr.pi], respuesta: dr.respuesta });
     let k = 0;   // conMeta va en el orden de los renglones con texto (texto y hora pueden volver cambiados: los de Tareas)
-    dr.debo.forEach(x => { const c = x.texto.trim() ? conMeta[k++] : null; x.goalId = (c && c.goalId) || ''; if (c) { x.texto = c.texto; x.hora = c.hora || ''; } });
+    dr.debo.forEach(x => { const c = x.texto.trim() ? conMeta[k++] : null; x.goalId = (c && c.goalId) || ''; if (c) { x.texto = c.borrada ? '' : c.texto; x.hora = c.borrada ? '' : c.hora || ''; } });
     _foSave(); if (typeof renderGoals === 'function') renderGoals(); _foRefrescarAviso();
     if (typeof prRender === 'function') prRender();
     dr.hecho = true; _foDraftBorrar(); _foCierreRender(false); _foToast('Cierre guardado' + (dr.choque.length ? '. El otro equipo tenía otra versión de: ' + dr.choque.join(', ') + '. Quedó la de acá' : ''));

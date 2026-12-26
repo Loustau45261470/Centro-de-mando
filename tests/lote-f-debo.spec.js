@@ -63,3 +63,58 @@ test.describe('lote F · T55: la hora puesta en Tareas', () => {
     expect(await debos(page)).toEqual([['ya', 'Resumen del cap. 4', '10:00']]);
   });
 });
+
+test.describe('lote F · T58: la DEBO borrada en Tareas', () => {
+  test('no reaparece al volver a guardar', async ({ cmPage: page, consoleErrors }) => {
+    const id = await primerCierre(page);
+    await borrar(page, id);
+    await volverAGuardar(page);
+    expect(await debos(page)).toEqual([]);
+    expect(await delCierre(page)).toEqual([]);
+    await abrir(page); await paso(page, 3);
+    await expect(page.locator(ov + ' .cd-dt').nth(0)).toHaveValue('');
+    await guardar(page);
+    expect(await debos(page)).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  for (const [nombre, campo, valor, esperado] of [['el texto', 'cd-dt', 'Resumen del cap. 5', ['Resumen del cap. 5', '']], ['la hora', 'cd-hr', '18:00', ['Resumen del cap. 4', '18:00']]]) {
+    test('si en el cierre se cambia ' + nombre + ', se crea de nuevo', async ({ cmPage: page }) => {
+      const id = await primerCierre(page);
+      await borrar(page, id);
+      await abrir(page); await fila(page, campo, valor); await guardar(page);
+      const d = await debos(page);
+      expect(d.map((x) => x.slice(1))).toEqual([esperado]);
+      expect(d[0][0]).not.toBe(id);
+    });
+  }
+
+  test('movida de día no cuenta como borrada: la movida sigue y el renglón no se pierde', async ({ cmPage: page }) => {
+    const id = await primerCierre(page);
+    await page.evaluate(({ m, o }) => { _pendMover(m, 0, o); saveState(); }, { m: MAN, o: OTRO });
+    await volverAGuardar(page);
+    expect(await page.evaluate((o) => S.goals[o].map((g) => g.id), OTRO)).toEqual([id]);
+    expect((await delCierre(page)).map((x) => x[1])).toEqual(['Resumen del cap. 4']);
+  });
+
+  test('cambiada de categoría, o hecha y archivada: sigue siendo una sola', async ({ cmPage: page }) => {
+    const id = await primerCierre(page);
+    await enTareas(page, id, { q: 'ni', priority: 'mid' });
+    await volverAGuardar(page);
+    await enTareas(page, id, { done: true, archived: true });
+    await volverAGuardar(page);
+    expect(await page.evaluate((m) => S.goals[m].map((g) => [g.id, g.done, g.archived]), MAN)).toEqual([[id, true, true]]);
+  });
+
+  test('cierre viejo sin goalId, o cierre que llegó antes que su tarea: la tarea se crea', async ({ cmPage: page }) => {
+    const id = await primerCierre(page);
+    await borrar(page, id);
+    await page.evaluate((d) => { delete S.foco.dias[d].debo[0].goalId; saveState(); }, HOY);
+    await volverAGuardar(page);
+    expect((await debos(page)).map((x) => x[1])).toEqual(['Resumen del cap. 4']);
+    // un id que en este equipo nunca existió: no hay baja anotada
+    await page.evaluate(({ d, m }) => { S.foco.dias[d].debo[0].goalId = 'del-otro-equipo'; S.goals[m] = []; _bajasRetomar(); localStorage.removeItem('_bajasManuales'); saveState(); }, { d: HOY, m: MAN });
+    await volverAGuardar(page);
+    expect((await debos(page)).map((x) => x[1])).toEqual(['Resumen del cap. 4']);
+  });
+});
