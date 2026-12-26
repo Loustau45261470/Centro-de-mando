@@ -1185,8 +1185,10 @@ window.CMAnual = (() => {
           const l = [cur.c, bak.c].concat(propias, ini.c).filter(Boolean), justa = l.find(c => origen(c) === quiere);
           if (op.exacta && (!quiere || (cur.c && cur.ver === pide && !(espera && justa)))) throw fallo('sano');
           if (op.exacta && !justa) throw fallo('sin-exacta');
+          if (espera && !justa && cur.c && cur.ver === pide) { fecha = cur.c.escritoEl; throw fallo('ya-repuesta'); }   // otro equipo ya repuso una anterior y está sana: no hay nada mejor que poner
           desde = justa || l.sort((x, y) => origen(y) - origen(x))[0];
-          vieja = !!desde && origen(desde) < quiere;
+          // Con una espera anotada solo sirve N: la anterior ya repuesta lleva un número más alto que N sin ser más nueva. espera-solo-termina-con-la-exacta
+          vieja = !!desde && (espera ? !justa : origen(desde) < quiere);
           fecha = desde ? desde.escritoEl : 0;
           if (vieja && !op.igual) throw fallo('copia-vieja');
         }
@@ -1207,6 +1209,12 @@ window.CMAnual = (() => {
       });
     } catch (e) {
       if (e && e.code === 'sano') return { ok: true, sano: true };
+      if (e && e.code === 'ya-repuesta') {
+        ev('archivo-ya-repuesto', { anio, fecha });
+        if (api.sincronizar) await api.sincronizar();
+        const s = globalS();
+        return Object.assign({ ok: true, ver: verDe(s, anio) }, esperaDe(s, anio) || !alDia(s, anio) ? { vieja: true, fecha } : {});
+      }
       if (e && e.code === 'copia-vieja') { ev('archivo-copia-vieja', { anio, fecha }); return { ok: false, motivo: 'copia-vieja', fecha }; }
       ev('archivo-restaurar-fallo', { anio, msg: String((e && (e.code || e.message)) || e).slice(0, 60) });
       return { ok: false, motivo: (e && e.code) || 'escritura-fallida' };

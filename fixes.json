@@ -2425,6 +2425,13 @@
       "marker": "reponer-no-pisa-lo-ultimo"
     },
     {
+      "id": "anual-espera-solo-termina-con-la-exacta",
+      "fecha": "2026-12-26",
+      "desc": "Dos equipos sin la última copia del año tocaban «Reponer igual»: el segundo tomaba la anterior ya repuesta como más nueva (lleva un número más alto), borraba la espera, decía «Listo» y el que tenía la última la descartaba. Ahora la espera termina solo cuando aparece exactamente la versión esperada, y con la anterior ya repuesta no se vuelve a escribir. Prueba: REP. dos equipos sin la última, en tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "espera-solo-termina-con-la-exacta"
+    },
+    {
       "id": "anual-la-ultima-no-se-descarta",
       "fecha": "2026-12-26",
       "desc": "El equipo que conserva la última versión del archivo no la cambia por una copia anterior repuesta por otro: lee el diario con la suya y la vuelve a subir, con lo editado después encima.",

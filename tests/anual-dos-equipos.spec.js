@@ -451,6 +451,17 @@ test.describe('fallas reproducidas', () => {
     await A.reabrir(true); await B.senal(true); const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '100', undefined]); expect(mt(f, 'v3')).toBe('33'); expect(f.tx.length).toBe(201); expect(await A.enPrincipal()).toBe(0); await cerrar(D);
   });
 
+  for (const juntos of [false, true]) test('REP. dos equipos sin la última reponen ' + (juntos ? 'a la vez' : 'uno después del otro') + ': se sigue esperando, ninguno dice «Listo», y vuelve completa', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }), E = new Equipo('E', nube); await E.abrirPor1ra(browser, baseURL); await primerToque(D); await primerToque(E);
+    const pedia = nube.leer(AR).data.ver; await E.marca('__sordo', true);   // E no se entera de lo que repuso D
+    const seg = e => boton(e, '^Reponer igual'); if (juntos) await Promise.all([seg(D), seg(E)]); else { await seg(D); await expect.poll(() => cartel(D), { timeout: 8000 }).toContain('Repuse los datos'); await seg(E); }
+    for (const e of [D, E]) { await expect.poll(() => cartel(e), { timeout: 8000 }).toContain('puede faltar lo último que cambiaste'); expect(await cartel(e)).not.toContain('Listo'); }
+    expect(await espera(), 'se espera la misma versión').toBe(pedia);
+    const v = nube.leer(AR).v; const r = await D.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true, igual: true }), Y); expect([r.ok, r.vieja, nube.leer(AR).v]).toEqual([true, true, v]);   // con la anterior ya repuesta no se vuelve a escribir
+    await E.marca('__sordo', false); await pon(E, 't7', 707); await E.subir(); await A.reabrir(true); await B.senal(true);
+    const f = await todos(A, B, D, E); expect(v356(f)).toEqual(['203', '505', undefined]); expect(mt(f, 't7')).toBe('707'); expect(f.tx.length).toBe(171); expect(await espera()).toBe(0); await cerrar(D, E);
+  });
+
   test('H5. copia inicial que no se pisa, y el aviso en «Historial y restaurar»', async () => {
     expect((await A.archivar(Y)).ok).toBe(true);
     const ini = nube.leer('appdata/inicial_archive_' + Y).data; expect(ini.ver).toBe(1); expect(ini.stateZ).toBe(nube.leer('appdata/archive_' + Y).data.stateZ);
