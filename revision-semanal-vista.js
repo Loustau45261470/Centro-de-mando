@@ -478,12 +478,12 @@
       + (fal ? '<div class="rsm-sublbl">No se cumplieron</div>' + fal : '') + mem + '</div>';
   }
   function ppHtml() {
-    const prev = (S.revisionSemanal || {})[X.sem.clave], l = ((prev && prev.promesas) || []).filter(p => p && String(p.text || '').trim());
+    const prev = (S.revisionSemanal || {})[X.sem.clave], l = conTexto(prev);
     const ok = l.filter(p => p.done).length;
     let h = '<div class="rsm-card"><div class="rsm-ch">Promesas de la semana pasada<small>' + (l.length ? ok + ' de ' + l.length + ' cumplidas' : '') + '</small></div>';
     if (!l.length) return h + '<p class="rsm-vacio">La semana pasada no dejaste promesas. Las que anotes en esta revisión se marcan el domingo que viene.</p></div>';
     h += l.map(p => { const est = p.done ? 'ok' : p.resuelta ? 'no' : 'sin';
-      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-id="' + esc(p.id || '') + '" data-t="' + esc(p.text) + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
+      return '<div class="rsm-pr"><button type="button" class="rsm-tg ' + est + '" data-a="pp" data-id="' + esc(p.id) + '" aria-pressed="' + (est === 'ok') + '" aria-label="' + (est === 'ok' ? 'Cumplida' : est === 'no' ? 'No cumplida' : 'Sin marcar') + '. Tocá para cambiar">' + (est === 'ok' ? '✓' : est === 'no' ? '✗' : '·') + '</button>'
         + '<div><div class="t">' + esc(p.text) + '</div>' + (p.why ? '<div class="ev">Cuando la prometiste: ' + esc(p.why) + '</div>' : '') + '</div></div>'; }).join('');
     return h + '<p class="rsm-note">La marca la ponés vos (tocá para cambiarla). «·» es que todavía no la marcaste y cuenta como no cumplida.</p></div>';
   }
@@ -628,8 +628,8 @@
   function accion(b) {
     const a = b.dataset.a, id = b.dataset.id;
     if (a === 'pp') {
-      const prev = (S.revisionSemanal || {})[X.sem.clave], p = ((prev && prev.promesas) || []).find(x => x && (id ? x.id === id : !x.id && x.text === b.dataset.t));
-      // Va por id (las muy viejas no tienen: por texto) y hace lo que mostraba la casilla (sin ✓ → cumplida; con ✓ → no), aunque el otro equipo ya la haya cambiado.
+      const prev = (S.revisionSemanal || {})[X.sem.clave], i = conTexto(prev).findIndex(x => x.id === id), p = i < 0 ? null : prev.promesas.filter(x => x && String(x.text || '').trim())[i];
+      // Va por id (conTexto se lo da a las viejas sobre una copia; se marca la original) y hace lo que mostraba la casilla (sin ✓ → cumplida; con ✓ → no), aunque el otro equipo ya la haya cambiado.
       if (p) { p.done = b.getAttribute('aria-pressed') !== 'true'; p.resuelta = true; saveState(); }
       repintar(); return;
     }

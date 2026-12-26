@@ -193,3 +193,12 @@ test('promesas viejas sin id: editar una acá mientras llega la versión sin id 
   await (await en(page, 'c', '[data-a="unprom"]')).click();
   expect(textos((await ent(page)).promesas)).toEqual(['Editada acá']);
 });
+
+test('semana pasada con dos promesas viejas iguales y sin id: se marca la segunda si se toca la segunda', async ({ cmPage: page }) => {
+  await abrir(page);
+  await llega(page, (e, s) => { s.revisionSemanal['2026-W49'].promesas = [{ text: '', done: false }, { text: 'Igual', done: false }, { text: 'Igual', done: false }]; });
+  await page.evaluate(() => { CMOverlay.close('ov-revision-semana'); abrirRevisionSemanalVista(); });
+  await (await en(page, 'b', '.rsm-pr [data-id="vieja-2-Igual"]')).click();
+  await expect(await en(page, 'b', '.rsm-pr [data-id="vieja-2-Igual"]')).toHaveClass(/ok/);
+  expect((await ent(page, '2026-W49')).promesas).toEqual([{ text: '', done: false }, { text: 'Igual', done: false }, { text: 'Igual', done: true, resuelta: true }]);
+});
