@@ -2598,6 +2598,13 @@
       "desc": "«Completar» una clase semanal desde Vencimientos con la lista vieja la avanzaba dos semanas: la acción ahora lleva la fecha de la fila.",
       "file": "deadlines.js",
       "marker": "Cursada.done('${c.id}','${c.fecha}')"
+    },
+    {
+      "id": "cuenta-tipo-solo-lo-cambiado",
+      "fecha": "2026-12-26",
+      "desc": "Guardar un tipo de cuenta con la ventana abierta revertía «cuenta como cash» y el nombre cambiados en el otro equipo; ahora se guarda solo lo tocado y se avisa si se borró allá.",
+      "file": "finanzas.js",
+      "marker": "cuenta-tipo-solo-lo-cambiado"
     }
   ]
 }

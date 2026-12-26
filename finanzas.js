@@ -511,7 +511,13 @@ function resetAcctTypeForm() {
   g('atCash').checked = false; g('atCash').disabled = false;
   g('atFormTitle').textContent = 'Nueva categoría'; g('atSave').textContent = 'Crear categoría';
   g('atDel').style.display = 'none';
+  _atEdit = null;
 }
+// Categoría de cuenta en la forma que se combina (ver _combinarEdicion). cuenta-tipo-solo-lo-cambiado
+const _atForma = (label, icon, color, cash) => ({ label, icon, color, cash });
+const _atDeS = t => _atForma(t.label, t.icon || '', t.color || '', !!t.cash);
+const _atLeer = () => { const v = x => document.getElementById(x).value; return _atForma(v('atName').trim(), v('atIcon').trim(), v('atColor') || '#7C8EE8', document.getElementById('atCash').checked); };
+let _atEdit = null;
 function editAcctType(id) {
   const t = acctType(id), g = x => document.getElementById(x);
   if (!t) return;
@@ -519,16 +525,22 @@ function editAcctType(id) {
   g('atId').value = t.id; g('atName').value = t.label; g('atIcon').value = t.icon || ''; g('atColor').value = /^#[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '#7C8EE8';
   g('atCash').checked = !!t.cash; g('atCash').disabled = _ACCT_PROTECTED.includes(t.id);
   g('atFormTitle').textContent = 'Editar categoría'; g('atSave').textContent = 'Guardar cambios';
+  _atEdit = { id: t.id, orig: _atDeS(t), base: _atLeer() };
   g('atName').focus();
 }
 function saveAcctType() {
   const g = x => document.getElementById(x);
-  const label = g('atName').value.trim();
-  if (!label) { showToast('Escribí el nombre de la categoría'); return; }
+  let data = _atLeer();
+  if (!data.label) { showToast('Escribí el nombre de la categoría'); return; }
   const id = g('atId').value;
-  if (acctTypes().some(t => t.id !== id && t.label.toLowerCase() === label.toLowerCase())) { showToast('Ya hay una categoría con ese nombre'); return; }
+  if (id) {
+    const cur = acctType(id);
+    if (!cur) { resetAcctTypeForm(); renderAcctTypesList(); showToast('Esa categoría se borró en el otro equipo: no se guardó'); return; }
+    if (_atEdit && _atEdit.id === id) data = _combinarEdicion(_atEdit.orig, _atDeS(cur), _atEdit.base, data);   // solo lo cambiado en la ventana
+  }
+  if (acctTypes().some(t => t.id !== id && t.label.toLowerCase() === data.label.toLowerCase())) { showToast('Ya hay una categoría con ese nombre'); return; }
   _acctTypesMaterialize();
-  const data = { label, icon: g('atIcon').value.trim() || '🏷️', color: g('atColor').value || '#7C8EE8', cash: g('atCash').checked };
+  data = { ...data, icon: data.icon || '🏷️' };
   if (id) {
     const t = S.accountTypes.find(x => x.id === id);
     if (!t) return;
