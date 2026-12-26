@@ -2528,6 +2528,13 @@
       "desc": "Una DEBO borrada en Tareas reaparecía al volver a guardar el cierre del día. Si el renglón no se tocó y este equipo anotó la baja (_bajasManuales), no se vuelve a crear.",
       "file": "foco.js",
       "marker": "debo-borrada-en-tareas"
+    },
+    {
+      "id": "foco-hora-nueva-sin-perder",
+      "fecha": "2026-12-26",
+      "desc": "Lo escrito en «Agregar hora» de Foco se borraba con «Anotar ahora», «Cancelar», «Quitar» o al cambiar de pestaña de Principios. Ahora se conserva hasta que se agrega.",
+      "file": "foco.js",
+      "marker": "foco-hora-nueva-sin-perder"
     }
   ]
 }

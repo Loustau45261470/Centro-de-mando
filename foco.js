@@ -396,6 +396,7 @@ const _foEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': 
 let _foDraft = null;   // borrador del cierre del día abierto (ver _foDraftHoy)
 let _foChOpen = false;            // chequeo abierto (desde el aviso o desde "Anotar ahora")
 let _foCh = { categoria: null };  // categoría elegida, a la espera de la energía
+let _foNueva = '';                // foco-hora-nueva-sin-perder: lo escrito en «Agregar hora», para que sobreviva a los redibujos
 let _foPendiente = false;         // destino '#foco-chequeo' recibido antes de que la app termine de arrancar
 
 // El día del cierre cambia a las 04:00 (las 00:00 es la hora de dormir): antes de las 04:00 cuenta como el día anterior.
@@ -903,7 +904,7 @@ function foHtml() {
   if (prin && prin.frecuencia && prin.frecuencia.tipo !== 'horas') h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">El chequeo ahora es el registro «' + _foEsc(prin.nombre) + '» y avisa con su propio horario. Cambialo desde Registros, en la pestaña Vida.</div></div>';
   else h += '<div class="pr-card" id="fo-horas"><div class="pr-form-t">Horas de los chequeos</div><div class="pr-nota">' + (hs.length ? 'Te aviso a estas horas todos los días.' : 'Sin horas: no hay avisos.') + '</div>'
     + hs.map((x, i) => '<div class="pr-cat"><input data-chg="1" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(x) + '" onchange="Foco.cambiarHora(' + i + ',this.value)"><button type="button" class="pr-btn pr-btn-d fo-btn" onclick="Foco.quitarHora(' + i + ')">Quitar</button></div>').join('')
-    + '<div class="pr-cat"><input id="fo-nueva" class="pr-in fo-hs fo-hora" type="time"><button type="button" class="pr-btn pr-btn-p fo-btn" onclick="Foco.agregarHora()">Agregar hora</button></div></div>';
+    + '<div class="pr-cat"><input id="fo-nueva" class="pr-in fo-hs fo-hora" type="time" value="' + _foEsc(_foNueva) + '" oninput="Foco.nuevaHora(this.value)"><button type="button" class="pr-btn pr-btn-p fo-btn" onclick="Foco.agregarHora()">Agregar hora</button></div></div>';
 
   // Últimos cierres
   const ult = Object.keys(d.dias).sort().reverse().slice(0, 7);
@@ -969,10 +970,12 @@ const Foco = {
     hs[i] = v; Foco._guardarHoras(hs);
   },
   quitarHora(i) { const hs = foNormalizarHoras(_foData().config.horas); hs.splice(i, 1); Foco._guardarHoras(hs); },
+  nuevaHora(v) { _foNueva = v; },
   agregarHora() {
     const el = document.getElementById('fo-nueva'), v = el ? el.value : '', hs = foNormalizarHoras(_foData().config.horas);
     if (!foNormalizarHoras([v]).length) { _foToast('Elegí una hora'); return; }
     if (hs.includes(v)) { _foToast('Esa hora ya está'); return; }
+    _foNueva = '';
     Foco._guardarHoras(hs.concat(v));
   },
   // Destino del aviso: ventana de Principios > Foco con el chequeo abierto.
