@@ -46,3 +46,13 @@ test('T65 escribir la hora con el teclado no corta la escritura a mitad de camin
   await page.keyboard.type('0945');
   await expect.poll(() => horas(page)).toEqual(['09:45', '15:00']);
 });
+
+test('T65 si el navegador avisa el cambio después de salir del campo (o no lo avisa), la hora se guarda igual', async ({ cmPage: page }) => {
+  await preparar(page);
+  await fila(page, 0).evaluate((el) => { el.focus(); el.value = '09:45'; el.blur(); el.dispatchEvent(new Event('change')); });
+  expect(await horas(page)).toEqual(['09:45', '15:00']);
+  await expect(fila(page, 0)).toHaveValue('09:45');
+  await fila(page, 0).evaluate((el) => { el.focus(); el.value = ''; el.blur(); });   // a medio escribir: vuelve la guardada
+  await expect(fila(page, 0)).toHaveValue('09:45');
+  expect(await horas(page)).toEqual(['09:45', '15:00']);
+});
