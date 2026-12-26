@@ -56,11 +56,13 @@
     const T = norm(t); if (!T) return false;
     const s = leer('siguiendo'); return !!(s && s[T]);
   }
-  function toggleSiguiendo(t) {
+  // `quiero` = lo que pidió el botón tocado (lo que muestra pudo quedar viejo por el otro equipo): si ya está así, no se toca.
+  function toggleSiguiendo(t, quiero) {
     const T = normOrThrow(t);
     const s = asegurar('siguiendo');
-    let nuevo;
-    if (s[T]) { delete s[T]; nuevo = false; } else { s[T] = { desde: hoy() }; nuevo = true; }
+    const nuevo = quiero === undefined ? !s[T] : !!quiero;
+    if (!!s[T] === nuevo) return nuevo;
+    if (nuevo) s[T] = { desde: hoy() }; else delete s[T];
     saveState();
     return nuevo;
   }

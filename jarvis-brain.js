@@ -366,7 +366,8 @@
 
     // Memoria persistente de JARVIS
     if (S.jarvisMemory && S.jarvisMemory.length) {
-      L.push('\nMEMORIA DE JARVIS:\n' + S.jarvisMemory.map(m => `  - [${m.fecha}] ${m.text}`).join('\n'));
+      // En el estado quedan todas (nada se borra solo); a la IA van las 40 más nuevas para no agrandar el pedido. memorias-sin-tope
+      L.push('\nMEMORIA DE JARVIS:\n' + S.jarvisMemory.slice(-40).map(m => `  - [${m.fecha}] ${m.text}`).join('\n'));
     }
 
     // Cartera de inversión (CEDEARs)
@@ -535,7 +536,6 @@
           if (_esta(S.jarvisMemory, inv.item)) return _yaEsta('memory', inv.item.text);
           const idx = Math.min(inv.idx == null ? S.jarvisMemory.length : inv.idx, S.jarvisMemory.length);
           S.jarvisMemory.splice(idx, 0, inv.item);
-          while (S.jarvisMemory.length > 40) S.jarvisMemory.shift();
           saveState();
           return { ok: true, msg: `Restored the memory '${inv.item.text}', sir.` };
         }
@@ -975,7 +975,6 @@
           if (!S.jarvisMemory) S.jarvisMemory = [];
           const nm = { id: uid(), text, fecha: _today() };
           S.jarvisMemory.push(nm);
-          while (S.jarvisMemory.length > 40) S.jarvisMemory.shift();
           saveState();
           _logAudit(a, action, `Guardó memoria: ${nm.text}`, { type: 'delete_created', kind: 'memory', id: nm.id });
           return { ok: true };
@@ -996,7 +995,6 @@
           if (!S.capturas) S.capturas = [];
           const nc = { id: uid(), text, fecha: _today() };
           S.capturas.push(nc);
-          while (S.capturas.length > 100) S.capturas.shift();
           saveState();
           _logAudit(a, action, `Capturó idea: ${nc.text}`, { type: 'delete_created', kind: 'capture', id: nc.id });
           return { ok: true, msg: 'Captured, sir.' };
@@ -1205,14 +1203,14 @@
           return { items };
         }
         case 'memory': {
-          return { items: st.jarvisMemory || [] };
+          return { items: (st.jarvisMemory || []).slice(-40) };
         }
         case 'cartera': {
           if (!_cartera) return { mes: null, generado: null, items: [] };
           return { mes: _cartera.mes, generado: _cartera.generado, items: _cartera.cedears || [] };
         }
         case 'capturas': {
-          return { items: st.capturas || [] };
+          return { items: (st.capturas || []).slice(-100) };
         }
         default:
           return { error: 'unknown area' };

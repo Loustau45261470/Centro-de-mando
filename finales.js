@@ -261,6 +261,14 @@ const Finales = (() => {
     return pr.atraso > 0.5 ? { atrasado: true, texto: 'Plan: vas ' + fmtHoras(pr.atraso) + ' h atrasado' } : { atrasado: false, texto: 'Plan: vas al día' };
   }
 
+  // Plan en la forma de la ventana (ver _combinarEdicion): `_planBase` es lo que mostró al abrirse.
+  let _planBase = null;
+  const planForma = p => ({ horas: String(p.horasSemana), dias: JSON.stringify(DIAS_PLAN.map(d => d[1]).filter(n => p.dias.includes(n))), hora: p.hora });
+  function planLeer(ov) {
+    return { horas: document.getElementById('plan-horas')?.value || '',
+      dias: JSON.stringify(Array.from(ov.querySelectorAll('.fin-plan-dias input:checked')).map(i => parseInt(i.value, 10))),
+      hora: document.getElementById('plan-hora')?.value || '' };
+  }
   function planAbrir(id) {
     const f = ensureF().find(x => x.id === id); if (!f) return;
     const p = f.plan || { horasSemana: '', dias: [1, 2, 3, 4, 5], hora: '18:00' };
@@ -287,6 +295,7 @@ const Finales = (() => {
         <button class="btn btn-primary" onclick="Finales.planGuardar()">Guardar plan</button>
       </div>
     </div>`;
+    _planBase = planLeer(ov);
     ov.classList.add('open');
   }
   function planCerrar() { document.getElementById('modal-plan-estudio')?.classList.remove('open'); }
@@ -294,10 +303,13 @@ const Finales = (() => {
   function planGuardar() {
     const ov = document.getElementById('modal-plan-estudio'); if (!ov) return;
     const f = ensureF().find(x => x.id === ov.dataset.id); if (!f) { planCerrar(); return; }
+    if (f.done) { planCerrar(); notify('Este final ya se cargó en el otro equipo'); return; }   // sin bloques de estudio para algo ya rendido. plan-final-ya-cerrado
     if (!plannerOk()) { notify('El planificador no está disponible'); return; }
-    const horasSemana = parseDecimal(document.getElementById('plan-horas')?.value);
-    const dias = Array.from(ov.querySelectorAll('.fin-plan-dias input:checked')).map(i => parseInt(i.value, 10));
-    const hora = document.getElementById('plan-hora')?.value || '';
+    // Lo que no se tocó en la ventana queda como está ahora (lo pudo cambiar el otro equipo). plan-estudio-solo-lo-tocado
+    const mio = planLeer(ov), r = f.plan ? _combinarEdicion(_planBase, planForma(f.plan), _planBase, mio) : mio;
+    const horasSemana = parseDecimal(r.horas);
+    const dias = JSON.parse(r.dias);
+    const hora = r.hora;
     if (!(horasSemana > 0) || horasSemana > 40) { notify('Poné las horas por semana (entre 0,5 y 40)'); return; }
     if (!dias.length) { notify('Elegí al menos un día'); return; }
     // Cada día entra como mucho TOPE_DIA_MIN: más horas por semana que días × tope no se pueden repartir.
@@ -1368,8 +1380,17 @@ const Finales = (() => {
     const id = _notaId; _notaId = null;
     return ensureF().find(x => x.id === id);
   }
+  // Con la ventana abierta, el final se pudo cerrar o borrar en el otro equipo: ningún botón cambia nada. nota-final-ya-cerrado
+  function finalDeLaNota() {
+    if (_notaId == null) return null;
+    const f = ensureF().find(x => x.id === _notaId);
+    if (f && !f.done) return f;
+    cerrarModalNota();
+    notify('Este final ya se cargó en el otro equipo');
+    return null;
+  }
   function notaGuardar() {
-    const f = ensureF().find(x => x.id === _notaId); if (!f) { cerrarModalNota(); return; }
+    const f = finalDeLaNota(); if (!f) return;
     const n = parseDecimal(document.getElementById('fin-nota')?.value);
     if (isNaN(n) || n < 1 || n > 10) { notify('Poné una nota entre 1 y 10'); return; }
     let sid = subjectIdDe(f);
@@ -1466,11 +1487,13 @@ const Finales = (() => {
   }
   // Sin nota o desaprobado: el final pasa al historial y la carrera no se toca.
   function notaMasTarde() {
-    const f = cerrarModalNota(); if (!f) return;
+    if (!finalDeLaNota()) return;
+    const f = cerrarModalNota();
     cerrar(f, '✅ ' + f.materia + ' → historial (la carrera no se tocó; cargala desde el plan)');
   }
   function notaDesaprobe() {
-    const f = cerrarModalNota(); if (!f) return;
+    if (!finalDeLaNota()) return;
+    const f = cerrarModalNota();
     desaprobar(f);
   }
   const rendirSinAprobar = id => { const f = ensureF().find(x => x.id === id); if (f && !f.done) desaprobar(f); };

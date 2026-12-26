@@ -234,8 +234,9 @@
     const b = dx.querySelector('[data-bell]');
     if (b) b.addEventListener('click', () => {
       const T = b.dataset.bell, f = b.dataset.f;
-      if (estadoAgenda(T, f) === 'ok') { E.desagendar(T); H.toast('Sacaste los resultados de ' + (emp.nombre || T) + ' de tus recordatorios'); }
-      else { E.agendar(T, f, emp.nombre || T); H.toast('Resultados agendados: ' + fecha(f)); }
+      // Manda lo que el botón muestra, no el estado de ahora (lo pudo cambiar el otro equipo). radar-boton-hace-lo-que-muestra
+      if (b.getAttribute('aria-pressed') === 'true') { E.desagendar(T); H.toast('Sacaste los resultados de ' + (emp.nombre || T) + ' de tus recordatorios'); }
+      else { if (estadoAgenda(T, f) !== 'ok') E.agendar(T, f, emp.nombre || T); H.toast('Resultados agendados: ' + fecha(f)); }
       const nuevo = estadoAgenda(T, f);
       b.textContent = etiquetaAgenda(nuevo); b.classList.toggle('rda-on', nuevo === 'ok'); b.classList.toggle('rda-chg', nuevo === 'chg'); b.setAttribute('aria-pressed', nuevo === 'ok');
     });
@@ -1049,7 +1050,7 @@
     pintarPanel(host, pctx);
     H.fxBind(host.querySelector('.rda-fh')); H.fxBind(host.querySelector('.rda-it'));
     host.querySelectorAll('[data-fol]').forEach(b => b.addEventListener('click', () => {
-      const ahora = E.toggleSiguiendo(emp.ticker);
+      const ahora = E.toggleSiguiendo(emp.ticker, b.getAttribute('aria-pressed') !== 'true');   // lo que muestra el botón. radar-estrella-hace-lo-que-muestra
       host.querySelectorAll('[data-fol]').forEach(x => {
         x.classList.toggle('rda-on', ahora); x.setAttribute('aria-pressed', ahora); x.setAttribute('aria-label', (ahora ? 'Siguiendo ' : 'Seguir ') + emp.ticker);
         x.firstChild.nodeValue = ahora ? '★' : '☆'; const l = x.querySelector('.rda-lg'); if (l) l.textContent = ahora ? ' Siguiendo' : ' Seguir';

@@ -2472,6 +2472,48 @@
       "desc": "A 390 px el cartel «Sincronizado» tapaba la ✕ de las ventanas. Ese cartel (solo informa) deja pasar el toque; los demás se siguen cerrando al tocarlos.",
       "file": "app.js",
       "marker": "toast-sync-no-tapa"
+    },
+    {
+      "id": "jarvis-memorias-sin-tope",
+      "fecha": "2026-12-26",
+      "desc": "JARVIS borraba sin avisar las ideas capturadas y las memorias más viejas al pasar de 100 y de 40. Ahora no se borra nada solo; a la IA van las más nuevas. Prueba: tests/auditoria2-t47-jarvis.spec.js.",
+      "file": "jarvis-brain.js",
+      "marker": "memorias-sin-tope"
+    },
+    {
+      "id": "final-nota-ya-cerrado",
+      "fecha": "2026-12-26",
+      "desc": "Con la ventana de la nota del final abierta, si el final se aprobaba o borraba en el otro equipo, sus botones pisaban la nota, borraban la marca de aprobado o desvinculaban la fila del plan. Ahora no cambian nada, cierran y avisan. Prueba: tests/auditoria2-t48-nota.spec.js.",
+      "file": "finales.js",
+      "marker": "nota-final-ya-cerrado"
+    },
+    {
+      "id": "plan-estudio-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "«Guardar plan» de estudio reescribía todo con lo precargado al abrir la ventana y pisaba lo cambiado en el otro equipo. Ahora solo gana lo que se tocó. Prueba: tests/auditoria2-t49-plan.spec.js.",
+      "file": "finales.js",
+      "marker": "plan-estudio-solo-lo-tocado"
+    },
+    {
+      "id": "radar-agendar-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "En la ficha del Radar, si el otro equipo agendaba o desagendaba los resultados, el botón (todavía con el estado viejo) hacía lo contrario de lo que decía. Ahora hace lo que muestra y no duplica ni pisa el recordatorio. Prueba: tests/auditoria2-t50-radar.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-boton-hace-lo-que-muestra"
+    },
+    {
+      "id": "radar-estrella-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Lo mismo con la estrella de «Seguir»: tocar un botón viejo invertía lo hecho en el otro equipo. Prueba: tests/auditoria2-t50-radar.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-estrella-hace-lo-que-muestra"
+    },
+    {
+      "id": "cursada-con-hora-avisa-antes",
+      "fecha": "2026-12-26",
+      "desc": "Un TP con hora avisaba solo 10 minutos antes y a la hora (se ignoraban los 30, 15 y 7 días); clase y foro con hora perdían el aviso del día anterior. Prueba: tests/auditoria2-t51-cursada.spec.js.",
+      "file": "deadlines.js",
+      "marker": "cursada-con-hora-avisa-antes"
     }
   ]
 }

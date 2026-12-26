@@ -53,7 +53,8 @@ const CMDeadlines = (() => {
   // ── avisos ──────────────────────────────────────────────────────────────
   // Ítem de día completo: un aviso a las 09:00 por cada día de `leads` (días de
   // anticipación) + otro a las 09:00 del día que vence.
-  // Ítem con hora: 10 min antes (+ al momento, salvo las actividades del planner).
+  // Ítem con hora: 10 min antes (+ al momento, salvo las actividades del planner). Los finales y la cursada con hora
+  // suman además sus `leads` a las 09:00.
   const LEADS = {
     final:       [60, 30, 15, 7, 3, 1],   // pedido de Tobías: alerta temprana y escalonada; + 3 días y el día anterior (#22: entre 7 días y el día del final no había aviso)
     tp:          [30, 15, 7],
@@ -127,6 +128,9 @@ const CMDeadlines = (() => {
       out.push(mk('_1d', it.at - DAY, '📅 Vence mañana — Centro de Mando', true));
       out.push(mk('',    it.at,       '🔔 Recordatorio — Centro de Mando', false));
     } else {
+      // Cursada con hora: también la anticipación de su tipo (TP 30/15/7 días; clase y foro, 1). cursada-con-hora-avisa-antes
+      if (it.kind === 'cursada') (it.leads || LEADS.cursada).forEach(d => push('_d' + d, toMs(addDays(it.date, -d), ALLDAY_HOUR, tz),
+        `${it.icon} ${d === 1 ? 'Mañana' : 'En ' + d + ' días'}: ${it.title} (${it.time})`, true));
       // Tarea con franja (sin hora exacta): un solo aviso al arrancar la franja, sin el "en 10 min".
       if (!it.ahoraTxt) push('_10m', it.at - 10 * MIN, `${it.icon} En 10 min: ${it.title}`, false);
       // Las actividades del planner avisan SOLO 10 min antes: son muchas por día y
