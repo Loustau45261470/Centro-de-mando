@@ -612,6 +612,7 @@ textarea { resize: vertical; min-height: 60px; }
   font-size: var(--fs-13); color: var(--tp); text-align: left; overflow-wrap: anywhere;
   animation: tsIn .42s cubic-bezier(.2,.9,.2,1) both;
 }
+.ts.ts-paso { pointer-events: none; }
 .ts-ok { --tc: var(--ok); } .ts-info { --tc: var(--hud); } .ts-warn { --tc: var(--warn); } .ts-err { --tc: var(--danger); }
 .ts::before {
   content: "i"; flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;

@@ -2465,6 +2465,13 @@
       "desc": "WebKit: posponer un aviso redibujaba Foco y perdía las horas de pantalla o de chequeo a medio escribir. Los campos llevan data-chg: se les saca el foco antes de redibujar y se guardan por su onchange.",
       "file": "foco.js",
       "marker": "foco-horas-sin-perder"
+    },
+    {
+      "id": "toast-sync-no-tapa",
+      "fecha": "2026-12-26",
+      "desc": "A 390 px el cartel «Sincronizado» tapaba la ✕ de las ventanas. Ese cartel (solo informa) deja pasar el toque; los demás se siguen cerrando al tocarlos.",
+      "file": "app.js",
+      "marker": "toast-sync-no-tapa"
     }
   ]
 }

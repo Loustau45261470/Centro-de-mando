@@ -3423,6 +3423,7 @@ function showToast(msg, duration, type) {
   el.style.setProperty('--tms', ms + 'ms');
   el.innerHTML = '<span class="ts-t"></span><i class="tb" aria-hidden="true"></i>';
   el.firstChild.textContent = txt;
+  if (txt === '🔄 Sincronizado') el.classList.add('ts-paso');   // toast-sync-no-tapa: solo informa; el toque pasa a lo de abajo (la ✕ a 390 px)
   el.addEventListener('click', () => _toastCerrar(el));
   box.appendChild(el);
   const vivos = box.querySelectorAll('.ts:not(.out)');
