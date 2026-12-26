@@ -2843,6 +2843,13 @@
       "desc": "Si los dos equipos agregaban una etiqueta distinta con la edicion de la idea abierta, al guardar se perdia la del otro. Ahora las etiquetas se combinan como conjunto.",
       "file": "mapa-ideas.js",
       "marker": "idea-etiquetas-como-conjunto"
+    },
+    {
+      "id": "sueno-duracion-al-combinar",
+      "fecha": "2026-12-26",
+      "desc": "Si cada equipo cambiaba una hora de sueno sin verse, las horas se juntaban pero la duracion quedaba vieja o sin calcular. Ahora se recalcula en los dias cuya pareja de horas no era la de ningun equipo.",
+      "file": "app.js",
+      "marker": "sueno-duracion-al-combinar"
     }
   ]
 }

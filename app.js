@@ -2002,6 +2002,18 @@ function _planAlinearMovidas(base, local, cloud) {
   return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
 }
 
+// Sueño: si al combinar quedó una pareja de horas que no tenía ningún equipo, la duración guardada es de otra pareja: se rehace.
+// sueno-duracion-al-combinar
+function _sleepHorasCombinadas(local, cloud, out) {
+  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '']);
+  Object.keys(out.sleepLog || {}).forEach(d => {
+    const e = out.sleepLog[d], p = par(e);
+    if (p === par(local?.sleepLog?.[d]) || p === par(cloud?.sleepLog?.[d])) return;
+    const h = _sleepCalcHours(e.bedtime, e.waketime);
+    if (h !== null && h !== e.hours) out.sleepLog = { ...out.sleepLog, [d]: { ...e, hours: h } };
+  });
+}
+
 function _mergeStatesIn(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -2019,6 +2031,7 @@ function _mergeStatesIn(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
+  _sleepHorasCombinadas(local, cloud, out);
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
