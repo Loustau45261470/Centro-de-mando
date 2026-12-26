@@ -185,11 +185,11 @@ test('promesas viejas sin id: abrir no cambia los datos y los dos equipos les da
 
 test('promesas viejas sin id: editar una acá mientras llega la versión sin id o la ya guardada allá', async ({ cmPage: page }) => {
   await abrir(page, VIEJAS());
-  await escribir(page, '.rsm-ed >> nth=1', 'Editada acá');
+  await escribir(page, '.rsm-ed[data-id="vieja-1-Sin%20id%20dos"]', 'Editada acá');
   await llega(page, (e) => { e.nota = 'De allá'; });
   await expect.poll(async () => textos((await ent(page)).probar)).toEqual(['Sin id "uno" <b>', 'Editada acá']);
   const e = await ent(page);
   expect([e.promesas.map((p) => [p.text, p.done]), e.nota]).toEqual([[['Sin id "uno" <b>', false], ['Editada acá', true]], 'De allá']);
-  await (await en(page, 'c', '[data-a="unprom"] >> nth=0')).click();
+  await (await en(page, 'c', '[data-a="unprom"]')).click();
   expect(textos((await ent(page)).promesas)).toEqual(['Editada acá']);
 });
