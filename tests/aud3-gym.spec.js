@@ -7,6 +7,9 @@ const llega = (page, cambio) => page.evaluate((f) => {
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o); _applyRemoteState(JSON.stringify(o), Date.now());
 }, String(cambio));
 
+// La pantalla queda atrasada, como cuando el redibujo espera porque hay un campo en uso.
+const pantallaAtrasada = (page) => page.evaluate(() => { EntrenoSesion.refrescar = () => {}; });
+
 async function sesion(page, desde) {
   await page.click(`.nav-btn[data-tab="${desde}"]`);
   await page.evaluate(() => {
@@ -76,6 +79,7 @@ test('escribiendo en un kilo cuando llega lo del otro equipo: queda lo propio y 
 
 test('la serie que se edita fue borrada en el otro equipo: no revive ni se escribe en otra, y avisa', async ({ cmPage: page }) => {
   await sesion(page, 'vida');
+  await pantallaAtrasada(page);
   await llega(page, (o) => { o.activeRtnSession.exSets.e1.shift(); o.activeRtnSession.exSets.e1.push({ weight: 70, reps: 6, done: true }); o.activeRtnSession.exSets.e1.shift(); });
   const campo = page.locator('#rtn-sets-e1 input[data-f=w]').first();   // la fila de 40x10, que ya no existe
   await campo.fill('45');
@@ -86,7 +90,16 @@ test('la serie que se edita fue borrada en el otro equipo: no revive ni se escri
 
 test('quitar una serie con la pantalla atrasada quita esa, no la que quedó en su lugar', async ({ cmPage: page }) => {
   await sesion(page, 'vida');
+  await pantallaAtrasada(page);
   await llega(page, (o) => { o.activeRtnSession.exSets.e1 = [{ weight: 40, reps: 10, done: false }, { weight: 80, reps: 8, done: true }, { weight: '', reps: '' }]; });
   await page.locator('#rtn-sets-e1 .ses-del').nth(1).click();   // la fila vacía; en S ese número ahora es la de 80x8
   expect(await series(page)).toEqual(['40x10', '80x8 hecha']);
+});
+
+test('sesión abierta desde Vida: lo cargado en el otro equipo se ve solo, sin tocar nada', async ({ cmPage: page }) => {
+  await sesion(page, 'vida');
+  await llega(page, delCelular);
+  const fila = page.locator('#rtn-sets-e1 .ses-row').nth(1);
+  await expect(fila).toHaveClass(/ses-row-done/);
+  await expect(fila.locator('input[data-f=w]')).toHaveValue('80');
 });

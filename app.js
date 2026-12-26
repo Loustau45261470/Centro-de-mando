@@ -2637,6 +2637,7 @@ function _reRenderAll() {
     if (window.RadarFicha && RadarFicha.refrescar) RadarFicha.refrescar();
     if (window.CMCuotas) CMCuotas.refrescar();
     if (window.Cursada) Cursada.refrescar();
+    if (tab !== 'salud' && window.EntrenoSesion) EntrenoSesion.refrescar();   // en Salud ya la redibujó renderSaludTab
   } catch (e) { console.warn('[sync] ventanas abiertas:', e); }
 }
 
