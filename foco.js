@@ -996,10 +996,14 @@ const Foco = {
     _foChOpen = true; _foCh = { categoria: null };
     if (window.Principios) window.Principios.abrir('foco');
   },
+  // Lo inválido vuelve a lo guardado en el mismo campo, sin redibujar: el cambio llega en medio del toque y el botón tocado desaparecía.
   guardarPantalla(k, v, badInput) {
-    if (badInput) { _foToast('Número de horas inválido'); if (typeof prRender === 'function') prRender(); return; }   // no se borra lo ya cargado
     const raw = String(v).trim();
-    if (raw !== '' && foGuardarPantalla(_foData(), k, raw) == null) { _foToast('Número de horas inválido'); if (typeof prRender === 'function') prRender(); return; }
+    if (badInput || (raw !== '' && foGuardarPantalla(_foData(), k, raw) == null)) {   // pantalla-invalida-sin-redibujar
+      const el = document.getElementById('fo-pant-' + k), antes = _foData().pantalla[k];
+      if (el) el.value = antes == null ? '' : antes;   // no se borra lo ya cargado
+      _foToast('Número de horas inválido'); return;
+    }
     if (raw === '') foGuardarPantalla(_foData(), k, '');
     _foSave(); _foToast('Guardado');
   },

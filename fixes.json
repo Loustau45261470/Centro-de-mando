@@ -2731,6 +2731,13 @@
       "desc": "«Guardar plan» o reactivar un final en los dos equipos sin verse dejaba los bloques de estudio repetidos. Los días con bloque conservan su id; en los demás se quita al dibujar el gemelo exacto creado por el plan para ese día.",
       "file": "finales.js",
       "marker": "plan-gemelo-exacto"
+    },
+    {
+      "id": "pantalla-invalida-sin-redibujar",
+      "fecha": "2026-12-26",
+      "desc": "Un número inválido en «Tiempo de pantalla» redibujaba Foco y se perdía el toque dado en otro botón. Ahora el campo vuelve a lo guardado sin redibujar.",
+      "file": "foco.js",
+      "marker": "pantalla-invalida-sin-redibujar"
     }
   ]
 }
