@@ -113,6 +113,8 @@ class Equipo {
   // El navegador borra solo IndexedDB (la copia local del archivo).
   sinIdb() { return this.p.evaluate(() => new Promise(r => { const q = indexedDB.open('cm-archivo', 1); q.onupgradeneeded = () => q.result.createObjectStore('anios'); q.onsuccess = () => { const t = q.result.transaction(['anios'], 'readwrite'); t.objectStore('anios').clear(); t.oncomplete = () => { q.result.close(); r(); }; }; })); }
   completo() { return this.p.evaluate(() => CMAnual.completo()); }
+  // ¿Se repuso una copia anterior y todavía se espera la última? (según este equipo)
+  esperando() { return this.p.evaluate(Y => !!((S._archivo || {}).espera || {})[Y], Y); }
   // Cuántos registros del año archivado lleva escritos el documento principal de la nube.
   enPrincipal() { return this.p.evaluate(async Y => { const d = await __nube('leer', 'appdata/lifedash_v2'), st = JSON.parse(await _docStateRaw(d.data)); let n = 0;
     CMAnual.TIPOS.forEach(T => { if (T.tipo === 'lista') (st[T.k] || []).forEach(e => { if (String(e.date || e.fecha).startsWith(Y)) n++; });
@@ -388,8 +390,61 @@ test.describe('fallas reproducidas', () => {
     await B.sinIdb(); await B.reabrir(false); await expect.poll(() => B.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('Faltan cargar los datos de ' + Y + ' (sin conexión)');
     expect(await B.p.evaluate(() => document.querySelectorAll('#toast button').length)).toBe(0);
     nube.docs.delete(AR); await B.reabrir(true); await expect.poll(() => B.p.evaluate(() => document.querySelectorAll('#toast button').length), { timeout: 8000 }).toBe(1);
-    await B.p.evaluate(() => document.querySelector('#toast button').click()); await expect.poll(() => B.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('repuse los datos de ' + Y);
-    expect((await convergen(browser, baseURL)).tx.length).toBe(172);
+    // B solo encuentra el respaldo, que es anterior: el botón repone recién en el segundo toque. A conserva la última y la recupera.
+    for (const re of ['^Reponer ' + Y, '^Reponer igual']) { await expect.poll(() => B.p.evaluate(re => { const b = [...document.querySelectorAll('#toast button')].find(b => new RegExp(re).test(b.textContent)); if (b) b.click(); return !!b; }, re), { timeout: 8000 }).toBe(true); }
+    await expect.poll(() => B.p.evaluate(() => document.getElementById('toast').textContent), { timeout: 8000 }).toContain('Repuse los datos de ' + Y); await esp(900);
+    const f = await convergen(browser, baseURL); expect(f.tx.length).toBe(172); expect(mt(f, 't3')).toBe('201');
+  });
+
+  // ── Reponer desde un equipo que no tiene la última copia ──
+  const danar = () => { const d = nube.docs.get(AR); d.data.stateZ = d.data.stateZ.slice(0, 400) + 'AAAA' + d.data.stateZ.slice(404); d.v = ++nube.v; };
+  const cartel = e => e.p.evaluate(() => document.getElementById('toast').textContent);
+  const boton = async (e, re) => { await expect.poll(() => e.p.evaluate(re => [...document.querySelectorAll('#toast button')].filter(b => !b.disabled && new RegExp(re).test(b.textContent)).length, re), { timeout: 8000 }).toBe(1); await e.p.evaluate(re => [...document.querySelectorAll('#toast button')].find(b => new RegExp(re).test(b.textContent)).click(), re); };
+  const espera = () => A.p.evaluate(async Y => { const st = JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data)); return ((st._archivo || {}).espera || {})[Y] || 0; }, Y);
+  // A corrige t3 y t5 y borra t6, todo conciliado; el archivo se daña y abre D, que no tiene copia. El respaldo es la versión anterior (t5 = 100, con t6).
+  const sinUltima = async (browser, baseURL, antes) => {
+    expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar(); await pon(A, 't3', 203); await A.subir(); expect((await A.conciliar()).ok).toBe(true);
+    await pon(A, 't5', 505); await borrar(A, ['t6']); await A.subir(); expect((await A.conciliar()).ok).toBe(true); await B.sincronizar();
+    if (antes) await antes(); danar(); const D = new Equipo('D', nube); await D.abrirPor1ra(browser, baseURL); return D; };
+  const primerToque = async D => { const v = nube.leer(AR).v, h = nube.leer(H).v; await boton(D, '^Reponer ' + Y); await expect.poll(() => cartel(D), { timeout: 8000 }).toContain('no tiene la última copia'); expect([nube.leer(AR).v, nube.leer(H).v], 'el primer toque no escribe nada').toEqual([v, h]); };
+  const segundoToque = async D => { await boton(D, '^Reponer igual con la copia del \\d+/\\d+'); await expect.poll(() => cartel(D), { timeout: 8000 }).toMatch(/Repuse los datos de \d+ con la copia del \d+\/\d+: puede faltar lo último/); expect(await cartel(D)).not.toContain('Listo'); };
+  const todos = async (...l) => { for (let i = 0; i < 2; i++) { for (const e of l) { await e.sincronizar(); await e.conciliar(); } await esp(700); } for (const e of l) await e.sincronizar(); const f = []; for (const e of l) f.push(await foto(e)); f.forEach((x, i) => expect(x, 'equipo ' + l[i].nombre + ' igual al primero').toEqual(f[0])); return f[0]; };
+  const v356 = f => [mt(f, 't3'), mt(f, 't5'), mt(f, 't6')];
+
+  test('REP. un equipo sin la última copia repone con los otros abiertos: el primer toque no escribe, y lo último no se pierde', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL); await primerToque(D); await segundoToque(D);
+    const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '505', undefined]); expect(f.tx.length).toBe(171); expect(await espera()).toBe(0); expect(D.errores).toEqual([]); await cerrar(D);
+  });
+  test('REP. el que tiene la última estaba apagado: vuelve más tarde con cambios sin subir, y se conserva también lo editado después de reponer', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }); await pon(D, 'n1', 77); await D.subir(); await primerToque(D); await segundoToque(D); await D.subir();
+    expect(v356(await foto(D))).toEqual(['203', '100', '100']);
+    await pon(D, 't7', 707); await borrar(D, ['t9']); await D.subir(); await D.conciliar(); await pon(D, 't10', 1); await D.subir(); await pon(D, 't10', 100); await D.subir(); await D.conciliar();
+    await pon(A, 't8', 88); await pon(A, 't5', 100); await borrar(A, ['t11']); await A.subir(); await A.reabrir(true); await B.senal(true);   // A volvió t5 a su valor de antes: vale lo último que hizo
+    const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '100', undefined]); expect(['t7', 't8', 't9', 't10', 't11', 'n1'].map(i => mt(f, i))).toEqual(['707', '88', undefined, '100', undefined, '77']);
+    expect(f.tx.length).toBe(169); expect(await espera()).toBe(0); expect(await A.enPrincipal()).toBe(0); await cerrar(D);
+  });
+  test('REP. nadie conserva la última: se repone la anterior con el aviso claro, y los equipos quedan iguales y se pueden seguir editando', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL, async () => { for (const e of [A, B]) { await e.senal(false); await e.sinIdb(); } }); await primerToque(D); await segundoToque(D);
+    for (const e of [A, B]) await e.reabrir(true); await pon(B, 't7', 707); await B.subir(); await pon(D, 't8', 88); await D.subir();
+    const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '100', '100']); expect([mt(f, 't7'), mt(f, 't8')]).toEqual(['707', '88']); expect(f.tx.length).toBe(172); await cerrar(D);
+  });
+  test('REP. solo el primer toque: al abrir el equipo que tiene la última, el archivo se repone solo y completo', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }); await primerToque(D);
+    await A.reabrir(true); await expect.poll(() => cartel(A), { timeout: 8000 }).toContain('epuse'); await B.senal(true);
+    const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '505', undefined]); await cerrar(D);
+  });
+  test('REP. el que tiene la última no llega a recuperarla (cortes), se cierra, y otro vuelve a reponer la anterior: igual la recupera', async ({ browser, baseURL }) => {
+    const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }); await primerToque(D); await segundoToque(D); await D.subir();
+    const op = A.nube, real = op.confirmar; op.confirmar = function (l, w) { if (w.some(x => x[0] === AR)) throw new Error('unavailable'); return real.call(this, l, w); };
+    await A.reabrir(true); await A.sincronizar(); await esp(900); expect(v356(await foto(A)), 'sigue viendo lo último').toEqual(['203', '505', undefined]); await A.senal(false);
+    op.confirmar = real; danar(); const E = new Equipo('E', nube); await E.abrirPor1ra(browser, baseURL); await boton(E, '^Reponer ' + Y); await esp(600); if (/no tiene la última/.test(await cartel(E))) await boton(E, '^Reponer igual'); await expect.poll(() => cartel(E), { timeout: 8000 }).toMatch(/Repuse los datos de .* puede faltar lo último/); await E.subir();
+    await A.reabrir(true); const f = await todos(A, D, E); expect(v356(f)).toEqual(['203', '505', undefined]); await cerrar(D, E);
+  });
+  test('REP. mientras se espera la última copia de un año, conciliar otro año no mezcla ni pierde lo editado', async ({ browser, baseURL }) => {
+    const V = Y - 1; await A.editar((S, V) => { for (let i = 0; i < 30; i++) S.transactions.push({ id: 'v' + i, date: V + '-03-0' + (1 + i % 9), name: 'v', type: 'expense', amount: 10, currency: 'ARS', accountId: 'acc-main', category: 'food' }); }, String(V)); await A.subir(); expect((await A.archivar(V)).ok).toBe(true);
+    const D = await sinUltima(browser, baseURL, async () => { await B.senal(false); await A.senal(false); }); await primerToque(D); await segundoToque(D); await D.subir();
+    await pon(D, 't5', 101); await D.subir(); await pon(D, 't5', 100); await pon(D, 'v3', 33); await D.subir(); const c = await D.conciliar(); expect(c.escritos.map(x => x.anio)).toEqual([V]);
+    await A.reabrir(true); await B.senal(true); const f = await todos(A, B, D); expect(v356(f)).toEqual(['203', '100', undefined]); expect(mt(f, 'v3')).toBe('33'); expect(f.tx.length).toBe(201); expect(await A.enPrincipal()).toBe(0); await cerrar(D);
   });
 
   test('H5. copia inicial que no se pisa, y el aviso en «Historial y restaurar»', async () => {
@@ -427,7 +482,8 @@ test('sin años archivados nada de esto corre: mismos objetos, cero combinacione
 
 // ── Propiedad general, al azar ──
 // Tres equipos editan, borran (de a uno y de a muchos), agregan, vuelven a valores anteriores, archivan, concilian, recargan, pierden señal o
-// la copia local del archivo, sufren microcortes en cualquier lectura o escritura, y a veces el archivo de la nube se daña y se repone. Cada
+// la copia local del archivo, sufren microcortes en cualquier lectura o escritura, y a veces el archivo de la nube se daña y se repone (DANO=1:
+// mucho más seguido), también desde un equipo que solo encuentra una copia anterior: el que conserva la última la recupera. Cada
 // dato lo toca un solo equipo por vez (así el resultado correcto es uno solo, sin «gana el último»; t100 a t109 pasan de mano en mano), pero comparten registros (campos distintos del mismo gasto o
 // noche), días de tareas y hábitos. Después de cada paso cada equipo ve lo suyo tal como lo dejó; al final los tres, y un cuarto que abre
 // de cero, ven exactamente el modelo, sin repetidos y sin nada del año archivado en el documento principal.
@@ -468,12 +524,14 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
   const propio = (f, q) => ({ tx: f.tx.map(x => x.split('|')).filter(x => comp(x[0]) || de(x[0], q)).map(x => (comp(x[0]) ? (q === 2 ? [x[0]] : [x[0], q ? x[3] : x[2]]) : x).join('|')), gym: f.gym.filter(x => de(x.split('|')[1], q)), tareas: f.tareas.filter(x => de(x.split('|')[1], q)),
     dias: f.hab.flatMap(x => x.slice(3).split(',').filter(Boolean).map(d => x.slice(0, 3) + d)).filter(d => { const i = Math.round((Date.parse(d.slice(3, 13)) - Date.UTC(Y, 3, 1)) / 864e5); return i >= 0 && i < 120 && i % NE === q; }).sort() });
   const nombres = Object.keys(ed);
-  let archivado = false, danado = false; const desde = 2 + rnd(8);   // desde ese paso se intenta archivar hasta lograrlo: el resto de la secuencia corre con el año archivado
+  let archivado = false, danado = false, guarda = -1, viejas = 0;   // guarda: el equipo que conserva la última copia mientras se la espera
+  const desde = 2 + rnd(8);   // desde ese paso se intenta archivar hasta lograrlo: el resto de la secuencia corre con el año archivado
   const paso = async i => {
-    const q = rnd(NE), e = eq[q], azar = rnd(27), x = !archivado && i >= desde && rnd(2) ? 17 : azar; let t;
+    const q = rnd(NE), e = eq[q], azar = rnd(27), x = !archivado && i >= desde && rnd(2) ? 17 : archivado && process.env.DANO && !rnd(6) ? 26 : azar; let t;
     const entero = await e.completo();   // sin el archivo (perdió su copia y no hay señal) no ve el año: no puede editarlo
-    if ((x < 9 || x === 20 || x === 21) && !entero) { t = 'no edita: le falta el archivo'; }
-    else if (x < 9 || x === 21) { let n = uno(nombres); if (n === 'categoria' && q !== 1) n = 'monto'; const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
+    const atras = await e.esperando(); if ((x === 20 && atras) || (x === 22 && guarda === q)) { t = 'nada: se espera la última copia'; }   // el que conserva la última no la pierde
+    else if ((x < 9 || x === 20 || x === 21) && !entero) { t = 'no edita: le falta el archivo'; }
+    else if (x < 9 || x === 21) { let n = uno(nombres); if (n === 'categoria' && q !== 1) n = 'monto'; if (atras) n = uno(['altaTx', 'altaTarea']);   /* con la copia anterior no ve todo lo suyo */ const [fn, a] = ed[n](q); ediciones++; await e.editar(fn, a); t = n + ' ' + JSON.stringify(a).slice(0, 60); if (rnd(3)) { await e.subir(); t += ' subir'; } }
     else if (x === 9) { t = 'subir'; await e.subir(); }
     else if (x <= 11) { const s = !!rnd(3); t = 'señal ' + s; await e.senal(s); await e.p.waitForTimeout(uno([0, 60, 200])); }
     else if (x === 12) { const s = !rnd(2); t = 'sordo ' + s; await e.marca('__sordo', s); }
@@ -488,20 +546,28 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
       const n = (mano + 1 + rnd(NE - 1)) % NE; t = 't10x a ' + L3[n]; for (const z of [mano, n]) await eq[z].sincronizar();
       const v = await eq[n].leer(S => S.transactions.filter(t => /^t10\d$/.test(t.id)).map(t => t.id + '|' + t.amount).sort());
       if (JSON.stringify(v) === JSON.stringify([...M.tx.values()].filter(t => pasa(t.id)).map(t => t.id + '|' + t.amount).sort())) mano = n; else t += ' (todavía no)'; }
+    else if (x === 26 && archivado && guarda >= 0) { await e.sincronizar(); t = 'archivo dañado (no: se espera la última copia)'; }
     else if (x === 26 && archivado) {   // el archivo de la nube se daña o se borra, y un equipo que está al día repone la mejor copia
       await e.sincronizar(); const AR = 'appdata/archive_' + Y, d = nube.docs.get(AR), al = await e.p.evaluate(async Y => { const st = JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data)); return CMAnual.completo() && !!st._archivo && !!S._archivo && st._archivo.ver[Y] === S._archivo.ver[Y]; }, Y);
       t = 'archivo dañado'; if (!al || !d) t += ' (no: ' + L3[q] + ' no está al día)'; else { if (rnd(2)) nube.docs.delete(AR); else { d.data.stateZ = d.data.stateZ.slice(0, 300) + 'AAAA' + d.data.stateZ.slice(304); d.v = ++nube.v; } danado = true; await e.senal(true); await e.marca('__archivoCaido', false); }
+      if (danado && rnd(2)) {   // repone otro, que perdió su copia y quizás solo encuentra el respaldo
+        const n = (q + 1 + rnd(NE - 1)) % NE, o = eq[n]; guarda = q; for (const m of ['__archivoCaido', '__micro', '__perdido']) await o.marca(m, false); await o.senal(true); await o.subir(); await o.sinIdb(); await o.reabrir(true);
+        let z = await o.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); t += ' y repuesto por ' + L3[n] + ' ' + JSON.stringify(z);
+        if (z.motivo === 'copia-vieja') { viejas++; z = await o.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true, igual: true }), Y); t += ' ' + JSON.stringify(z); } expect(z.ok, 'repuesto por otro').toBe(true); danado = false; }
       for (let i = 0; danado && i < 31; i++) { if (i === 30) await e.marca('__micro', false);   /* con 1 corte cada 3 operaciones puede no salir nunca: al volver la red sale a la primera */ const z = await e.p.evaluate(Y => CMAnual.restaurarArchivo(Y, { mejor: true }), Y); if (z.ok || z.motivo === 'verificacion-fallida') { danado = false; t += ' y repuesto ' + JSON.stringify(z); } } expect(danado, 'repuesto').toBe(false); }
     else if (x === 17) { t = 'archivar'; if (await e.p.evaluate(() => !!CMAnual.confirmado())) { const z = await e.archivar(Y); archivado = archivado || z.ok; t += ' ' + JSON.stringify(z); } }
     else { t = 'conciliar ' + JSON.stringify(await e.conciliar()).slice(0, 120); }
     traza.push(L3[q] + ' ' + t); if (process.env.TRAZA) console.log(((Date.now() - t0) / 1000).toFixed(1), L3[q], t);
-    const m = esperado(); for (let z = 0; z < NE; z++) if (await eq[z].completo()) { const v = await ve(eq[z]); if (await eq[z].completo()) expect(propio(v, z), 'equipo ' + L3[z] + ' ve lo suyo').toEqual(propio(m, z)); }
+    if (guarda >= 0 && !(await A.p.evaluate(async Y => { const st = JSON.parse(await _docStateRaw((await __nube('leer', 'appdata/lifedash_v2')).data)); return !!((st._archivo || {}).espera || {})[Y]; }, Y))) guarda = -1;
+    const m = esperado(); for (let z = 0; z < NE; z++) if (await eq[z].completo() && !(await eq[z].esperando())) { const v = await ve(eq[z]); if (await eq[z].completo()) expect(propio(v, z), 'equipo ' + L3[z] + ' ve lo suyo').toEqual(propio(m, z)); }
   };
   try {
     for (let i = 0, n = +process.env.PASOS || 30; i < n; i++) await paso(i);
     for (const e of eq) for (const m of ['__sordo', '__archivoCaido', '__perdido', '__micro', '__lento']) await e.marca(m, false);
     if (rnd(2)) for (const e of eq) await e.senal(true); else for (const e of eq.slice().reverse()) await e.reabrir(true);
     for (const e of eq) await e.sincronizar();
+    if (guarda >= 0) await expect.poll(async () => { for (const e of eq) { await e.p.evaluate(() => CMAnual.revisar()); await e.sincronizar(); } return (await Promise.all(eq.map(e => e.esperando()))).some(Boolean); }, { message: 'se recupera la última copia', timeout: 20000 }).toBe(false);
+    if (process.env.TRAZA || process.env.DANO) console.log('\nsemilla', semilla, 'repuestas con copia anterior:', viejas);
     await A.sincronizar(); traza.push('fin: archivar ' + JSON.stringify(await A.archivar(Y)));
     const antes = await A.enPrincipal(); expect(antes, 'el año no vuelve entero').toBeLessThanOrEqual(ediciones);
     for (let i = 0; i < 2; i++) for (const e of eq) { await e.sincronizar(); await e.conciliar(); }

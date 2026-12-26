@@ -946,19 +946,28 @@ function _anualAvisoFaltante() {
 }
 // anual-aviso-con-reponer
 let _anualAvisoEl = null, _anualAvisoEn = 0;
+const _anualViejas = {};   // año → fecha de la mejor copia que hay acá, cuando ya se vio que no es la última: el aviso pasa al segundo paso
+const _anualFecha = t => (t ? 'del ' + new Date(t).getDate() + '/' + (new Date(t).getMonth() + 1) : 'que encontré');
 function _anualAvisoRoto(rotos) {
   if (_anualAvisoEl) _anualAvisoEl.remove();
   _anualAvisoEn = Date.now();
-  const cuales = rotos.join(' y ');
-  showToast('Los datos guardados de ' + cuales + ' están dañados o faltan en la nube. El resto de tus datos está bien. Podés reponer la mejor copia que haya.', 45000, 'warn');
+  const cuales = rotos.join(' y '), viejas = rotos.filter(a => a in _anualViejas), igual = viejas.length > 0;   // anual-reponer-en-dos-pasos
+  const copia = [...new Set(viejas.map(a => _anualFecha(_anualViejas[a])))].join(' y ');
+  showToast(igual ? 'Este equipo no tiene la última copia de ' + viejas.join(' y ') + ' y no cambié nada. Abrí el Centro en el otro equipo: si la tiene, la repone solo o te muestra «Reponer» para que lo toques ahí. Si usás la de acá, puede faltar lo último que cambiaste de ese año.'
+    : 'Los datos guardados de ' + cuales + ' están dañados o faltan en la nube. El resto de tus datos está bien. Podés reponer la mejor copia que haya.', 45000, 'warn');
   const el = _anualAvisoEl = document.getElementById('toast').lastElementChild, b = document.createElement('button');
-  b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = 'Reponer ' + cuales; b.style.marginTop = '8px'; b.style.display = 'block';
+  b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = igual ? 'Reponer igual con la copia ' + copia : 'Reponer ' + cuales; b.style.marginTop = '8px'; b.style.display = 'block';
   b.addEventListener('click', async ev => {
     ev.stopPropagation(); b.disabled = true; b.textContent = 'Reponiendo…';
-    const mal = [];
-    for (const a of rotos) { const x = await CMAnual.restaurarArchivo(a, { mejor: true }); if (!x.ok) mal.push([a, x.motivo]); }
+    const mal = [], atrasadas = [];
+    for (const a of rotos) {
+      const x = await CMAnual.restaurarArchivo(a, { mejor: true, igual: a in _anualViejas });
+      if (x.motivo === 'copia-vieja') _anualViejas[a] = x.fecha; else if (!x.ok) mal.push([a, x.motivo]); else { delete _anualViejas[a]; if (x.vieja) atrasadas.push([a, x.fecha]); }
+    }
     el.remove();
-    if (!mal.length) showToast('Listo: repuse los datos de ' + cuales + '.', 8000, 'ok');
+    if (atrasadas.length) showToast('Repuse los datos de ' + atrasadas.map(x => x[0] + ' con la copia ' + _anualFecha(x[1])).join(' y ') + ': puede faltar lo último que cambiaste de ese año. Si el otro equipo lo tiene, se completa solo cuando lo abras.', 20000, 'warn');
+    else if (!mal.length && rotos.some(a => a in _anualViejas)) return _anualAvisoFaltante();
+    else if (!mal.length) showToast('Listo: repuse los datos de ' + cuales + '.', 8000, 'ok');
     else showToast('No pude reponer los datos de ' + mal.map(x => x[0]).join(' y ') + (mal.some(x => x[1] === 'sin-respaldo') ? ': no encontré ninguna copia que se pueda leer.' : '. Revisá la conexión y probá de nuevo.'), 12000, 'err');
     _anualCargar();
   });
@@ -980,6 +989,7 @@ async function _anualCargar() {
     _anualVueltas = 0;
     if (localStorage.getItem('_pendingCloudSave') && !_fbSaveTid) _fbSave();   // lo que esperaba a tener el archivo
     _anualConciliarPronto(0);   // al arrancar: conciliar lo pendiente de una sesión anterior
+    _anualRevisarPronto(400);
   }
 }
 // Hay algo que combinar con la nube y su archivo no se pudo bajar: no se escribe ni se aplica nada; se reintenta.
@@ -1018,6 +1028,21 @@ function _anualConciliarPronto(ms) {
   if (!window.CMAnual || !_anualAnios(S).length) return;
   clearTimeout(_anualConcTid);
   _anualConcTid = setTimeout(() => { _anualConcTid = null; CMAnual.conciliar().then(() => { if (_anualRotos().length && Date.now() - _anualAvisoEn > 600000) _anualAvisoFaltante(); }).catch(e => _syncEv('archivo-conciliar-fallo', { msg: String((e && e.message) || e).slice(0, 60) })); }, ms == null ? 10000 : ms);
+}
+// anual-revisar-la-nube: con años archivados, ¿sigue sano su archivo en la nube? Este equipo trabaja con su propia copia y no se enteraría; si
+// tiene la que corresponde, la repone. Al abrir, al volver a la app (una vez por minuto como mucho) y cuando otro repuso una copia anterior.
+let _anualRevTid = null, _anualRevEn = Date.now();
+function _anualRevisarPronto(ms) {
+  if (!window.CMAnual || !_anualAnios(S).length) return;
+  clearTimeout(_anualRevTid);
+  _anualRevTid = setTimeout(async () => {
+    if (window._ventanaEspera || _corteVersion || !_estadoCargado) return;
+    _anualRevEn = Date.now();
+    let l = []; try { l = await CMAnual.revisar(); } catch (e) { _syncEv('archivo-revisar-fallo', { msg: String((e && e.message) || e).slice(0, 60) }); }
+    const bien = l.filter(x => x.ok).map(x => x.anio);
+    if (bien.length) showToast('Los datos de ' + bien.join(' y ') + ' estaban dañados o incompletos en la nube. Los repuse con la última copia, que tenía este equipo.', 9000, 'ok');
+    if (l.length > bien.length) _anualRevisarPronto(30000);   // sin señal o con cortes: se reintenta
+  }, ms);
 }
 // Llegó el archivo de un año que le faltaba a S (la versión que S dice): lo que no estaba en pantalla se suma.
 window.addEventListener('cm-anual-cargado', ev => {   // anual-sumar-al-llegar
@@ -2679,6 +2704,7 @@ function _applyRemoteState(raw, savedAt) {
     // (o recuperar lo que falta) los años archivados quedan como están hoy.
     S = savedAt != null && !_forceSaveOnce ? _anualReponer(S) : _conArchivo(S);
     if (_anualFaltan().length) setTimeout(_anualCargar, 0);
+    if (S._archivo && S._archivo.espera) _anualRevisarPronto(400);   // alguien repuso una copia anterior: ¿la última está acá?
     _bajasRetomar();
     _lsGuardar('lifedash_v2', JSON.stringify(_diario()));
     if (_pantallaOcupada()) _diferirRedibujo(); else _redibujarRemoto();   // D2-5: con un campo en edición el redibujo espera al blur
@@ -2772,6 +2798,7 @@ function _reconfirmar(ms) {
 window.addEventListener('online', () => { if (_reconfFalta) _reconfirmar(1500); });
 async function _syncOnFocus() {
   if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js)
+  if (_anualAnios(S).length && Date.now() - _anualRevEn > 60000) _anualRevisarPronto(1500);
   const _dgT0 = Date.now();   // visibilidad: inicio/fin y resultado (solo registro)
   _syncEv('sync-inicio', { timer: !!_fbSaveTid, vuelo: _fbSaveInProgress, conf: _lastSyncedSavedAt !== null, lastSynced: _lastSyncedSavedAt });
   if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _syncEv('sync-fin', { res: 'descartado-save-en-vuelo', ms: 0 }); return; }

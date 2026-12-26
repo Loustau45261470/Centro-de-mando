@@ -29,6 +29,9 @@
      3. Un registro que el último diario confirmado llevaba escrito sigue escrito hasta que una conciliación lo muda, aunque vuelva a ser
         igual al del archivo: el diario dice solo todo lo que este equipo cambió. Con los valores previos guardados al lado de la copia
         local (previos), los cambios sin subir se combinan bien aunque se pierda la copia local del archivo (IndexedDB).
+     4. Si se repuso una copia anterior a la que correspondía (N), el principal lo dice: _archivo.espera[año] = N. Hasta que aparezca N ese
+        año no se concilia: el archivo queda tal como se repuso y todo lo editado después está escrito en el diario. El equipo que
+        conserva N lee ese diario con su N (reconocer) y la vuelve a subir (revisar): se recupera N con lo editado después encima.
    ══════════════════════════════════════════════════════════════════════════ */
 window.CMAnual = (() => {
   // Versión mínima (_cv) que TODOS los equipos tienen que haber escrito antes de archivar un año (S4b sube CM_CORTE a esto).
@@ -80,6 +83,8 @@ window.CMAnual = (() => {
   const borrarDe = o => (o && esObj(o._archivo) && Array.isArray(o._archivo.borrar) ? o._archivo.borrar.filter(b => b && b.k != null && (b.r != null || b.id != null)) : []);
   const lapidaGrupo = (k, r) => ({ id: '0|' + k + '|' + r + '|*', a: 0, k, r, g: 1, t: Date.now() });
   const clon = o => JSON.parse(JSON.stringify(o));
+  const esperaDe = (o, a) => (o && esObj(o._archivo) && esObj(o._archivo.espera) && +o._archivo.espera[a]) || 0;   // la versión que falta recuperar (regla 4 de la cabecera)
+  const retenidos = o => new Set(aniosDe(o).filter(a => esperaDe(o, a)));
   const verDe = (o, a) => (o && esObj(o._archivo) && esObj(o._archivo.ver) && +o._archivo.ver[a]) || 0;
 
   // ── Tipos: qué se archiva y con qué identidad (punto 2 de la revisión) ────
@@ -256,13 +261,14 @@ window.CMAnual = (() => {
 
   // Documento → estructura con el documento original al lado (para la copia local); null si no se puede leer.
   function leerDoc(anio, doc, fuente) {
-    try { const c = decodificar(doc, +anio); c.doc = doc; return c; }
+    try { const c = decodificar(doc, +anio); c.doc = doc; c.es = +doc.es || 0; return c; }
     catch (e) { ev('archivo-ilegible', { anio, fuente, msg: String((e && e.message) || e).slice(0, 60) }); return null; }
   }
   // Versiones conocidas: además de la que usa S, las de los diarios con los que se combina.
   function recordar(c) {
     if (!c) return null;
     let m = _vers.get(c.anio); if (!m) { m = new Map(); _vers.set(c.anio, m); }
+    const y = m.get(c.ver); if (y && y.es && !c.es) return y;   // acá se conserva la que se está esperando: la repuesta no la reemplaza
     m.delete(c.ver); m.set(c.ver, c);
     for (const v of [...m.keys()]) { if (m.size <= 4) break; if (m.get(v) !== _cache[c.anio]) m.delete(v); }
     return c;
@@ -270,6 +276,21 @@ window.CMAnual = (() => {
   function version(a, v) {
     const m = _vers.get(+a), c = _cache[a];
     return (c && c.ver === v ? c : null) || (m && m.get(v)) || null;
+  }
+  // Un diario que espera la versión N y acá está N: se lee con ella (con el número que ese diario dice), no con la copia anterior que se
+  // repuso. Queda así también en la copia local (es: N), hasta que se vuelva a subir. la-ultima-no-se-descarta
+  const origen = c => c.es || c.ver;
+  function reconocer(o) {
+    retenidos(o).forEach(a => {
+      const n = esperaDe(o, a), v = verDe(o, a), x = version(a, v), m = _vers.get(a);
+      if (!v || (x && origen(x) === n)) return;
+      const b = [_cache[a], ...(m ? m.values() : [])].find(c => c && origen(c) === n);
+      if (!b || !b.doc) return;
+      const c = Object.assign({}, b, { ver: v, es: n, doc: Object.assign({}, b.doc, { ver: v, es: n }) });
+      delete c.enDisco; recordar(c);
+      ev('archivo-ultima-conservada', { anio: a, ver: v, es: n });
+    });
+    return o;
   }
   // La caché con la que hay que leer ese diario: por cada año, exactamente la versión que dice. version-exacta
   function cachePara(o) { const c = {}; aniosDe(o).forEach(a => { const x = version(a, verDe(o, a)); if (x) c[a] = x; }); return c; }
@@ -302,6 +323,7 @@ window.CMAnual = (() => {
   }
   // Quien llama reemplaza S por `o` justo después (nube aplicada, arranque): la caché pasa a ser la de ese diario.
   function promover(o) {
+    reconocer(o);
     const m = Object.assign({}, _cache);
     aniosDe(o).forEach(a => { const x = version(a, verDe(o, a)); if (x) m[a] = x; else if (verDe(o, a)) delete m[a]; });
     adoptar(m, 'version', false);
@@ -359,14 +381,15 @@ window.CMAnual = (() => {
 
   // Contexto de una llamada: años, cuáles están al día y las lápidas anotadas en o._archivo.borrar ('año|clave' → Set(id)).
   // anc: el último diario confirmado; lo que ese lleva escrito no se omite (regla 3 de la cabecera).
-  function contexto(o, anc) {
+  // solo: años a los que se limita eso (por defecto, todos).
+  function contexto(o, anc, solo) {
     const anios = aniosDe(o);
     const sB = new Map(), grupos = new Map();
     borrarDe(o).forEach(b => {
       if (b.g) { const l = grupos.get(b.k); if (l) l.push(b); else grupos.set(b.k, [b]); return; }
       const key = (+b.a) + '|' + b.k; let s = sB.get(key); if (!s) { s = new Set(); sB.set(key, s); } s.add(ridDe(b));
     });
-    const esc = anc ? escritosDe(anc, anios) : null;
+    const esc = anc ? escritosDe(anc, solo ? [...solo] : anios) : null;
     const enGrupo = (a, k, id) => { const l = grupos.get(k); return !!l && l.some(b => (!+b.a || +b.a === a) && deGrupo(k, b.r, id)); };
     return {
       anios, aniosSet: new Set(anios), usable: new Set(anios.filter(a => alDia(o, a))), sB, grupos, enGrupo,
@@ -850,11 +873,11 @@ window.CMAnual = (() => {
 
   // ── Combinar diarios de dos equipos (regla 1 de la cabecera) ─────────
   // ¿Está la versión exacta del archivo de cada año de ese diario? Sin versión anotada (un archivo real siempre la lleva) no hay qué esperar.
-  const tengo = o => aniosDe(o).every(a => !verDe(o, a) || !!version(a, verDe(o, a)));
+  const tengo = o => aniosDe(reconocer(o)).every(a => !verDe(o, a) || !!version(a, verDe(o, a)));
   // ¿Se puede combinar con esa nube? Con su archivo, o si es el mismo que ya decía el ancestro (lo que no está escrito no cambió).
-  const puedeCombinar = (base, nube) => aniosDe(nube).every(a => !verDe(nube, a) || !!version(a, verDe(nube, a)) || (aniosDe(base).includes(a) && verDe(base, a) === verDe(nube, a)));
+  const puedeCombinar = (base, nube) => aniosDe(reconocer(nube)).every(a => !verDe(nube, a) || !!version(a, verDe(nube, a)) || (aniosDe(base).includes(a) && verDe(base, a) === verDe(nube, a)));
   // ¿Se puede mostrar? También si el año que falta ya faltaba acá en esa misma versión (archivo dañado: lo demás se sigue recibiendo).
-  const puedeAplicar = o => { const s = globalS(); return aniosDe(o).every(a => !verDe(o, a) || !!version(a, verDe(o, a)) || (aniosDe(s).includes(a) && verDe(s, a) === verDe(o, a) && !alDia(s, a))); };
+  const puedeAplicar = o => { const s = globalS(); return aniosDe(reconocer(o)).every(a => !verDe(o, a) || !!version(a, verDe(o, a)) || (aniosDe(s).includes(a) && verDe(s, a) === verDe(o, a) && !alDia(s, a))); };
 
   // Valores que tenían en el archivo los registros que el diario de este equipo lleva editados. Se guardan al lado de la copia local
   // (app.js, _lsGuardar): si se pierde IndexedDB con cambios sin subir, alcanza con esto para saber qué se editó. previos-al-lado
@@ -936,7 +959,8 @@ window.CMAnual = (() => {
     const nueva = Object.assign({}, _cache, cN); ocultos.forEach(a => { delete nueva[a]; });
     if (!anios.length) { if (nube && nube._archivo) out._archivo = clon(nube._archivo); adoptar(nueva, 'combinado', false); _marcados.add(out); return out; }
     anios.forEach(a => { ver[a] = verDe(nube, a); });
-    const A = out._archivo = { anios, ver, borrar: tresVias(borrarDe(base), borrarDe(local), borrarDe(nube), b => String(b.id)).filter(b => b.g || set.has(+b.a)).map(b => Object.assign({}, b)) };
+    const esp = {}; anios.forEach(a => { if (esperaDe(nube, a)) esp[a] = esperaDe(nube, a); });
+    const A = out._archivo = { anios, ver, ...(Object.keys(esp).length ? { espera: esp } : {}), borrar: tresVias(borrarDe(base), borrarDe(local), borrarDe(nube), b => String(b.id)).filter(b => b.g || set.has(+b.a)).map(b => Object.assign({}, b)) };
     adoptar(nueva, 'combinado', false);
     const relN = relevar(N, set), relO = relevar(out, set);
     A.borrar = A.borrar.filter(b => !lapidaViva(out, relO, b));
@@ -955,12 +979,15 @@ window.CMAnual = (() => {
   // Restaurar una versión vieja: lo de los años archivados queda como está hoy. Devuelve el diario (dar(): el de este momento, se pide después
   // de esperar) dicho contra la versión del archivo que tiene la nube, y la deja en uso; null si no se pudo leer. alinear-al-restaurar
   async function alinear(dar, nube) {
-    const ver = {};
+    const ver = {}, espera = {};
+    reconocer(nube);
     for (const a of aniosDe(dar())) {
+      if (esperaDe(nube, a)) espera[a] = esperaDe(nube, a);
       ver[a] = aniosDe(nube).includes(a) && verDe(nube, a) || await ultimaVersion(a);
       if (!ver[a] || !(await bajar(a, ver[a]))) return null;
     }
-    const o = dar(), out = Object.assign({}, o, { _archivo: Object.assign({}, o._archivo, { ver: Object.assign({}, o._archivo.ver, ver) }) });
+    const o = dar(), out = Object.assign({}, o, { _archivo: Object.assign({}, o._archivo, { ver: Object.assign({}, o._archivo.ver, ver), espera }) });
+    if (!Object.keys(espera).length) delete out._archivo.espera;
     promover(out);
     return out;
   }
@@ -1091,7 +1118,7 @@ window.CMAnual = (() => {
             escritos[x.a] = decodificar(x.doc, x.a); escritos[x.a].doc = x.doc;
           });
           const o = Object.assign({}, v, { _archivo: Object.assign({}, v._archivo, { anios: [...new Set(aniosDe(v).concat(anios))].sort((x, y) => x - y), ver, borrar }) });
-          const igualQueAntes = conCache(Object.assign({}, _cache, escritos), () => { const cx = contexto(o); nd = quitarArchivado(o, relevar(o, cx.aniosSet, cx)); return mismaVista(conArchivo(nd), v); });
+          const igualQueAntes = conCache(Object.assign({}, _cache, escritos), () => { const cx = contexto(o, P.estado, retenidos(o)); nd = quitarArchivado(o, relevar(o, cx.aniosSet, cx)); return mismaVista(conArchivo(nd), v); });
           if (!igualQueAntes) throw fallo('vista-distinta');   // mudar-no-cambia-lo-que-se-ve
           l.forEach(x => {
             if (x.prev) tx.set(refAnio(x.a, true), Object.assign({}, x.prev, { copiadoEl: Date.now() }));   // respaldo ANTES de pisar
@@ -1132,13 +1159,16 @@ window.CMAnual = (() => {
   // ── restaurarArchivo: repone una copia del archivo de un año, y el principal pasa a pedir esa versión (en la misma transacción) ─────
   // Por defecto, archive_<año>_bak (y lo que había pasa a ser el _bak: nada se pierde). op.inicial: la primera versión que tuvo el año.
   // op.mejor: la que pide el principal si alguien la tiene (nube, respaldo o este equipo); si no, la más nueva que se pueda leer.
+  // op.mejor: la mejor copia que haya acá o en la nube. Si no es la que pide el principal (N) sino una anterior, no escribe nada y lo dice
+  // ({ motivo: 'copia-vieja', fecha }), salvo op.igual; en ese caso queda anotado que se espera N (regla 4). op.exacta: solo N, y solo si
+  // hace falta (lo usa revisar). reponer-no-pisa-lo-ultimo
   async function restaurarArchivo(anio, op) {
     op = op || {};
     anio = parseInt(anio, 10);
     if (!anio || typeof _db === 'undefined') return { ok: false, motivo: 'anio-invalido' };
     const D = api.principal ? api.principal() : null;
-    let esperado = null, conPrincipal = false, propias = [];
-    if (op.mejor) {
+    let esperado = null, conPrincipal = false, propias = [], vieja = false, fecha = 0;
+    if (op.mejor || op.exacta) {
       try { propias = (await conTope(Promise.all([idbLeer(anio), idbLeer(anio + '_prev')]), 5000)).filter(Boolean).map(d => leerDoc(anio, d, 'local')).filter(Boolean); } catch (e) {}
       if (_vers.get(anio)) propias = [..._vers.get(anio).values()].concat(propias);
     }
@@ -1148,22 +1178,36 @@ window.CMAnual = (() => {
         const P0 = D ? await D.leer(tx) : null;
         const lee = async ref => { const d = await tx.get(ref); return { ver: verSnap(d), data: d.exists ? d.data() : null, c: d.exists ? leerDoc(anio, d.data(), 'restaurar') : null }; };
         const cur = await lee(refAnio(anio)), bak = await lee(refAnio(anio, true)), ini = await lee(refInicial(anio));
-        const quiere = P0 ? verDe(P0.estado, anio) : 0;
+        const pide = P0 ? verDe(P0.estado, anio) : 0, espera = P0 ? esperaDe(P0.estado, anio) : 0, quiere = espera || pide;
         let desde = op.inicial ? ini.c : bak.c;
-        if (op.mejor) { const l = [cur.c, bak.c].concat(propias, ini.c).filter(Boolean); desde = l.find(c => c.ver === quiere) || l.sort((x, y) => y.ver - x.ver)[0]; }
+        vieja = false;
+        if (op.mejor || op.exacta) {
+          const l = [cur.c, bak.c].concat(propias, ini.c).filter(Boolean), justa = l.find(c => origen(c) === quiere);
+          if (op.exacta && (!quiere || (cur.c && cur.ver === pide && !(espera && justa)))) throw fallo('sano');
+          if (op.exacta && !justa) throw fallo('sin-exacta');
+          desde = justa || l.sort((x, y) => origen(y) - origen(x))[0];
+          vieja = !!desde && origen(desde) < quiere;
+          fecha = desde ? desde.escritoEl : 0;
+          if (vieja && !op.igual) throw fallo('copia-vieja');
+        }
         if (!desde) throw fallo('sin-respaldo');   // el respaldo tiene que ser legible antes de reponerlo
-        esperado = Object.assign({}, desde.doc || codificar(desde), { ver: Math.max(quiere, cur.ver, bak.ver, ini.ver) + 1, restauradoEl: Date.now(), _cv: VERSION_ANUAL });   // reponer-version-coherente
-        delete esperado.copiadoEl;
+        esperado = Object.assign({}, desde.doc || codificar(desde), { ver: Math.max(pide, quiere, cur.ver, bak.ver, ini.ver) + 1, restauradoEl: Date.now(), _cv: VERSION_ANUAL });   // reponer-version-coherente
+        delete esperado.copiadoEl; delete esperado.es;
         if (cur.c) tx.set(refAnio(anio, true), Object.assign({}, cur.data, { copiadoEl: Date.now() }));   // uno ilegible no pisa el respaldo
         tx.set(refAnio(anio), esperado);
         if (P0 && aniosDe(P0.estado).includes(anio)) {
-          const A = P0.estado._archivo;   // las lápidas ya pasadas al archivo volverían a tapar lo repuesto
+          const A = Object.assign({}, P0.estado._archivo), esp = Object.assign({}, A.espera);
+          if (vieja) esp[anio] = quiere; else delete esp[anio];
+          if (Object.keys(esp).length) A.espera = esp; else delete A.espera;
+          // las lápidas ya pasadas al archivo volverían a tapar lo repuesto
           await D.escribir(tx, P0.doc, Object.assign({}, P0.estado, { _archivo: Object.assign({}, A, { ver: Object.assign({}, A.ver, { [anio]: esperado.ver }), borrar: borrarDe(P0.estado).filter(b => !(b.c && (b.g || +b.a === anio))) }) }));
           conPrincipal = true;
         }
-        ev('archivo-repuesto', { anio, desde: desde.ver, pedida: quiere, ver: esperado.ver });
+        ev('archivo-repuesto', { anio, desde: origen(desde), pedida: quiere, ver: esperado.ver });
       });
     } catch (e) {
+      if (e && e.code === 'sano') return { ok: true, sano: true };
+      if (e && e.code === 'copia-vieja') { ev('archivo-copia-vieja', { anio, fecha }); return { ok: false, motivo: 'copia-vieja', fecha }; }
       ev('archivo-restaurar-fallo', { anio, msg: String((e && (e.code || e.message)) || e).slice(0, 60) });
       return { ok: false, motivo: (e && e.code) || 'escritura-fallida' };
     }
@@ -1172,9 +1216,24 @@ window.CMAnual = (() => {
       if (!l || l.ver !== esperado.ver || l.stateZ !== esperado.stateZ) return { ok: false, motivo: 'verificacion-fallida' };
     } catch (e) { return { ok: false, motivo: 'verificacion-fallida' }; }
     recordar(leerDoc(anio, esperado, 'restaurar')); delete _prob[anio];
-    ev('archivo-restaurado', { anio, ver: esperado.ver });
+    ev('archivo-restaurado', { anio, ver: esperado.ver, vieja });
     if (conPrincipal) await api.sincronizar();   // este equipo lo recibe igual que los demás: como una versión nueva de la nube
-    return { ok: true, ver: esperado.ver };
+    return vieja ? { ok: true, ver: esperado.ver, vieja, fecha } : { ok: true, ver: esperado.ver };
+  }
+  // ¿El archivo de la nube de cada año está sano? Si se dañó, falta o se repuso una copia anterior, y este equipo tiene la versión exacta que
+  // corresponde, la vuelve a subir. Devuelve lo que hizo ([] si todo estaba bien). revisar-repone-la-exacta
+  async function revisar() {
+    const s = globalS(), out = [];
+    if (!hayDb()) return out;
+    for (const a of aniosDe(s)) {
+      if (!alDia(s, a)) continue;   // sin su copia no hay nada que ofrecer: lo ve cargarAnio
+      let mal = !!esperaDe(s, a) && origen(_cache[a]) === esperaDe(s, a);
+      if (!mal) try { const d = await conTope(refAnio(a).get(), 12000); mal = !d.exists || (+d.data().ver || 0) !== verDe(s, a) || !leerDoc(a, d.data(), 'revisar'); } catch (e) { continue; }
+      if (!mal) continue;
+      const r = await restaurarArchivo(a, { exacta: true });
+      if (!r.sano && r.motivo !== 'sin-exacta') out.push(Object.assign({ anio: a }, r));
+    }
+    return out;
   }
 
   // ── IndexedDB (copia local por año; mismo estilo que caja-negra.js) ──────
@@ -1243,6 +1302,7 @@ window.CMAnual = (() => {
   }
   // Lo que haga falta para leer ese diario. true si quedó todo.
   async function traer(o) {
+    reconocer(o);
     await Promise.all(aniosDe(o).filter(a => verDe(o, a)).map(a => bajar(a, verDe(o, a))));
     return tengo(o);
   }
@@ -1271,7 +1331,7 @@ window.CMAnual = (() => {
     if (!anio) return { ok: false, motivo: 'anio-invalido' };
     const quiere = verDe(globalS(), anio), listo = () => quiere ? version(anio, quiere) : (_vers.has(anio) ? [..._vers.get(anio).values()].pop() : null);
     let fuente = null;
-    if (!listo()) { await deDisco(anio); if (listo()) fuente = 'local'; }
+    if (!listo()) { await deDisco(anio); reconocer(globalS()); if (listo()) fuente = 'local'; }
     if (!listo()) { if (quiere) await bajar(anio, quiere); else await ultimaVersion(anio); if (listo()) fuente = 'servidor'; }
     const c = listo(), s = globalS();
     if (c && (!quiere || verDe(s, anio) === quiere)) adoptar(Object.assign({}, _cache, { [anio]: c }), fuente || 'memoria', true);   // S pudo cambiar mientras se bajaba
@@ -1308,8 +1368,11 @@ window.CMAnual = (() => {
     // Una lápida anotada cuyo registro volvió a estar (deshacer, re-carga) ya no corresponde.
     const relV = relevar(v, set), borrar = [], sobran = new Set(), hechas = new Set(), porAnio = new Map();
     borrarDe(v).forEach(b => { if (lapidaViva(v, relV, b)) sobran.add(b.id); else if (!b.c && TIPO[b.k]) borrar.push(b); });
-    let resto = false;
+    const ret = retenidos(v);
+    let resto = ret.size > 0;   // una lápida de grupo no queda confirmada mientras falte un año
+    let otra = false;
     for (const a of aniosDe(v)) {
+      if (ret.has(a)) continue;   // se repuso una copia anterior y se espera la última: lo editado sigue escrito en el diario. retenido-no-concilia
       const cambios = extraer(v, a, true);
       const lapida = (k, id) => { let st = cambios.borrados.get(k); if (!st) { st = new Set(); cambios.borrados.set(k, st); } st.add(id); };
       const pend = borrar.filter(b => !b.g && +b.a === a);
@@ -1322,7 +1385,7 @@ window.CMAnual = (() => {
       });
       let nb = 0; cambios.borrados.forEach(st => { nb += st.size; });
       if (!cambios.n && !nb) continue;
-      if (porAnio.size === 3) { resto = true; continue; }   // una transacción escribe hasta 10 MiB (tres documentos por año): el resto, en la próxima vuelta
+      if (porAnio.size === 3) { resto = otra = true; continue; }   // una transacción escribe hasta 10 MiB (tres documentos por año): el resto, en la próxima vuelta
       pend.forEach(b => hechas.add(b.id));
       porAnio.set(a, cambios);
       res.escritos.push({ anio: a, n: cambios.n, lapidas: nb });
@@ -1333,13 +1396,13 @@ window.CMAnual = (() => {
     const quedan = borrarDe(v).filter(b => !sobran.has(b.id) && !(b.c && b.c < lim)).map(b => (hechas.has(b.id) && !b.c ? Object.assign({}, b, { c: t }) : b));
     if (!porAnio.size && estable(quedan) === estable(borrarDe(v))) {
       // Nada para el archivo; ¿el diario lleva algo que ya es igual a lo archivado (un cambio que se deshizo)?
-      const cuantos = o => { let n = 0; escritosEn([o], set).forEach(x => { n += x.size; }); return n; }, cx = contexto(v);
+      const cuantos = o => { let n = 0; escritosEn([o], set).forEach(x => { n += x.size; }); return n; }, cx = contexto(v, P.estado, ret);
       if (cuantos(quitarArchivado(v, relevar(v, set, cx))) >= cuantos(P.estado)) return res;
     }
     const r = await mudar(P, v, porAnio, quedan);
     if (!r.ok) return { ok: false, motivo: r.motivo, escritos: [], fallidos: res.escritos.map(x => ({ anio: x.anio, motivo: r.motivo })) };
     res.escritos.forEach(x => { x.ver = r.ver[x.anio]; });
-    if (resto) { const r2 = await _conciliar(); res.ok = r2.ok; res.escritos.push(...(r2.escritos || [])); res.fallidos.push(...(r2.fallidos || [])); }
+    if (otra) { const r2 = await _conciliar(); res.ok = r2.ok; res.escritos.push(...(r2.escritos || [])); res.fallidos.push(...(r2.fallidos || [])); }
     return res;
   }
 
@@ -1391,7 +1454,7 @@ window.CMAnual = (() => {
   // ── API ───────────────────────────────────────────────────────────────────
   Object.assign(api, {
     VERSION_ANUAL, TIPOS,
-    diario, conArchivo, cargarAnio, cargarTodos, completo, conciliar, archivar, restaurarArchivo, estable,
+    diario, conArchivo, cargarAnio, cargarTodos, completo, conciliar, archivar, restaurarArchivo, revisar, estable,
     combinar3, puedeCombinar, puedeAplicar, tengo, traer, arrancar, promover, pleno, alinear, frenado, faltan, borrarGrupo, guardarPrevios,
     problemas: () => Object.assign({}, _prob),
     marcado: o => _marcados.has(desenvolver(o)),

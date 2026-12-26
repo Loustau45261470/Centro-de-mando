@@ -2416,6 +2416,34 @@
       "desc": "El aviso distingue «sin conexión» de «el archivo está dañado o falta», y en ese caso ofrece un botón que repone la mejor copia. Prueba: tests/anual-dos-equipos.spec.js.",
       "file": "app.js",
       "marker": "anual-aviso-con-reponer"
+    },
+    {
+      "id": "anual-reponer-no-pisa-lo-ultimo",
+      "fecha": "2026-12-26",
+      "desc": "«Reponer» desde un equipo que solo tenía una copia anterior del año la escribía como la más nueva y los demás perdían lo último. Ahora el primer toque no escribe y lo dice; reponer igual es un segundo paso y queda anotado qué versión se espera. Prueba: REP. en tests/anual-dos-equipos.spec.js.",
+      "file": "anual.js",
+      "marker": "reponer-no-pisa-lo-ultimo"
+    },
+    {
+      "id": "anual-la-ultima-no-se-descarta",
+      "fecha": "2026-12-26",
+      "desc": "El equipo que conserva la última versión del archivo no la cambia por una copia anterior repuesta por otro: lee el diario con la suya y la vuelve a subir, con lo editado después encima.",
+      "file": "anual.js",
+      "marker": "la-ultima-no-se-descarta"
+    },
+    {
+      "id": "anual-retenido-no-concilia",
+      "fecha": "2026-12-26",
+      "desc": "Mientras se espera la última copia de un año, ese año no se concilia: lo editado después de reponer queda escrito en el principal y así se distingue de lo viejo.",
+      "file": "anual.js",
+      "marker": "retenido-no-concilia"
+    },
+    {
+      "id": "anual-reponer-en-dos-pasos",
+      "fecha": "2026-12-26",
+      "desc": "El aviso no dice «Listo» si repuso una copia anterior: da la fecha y avisa que puede faltar lo último.",
+      "file": "app.js",
+      "marker": "anual-reponer-en-dos-pasos"
     }
   ]
 }
