@@ -179,8 +179,13 @@ test('débito automático achicado al borrar una compra pagada: se conserva, y s
 test('sin nada del otro equipo que lo toque, el débito y lo que vino después quedan como estaban', async ({ cmPage: p }) => {
   const r = await correr(p, () => {
     const base = H.base({ cardCharges: [O.c1] }), f = B => O.caso(base, '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); B(); });
-    return { tarde: f(O.tarde), otro_pago: f(() => O.pagar(20)), anulado: O.caso(base, '2026-12-10', () => { O.abrir(); undoCardPayment(S.cardPayments[0].id); }, '2026-12-10', () => { O.abrir(); O.tarde(); }) };
+    const ajuste = () => { _txnEditChargeId = 'c1'; document.getElementById('txnAjusteMonto').value = '130'; saveCcAjusteCompra(); };
+    const con = H.base({ cardCharges: [O.c1] }), a = H.equipo(con, '2026-11-25', ajuste), b = H.equipo(H.equipo(con, '2026-11-25', ajuste), '2026-12-10', O.abrir);
+    H.fecha('2026-12-12');
+    const mismo_ajuste = H.dos(con, a, b).concat(H.dos(con, b, a)).map(s => [H.saldo(s), s.cardPayments.map(x => x.amount), s.cardCharges.length]);
+    return { mismo_ajuste, tarde: f(O.tarde), otro_pago: f(() => O.pagar(20)), anulado: O.caso(base, '2026-12-10', () => { O.abrir(); undoCardPayment(S.cardPayments[0].id); }, '2026-12-10', () => { O.abrir(); O.tarde(); }) };
   });
+  expect(r.mismo_ajuste).toEqual(Array(4).fill([870, [130], 2]));   // el mismo ajuste de monto en los dos, antes del débito: cuenta una vez
   espera(r.tarde, { saldos: { a: 900 }, pagos: ['auto 100 a'], pendiente: 30 });
   espera(r.otro_pago, { saldos: { a: 880 }, pagos: ['auto 100 a', 'manual 20 a'], pendiente: 0 });
   espera(r.anulado, { saldos: { a: 1000 }, pagos: ['auto anulado 0 a'], pendiente: 130 });   // deshecho a mano en un equipo: queda deshecho

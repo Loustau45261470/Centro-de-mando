@@ -2102,8 +2102,10 @@ function _autoDeuda(s, cardId, due) {
 // débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
 // Si no queda nada por pagar, o la tarjeta o su cuenta ya no están, no vuelve: la plata queda en la cuenta y el resumen, pendiente.
 // Si en el otro equipo ese resumen lo pagó la persona desde Cuotas, vale ese pago; solo baja si acá se borró una compra que incluía.
-// `copias`: cada lado sin sus automáticos. pago-automatico-por-origen
-function _autoPagar(out, copias, pagos) {
+// `equipos`: los dos tal como estaban; se les descuentan solo sus débitos (sin sacar lo repetido en los dos: eso ya estaba al debitar).
+// pago-automatico-por-origen
+function _autoPagar(out, equipos, pagos) {
+  const copias = equipos.map((x, i) => Object.assign({}, x, { cardPayments: _autoLista(x.cardPayments).filter(p => !pagos[i].includes(p)) }));
   const porId = new Map(), cv = p => Math.round(p.amount * 100);
   pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i], otro: copias[1 - i] }))));
   const debe = new Map([...porId].map(([id, l]) => [id, _autoDeuda(out, l[0].p.cardId, l[0].p.date)]));   // todos antes de volver a poner ninguno
@@ -2218,7 +2220,7 @@ function _autoCombinar(base, local, cloud) {
   if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
   if (rehacer) {
     const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);
-    _autoPagar(out, copias, pagos);
+    _autoPagar(out, lados, pagos);
     autoRehacer(out);
     notas.forEach(({ id, fondo, mes, n }) => {   // si los dos anotaron lo mismo distinto, queda lo de la nube (va segunda)
       const r = fondo && ((out.purchaseFundLog || {})[fondo] || {})[mes], t = out.transactions.find(q => q && q.id === (fondo ? r && r.txnId : id));
