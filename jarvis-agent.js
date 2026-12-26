@@ -136,7 +136,7 @@
     _scrollBottom();
   }
   // Lo del otro equipo entra en S (al llegar o al combinar) sin avisarle al chat: con el panel abierto se compara lo dibujado con lo
-  // guardado y se agrega lo que falta. No toca el cuadro de texto, no mueve la lectura y no corre con una respuesta en curso. chat-abierto-al-dia
+  // guardado, se agrega lo que falta y se saca lo que ya no está. No toca el cuadro de texto, no mueve la lectura y no corre con una respuesta en curso. chat-abierto-al-dia
   function _ponerAlDia() {
     const panel = document.getElementById('agent-panel'), caja = document.getElementById('agent-messages');
     const g = typeof S !== 'undefined' && S && S.agentChat;
@@ -147,20 +147,20 @@
     hijos.forEach(e => { if (!sueltos.has(e._clave)) sueltos.set(e._clave, []); sueltos.get(e._clave).push(e); });
     let faltan = 0;
     const filas = log.map(m => { const el = (sueltos.get(_clave(m)) || []).shift(); if (!el) faltan++; return { m, el }; });
-    // No queda nada de lo dibujado (la bienvenida no cuenta: es igual en todos los chats): el otro equipo limpió el chat. chat-limpiado-con-bienvenida
-    const limpiado = hijos.some(e => e._clave !== 'saludo') && !filas.some(f => f.el && f.el._clave !== 'saludo');
-    if (!faltan && !limpiado) return;
+    const sobran = Array.from(sueltos.values()).flat();   // el otro equipo limpió el chat, también si fue con una respuesta en curso acá. chat-limpiado-con-bienvenida
+    if (!faltan && !sobran.length) return;
     displayLog = log.slice();
     apiHist = _sanitizeApiHist(g.apiHist || []).concat(apiNuevos);
     const alFinal = caja.scrollHeight - caja.clientHeight - caja.scrollTop < 40;
-    const ancla = !limpiado && hijos.find(e => e.offsetTop + e.offsetHeight > caja.scrollTop), desde = ancla && ancla.offsetTop - caja.scrollTop;
-    if (limpiado) { caja.innerHTML = ''; filas.forEach(f => { f.el = null; }); }
+    const ancla = hijos.find(e => !sobran.includes(e) && e.offsetTop + e.offsetHeight > caja.scrollTop), desde = ancla && ancla.offsetTop - caja.scrollTop;
+    if (log.length) sobran.forEach(e => e.remove()); else caja.innerHTML = '';
     let antes = null;
     filas.forEach(f => {
-      if (!f.el) { f.el = _crearMsg(f.m); caja.insertBefore(f.el, antes ? antes.nextSibling : caja.firstChild); }
+      const nuevo = !f.el; if (nuevo) f.el = _crearMsg(f.m);
+      if (nuevo || (antes && (antes.compareDocumentPosition(f.el) & 2))) caja.insertBefore(f.el, antes ? antes.nextSibling : caja.firstChild);   // 2 = quedó antes que el anterior
       antes = f.el;
     });
-    if (limpiado && !log.length) _welcome();
+    if (!log.length) _welcome();
     if (alFinal) _scrollBottom(); else if (ancla) caja.scrollTop = ancla.offsetTop - desde;
   }
   setInterval(() => { try { _ponerAlDia(); } catch (e) { console.warn('[agent] al día:', e); } }, 1000);
