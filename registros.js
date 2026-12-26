@@ -596,11 +596,27 @@ function _rgEdRender() {
   const panel = host.closest('.cm-panel'), top = panel ? panel.scrollTop : 0;
   host.innerHTML = _rgEdHtml(); if (panel) panel.scrollTop = top;
 }
+// La definición en la forma que se combina: el horario es una sola pieza (mezclar campos de dos horarios lo rompe) e «inicio» lo calcula el guardado.
+function _rgForma(r) {
+  const c = JSON.parse(JSON.stringify(r)); delete c.esNuevo; delete c._orig; delete c._vista; delete c.inicio;
+  c.nombre = String(c.nombre || '').trim();
+  c.preguntas = (c.preguntas || []).map(p => ({ id: p.id, texto: String(p.texto || '').trim(), tipo: p.tipo, opciones: p.tipo === 'opciones' ? rgEtiquetasOpc(p.opciones) : [] }));
+  const dias = c.dias && c.dias.length ? c.dias.slice().sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6];
+  c.agenda = JSON.stringify([c.frecuencia, c.desde || '09:00', c.hasta || '21:00', dias]);
+  delete c.frecuencia; delete c.desde; delete c.hasta; delete c.dias;
+  c.pausado = !!c.pausado; c.pausadoDesde = c.pausadoDesde || '';
+  return c;
+}
+function _rgDesdeForma(f) {
+  const [frecuencia, desde, hasta, dias] = JSON.parse(f.agenda), r = Object.assign({}, f, { frecuencia, desde, hasta, dias });
+  delete r.agenda; return r;
+}
 function _rgAbrirEd(reg) {
   _rgE = reg ? JSON.parse(JSON.stringify(reg)) : { id: _rgUid(), nombre: '', frecuencia: { tipo: 'cada', cada: 60, unidad: 'min' }, desde: '09:00', hasta: '21:00', dias: [0, 1, 2, 3, 4, 5, 6], pausado: false, pausadoDesde: '', inicio: '', preguntas: [{ id: _rgUid(), texto: '', tipo: 'texto', opciones: [] }], esNuevo: true };
   if (!_rgE.dias || !_rgE.dias.length) _rgE.dias = [0, 1, 2, 3, 4, 5, 6];
   if (!_rgE.desde) _rgE.desde = '09:00'; if (!_rgE.hasta) _rgE.hasta = '21:00';
   _rgE._orig = reg ? JSON.stringify([reg.frecuencia, reg.desde, reg.hasta, (reg.dias || []).slice().sort()]) : '';
+  if (reg) _rgE._vista = _rgForma(reg);   // lo que mostró la ventana al abrirse
   const ov = _rgAbrirOv('ov-registro-ed', 'Vida · Registros', reg ? 'Editar registro' : 'Nuevo registro', 'rg-ed-host'); if (!ov) return;
   _rgEdRender(); CMOverlay.open(ov);
 }
@@ -875,14 +891,19 @@ const Registros = {
   cerrarEd() { if (typeof CMOverlay !== 'undefined') CMOverlay.close('ov-registro-ed'); _rgE = null; },
   guardarEd() {
     const e = _rgE; if (!e) return;
-    const reg = JSON.parse(JSON.stringify(e)); delete reg.esNuevo; delete reg._orig;
+    let reg = JSON.parse(JSON.stringify(e)); delete reg.esNuevo; delete reg._orig; delete reg._vista;
     reg.nombre = String(reg.nombre || '').trim();
     reg.preguntas = (reg.preguntas || []).map(p => ({ id: p.id, texto: String(p.texto || '').trim(), tipo: p.tipo, opciones: p.tipo === 'opciones' ? rgEtiquetasOpc(p.opciones) : [] }));
     reg.dias = reg.dias.slice().sort((a, b) => a - b);
     if (reg.frecuencia.tipo === 'cada') reg.frecuencia = { tipo: 'cada', cada: Number(reg.frecuencia.cada), unidad: reg.frecuencia.unidad };
     else { delete reg.desde; delete reg.hasta; }
-    const msg = rgValidarRegistro(reg); if (msg) { _rgToast(msg); return; }
     const antes = e.esNuevo ? null : _rgReg(e.id), igual = JSON.stringify([reg.frecuencia, reg.desde, reg.hasta, reg.dias]) === e._orig;
+    if (!e.esNuevo && !antes) { _rgToast('Este registro se eliminó en el otro equipo. Lo que escribiste sigue en esta ventana para copiarlo.'); return; }
+    if (antes && e._vista) {   // solo se escribe lo que se tocó: lo demás queda como está ahora (registro-ventana-solo-lo-tocado)
+      reg = _rgDesdeForma(_combinarEdicion(e._vista, _rgForma(antes), e._vista, _rgForma(reg)));
+      if (reg.frecuencia.tipo !== 'cada') { delete reg.desde; delete reg.hasta; }
+    }
+    const msg = rgValidarRegistro(reg); if (msg) { _rgToast(msg); return; }
     // El horario nuevo rige desde ahora: lo anterior no se vuelve «sin respuesta» por haber cambiado la cuenta.
     if (!antes || !igual || (antes.pausado && !reg.pausado)) reg.inicio = rgAhoraStr(); else reg.inicio = antes.inicio || rgAhoraStr();
     if (!reg.pausado) reg.pausadoDesde = ''; else if (antes && antes.pausado && antes.pausadoDesde) reg.pausadoDesde = antes.pausadoDesde;

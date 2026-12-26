@@ -2237,6 +2237,45 @@ function _autoCombinar(base, local, cloud) {
   return out;
 }
 
+// Actividad suelta pasada de día en un equipo: el planificador se combina día por día, así que tocada en el otro quedaba en los dos días.
+// Se llevan las tres versiones al mismo día (si la movieron los dos, donde dice la nube) y _merge3 combina campo por campo. Sobre copias.
+// planner-movida-un-solo-dia
+function _planAlinearMovidas(base, local, cloud) {
+  const lados = [base, local, cloud].map(s => s && s.dayPlan);
+  if (!lados.every(_esObj)) return [base, local, cloud];
+  const donde = lados.map(dp => {   // id → su día; null si ya venía repetido (no se toca)
+    const m = new Map();
+    Object.keys(dp).forEach(d => ((dp[d] || {}).tasks || []).forEach(t => { if (t && t.id != null) m.set(String(t.id), m.has(String(t.id)) ? null : d); }));
+    return m;
+  });
+  const copias = lados.slice();
+  donde[0].forEach((d0, id) => {
+    const dias = [d0, donde[1].get(id), donde[2].get(id)];
+    if (dias.some(d => d == null) || (dias[1] === d0 && dias[2] === d0) || dias.some(d => _aniosFuera.has(d.slice(0, 4)))) return;
+    const destino = dias[2] !== d0 ? dias[2] : dias[1];
+    dias.forEach((d, i) => {
+      if (d === destino) return;
+      if (copias[i] === lados[i]) copias[i] = { ...lados[i] };
+      const dp = copias[i], t = dp[d].tasks.find(x => x && String(x.id) === id);
+      dp[d] = { ...dp[d], tasks: dp[d].tasks.filter(x => x !== t) };
+      dp[destino] = { ...dp[destino], tasks: [...((dp[destino] || {}).tasks || []), t] };
+    });
+  });
+  return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
+}
+
+// Sueño: si al combinar quedó una pareja de horas con una duración que ningún equipo tenía así, se rehace (pudo venir del otro).
+// sueno-duracion-al-combinar
+function _sleepHorasCombinadas(local, cloud, out) {
+  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '', (e && e.hours) ?? '']);
+  Object.keys(out.sleepLog || {}).forEach(d => {
+    const e = out.sleepLog[d], p = par(e);
+    if (p === par(local?.sleepLog?.[d]) || p === par(cloud?.sleepLog?.[d])) return;
+    const h = _sleepCalcHours(e.bedtime, e.waketime);
+    if (h !== null && h !== e.hours) out.sleepLog = { ...out.sleepLog, [d]: { ...e, hours: h } };
+  });
+}
+
 function _mergeStatesIn(base, local, cloud) {
   try {
     const out = _autoCombinar(base, local, cloud);
@@ -2248,6 +2287,7 @@ function _mergeStatesIn(base, local, cloud) {
 function _mergeStatesNucleo(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
+  if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
   keys.forEach(k => {
@@ -2261,6 +2301,7 @@ function _mergeStatesNucleo(base, local, cloud) {
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
+  _sleepHorasCombinadas(local, cloud, out);
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
@@ -4530,6 +4571,9 @@ function _goalMatrixReorder(matrix, date, itemSel) {
 
 // Edición en línea del texto de una tarea (clic → editable; Enter guarda, Escape cancela).
 function _goalTextEditable(textEl, date, idx) {
+  // Qué tarea pintó esta fila (no su posición): mientras se escribe, el otro equipo puede agregar o borrar. tarea-texto-por-id
+  const g0 = (S.goals[date] || [])[idx];
+  const ref = g0 ? _goalRef(date, g0) : null;
   textEl.addEventListener('click', () => {
     if (textEl.getAttribute('contenteditable') === 'true') return;
     const orig = textEl.textContent;
@@ -4545,15 +4589,30 @@ function _goalTextEditable(textEl, date, idx) {
       textEl.removeEventListener('keydown', onKey);
       textEl.removeAttribute('contenteditable');
       const v = textEl.textContent.trim();
-      let d = date, i = idx;
-      if (v && v !== orig && _esPasada(date)) { const m = _aHoySiPasada(date, idx); if (m) { d = m.date; i = m.idx; } }   // arrastrada: se edita ya movida a hoy
+      if (!v || v === orig || !ref) { textEl.textContent = orig; return; }
+      let d = date, i = _goalPos(ref);
+      if (i < 0 && ref.g.id) {   // el otro equipo la pasó a otro día: es la misma tarea
+        const otro = Object.keys(S.goals).find(k => (S.goals[k] || []).some(x => x.id === ref.g.id));
+        if (otro) { d = otro; i = S.goals[otro].findIndex(x => x.id === ref.g.id); }
+      }
+      if (i < 0) { _goalTextoSuelto(v, date); return; }
+      if (_esPasada(d)) { const m = _aHoySiPasada(d, i); if (m) { d = m.date; i = m.idx; } }   // arrastrada: se edita ya movida a hoy
       const g = (S.goals[d] || [])[i];
-      if (g && v && v !== orig) { g.text = v; saveState(); if (d !== date) renderGoals(); }
+      if (g) { g.text = v; saveState(); if (d !== date) renderGoals(); }
       else textEl.textContent = orig;
     };
     textEl.addEventListener('blur', commit, { once: true });
     textEl.addEventListener('keydown', onKey);
   });
+}
+
+// La tarea que se estaba corrigiendo se borró en el otro equipo: no revive; lo escrito queda en «Nueva tarea» para guardarlo o copiarlo.
+function _goalTextoSuelto(v, date) {
+  const man = date === getTomorrow();
+  if (man) openAddGoalTom(); else openAddGoalToday();
+  document.getElementById(man ? 'newGoalTextTom' : 'newGoalText').value = v;
+  showToast('Esta tarea se borró en el otro equipo: dejé tu texto en «Nueva tarea» para que no se pierda', 7000);
+  renderGoals();
 }
 
 // ── Orden automático de metas (capa de vista: ordena una copia y conserva el índice real) ──
@@ -5529,6 +5588,11 @@ function openPlanModal(date, id, presetTime) {
     _pel('planWeekdays').querySelectorAll('button').forEach(b => b.classList.toggle('on', set.has(b.dataset.v)));
   }
   _pel('planDeleteBtn').hidden = _planEdit.mode === 'create';
+  if (_planEdit.mode !== 'create') {   // lo que muestra la ventana y lo que había al abrirla (planner-ventana-solo-lo-tocado)
+    _planEdit.vista = _planForma(_planReadForm());
+    _planEdit.orig = _planDeS();
+    _planEdit.origSerie = _planEdit.mode === 'rec' ? _planDeS(true) : null;
+  }
   openModal('modal-plan-activity');
 }
 
@@ -5550,18 +5614,58 @@ function _planReadForm() {
   };
 }
 
+// ── Ventana de actividad y el otro equipo: solo se escribe lo que se tocó. planner-ventana-solo-lo-tocado ──
+function _planForma(f) {   // lo que dice la ventana, en la forma que se combina (repetición y hábito: una pieza cada uno)
+  return { text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, date: f.date,
+    repeat: JSON.stringify(f.repeat), habit: JSON.stringify(f.habit || null) };
+}
+// Dónde está hoy la actividad suelta (el otro equipo pudo pasarla de día); null si ya no existe.
+function _planDondeEsta(date, id) {
+  const tiene = d => (((S.dayPlan || {})[d] || {}).tasks || []).some(x => x.id === id);
+  return tiene(date) ? date : Object.keys(S.dayPlan || {}).find(tiene) || null;
+}
+// La actividad de S en la misma forma. serie = valores de la serie; si no, los de ese día (con su excepción).
+function _planDeS(serie) {
+  let o, date = _planEdit.date, repeat = { freq: 'none', byDays: [] }, inicio = '';
+  if (_planEdit.mode === 'one') {
+    date = _planDondeEsta(date, _planEdit.id);
+    o = date && S.dayPlan[date].tasks.find(x => x.id === _planEdit.id);
+  } else {
+    const r = _recFind(_planEdit.recId);
+    if (r) { o = serie ? r : { ...r, ...((r.exceptions || {})[date] || {}) }; repeat = r.repeat; inicio = r.startDate; }
+  }
+  if (!o) return null;
+  const byDays = repeat.freq === 'weekdays' ? (repeat.byDays || []).map(Number).sort((a, b) => a - b) : [];
+  return { text: o.text || '', area: o.area || 'vida', priority: o.priority || 2, time: o.time, duration: o.duration || 30, date,
+    repeat: JSON.stringify({ freq: repeat.freq, byDays }), habit: JSON.stringify(o.habit ? { section: o.habit.section, id: o.habit.id } : null), inicio };
+}
+// El formulario combinado con lo que hay ahora (mismos campos que _planReadForm).
+function _planCombinar(f, serie) {
+  const orig = serie ? _planEdit.origSerie : _planEdit.orig, ahora = _planDeS(serie);
+  if (!orig || !ahora || !_planEdit.vista) return f;
+  const r = _combinarEdicion(orig, ahora, _planEdit.vista, _planForma(f));
+  const startMin = _timeToMin(r.time);
+  return { ...f, text: r.text, area: r.area, priority: r.priority, startMin, endMin: startMin + r.duration, duration: r.duration, date: r.date,
+    repeat: JSON.parse(r.repeat), habit: JSON.parse(r.habit) };
+}
+
 function savePlanActivity() {
-  const f = _planReadForm();
+  let f = _planReadForm();
   if (!f.text) { showToast('Escribí la actividad'); return; }
   if (!f.date) { showToast('Elegí una fecha'); return; }
   if (f.endMin <= f.startMin) { showToast('El fin debe ser posterior al inicio'); return; }
   if (f.repeat.freq === 'weekdays' && !f.repeat.byDays.length) { showToast('Elegí al menos un día'); return; }
   // Las actividades pueden solaparse a propósito (se dibujan lado a lado); sólo se exige
   // que entren en la ventana visible del calendario.
-  if (f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN) {
-    showToast('El horario tiene que estar entre 05:00 y 00:00'); return;
-  }
-  const base = { text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit };
+  const fueraDeHora = () => {
+    const fuera = f.startMin < PCAL_START_MIN || f.endMin > PCAL_END_MIN;
+    if (fuera) showToast('El horario tiene que estar entre 05:00 y 00:00');
+    return fuera;
+  };
+  if (fueraDeHora()) return;
+  const deForm = () => ({ text: f.text, area: f.area, priority: f.priority, time: _minToTime(f.startMin), duration: f.duration, habit: f.habit });
+  let base = deForm();
+  const borrada = () => showToast('Esta actividad se borró en el otro equipo. Lo que escribiste sigue en la ventana para copiarlo.', 7000);
   const commit = () => { saveState(); renderDayPlanner(); closeModal('modal-plan-activity'); };
 
   if (_planEdit.mode === 'create') {
@@ -5570,8 +5674,12 @@ function savePlanActivity() {
     commit(); return;
   }
   if (_planEdit.mode === 'one') {
-    const t = getDayPlan(_planEdit.date).tasks.find(x => x.id === _planEdit.id);
-    if (!t) { closeModal('modal-plan-activity'); return; }
+    const donde = _planDondeEsta(_planEdit.date, _planEdit.id);
+    if (!donde) { borrada(); return; }
+    f = _planCombinar(f); base = deForm();
+    if (fueraDeHora()) return;   // la hora de un equipo más la duración del otro puede no entrar: planner-horario-combinado
+    _planEdit.date = donde;
+    const t = getDayPlan(donde).tasks.find(x => x.id === _planEdit.id);
     if (f.repeat.freq !== 'none') {                       // puntual → recurrente
       getDayPlan(_planEdit.date).tasks = getDayPlan(_planEdit.date).tasks.filter(x => x.id !== t.id);
       _recStore().push({ id: 'r' + _pid(), ...base, startDate: f.date, repeat: _normRepeat(f), exceptions: {} });
@@ -5583,11 +5691,18 @@ function savePlanActivity() {
   }
   // mode 'rec' → preguntar alcance
   const recId = _planEdit.recId;
-  if (!_recFind(recId)) { closeModal('modal-plan-activity'); return; }
+  if (!_recFind(recId)) { borrada(); return; }
   askRecurScope('Esta actividad se repite. ¿Aplicar el cambio a…?').then(scope => {
     if (!scope) return;
     const r = _recFind(recId);   // la de ahora: el otro equipo pudo reemplazar S con el cartel abierto (planner-guardar-serie-de-ahora)
     if (!r) { showToast('Esta actividad se borró en el otro equipo', 5000); return; }   // la ventana queda abierta con lo escrito
+    const serie = scope !== 'day';
+    // Ese día borrado o movido allá: escribir sobre la excepción dejaría lo de acá invisible. planner-dia-borrado-alla
+    if (!serie && ((r.exceptions || {})[_planEdit.date] || {}).deleted) { borrada(); return; }
+    f = _planCombinar(f, serie); base = deForm();
+    if (fueraDeHora()) return;   // planner-horario-combinado
+    // La fecha de la ventana no tocada no corre el comienzo que puso el otro equipo.
+    const inicioAjeno = serie && _planEdit.origSerie && r.startDate !== _planEdit.origSerie.inicio && _planReadForm().date === _planEdit.vista.date;
     if (scope === 'day') {
       if (!r.exceptions) r.exceptions = {};
       r.exceptions[_planEdit.date] = { ...(r.exceptions[_planEdit.date] || {}), ...base };
@@ -5595,7 +5710,7 @@ function savePlanActivity() {
       S.planRecurring = _recStore().filter(x => x.id !== r.id);
       getDayPlan(f.date).tasks.push({ id: _pid(), ...base, done: false });
     } else {
-      Object.assign(r, base, { startDate: f.date || r.startDate, repeat: _normRepeat(f) });
+      Object.assign(r, base, { startDate: inicioAjeno ? r.startDate : f.date || r.startDate, repeat: _normRepeat(f) });
     }
     commit();
   });
@@ -6920,8 +7035,11 @@ function saveSleepTimes() {
   const today = getActiveDate();
   if (!S.sleepLog[today]) S.sleepLog[today] = {};
   const entry = S.sleepLog[today];
-  entry.bedtime  = document.getElementById('sleepBedtime').value;
-  entry.waketime = document.getElementById('sleepWaketime').value;
+  // Solo el campo que se tocó: guardar el otro vacío borraba la hora cargada en el otro equipo. sueno-solo-hora-tocada
+  [['bedtime', 'sleepBedtime'], ['waketime', 'sleepWaketime']].forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el.value !== (el.dataset.pintado || '')) entry[k] = el.value;
+  });
   const h = _sleepCalcHours(entry.bedtime, entry.waketime);
   if (h !== null) entry.hours = h;
   if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
@@ -6985,8 +7103,8 @@ function renderSleepTracker() {
   // Time inputs
   const bedEl  = document.getElementById('sleepBedtime');
   const wakeEl = document.getElementById('sleepWaketime');
-  if (bedEl)  bedEl.value  = entry.bedtime  || '';
-  if (wakeEl) wakeEl.value = entry.waketime || '';
+  if (bedEl)  bedEl.value  = bedEl.dataset.pintado  = entry.bedtime  || '';
+  if (wakeEl) wakeEl.value = wakeEl.dataset.pintado = entry.waketime || '';
 
   // Notes
   const notesEl = document.getElementById('sleepNotesText');

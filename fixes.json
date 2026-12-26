@@ -2857,6 +2857,97 @@
       "desc": "T106: el aviso de quedo un solo pago no se repite al volver a combinar o reintentar",
       "file": "app.js",
       "marker": "aviso-dos-veces-una"
+    },
+    {
+      "id": "tarea-texto-por-id",
+      "fecha": "2026-12-26",
+      "desc": "T82: corregir el texto de una tarea lo escribia por posicion: si el otro equipo agregaba o borraba una, pisaba otra. Ahora se ubica por id; si se borro, no revive y lo escrito queda en Nueva tarea.",
+      "file": "app.js",
+      "marker": "tarea-texto-por-id"
+    },
+    {
+      "id": "registro-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T84: la ventana Editar registro guardaba la copia entera de cuando se abrio: deshacia pausa, horario y preguntas del otro equipo y revivia un registro eliminado. Ahora combina solo lo tocado y avisa si ya no esta.",
+      "file": "registros.js",
+      "marker": "registro-ventana-solo-lo-tocado"
+    },
+    {
+      "id": "idea-edicion-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T85: guardar una idea en edicion pisaba el texto ampliado en el otro equipo, y si la habian borrado se perdia lo escrito sin aviso. Ahora combina solo lo tocado y avisa dejando el texto a mano.",
+      "file": "mapa-ideas.js",
+      "marker": "idea-edicion-solo-lo-tocado"
+    },
+    {
+      "id": "planner-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T86: la ventana de actividad escribia todos sus campos: volvia la hora vieja sobre la del otro equipo, y si la habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
+      "file": "app.js",
+      "marker": "planner-ventana-solo-lo-tocado"
+    },
+    {
+      "id": "habito-ventana-solo-lo-tocado",
+      "fecha": "2026-12-26",
+      "desc": "T87: guardar la ventana de habito deshacia momento y marcado automatico puestos en el otro equipo, y si lo habian borrado se cerraba sin aviso. Ahora combina solo lo tocado y avisa con la ventana abierta.",
+      "file": "habitos.js",
+      "marker": "habito-ventana-solo-lo-tocado"
+    },
+    {
+      "id": "sueno-solo-hora-tocada",
+      "fecha": "2026-12-26",
+      "desc": "T89: cargar la hora de levantarse guardaba tambien la de acostarse vacia (y al reves): se descartaba la que venia del otro equipo. Ahora solo se escribe el campo tocado.",
+      "file": "app.js",
+      "marker": "sueno-solo-hora-tocada"
+    },
+    {
+      "id": "conexiones-meta-por-id",
+      "fecha": "2026-12-26",
+      "desc": "T83: Conexiones ubicaba la meta mensual por posicion: si el otro equipo borraba una, tildar o unir caia en otra. Ahora va por id y avisa si ya no esta.",
+      "file": "objetivos.js",
+      "marker": "conexiones-meta-por-id"
+    },
+    {
+      "id": "boton-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "T88: los botones del Plan de carrera alternaban segun el estado del momento: con la ventana atrasada, tocar Regular para marcarla la desmarcaba. Ahora hacen lo que muestran.",
+      "file": "correlativas.js",
+      "marker": "boton-hace-lo-que-muestra"
+    },
+    {
+      "id": "planner-horario-combinado",
+      "fecha": "2026-12-26",
+      "desc": "La ventana de actividad validaba el horario antes de combinar con el otro equipo: su hora mas la duracion de aca quedaba fuera de la ventana 05:00-00:00. Ahora se valida tambien el resultado combinado y avisa sin guardar.",
+      "file": "app.js",
+      "marker": "planner-horario-combinado"
+    },
+    {
+      "id": "planner-dia-borrado-alla",
+      "fecha": "2026-12-26",
+      "desc": "Guardar «solo ese dia» de una serie cuando el otro equipo habia borrado o movido ese dia escribia sobre la excepcion borrada: lo escrito quedaba invisible. Ahora avisa y deja la ventana abierta.",
+      "file": "app.js",
+      "marker": "planner-dia-borrado-alla"
+    },
+    {
+      "id": "planner-movida-un-solo-dia",
+      "fecha": "2026-12-26",
+      "desc": "Una actividad suelta editada en un equipo y pasada de dia en el otro, sin verse, quedaba en los dos dias con el mismo id: el planificador se combina dia por dia. Ahora las tres versiones se alinean al dia nuevo antes de combinar (si la movieron los dos, gana la nube).",
+      "file": "app.js",
+      "marker": "planner-movida-un-solo-dia"
+    },
+    {
+      "id": "idea-etiquetas-como-conjunto",
+      "fecha": "2026-12-26",
+      "desc": "Si los dos equipos agregaban una etiqueta distinta con la edicion de la idea abierta, al guardar se perdia la del otro. Ahora las etiquetas se combinan como conjunto.",
+      "file": "mapa-ideas.js",
+      "marker": "idea-etiquetas-como-conjunto"
+    },
+    {
+      "id": "sueno-duracion-al-combinar",
+      "fecha": "2026-12-26",
+      "desc": "Si cada equipo cambiaba una hora de sueno sin verse, las horas se juntaban pero la duracion quedaba vieja o sin calcular. Ahora se recalcula en los dias cuya pareja de horas no era la de ningun equipo.",
+      "file": "app.js",
+      "marker": "sueno-duracion-al-combinar"
     }
   ]
 }
