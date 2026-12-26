@@ -160,3 +160,40 @@ test('compra nueva en un equipo: el débito automático del otro atrasado no dej
   expect(r.control).toBe(850);
   expect(r.dos).toEqual([850, 850]);
 });
+
+test('gasto programado pasado a otro mes en un equipo: el otro atrasado no lo debita antes', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ transactions: [{ id: 't1', date: '2026-12-01', name: 'Programado', type: 'expense', amount: 100, currency: 'ARS', accountId: 'a', category: '', pending: true }] });
+    const posponer = () => {
+      openEditTxn('t1');
+      const sel = document.getElementById('editTxnMonth');
+      if (![...sel.options].some(o => o.value === '2027-01')) sel.add(new Option('2027-01', '2027-01'));
+      sel.value = '2027-01';
+      saveEditTxn();
+    };
+    const uno = H.equipo(H.equipo(base, '2026-11-30', posponer), '2026-12-01', applyPendingScheduledExpenses);
+    const A = H.equipo(base, '2026-11-30', posponer);
+    const B = H.equipo(base, '2026-12-01', applyPendingScheduledExpenses);
+    const res = s => [H.saldo(s), s.transactions[0].date, !!s.transactions[0].pending];
+    return { control: res(uno), dos: H.dos(base, A, B).map(res) };
+  });
+  expect(r.control).toEqual([1000, '2027-01-01', true]);
+  expect(r.dos).toEqual([r.control, r.control]);
+});
+
+test('el mismo ajuste de monto de una compra hecho en los dos equipos cuenta una sola vez', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 100, mode: 'now1', name: 'Compra' }] });
+    const ajustar = () => {
+      _txnEditChargeId = 'c1';
+      document.getElementById('txnAjusteMonto').value = '120';
+      saveCcAjusteCompra();
+    };
+    const A = H.equipo(base, '2026-11-20', ajustar);
+    const B = H.equipo(base, '2026-11-20', ajustar);
+    const usado = s => H.equipo(s, '2026-11-20', () => {}).cardCharges.reduce((t, c) => t + c.amount, 0);
+    return { control: usado(A), dos: H.dos(base, A, B).map(usado) };
+  });
+  expect(r.control).toBe(120);
+  expect(r.dos).toEqual([120, 120]);
+});
