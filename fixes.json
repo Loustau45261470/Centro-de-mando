@@ -2472,6 +2472,20 @@
       "desc": "«Guardar plan» de estudio reescribía todo con lo precargado al abrir la ventana y pisaba lo cambiado en el otro equipo. Ahora solo gana lo que se tocó. Prueba: tests/auditoria2-t49-plan.spec.js.",
       "file": "finales.js",
       "marker": "plan-estudio-solo-lo-tocado"
+    },
+    {
+      "id": "radar-agendar-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "En la ficha del Radar, si el otro equipo agendaba o desagendaba los resultados, el botón (todavía con el estado viejo) hacía lo contrario de lo que decía. Ahora hace lo que muestra y no duplica ni pisa el recordatorio. Prueba: tests/auditoria2-t50-radar.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-boton-hace-lo-que-muestra"
+    },
+    {
+      "id": "radar-estrella-hace-lo-que-muestra",
+      "fecha": "2026-12-26",
+      "desc": "Lo mismo con la estrella de «Seguir»: tocar un botón viejo invertía lo hecho en el otro equipo. Prueba: tests/auditoria2-t50-radar.spec.js.",
+      "file": "radar-ficha.js",
+      "marker": "radar-estrella-hace-lo-que-muestra"
     }
   ]
 }
