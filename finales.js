@@ -477,11 +477,29 @@ const Finales = (() => {
   function uRefrescar(f) {
     saveState(); uBloques(f); refrescarPlanner(); renderPrincipal(); uRender();
   }
+  // Una unidad estudiada queda en el día en que se marcó. Un equipo atrasado la podía mover (reacomodar, o darla por «sin marcar») y al
+  // combinar quedaba estudiada en un día posterior: vuelve a su día y sale ese «sin marcar» falso. unidad-estudiada-en-su-dia
+  function fijarEstudiadas(f) {
+    let cambio = false;
+    f.unidades.forEach(u => {
+      if (u.estado !== 'ok') return;
+      const dia = (u.hist || []).filter(x => x.e === 'ok').map(x => x.dia).sort().pop();
+      if (!dia || (u.dia && u.dia <= dia)) return;
+      u.dia = dia; u.hist = u.hist.filter(x => !(x.e === 'sm' && x.dia >= dia)); cambio = true;
+    });
+    return cambio;
+  }
   // En cada pasada de render: reprograma lo que quedó sin marcar en días anteriores (idempotente: sin atrasadas no hace nada).
   function uRevisarPasadas() {
-    let aviso = '';
-    activos().forEach(f => { if (hayU(f) && f.plan) { const a = reprogramarPasadas(f); if (a) { aviso = a; uBloques(f); } } });
-    if (aviso) { saveState(); refrescarPlanner(); notify('📚 ' + aviso + ': se reprogramaron solas'); }
+    let aviso = '', cambio = false;
+    activos().forEach(f => {
+      if (!hayU(f)) return;
+      const fijo = fijarEstudiadas(f), a = f.plan ? reprogramarPasadas(f) : '';
+      if (a) aviso = a;
+      if (fijo || a) { cambio = true; uBloques(f); }
+    });
+    if (cambio) { saveState(); refrescarPlanner(); }
+    if (aviso) notify('📚 ' + aviso + ': se reprogramaron solas');
   }
   // Marca una unidad de hoy: e = 'ok' (estudiada) | 'rp' (a repasar → otro día).
   function uMarcar(fid, uid, e, desde) {

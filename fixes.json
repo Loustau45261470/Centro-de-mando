@@ -2605,6 +2605,13 @@
       "desc": "«Reacomodar» en los dos equipos sin verse duplicaba los bloques de estudio al combinar. El bloque de un día que ya tenía uno conserva su id (no se borra y se crea otro con id nuevo).",
       "file": "finales.js",
       "marker": "reacomodar-mismo-bloque"
+    },
+    {
+      "id": "unidad-estudiada-en-su-dia",
+      "fecha": "2026-12-26",
+      "desc": "Una unidad marcada como estudiada en un equipo aparecía movida de día porque el otro, atrasado, la reprogramaba. Al dibujar, la estudiada vuelve al día en que se marcó.",
+      "file": "finales.js",
+      "marker": "unidad-estudiada-en-su-dia"
     }
   ]
 }
