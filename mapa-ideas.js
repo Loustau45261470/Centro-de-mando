@@ -376,14 +376,14 @@ let _miBase = null;   // la idea como la mostró la edición al dibujarse
 function miSaveEdit(id) {
   const ta = document.getElementById('mi-edit-ta'), tg = document.getElementById('mi-edit-tags');
   const texto = ta ? ta.value.trim() : '', tags = (tg ? tg.value : '').split(',').map(t => t.trim()).filter(Boolean);
-  if (!texto) return;
   const n = _miNotes().find(x => x.id === id);
   if (!n) {   // no se redibuja: lo escrito sigue en la ventana
     showToast('Esta idea se borró en el otro equipo. Lo que escribiste sigue acá para copiarlo.', 7000);
     return;
   }
   // Solo lo tocado; un texto cambiado en los dos lados conserva ambos. idea-edicion-solo-lo-tocado
-  const r = rnCombinar(_miBase && _miBase.id === id ? _miBase : n, { texto, tags }, n, ['texto']);
+  // Con el texto vacío no se guarda nada (miUpdateNote lo ignora) y se vuelve a la vista, como siempre.
+  const r = texto ? rnCombinar(_miBase && _miBase.id === id ? _miBase : n, { texto, tags }, n, ['texto']) : { texto, tags };
   miUpdateNote(id, r.texto, (r.tags || []).join(', '));
   _miDetailMode = 'view';
   _miRender();

@@ -39,3 +39,11 @@ test('con un solo equipo, guardar reemplaza el texto como siempre', async ({ cmP
   await guardar(page);
   expect(await notas(page)).toEqual([['Otra cosa', 'a']]);
 });
+
+test('guardar con el texto vacío vuelve a la vista sin cambiar la idea, como siempre', async ({ cmPage: page }) => {
+  await editar(page);
+  await page.locator('#mi-edit-ta').fill('');
+  await guardar(page);
+  await expect(page.locator('#mi-edit-ta')).toHaveCount(0);
+  expect(await notas(page)).toEqual([['Idea corta', 'a']]);
+});
