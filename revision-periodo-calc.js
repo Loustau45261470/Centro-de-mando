@@ -333,16 +333,26 @@
     const motivo = enCursoFuera ? 'Mes en curso' : cortado ? 'Las promesas son del mes entero: no se comparan con un mes cortado' : 'No hay promesas guardadas en el período';
     return { hechas, total, enCursoFuera, motivo };
   }
-  // El índice del período anterior solo sirve si tiene las mismas partes y cada una se registraba entonces.
+  // Comparación del índice. Mismas partes: se restan los dos índices. Si no, se recalculan AMBOS solo con las partes comunes
+  // (al menos 2, que sean la mitad o más del peso: todas pesan lo mismo). Una parte que entonces no se registraba entera no es común.
+  // El índice que se muestra no cambia; `delta` y `tono` salen de `comparado`, nunca de restar los dos índices visibles.
   const FUENTE_PARTE = { Hábitos: 'habitos', 'Metas sin DEBO': 'metas', DEBO: 'debo', Promesas: null };
   function indiceAnterior(X, idx, rango, comp) {
-    const no = motivo => ({ valor: null, motivo });
+    const no = motivo => ({ anterior: null, delta: null, tono: 'na', motivoAnterior: motivo, comparado: null });
     if (idx.valor == null) return no(idx.motivo);
     const f = faltan(X, comp); if (f.length) return no('El año ' + f.join(', ') + ' está archivado y sin cargar');
-    const ant = rpIndice(X, comp, topeComp(X, rango, comp)), partes = i => i.comps.map(c => c.nombre).join(', ');
-    if (partes(ant) !== partes(idx)) return no('No tienen las mismas partes: ahora ' + partes(idx) + '; antes ' + (partes(ant) || 'ninguna'));
-    for (const c of idx.comps) { const m = incompleto(X, FUENTE_PARTE[c.nombre], comp); if (m) return no(m); }
-    return { valor: ant.valor, motivo: null };
+    const ant = rpIndice(X, comp, topeComp(X, rango, comp)), nombres = l => l.map(c => c.nombre);
+    const medias = c => incompleto(X, FUENTE_PARTE[c.nombre], comp);
+    const antes = ant.comps.filter(c => !medias(c)), ahora = idx.comps.filter(c => nombres(antes).includes(c.nombre));
+    const comunes = nombres(ahora), todas = [...new Set(nombres(idx.comps).concat(nombres(ant.comps)))];
+    const afuera = todas.filter(n => !comunes.includes(n));
+    if (afuera.length && !(comunes.length >= 2 && comunes.length * 2 >= todas.length)) {
+      const distintas = nombres(idx.comps).join(', ') !== nombres(ant.comps).join(', ');
+      return no(distintas ? 'No tienen las mismas partes: ahora ' + nombres(idx.comps).join(', ') + '; antes ' + (nombres(ant.comps).join(', ') || 'ninguna') : medias(idx.comps.find(medias)));
+    }
+    const de = l => X.c.rsIndice(l.filter(c => comunes.includes(c.nombre)).map(c => c.pct));
+    const actual = de(idx.comps), anterior = de(antes), delta = actual - anterior;
+    return { anterior, delta, tono: delta > 0 ? 'bien' : delta < 0 ? 'mal' : 'igual', motivoAnterior: null, comparado: { actual, anterior, partes: comunes, afuera } };
   }
 
   // Todos los indicadores de un rango: rs = sumas (hasta hoy), rt = tasas (hasta ayer; puede ser null).
@@ -909,7 +919,7 @@
     const f = faltan(X, rango);
     if (f.length) return Object.assign(base, { sinCargar: { anios: f, motivo: 'El año ' + f.join(', ') + ' está archivado y todavía no se cargó' } });
 
-    const serie = diaADia(X, rango), idx = rpIndice(X, rs), antes = indiceAnterior(X, idx, rango, comp), idxAnt = antes.valor;
+    const serie = diaADia(X, rango), idx = rpIndice(X, rs), antes = indiceAnterior(X, idx, rango, comp);
     const q = periodo === 'mensual' ? quiebre(serie) : null;
     const porMes = { lista: periodo === 'mensual' ? [] : r.repMeses(rs).map(mk => { const m = corta(r.repRango('mensual', mk), hoy); const i = rpIndice(X, m); return { mes: mk, indice: i.valor, partes: i.comps.map(c => c.nombre), dias: serie.filter(d => d.fecha.startsWith(mk) && d.idx != null).length }; }), mejor: null, peor: null };
     porMes.excluidos = porMes.lista.filter(m => m.indice != null && m.dias < MIN_DIAS_MES).map(m => m.mes);
@@ -940,7 +950,7 @@
 
     return Object.assign(base, {
       resumen: {
-        indice: { valor: idx.valor, comps: idx.comps, motivo: idx.motivo, anterior: idxAnt, delta: idx.valor != null && idxAnt != null ? idx.valor - idxAnt : null, motivoAnterior: antes.motivo },
+        indice: Object.assign({ valor: idx.valor, comps: idx.comps, motivo: idx.motivo }, antes),
         serie: serie.map(d => ({ fecha: d.fecha, idx: d.idx })), tramos: tr, quiebre: q, porMes,
         hallazgo: hallazgo(periodo, clave, q, porMes, filas), queCambio,
         finales: evo.finales, destacadas: { mantener: sug.man[0] || null, cambiar: sug.cam[0] || null, probar: sug.pro[0] || null },

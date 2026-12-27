@@ -31,7 +31,7 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 | 01 Tramos, dónde se nota, sueño | `resumen.tramos, quiebre, porMes, queCambio{entre,a,b}` | propio sobre rsIndiceDia, rsSueno, rsEstudio, rsEntreno |
 | 01 Finales | `resumen.finales[]{materia,fecha,rendido,aprobado,horasPrevias}` | S.sgc.finales, rsEstudio (21 días). La nota de cada final NO se da |
 | 01 Compromisos y plata (viñetas) | `compromisos.debo/promesas`, `plata.gasto/categorias` | abajo |
-| 01 Anillo, índice y sus tasas | `resumen.serie[]`, `resumen.indice{valor,comps,anterior,delta}` | rsMetas, hábitos, rsIndice |
+| 01 Anillo, índice y sus tasas | `resumen.serie[]`, `resumen.indice{valor,comps,anterior,delta,tono,comparado}` | rsMetas, hábitos, rsIndice |
 | 01 Mantener/Cambiar/Probar destacadas | `resumen.destacadas` | rsSugeridos + reglas |
 | 02 Tabla por área, «+ N más», sparkline | `indicadores[]` | rs*, repKpiConocimiento, repKpiEconomia, repFoco, CMSueno.resumen |
 | 02 Frase «Mejoró / Pide atención» | `lecturaPorArea[area]{mejoro,empeoro}` | vsAnterior |
@@ -99,7 +99,13 @@ Tasas y promedios (sin `pct`): con menos de 5 casos (hábitos posibles, metas, n
 
 Si el segundo llega al 90 % del peso del primero, no hay «lo que más».
 
-**Índice.** Se compara solo si el anterior tiene las mismas partes (hábitos, metas sin DEBO, DEBO, promesas) y cada una ya se registraba entonces; si no, `anterior` y `delta` null con `motivoAnterior`.
+**Índice: comparación.** `resumen.indice = {valor, comps, motivo, anterior, delta, tono:'bien'|'mal'|'igual'|'na', motivoAnterior, comparado:{actual,anterior,partes[],afuera[]}|null}`.
+- `valor` y `comps` son siempre los del período completo, con todas sus partes.
+- Mismas partes (y registradas entonces): `afuera` vacío, se restan los dos índices.
+- Partes distintas: ambos se recalculan solo con las comunes (al menos 2 y la mitad o más del total; como todas pesan igual, con 4 partes posibles alcanza con 2). Una parte que se empezó a registrar a mitad del período anterior no es común. La pantalla dice lo que quedó afuera (`afuera`: «comparado sin promesas»).
+- `anterior` es el número comparado (`comparado.anterior`). **No restar `valor − anterior`**: usar `delta` y `tono`.
+- Si no alcanza: `anterior`, `delta` y `comparado` null, `tono` 'na', con `motivoAnterior`.
+- En curso, el anterior se recorta a los mismos días.
 
 **Promesas en la tasa.** Solo meses que el rango cubre enteros (o el mes en curso). Un mes cortado del período anterior no cuenta. Un mes abierto (sin terminar y sin `cerradaEl`) con alguna pendiente no tiene tasa: queda fuera entero, con motivo «Mes en curso» (sin tono, sin delta, sin aporte al índice, sin ser mejor mes). En trimestre o año, la tasa sale de los otros meses. Terminado el mes, pendiente = no cumplida.
 
@@ -108,6 +114,8 @@ Si el segundo llega al 90 % del peso del primero, no hay «lo que más».
 **Meses en blanco.** Gasto, ingresos, pulgares, estudio y entrenos: un mes sin ni un registro es «sin dato», no 0. Si todo el rango está en blanco, `actual` null (ahorro y presupuesto también dependen del gasto). Si es un mes dentro de un rango más largo, el total se muestra con la aclaración en `det` y no se compara.
 
 **Pocos registros.** Con menos de 3 gastos contra 10 o más en el período de comparación: gasto, ahorro, presupuesto y gasto inútil sin tono ni comparación; ese mes tampoco compite como mejor.
+
+**Filas que no vienen.** `indicadores[]` no trae la fila (tampoco la de gasto) si no tiene valor en el período ni en ninguno de los 12 meses de su serie (promesas: tampoco ninguna cargada). La pantalla tiene que tratar la fila ausente como «sin dato»: no asumir que `gasto` existe. `plata.gasto` puede venir null.
 
 **Datos mal formados.** El módulo calcula sobre una copia saneada (listas de objetos, mapas objeto); no toca S.
 

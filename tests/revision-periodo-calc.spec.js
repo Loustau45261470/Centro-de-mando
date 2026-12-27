@@ -461,3 +461,56 @@ test('B3: una hora menos de sueño se nombra aunque el horario se corra lo mismo
     sleepLog: fechas('2026-10-01', '2026-11-30', f => ({ bedtime: f > '2026-11' ? '00:00' : '23:00', waketime: '07:30' })) });
   expect(lectura(S).Salud.empeoro.id).toBe('sueno');
 });
+
+// ── Delta del índice con partes distintas ──
+const indiceDe = (S, clave, hoy) => P.rpRevision(S, 'mensual', clave, hoy).resumen.indice;
+
+test('índice: con partes distintas se comparan las comunes, y el tono sale de esa resta', () => {
+  // Hábitos 100 % → 50 %; metas 50 % → 100 %; DEBO 0 % → 100 %. Noviembre tiene además promesas (80 %); diciembre, abiertas.
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-11-01', '2026-12-30', f => (f < '2026-12' || +f.slice(8) % 2 ? 'done' : 'missed')))] },
+    goals: fechas('2026-11-01', '2026-12-30', f => [{ id: f, text: 'd', debo: true, done: f >= '2026-12' }, { id: f + 'b', text: 'm', done: true }]),
+    reportes: { items: { 'mensual:2026-11': promesas(5, 4), 'mensual:2026-12': promesas(10, 5) } } };
+  const i = indiceDe(S, '2026-12', '2026-12-31');
+  const partes = ['Hábitos', 'Metas sin DEBO', 'DEBO'];
+  expect(i.comps.map(c => c.nombre)).toEqual(partes);
+  expect(i.comparado).toMatchObject({ partes, afuera: ['Promesas'] });
+  expect(i.anterior).toBe(Math.round((100 + 100 + 0) / 3));   // noviembre sin promesas, no el 70 con ellas
+  expect(i.delta).toBe(i.comparado.actual - i.comparado.anterior);
+  expect(i.comparado.actual).toBe(i.valor);
+  expect(i.tono).toBe('bien');
+  expect(i.motivoAnterior).toBeNull();
+});
+
+test('índice: el número que se muestra conserva todas sus partes aunque se compare sin alguna', () => {
+  // Noviembre sin promesas; diciembre cerrado con promesas en 0 %: el visible baja, la comparación (sin promesas) no.
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-11-01', '2026-12-31', () => 'done'))] },
+    goals: fechas('2026-11-01', '2026-12-31', f => [{ id: f, text: 'm', done: true }]),
+    reportes: { items: { 'mensual:2026-12': promesas(5, 0) } } };
+  const i = indiceDe(S, '2026-12', '2027-01-02');
+  expect(i).toMatchObject({ valor: 67, anterior: 100, delta: 0, tono: 'igual' });
+  expect(i.comparado).toEqual({ actual: 100, anterior: 100, partes: ['Hábitos', 'Metas sin DEBO'], afuera: ['Promesas'] });
+});
+
+test('índice: con una sola parte común no se compara', () => {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-11-30', () => 'done'))] },
+    goals: fechas('2026-11-01', '2026-11-30', f => [{ id: f, text: 'm', done: true }]) };
+  const i = indiceDe(S, '2026-11', '2026-12-15');
+  expect(i).toMatchObject({ anterior: null, delta: null, tono: 'na', comparado: null });
+  expect(i.motivoAnterior).toMatch(/mismas partes/);
+});
+
+test('índice: con partes idénticas da lo de siempre', () => {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-11-30', f => (f < '2026-11' || +f.slice(8) % 2 ? 'done' : 'missed')))] },
+    goals: fechas('2026-10-01', '2026-11-30', f => [{ id: f, text: 'm', done: true }]) };
+  const i = indiceDe(S, '2026-11', '2026-12-15');
+  expect(i).toMatchObject({ valor: 75, anterior: 100, delta: -25, tono: 'mal', motivoAnterior: null });
+  expect(i.comparado).toEqual({ actual: 75, anterior: 100, partes: ['Hábitos', 'Metas sin DEBO'], afuera: [] });
+});
+
+test('índice: en curso, el anterior sigue recortado a los mismos días', () => {
+  // Noviembre: los 4 primeros días todo hecho, el resto nada. A 5 de diciembre se compara contra esos días.
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-11-01', '2026-12-04', f => (f <= '2026-11-04' || f >= '2026-12' ? 'done' : 'missed')))] },
+    goals: fechas('2026-11-01', '2026-12-04', f => [{ id: f, text: 'm', done: true }]),
+    reportes: { items: { 'mensual:2026-11': promesas(5, 0), 'mensual:2026-12': promesas(3, 1) } } };
+  expect(indiceDe(S, '2026-12', '2026-12-05')).toMatchObject({ valor: 100, anterior: 100, delta: 0, tono: 'igual' });
+});
