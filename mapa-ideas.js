@@ -387,7 +387,7 @@ function miSaveEdit(id) {
   const r = texto ? rnCombinar(base, { texto, tags }, n, ['texto']) : { texto, tags };
   // Etiquetas como conjunto: las de ahora, menos las que saqué acá, más las que agregué acá. idea-etiquetas-como-conjunto
   const antes = base.tags || [], ahora = n.tags || [];
-  if (ahora.join() !== antes.join()) r.tags = ahora.filter(t => !antes.includes(t) || tags.includes(t)).concat(tags.filter(t => !antes.includes(t) && !ahora.includes(t)));
+  if (texto) r.tags = ahora.join() === antes.join() ? tags : ahora.filter(t => !antes.includes(t) || tags.includes(t)).concat(tags.filter(t => !antes.includes(t) && !ahora.includes(t)));
   miUpdateNote(id, r.texto, (r.tags || []).join(', '));
   _miDetailMode = 'view';
   _miRender();

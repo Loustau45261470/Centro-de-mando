@@ -545,9 +545,18 @@ const _AV_LS = 'cdm_avisosVistos', _AV_TTL = 3 * 86400000;
 const _avTab = Math.random().toString(36).slice(2);
 const _avMem = {};            // respaldo si localStorage no está disponible
 const _avisosNube = {};       // espejo de notifiedReminders del documento
+const _avisosHora = {};       // clave sin hora → marca (con hora) del primer aviso que salió con ella
 function avisosNubeSet(m) {
   Object.keys(_avisosNube).forEach(k => delete _avisosNube[k]);
-  if (m && typeof m === 'object') Object.keys(m).forEach(k => { if (m[k]) _avisosNube[k] = true; });
+  Object.keys(_avisosHora).forEach(k => delete _avisosHora[k]);
+  // aviso-reintento-por-equipo: { falta: [equipos] } = a esos equipos el push no les llegó; en ellos la app sí lo muestra.
+  const yo = typeof _pushDeviceId === 'function' ? _pushDeviceId() : null;
+  // Un texto es la clave sin hora que mira la app vieja: no da por vista la hora nueva; si su marca ya se podó, esa sí.
+  if (m && typeof m === 'object') Object.keys(m).forEach(k => {
+    const v = m[k];
+    if (typeof v === 'string') { _avisosHora[k] = v; if (!(v in m)) _avisosNube[v] = true; }
+    else if (v && !(v.falta && v.falta.includes(yo))) _avisosNube[k] = true;
+  });
 }
 function _avLeer() {
   try { const o = JSON.parse(localStorage.getItem(_AV_LS) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return Object.assign({}, _avMem); }
@@ -618,10 +627,10 @@ function checkReminderNotifications() {
   if (!('Notification' in window) || Notification.permission !== 'granted') { avisoPermisoNotif(); return; }
   CMDeadlines.dueAlerts(S, { now: Date.now(), windowMs: 20 * 60000, seen: _notifiedSet })
     .forEach(a => {
-      if (!_notifiedSet.claim(a.key)) return;
+      if (!_notifiedSet.claim(a.marca || a.key)) return;
       const o = {
         body: a.body,
-        tag: a.key,
+        tag: CMDeadlines.tagAviso(a, _avisosHora[a.key]),
         requireInteraction: !!a.lead,
         icon: './icon.svg',
       };
@@ -707,7 +716,7 @@ async function avisosAlVolver() {
     const opts = () => ({ now: Date.now(), windowMs: 60 * 60000, windowLeadMs: 60 * 60000, seen: _notifiedSet });
     if (!CMDeadlines.dueAlerts(S, opts()).length) { checkReminderNotifications(); return; }
     await _avisosRefrescarNube();
-    const lista = CMDeadlines.dueAlerts(S, opts()).filter(a => _notifiedSet.claim(a.key));
+    const lista = CMDeadlines.dueAlerts(S, opts()).filter(a => _notifiedSet.claim(a.marca || a.key));
     if (lista.length) _avisoResumen(lista);
   } catch (e) {
   } finally { _avBusy = false; }

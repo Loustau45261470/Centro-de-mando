@@ -150,7 +150,7 @@ test.describe('vigilante', () => {
     st.libros.items.shift();
     st.annualGoals = { 2026: [], 2027: [it('a1', { text: 'Meta uno' })] };
     st.routineLog.rtn_x = [];
-    s.docs.set('vigia_bajas_pc', { b: { 'libros|L1': 1 } });   // solo el libro: lo de adentro queda explicado con él
+    s.docs.set('vigia_bajas_pc', { b: { 'libros|L1': Date.UTC(2026, 11, 24, 12) } });   // solo el libro: lo de adentro queda explicado con él
     s.docs.set('archive_2026', { fmt: 2, stateZ: gz({ d: { routineLog: [['rtn_x|ses-2', sesion('ses-2')]] } }) });
     await s.correr(st); await s.correr(); await s.correr();
     expect(s.avisos).toEqual([]);

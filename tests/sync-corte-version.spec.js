@@ -9,6 +9,7 @@ const eventos = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('_
 
 // Cuenta las transacciones de guardado y, si se pide, las hace fallar con un código de Firestore.
 const espiarTransacciones = (page, codigo) => page.evaluate((codigo) => {
+  localStorage.setItem('_lastBackupDay', new Date().toISOString().slice(0, 10));   // la copia diaria también va por transacción: acá se cuenta solo el guardado
   window.__tx = 0;
   const orig = _db.runTransaction.bind(_db);
   _db.runTransaction = (fn) => {

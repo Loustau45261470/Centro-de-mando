@@ -888,7 +888,12 @@ function _bajasLeer() {
 }
 // Tras cada reemplazo de S que no hace el usuario: nueva foto SIN anotar nada.
 function _bajasRetomar() {
-  try { _idsPrev = CMRedBajas.ids(S); } catch (e) { _idsPrev = null; _redError('retomar', e); }
+  try {
+    _idsPrev = CMRedBajas.ids(S);
+    // Una baja que decidió la combinación y volvió a aparecer ya no es baja: si después falta, la red la repone. baja-prevista-que-vuelve
+    const vuelven = [..._previstas].filter(k => _idsPrev.has(k));
+    if (vuelven.length) _bajasPoner(b => vuelven.forEach(k => { delete b[k]; _previstas.delete(k); }));
+  } catch (e) { _idsPrev = null; _redError('retomar', e); }
 }
 // saveState: lo que estaba y ya no está = baja hecha acá. Síncrono, así sobrevive a un cierre antes del guardado.
 function _bajasAnotar() {
@@ -900,6 +905,19 @@ function _bajasAnotar() {
     try { localStorage.setItem(_BAJAS_K, JSON.stringify(r.bajas)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = r.bajas; }
     window.CMVigiaBajas && CMVigiaBajas.subir();   // vigilante de la nube (vigia-bajas.js): sube el libro aparte, sin esperar
   } catch (e) { _redError('anotar', e); }
+}
+// Bajas que decide la combinación (automáticos que ya no corresponden, ver _autoCombinar): solo esos ids exactos.
+// Se anotan antes de guardar: la red compara contra la nube en ese mismo guardado, y la copia local ya va sin ellos aunque no llegue.
+const _previstas = new Set();
+function _bajasPrevistas(claves) {
+  if (!claves.length) return;
+  try { _bajasPoner(b => claves.forEach(k => { b[k] = Date.now(); _previstas.add(k); })); } catch (e) { _redError('previstas', e); }
+}
+function _bajasPoner(cambiar) {
+  const libro = Object.assign({}, _bajasLeer());
+  cambiar(libro);
+  try { localStorage.setItem(_BAJAS_K, JSON.stringify(libro)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = libro; }
+  window.CMVigiaBajas && CMVigiaBajas.subir();
 }
 // null = no hay nada que reponer (o la red falló: queda registrado y el guardado sigue como siempre).
 // Se compara con conArchivo(aGuardar): lo que pasó al archivo por año no cuenta como baja.
@@ -1834,64 +1852,9 @@ function _cobrosCombinar(base, local, cloud, out) {
   });
   return out;
 }
-// Lo que mueve plata en una copia: registro → qué mueve. Dos equipos que tocaron el mismo no se pueden sumar.
-function _firmasDePlata(st) {
-  const m = new Map(), cada = (k, fn) => (Array.isArray(st[k]) ? st[k] : []).forEach(x => { if (x) { const f = fn(x, k); if (f) m.set(k + ':' + (x.key || x.id), f); } });
-  const saldos = (x, k) => { const e = _saldosEfectos({ [k]: [x] }, new Set()); return e.suma.size || e.mal.size ? JSON.stringify([...e.suma, ...e.mal]) : ''; };
-  ['transactions', 'moves', 'coverCollections', 'repartos'].forEach(k => cada(k, saldos));
-  cada('cardCharges', x => JSON.stringify([x.cardId, x.amount, x.mode, x.toAccountId, x.cover && x.cover.accountId]));
-  cada('cardPayments', x => (x.anulado ? '' : JSON.stringify([x.cardId, x.amount, x.accountId])));
-  cada('cards', x => JSON.stringify([x.openingUsed, x.resetAt]));
-  cada('accounts', x => JSON.stringify(x.ajusteTs || 0));   // cuenta nueva o saldo fijado a mano
-  return m;
-}
-// Punto de un día ANTERIOR que quedó en los dos equipos: valía el de la nube, sin lo del otro (cierre de diciembre mal). punto-previo-de-los-dos
-// Se suma lo que movió cada uno desde el último punto que vieron los dos: nube + local − referencia. Solo si se puede asegurar;
-// si no, el día queda como estaba:
-//  · la referencia es el último punto del ancestro y dice lo mismo que sus cuentas y su total;
-//  · ningún movimiento de plata lo tocaron los dos (un automático aplicado en ambos, o una copia local que ya trae lo de la nube, se contaría dos veces).
-// Cartera no suma diferencias: vale la lectura más nueva que tenían ese día y, si no se sabe, el lado que la movió o la nube.
-function _puntosPrevios(base, local, cloud) {
-  const res = new Map(), lados = [base, local, cloud];
-  if (!lados.every(s => ['nwHistory', 'accountHistory', 'accounts'].every(k => Array.isArray(s[k])))) return res;
-  const cent = n => Math.round((+n || 0) * 100), vale = h => h && h.c === 1 && typeof h.value === 'number' && isFinite(h.value);
-  const saldos = (s, d) => new Map(s.accountHistory.filter(h => h && h.date === d).map(h => [h.accountId, h.balance]));
-  const ref = base.nwHistory.reduce((m, h) => (h && h.date && (!m || h.date > m.date) ? h : m), null);
-  if (!vale(ref)) return res;
-  const rs = saldos(base, ref.date), antes = S;
-  let total = NaN;
-  try { S = base; total = calcNetWorth(); } catch (e) {} finally { S = antes; }
-  if (cent(total) !== cent(ref.value) || !base.accounts.every(a => a && rs.has(a.id) && cent(rs.get(a.id)) === cent(a.balance))) return res;
-  const [fb, fl, fc] = lados.map(_firmasDePlata);
-  if ([...fb.keys(), ...fl.keys(), ...fc.keys()].some(k => fl.get(k) !== fb.get(k) && fc.get(k) !== fb.get(k))) return res;
-  const anios = new Set(lados.flatMap(_anualAnios).map(String)), hoy = getActiveDate();
-  const cartera = new Set(lados.flatMap(s => s.accounts).filter(a => a && (a.carteraGen || /^cartera:/.test(String(a.fuente || '')))).map(a => a.id));
-  // Hora de la lectura de Cartera que tenía ese equipo al final de ese día (0 = leyó después: no se sabe qué tenía).
-  const lectura = (s, id, d) => { const t = Date.parse((s.accounts.find(a => a && a.id === id) || {}).carteraGen); return t && localStr(new Date(t)) <= d ? t : 0; };
-  cloud.nwHistory.forEach(c => {
-    const d = c && c.date, l = d && local.nwHistory.find(h => h && h.date === d);
-    if (!vale(c) || !vale(l) || d < ref.date || d >= hoy || anios.has(d.slice(0, 4))) return;
-    const sc = saldos(cloud, d), sl = saldos(local, d), cuentas = new Map();
-    // Idénticos y sin ningún movimiento de un lado: es el mismo cambio sin registro hecho en los dos, no se suma.
-    if (_eq(c.value, l.value) && _eq([...sc].sort(), [...sl].sort()) && [fl, fc].some(f => _eq([...f].sort(), [...fb].sort()))) return;
-    let extra = 0, falta = false;
-    new Set([...sc.keys(), ...sl.keys(), ...rs.keys()]).forEach(id => {
-      const a = sc.get(id), b = sl.get(id), z = rs.get(id), enLosDos = a !== undefined && b !== undefined;
-      if (!cartera.has(id)) { if (enLosDos) cuentas.set(id, (cent(a) + cent(b) - cent(z)) / 100); return; }
-      if (z !== undefined && !enLosDos) { falta = true; return; }   // borrada en un lado: no se sabe cuánto sumaba en su total
-      let v = a === undefined ? b : a;
-      // La lectura más nueva; si no se sabe (misma, o alguno leyó después de ese día), el lado que la movió y, si la movieron los dos, la nube.
-      if (enLosDos && cent(a) !== cent(b)) { const gl = lectura(local, id, d), gc = lectura(cloud, id, d); if (gl && gc && gl !== gc ? gl > gc : cent(a) === cent(z)) v = b; }
-      if (enLosDos) cuentas.set(id, v);
-      extra += cent(v) - (cent(a) + cent(b) - cent(z));
-    });
-    if (!falta) res.set(d, { value: (cent(c.value) + cent(l.value) - cent(ref.value) + extra) / 100, cuentas });
-  });
-  return res;
-}
 // Historial de patrimonio y de saldos: un punto por día (y por cuenta). Sus puntos no tienen id, así que al combinar quedaban los
 // de los dos equipos y el gráfico los sumaba. El último día se recalcula con los saldos ya combinados; en los anteriores queda
-// el primero (el de la nube), salvo que se pueda juntar lo de los dos (_puntosPrevios). historial-un-punto-por-dia
+// el primero (el de la nube). historial-un-punto-por-dia
 function _historialCombinar(base, local, cloud, out) {
   if (!local || !cloud) return out;
   // Alcanza con que cada equipo haya tocado algo de esto: un pase entre cuentas cambia los saldos y no el total.
@@ -1915,13 +1878,6 @@ function _historialCombinar(base, local, cloud, out) {
     out.accountHistory = lista.map(h => h && h.date === dia && saldo.has(h.accountId) && h.balance !== saldo.get(h.accountId) ? Object.assign({}, h, { balance: saldo.get(h.accountId) }) : h);
     const conPunto = new Set(lista.filter(h => h && h.date === dia).map(h => h.accountId));
     if (dia) saldo.forEach((balance, accountId) => { if (!conPunto.has(accountId)) out.accountHistory.push({ date: dia, accountId, balance }); });   // cuenta creada en el otro equipo
-  }
-  let previos = new Map();
-  try { previos = _puntosPrevios(base, local, cloud); } catch (e) { console.warn('[sync] punto previo:', e && e.message); }
-  if (previos.size && Array.isArray(out.nwHistory) && Array.isArray(out.accountHistory)) {
-    const dn = ultimo(out.nwHistory), da = ultimo(out.accountHistory);   // el último día ya se recalculó arriba
-    out.nwHistory = out.nwHistory.map(h => h && h.date !== dn && previos.has(h.date) ? Object.assign({}, h, { value: previos.get(h.date).value, c: 1 }) : h);
-    out.accountHistory = out.accountHistory.map(h => h && h.date !== da && previos.has(h.date) && previos.get(h.date).cuentas.has(h.accountId) ? Object.assign({}, h, { balance: previos.get(h.date).cuentas.get(h.accountId) }) : h);
   }
   return out;
 }
@@ -2042,6 +1998,255 @@ function _movidosEnUnLugar(base, local, cloud, clave) {
   return _SIN_TERMINAR;
 }
 
+// ── Automáticos al combinar (plata, T97–T105) ──
+// Un equipo atrasado aplica solo un movimiento automático con datos viejos (resumen de tarjeta, gasto programado, crédito de un fondo,
+// gasto del mes de una compra o reparto) y la unión lo trataba como algo hecho por la persona. Antes de combinar se apartan de una copia
+// de cada lado los que ese lado hizo desde el ancestro; se combina como siempre; y los automáticos se rehacen una vez sobre lo
+// combinado. Se reconocen por su ORIGEN, no porque el cálculo vuelva a dar igual: lo que ese equipo haga después (otra compra, otro pago,
+// un 👎) no convierte el automático en algo hecho por la persona. automaticos-se-rehacen-al-unir
+//  · Pago de resumen y gasto del mes (cc:, rp:): ninguna pantalla deja editarlos. Siempre se rehacen.
+//  · Programado aplicado: se rehace si la persona solo le cambió nombre, categoría o veredicto. Si cambió algo más, es suyo.
+//  · Crédito de un fondo: se rehace si sigue con el monto, la fecha y la cuenta que calcula la app. Si no, es de la persona.
+//  · Lo que anotó la persona se conserva, solo si el movimiento vuelve a existir. Un programado borrado en un equipo y anotado en el
+//    otro es un choque borrar/editar como cualquiera: gana lo editado, vuelve y se debita una vez.
+const _autoLista = v => (Array.isArray(v) ? v : []).filter(Boolean);
+const _autoCopia = o => JSON.parse(JSON.stringify(o));
+// Igualdad sin importar el orden de las claves (al ir y volver de la nube puede cambiar).
+const _autoTexto = o => JSON.stringify(o, (k, v) => (_esObj(v) ? Object.keys(v).sort().reduce((n, q) => { n[q] = v[q]; return n; }, {}) : v));
+const _autoMismo = (a, b) => a === b || _autoTexto(a) === _autoTexto(b);
+function _autoIgual(a, b) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => k === '_savedAt' || k === '_wid' || _autoMismo(a[k], b[k]));
+}
+// Cuenta de Cartera con una lectura posterior al ancestro: su saldo es el que leyó Cartera y no se le suma ni se le resta nada.
+function _autoLecturaNueva(base, lados, id) {
+  const b = _autoLista(base.accounts).find(a => a.id === id);
+  return !!b && lados.some(s => { const a = _autoLista(s.accounts).find(x => x.id === id); return !!a && !!a.carteraGen && a.carteraGen !== b.carteraGen; });
+}
+// Movimiento sin lo que la persona puede anotarle sin mover plata.
+const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict'].forEach(k => delete o[k]); return o; };
+// Los automáticos que `x` tiene y el ancestro no. `otro`: cómo está el otro equipo.
+function _autoCandidatos(base, x, otro) {
+  const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
+  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
+  const hoy = getActiveDate(), equipos = [x, otro], nuevos = s => _autoLista(s.cardPayments).filter(p => !pagosBase.has(p.id));
+  // Un resumen que en el otro equipo pagó la persona desde Cuotas lleva el mismo id: tampoco se toca, se combina como siempre.
+  const aMano = new Set(equipos.flatMap(nuevos).filter(p => p.via).map(p => p.id));
+  const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.anulado && !aMano.has(p.id)), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
+  // Si en alguno de los dos falta la tarjeta o la cuenta de pago que va a quedar, o el que debitó sacó después la cuenta, no se puede
+  // recalcular: el pago ya hecho queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
+  // Tampoco si uno dejó plata «a favor» y no se sabe a qué pago sigue: pagan de cuentas distintas y no dice de cuál salió, o cierran o vencen otro día.
+  const rehacible = cardId => {
+    const cards = equipos.map(s => _autoLista(s.cards).find(k => k.id === cardId));
+    if (!cards.every(Boolean)) return false;
+    const antes = (_autoLista(base.cards).find(k => k.id === cardId) || {}).payAccountId, elegidas = cards.map(k => k.payAccountId), cambiadas = elegidas.filter(id => id !== antes);
+    if (!(cambiadas.length ? cambiadas : elegidas).every(id => cuentas.every(c => c.has(id)))) return false;
+    if (!equipos.every((s, i) => suyos(s).every(p => p.cardId !== cardId || cuentas[i].has(p.accountId)))) return false;
+    return !equipos.some((s, i) => nuevos(s).some(p => p.favor && p.cardId === cardId && ((!p.de && p.accountId !== cards[1 - i].payAccountId) || cards[0].dueDay !== cards[1].dueDay || cards[0].closeDay !== cards[1].closeDay)));
+  };
+  out.pagos = suyos(x).filter(p => rehacible(p.cardId));
+  // Movimiento de una cuenta que en alguno de los dos ya no está: tampoco se rehace.
+  const conCuenta = t => !t.accountId || cuentas.every(c => c.has(t.accountId));
+  const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
+  out.programados = tx.filter(t => t.pending === false && txBase.has(t.id) && txBase.get(t.id).pending === true
+    && t.date <= hoy && conCuenta(t) && _autoMismo(_autoSinNotas(t), _autoSinNotas(txBase.get(t.id))));
+  out.meses = tx.filter(t => !txBase.has(t.id) && String(t.id).slice(-7) <= hoy.slice(0, 7) && ((t.cardChargeId && String(t.id).startsWith('cc:')) || (t.repartoId && String(t.id).startsWith('rp:'))));
+  Object.entries(x.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.entries(meses || {}).forEach(([mes, r]) => {
+    const t = r && r.manual === false && r.txnId && !txBase.has(r.txnId) && porId.get(r.txnId);
+    if (t && conCuenta(t)) out.fondos.push({ t, fondo, mes });
+    // «No cumplido» que anotó la app sola (sin gasto). El que se marca a mano lleva `manual`.
+    else if (r && r.met === false && !r.credited && !r.txnId && !r.manual && !((base.purchaseFundLog || {})[fondo] || {})[mes]) out.noCumplidos.push({ fondo, mes });
+  }));
+  // Meses de presupuesto que armó o cambió la app sola (mes nuevo, borrador rehecho al llegar su día, estacionales puestas al día).
+  // Sin nada de la persona.
+  Object.entries(x.budgets || {}).forEach(([mes, b]) => {
+    if (!b || b.auto === undefined || b.touched || (b.skipSeasonal || []).length || (b.seasonal || []).some(l => l.adjusted)) return;
+    const antes = (base.budgets || {})[mes];
+    if (!antes || (antes.auto !== undefined && !antes.touched && !_autoMismo(_autoMesForma(antes), _autoMesForma(b)))) out.presu.push(mes);
+  });
+  return out;
+}
+// Lo que importa de un mes de presupuesto para saber si es tal cual lo arma la app.
+const _autoMesForma = b => b && { auto: !!b.auto, fixed: b.fixed || [], reserved: b.reserved || [], seasonal: [...(b.seasonal || [])].sort((p, q) => String(p.seasonalId).localeCompare(String(q.seasonalId))) };
+// Último mes de esos que la app ya dio por llegado (hasta ahí hay que rehacer).
+const _autoHasta = (x, meses) => meses.filter(mk => x.budgets[mk].auto === false).sort().pop() || '';
+// Copia de `x` sin esos automáticos, con su efecto devuelto al saldo. El programado vuelve a quedar pendiente.
+function _autoSacar(base, x, c) {
+  const s = _autoCopia(x);
+  const pagos = new Set(c.pagos.map(p => p.id)), fuera = new Set(c.meses.map(t => t.id).concat(c.fondos.map(f => f.t.id))), prog = new Set(c.programados.map(t => t.id));
+  const efectos = { cardPayments: c.pagos, transactions: c.programados.concat(c.fondos.map(f => f.t)).map(t => Object.assign({}, t, { pending: false })) };
+  _saldosEfectos(efectos, new Set()).suma.forEach((cents, id) => {
+    const a = _autoLista(s.accounts).find(q => q.id === id);
+    if (a && typeof a.balance === 'number' && !_autoLecturaNueva(base, [x], id)) a.balance = (Math.round(a.balance * 100) - cents) / 100;
+  });
+  if (pagos.size) s.cardPayments = s.cardPayments.filter(p => !(p && pagos.has(p.id)));
+  if (Array.isArray(s.transactions)) {
+    s.transactions = s.transactions.filter(t => !(t && fuera.has(t.id)));
+    s.transactions.forEach(t => { if (t && prog.has(t.id)) t.pending = true; });
+  }
+  c.fondos.concat(c.noCumplidos).forEach(f => {
+    delete s.purchaseFundLog[f.fondo][f.mes];
+    if (!Object.keys(s.purchaseFundLog[f.fondo]).length && !(base.purchaseFundLog || {})[f.fondo]) delete s.purchaseFundLog[f.fondo];
+  });
+  c.presu.forEach(mk => { const antes = (base.budgets || {})[mk]; if (antes) s.budgets[mk] = _autoCopia(antes); else delete s.budgets[mk]; });
+  return s;
+}
+// De los candidatos, los que se rehacen. Pagos, gastos del mes y programados ya vienen elegidos por su origen; lo de fondos y presupuesto
+// se compara con lo que arma la app con los datos de ese lado. `notas`: lo que anotó la persona, para volver a ponerlo.
+function _autoSinTocar(base, x, otro) {
+  const c = _autoCandidatos(base, x, otro), notas = [];
+  const origen = new Map(_autoLista(x.cardCharges).concat(_autoLista(x.repartos)).map(o => [o.id, o])), calculado = ['id', 'date', 'name', 'type', 'amount', 'currency', 'accountId', 'cardChargeId', 'repartoId'];
+  c.meses.forEach(t => {
+    const o = origen.get(t.cardChargeId || t.repartoId), n = Object.assign({}, t);
+    calculado.concat(o && (o.category || '') === (t.category || '') ? 'category' : []).forEach(k => delete n[k]);
+    if (Object.keys(n).length) notas.push({ id: t.id, n });
+  });
+  if (c.fondos.length || c.noCumplidos.length) {
+    const g = autoRehacer(_autoSacar(base, x, c)), tx = new Map(_autoLista(g.transactions).map(t => [t.id, t]));
+    const registro = f => _autoMismo(((g.purchaseFundLog || {})[f.fondo] || {})[f.mes], x.purchaseFundLog[f.fondo][f.mes]);
+    c.noCumplidos = c.noCumplidos.filter(registro);
+    c.fondos = c.fondos.filter(f => {
+      const suyo = tx.get(f.t.id);
+      if (!suyo || !registro(f) || !_autoMismo(_autoSinNotas(suyo), _autoSinNotas(f.t))) return false;
+      const n = {}; Object.keys(f.t).filter(k => !_autoMismo(f.t[k], suyo[k])).forEach(k => { n[k] = f.t[k]; });
+      if (Object.keys(n).length) notas.push({ fondo: f.fondo, mes: f.mes, n });
+      return true;
+    });
+  }
+  if (c.presu.length) {
+    const p = autoPresupuesto(_autoSacar(base, x, c), c.presu, _autoHasta(x, c.presu));
+    c.presu = c.presu.filter(mk => _autoMismo(_autoMesForma(p.budgets[mk]), _autoMesForma(x.budgets[mk])));
+  }
+  return { c, notas };
+}
+// Lo que un vencimiento necesita que pague su débito automático, en centavos, descontados los pagos hechos hasta ese día. Negativo = ya está
+// pagado de más. Para verlo sin tope se le suma una deuda enorme a ese vencimiento y después se resta.
+function _autoDeuda(s, cardId, due) {
+  const card = _autoLista(s.cards).find(c => c.id === cardId), K = 1e9;
+  const d = card && CMTarjetas.pendingDues(Object.assign({}, card, { openingUsed: (+card.openingUsed || 0) + K }), _autoLista(s.cardCharges), due, due,
+    _autoLista(s.cardDues).concat({ cardId, due, amount: K }), _autoLista(s.cardPayments).filter(p => !(p.date > due)))[0];
+  return d ? Math.round(d.amount * 100) - K * 100 : 0;
+}
+// Rehace en `out` los pagos de resumen apartados. Cada uno = lo que hace falta con lo combinado, menos lo que en ese equipo pasó DESPUÉS del
+// débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
+// Si no queda nada por pagar, no vuelve: la plata queda en la cuenta. Tarjeta y cuentas están en los dos (_autoCandidatos).
+// Si en el otro equipo la persona lo deshizo, queda deshecho.
+// `equipos`: los dos tal como estaban; se les descuentan solo sus débitos (sin sacar lo repetido en los dos: eso ya estaba al debitar).
+// pago-automatico-por-origen
+function _autoPagar(base, out, equipos, pagos) {
+  const copias = equipos.map((x, i) => Object.assign({}, x, { cardPayments: _autoLista(x.cardPayments).filter(p => !pagos[i].includes(p)) }));
+  const porId = new Map(), cv = p => Math.round(p.amount * 100);
+  pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i] }))));
+  // La plata «a favor» que salió de ese pago (compra pagada y borrada) sale de la misma cuenta que el pago que quedó. favor-sigue-al-pago
+  const seguir = (id, acc) => _autoLista(out.cardPayments).filter(f => f.favor && f.de === id && !f.anulado && f.accountId !== acc.id).forEach(f => {
+    const antes = _autoLista(out.accounts).find(a => a.id === f.accountId);
+    if (antes) antes.balance = (Math.round(antes.balance * 100) + cv(f)) / 100;
+    acc.balance = (Math.round(acc.balance * 100) - cv(f)) / 100; f.accountId = acc.id;
+  });
+  // Lo que hay anotado de una tarjeta: si lo combinado es igual a lo de un equipo, el otro no le agrega nada.
+  const anotado = (s, cardId) => _autoTexto(['cardCharges', 'cardPayments', 'cardDues'].map(k => _autoLista(s[k]).filter(x => x.cardId === cardId).map(_autoTexto).sort()));
+  const debe = new Map([...porId].map(([id, l]) => [id, { deuda: _autoDeuda(out, l[0].p.cardId, l[0].p.date), anotado: anotado(out, l[0].p.cardId) }]));   // todos antes de volver a poner ninguno
+  porId.forEach((lados, id) => {
+    const p = lados[0].p, card = _autoLista(out.cards).find(c => c.id === p.cardId);
+    if (_autoLista(out.cardPayments).some(q => q.id === id || q.key === id)) return;   // deshecho en el otro equipo
+    const cuenta = v => _autoLista(out.accounts).find(a => a.id === v);
+    const total = debe.get(id).deuda;
+    let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p), s: q.s }; });
+    const iguales = l.filter(q => anotado(q.s, p.cardId) === debe.get(id).anotado).sort((a, b) => a.d - b.d); if (iguales.length) l = iguales.slice(0, 1);
+    l = l.filter(q => q.d);
+    // Los dos hicieron algo después: se suman, sin contar dos veces una compra que borraron los dos.
+    const quedan = _autoLista(base.cardCharges).filter(c => l.some(q => _autoLista(q.s.cardCharges).some(x => x.id === c.id)));
+    const comun = l.length === 2 ? _autoDeuda(Object.assign({}, base, { cardCharges: quedan }), p.cardId, p.date) - _autoDeuda(base, p.cardId, p.date) : 0;
+    const d = l.reduce((n, q) => n + q.d, 0) - comun, monto = Math.max(0, total - d);
+    // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
+    const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);
+    const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId);
+    seguir(id, acc);
+    if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
+    if (!Array.isArray(out.cardPayments)) out.cardPayments = [];
+    out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc.id }));
+    acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
+  });
+}
+// La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
+// Solo si cada lado aportó exactamente una y el ancestro ninguna. En los reintegros cuenta solo la del ancestro que algún lado
+// conserva: la que los dos quitaron (cambiar la fecha de la compra la recrea) ya no es «la que había».
+// El reintegro a la tarjeta es uno por compra (clave refund:<compra>) y la app lo recrea al editarla: aunque los dos lo hayan dejado con
+// otro monto o fecha es el mismo. Queda uno, con lo que dice la compra combinada (_autoReintegros).
+function _autoDobles(base, local, cloud) {
+  const out = [{ pagos: [], cargos: [], reintegros: [] }, { pagos: [], cargos: [], reintegros: [] }];
+  const buscar = (lista, clave, destino) => {
+    const enBase = new Set(_autoLista(base[lista]).map(x => x.id)), siguen = new Set([local, cloud].flatMap(s => _autoLista(s[lista]).map(x => x.id)));
+    const yaHabia = new Set(_autoLista(base[lista]).filter(x => x.kind !== 'refund' || siguen.has(x.id)).map(clave));   // reintegro-recreado-una-vez
+    const nuevos = [local, cloud].map(s => {
+      const m = new Map();
+      _autoLista(s[lista]).forEach(x => { const k = !enBase.has(x.id) && clave(x); if (k) m.set(k, (m.get(k) || []).concat(x)); });
+      return m;
+    });
+    nuevos[0].forEach((l, k) => {
+      const c = nuevos[1].get(k);
+      if (!c || l.length !== 1 || c.length !== 1 || yaHabia.has(k)) return;
+      if (l[0].kind === 'refund' && !_autoMismo(l[0], c[0])) out[0].reintegros.push(l[0].refundOf);
+      if (l[0].id === c[0].id) return;
+      const j = String(l[0].id) < String(c[0].id) ? 1 : 0;
+      out[j][destino].push([l, c][j][0]);
+    });
+  };
+  const cv = x => Math.round(x.amount * 100);
+  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.de || p.accountId, cv(p)])
+    : p.kind === 'refund' && p.refundOf && p.key === 'refund:' + p.refundOf ? p.key : ''), 'pagos');
+  buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, cv(c)])
+    : c.ajuste === 'resumen' && c.resumen ? JSON.stringify(['resumen', c.cardId, c.resumen, cv(c)]) : ''), 'cargos');
+  return out;
+}
+// El reintegro a la tarjeta que quedó, con el monto, la fecha y la tarjeta de la compra combinada. No tiene cuenta: no mueve saldos.
+function _autoReintegros(out, compras) {
+  compras.forEach(id => {
+    const c = _autoLista(out.cardCharges).find(q => q.id === id), p = _autoLista(out.cardPayments).find(q => q.key === 'refund:' + id);
+    if (p && c && c.refund && c.refund.cardId) Object.assign(p, { amount: c.refund.amount, date: c.date, cardId: c.refund.cardId });
+  });
+}
+// Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
+function _autoCombinar(base, local, cloud) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
+  const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
+  const hay = lados.map((x, i) => _autoCandidatos(base, x, lados[1 - i])).concat(dobles).some(c => Object.values(c).some(l => l.length));
+  if (!hay) return null;
+  if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar (compara el estado entero: va después de lo liviano)
+  if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
+  const claves = new Set(), meses = new Set();
+  const notas = [], pagos = [];
+  let rehacer = false, hasta = '';
+  const copias = lados.map((x, i) => {
+    const { c, notas: suyas } = _autoSinTocar(base, x, lados[1 - i]), d = dobles[i];
+    notas.push(...suyas); pagos.push(c.pagos);
+    if (Object.entries(c).some(([k, l]) => k !== 'presu' && l.length)) rehacer = true;
+    if (c.presu.length) { c.presu.forEach(mk => meses.add(mk)); const h = _autoHasta(x, c.presu); if (h > hasta) hasta = h; }
+    c.pagos.concat(d.pagos).forEach(p => claves.add('cardPayments|' + p.id));
+    c.meses.concat(c.fondos.map(f => f.t)).forEach(t => claves.add('transactions|' + t.id));
+    d.cargos.forEach(q => claves.add('cardCharges|' + q.id));
+    const s = _autoSacar(base, x, Object.assign({}, c, { pagos: c.pagos.concat(d.pagos) }));
+    if (d.cargos.length) { const ids = new Set(d.cargos.map(q => q.id)); s.cardCharges = s.cardCharges.filter(q => !(q && ids.has(q.id))); }
+    return s;
+  });
+  const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1]));
+  _autoReintegros(out, dobles[0].reintegros);   // antes de los débitos: baja lo que hay que pagar
+  if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
+  if (rehacer) {
+    const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);
+    _autoPagar(base, out, lados, pagos);
+    autoRehacer(out);
+    notas.forEach(({ id, fondo, mes, n }) => {   // si los dos anotaron lo mismo distinto, queda lo de la nube (va segunda)
+      const r = fondo && ((out.purchaseFundLog || {})[fondo] || {})[mes], t = out.transactions.find(q => q && q.id === (fondo ? r && r.txnId : id));
+      if (t) Object.assign(t, n);
+    });
+    fijas.forEach(([id, saldo]) => { const a = out.accounts.find(q => q.id === id); if (a) a.balance = saldo; });
+  }
+  // Lo apartado que no volvió ya no corresponde: baja prevista, para que la red de bajas no lo reponga.
+  const quedan = new Set(['cardPayments', 'transactions', 'cardCharges'].flatMap(k => _autoLista(out[k]).map(x => k + '|' + x.id)));
+  _bajasPrevistas([...claves].filter(k => !quedan.has(k)));
+  return out;
+}
+
 // Actividad suelta pasada de día en un equipo: el planificador se combina día por día, así que tocada en el otro quedaba en los dos días.
 // Se llevan las tres versiones al mismo día (si la movieron los dos, donde dice la nube) y _merge3 combina campo por campo. Sobre copias.
 // planner-movida-un-solo-dia
@@ -2069,10 +2274,10 @@ function _planAlinearMovidas(base, local, cloud) {
   return [base, local, cloud].map((s, i) => (copias[i] === lados[i] ? s : { ...s, dayPlan: copias[i] }));
 }
 
-// Sueño: si al combinar quedó una pareja de horas que no tenía ningún equipo, la duración guardada es de otra pareja: se rehace.
+// Sueño: si al combinar quedó una pareja de horas con una duración que ningún equipo tenía así, se rehace (pudo venir del otro).
 // sueno-duracion-al-combinar
 function _sleepHorasCombinadas(local, cloud, out) {
-  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '']);
+  const par = e => JSON.stringify([(e && e.bedtime) || '', (e && e.waketime) || '', (e && e.hours) ?? '']);
   Object.keys(out.sleepLog || {}).forEach(d => {
     const e = out.sleepLog[d], p = par(e);
     if (p === par(local?.sleepLog?.[d]) || p === par(cloud?.sleepLog?.[d])) return;
@@ -2081,24 +2286,95 @@ function _sleepHorasCombinadas(local, cloud, out) {
   });
 }
 
+// ancestro-de-fabrica: lo que la app crea con id fijo (meta del cierre 'ac-…', meta de una tarea de Proyectos 'prj:…') puede estar en los dos equipos sin
+// estar en el ancestro. Sin él ganaba la nube en todo y lo que la persona había cargado en el otro se perdía. Se arma uno con la versión de fábrica, solo para
+// combinar: campo por campo gana lo que cambió respecto de cómo lo creó la app; si cambiaron los dos, la nube. No toca las entradas. Devuelve solo las claves rearmadas.
+const _tareaEnArbol = (nodes, id) => { for (const n of nodes || []) { if (!n) continue; if (n.id === id) return n; const h = _tareaEnArbol(n.children, id); if (h) return h; } return null; };
+const _tareaDeProyecto = (s, id) => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || _tareaEnArbol(lista, id), null);
+function _ancestroDeFabrica(base, local, cloud) {
+  const res = {};
+  if (!base || !Object.keys(base).length) return res;   // copia sin ancestro (rescate): no se sabe quién cambió qué, como siempre
+  const porId = (bosque, pref) => new Map(Object.keys(bosque || {}).flatMap(k => (Array.isArray(bosque[k]) ? bosque[k] : [])
+    .filter(x => x && String(x.id).startsWith(pref)).map(x => [String(x.id), { k, x }])));
+  const nuevos = (clave, pref) => {
+    const b = porId(base[clave], pref), c = porId(cloud && cloud[clave], pref);
+    return [...porId(local && local[clave], pref)].filter(([id]) => c.has(id) && !b.has(id)).map(([id, l]) => ({ id, l, c: c.get(id) }));
+  };
+  const poner = (clave, k, obj) => {
+    const de = res[clave] || Object.assign({}, base[clave]);
+    de[k] = (Array.isArray(de[k]) ? de[k] : []).concat([obj]);
+    res[clave] = de;
+  };
+  // ancestro-de-fabrica-proyecto
+  // Tarea de Proyectos: la fábrica sale de la tarea (la del ancestro: un cambio de nombre posterior cuenta como cambio).
+  nuevos('goals', 'prj:').forEach(({ id, l }) => {
+    const m = /^prj:(.+):(\d{4}-\d\d-\d\d)$/.exec(id);
+    if (!m || _aniosFuera.has(m[2].slice(0, 4))) return;
+    const n = [base, cloud, local].map(s => _tareaDeProyecto(s, m[1])).find(Boolean);
+    if (n) poner('goals', m[2], Object.assign({ id }, _metaDeProyecto(n, l.x.fromTab)));
+  });
+  // ancestro-de-fabrica-cierre
+  // Meta del cierre: cada una guarda cómo la creó la app en ese equipo (g.fab).
+  const SIN_CARGAR = { done: false, milestones: [] };
+  nuevos('annualGoals', 'ac-').forEach(({ l, c }) => {
+    const lg = l.x, cg = c.x;
+    if (l.k !== c.k || !_esObj(lg.fab) || !_esObj(cg.fab)) return;
+    const fabrica = (g, k) => (Object.prototype.hasOwnProperty.call(SIN_CARGAR, k) ? SIN_CARGAR[k] : g.fab[k]);
+    const anc = {};
+    new Set([...Object.keys(lg), ...Object.keys(cg)]).forEach(k => {
+      // Lo que coincide con su fábrica no lo cambió la persona: en el ancestro va ese valor y gana el otro lado.
+      const v = k === 'id' || k === 'fab' ? lg[k] : _eq(lg[k], fabrica(lg, k)) ? lg[k] : _eq(cg[k], fabrica(cg, k)) ? cg[k] : fabrica(cg, k);
+      if (v !== undefined) anc[k] = v;
+    });
+    poner('annualGoals', l.k, anc);
+  });
+  return res;
+}
+
+// prj-hecha-en-su-fecha: creada en los dos sin verse, pasada a otro día en uno y tildada en el otro: quedaba hecha en el día viejo y el volcado la sacaba de
+// ahí (la tarea vence otro día), así que no se veía en ningún lado. Va, hecha, al día al que se pasó. No toca las entradas.
+function _prjHechaEnSuFecha(base, local, cloud, out) {
+  if (!base || !Object.keys(base).length || !_esObj(out.goals)) return;
+  const dia = (s, id) => Object.keys((s && s.goals) || {}).find(d => Array.isArray(s.goals[d]) && s.goals[d].some(g => g && g.id === id));
+  Object.keys(out.goals).forEach(d => (Array.isArray(out.goals[d]) ? out.goals[d] : []).forEach(g => {
+    const m = g && g.done && /^prj:(.+):\d{4}-\d\d-\d\d$/.exec(String(g.id));
+    if (!m || dia(base, g.id) || !dia(local, g.id) || !dia(cloud, g.id)) return;
+    const va = (_tareaDeProyecto(out, m[1]) || {}).dueDate;
+    if (!va || va === d || ![local, cloud].some(s => dia(s, g.id) === va)) return;
+    out.goals = Object.assign({}, out.goals, { [d]: out.goals[d].filter(x => x !== g), [va]: (out.goals[va] || []).concat([g]) });
+  }));
+}
+
 function _mergeStatesIn(base, local, cloud) {
+  try {
+    const out = _autoCombinar(base, local, cloud);
+    if (out) return out;
+  } catch (e) { console.warn('[sync] automáticos:', e && e.message); _syncEv('automaticos-error', { msg: String((e && e.name) || 'Error') }); }
+  return _mergeStatesNucleo(base, local, cloud);
+}
+
+function _mergeStatesNucleo(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
   if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
+  let fabrica = {};
+  try { fabrica = _ancestroDeFabrica(base, local, cloud); } catch (e) { console.warn('[sync] fabrica:', e && e.message); }
   keys.forEach(k => {
     if (k === '_savedAt' || k === '_wid') return;
-    const localChanged = !_eq(local?.[k], base[k]);
-    const cloudChanged = !_eq(cloud?.[k], base[k]);
+    const anc = k in fabrica ? fabrica[k] : base[k];
+    const localChanged = !_eq(local?.[k], anc);
+    const cloudChanged = !_eq(cloud?.[k], anc);
     if (localChanged && !cloudChanged) out[k] = local[k];
     // La sesión de gym en curso: mezclar series sin id como conjunto generaba series fantasma (14/12/2026).
     // Va por _mergeSesion: por id, o por posición si la sesión empezó antes de que las series tuvieran id.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
-    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(anc, local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   _sleepHorasCombinadas(local, cloud, out);
+  try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
@@ -3866,6 +4142,11 @@ const PLANNER_PRIO = {
   3: { label: 'Alta',  color: '#FF3358' },   // --danger (llamativo)
 };
 
+// Cómo crea la app la meta de una tarea de Proyectos (sin el id). La usan el volcado y el ancestro de fábrica al combinar.
+function _metaDeProyecto(n, tab) {
+  return { text: n.label || '(sin título)', done: !!n.done, priority: { '1': 'high', '2': 'mid', '3': 'low' }[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab };
+}
+
 // Vuelca a "Metas de hoy" las tareas de Proyectos (todas las secciones) cuyo vencimiento es hoy.
 // Vínculo por g.fromTask: si la tarea se completa/borra/cambia de fecha, la meta se actualiza o se retira.
 function syncDueProjectsToGoals() {
@@ -3873,7 +4154,6 @@ function syncDueProjectsToGoals() {
   const today = getActiveDate();
   if (!S.goals[today]) S.goals[today] = [];
   const todayGoals = S.goals[today];
-  const PRIO_MAP = { '1': 'high', '2': 'mid', '3': 'low' };
   const dismissed = (S.goalsDismissed && S.goalsDismissed[today]) || [];
   const seenTaskIds = new Set();
   let changed = false;
@@ -3887,8 +4167,7 @@ function syncDueProjectsToGoals() {
           // tarea-de-proyecto-id-fijo: el mismo id en los dos equipos, como las repetidas (rep:…): si cada uno la crea antes de ver al otro, al
           // combinar queda una. Si ese id ya está en otro día (se empujó a mañana), va uno nuevo: dos días no comparten id.
           const fijo = `prj:${n.id}:${today}`, usado = Object.values(S.goals).some(d => Array.isArray(d) && d.some(g => g && g.id === fijo));
-          todayGoals.push({ id: usado ? uid() : fijo, text: n.label || '(sin título)', done: !!n.done,
-            priority: PRIO_MAP[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab });
+          todayGoals.push(Object.assign({ id: usado ? uid() : fijo }, _metaDeProyecto(n, tab)));
           changed = true;
         } else if (n.done && !existing.done) {
           // Solo empuja completada tarea→meta; no desmarca una meta que el usuario ya tildó a mano.
@@ -6846,6 +7125,8 @@ const _sleepDia = el => (el && el.dataset.dia) || getActiveDate();
 function _sleepCambioDia() {
   const el = document.getElementById('sleepNotesText');
   if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
+  comCambioDia();   // comidas.js
+  repCambioDia();   // reparto-gastos.js
 }
 
 function saveSleepTimes() {
@@ -6865,11 +7146,11 @@ function saveSleepTimes() {
 }
 
 function setWellnessMetric(metricId, val) {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  if (!S.sleepLog[today].wellness) S.sleepLog[today].wellness = {};
-  const cur = S.sleepLog[today].wellness[metricId] || 0;
-  S.sleepLog[today].wellness[metricId] = cur === val ? 0 : val;
+  const dia = _sleepDia(document.getElementById('wellnessGrid'));   // bienestar-dia-que-se-ve
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  if (!S.sleepLog[dia].wellness) S.sleepLog[dia].wellness = {};
+  const cur = S.sleepLog[dia].wellness[metricId] || 0;
+  S.sleepLog[dia].wellness[metricId] = cur === val ? 0 : val;
   saveState();
   renderSleepTracker();
 }
@@ -6896,6 +7177,7 @@ function renderSleepTracker() {
   // Wellness grid
   const grid = document.getElementById('wellnessGrid');
   if (grid) {
+    grid.dataset.dia = today;
     grid.innerHTML = WELLNESS_METRICS.map(m => {
       const sel  = wellness[m.id] || 0;
       const desc = WELLNESS_LABELS[sel];

@@ -392,7 +392,7 @@
       "fecha": "2026-11-04",
       "desc": "push-reminders.js marcaba el aviso como enviado ANTES de enviar y tragaba el error, asi que un fallo del servicio push perdia el aviso para siempre y una suscripcion muerta (404/410) fallaba en silencio. Ahora send() devuelve true o el statusCode, solo se marca lo que salio bien, y ante 404/410 se escribe pushDead {at,code} en el documento (una vez; esa corrida sale con exit 1 para que llegue UN mail de Actions) y la app muestra un aviso para reactivar. Errores fatales de main salen con exit 1. NO volver a marcar newNotif antes del envio ni a taparlo con exit(0).",
       "file": "push-reminders.js",
-      "marker": "if (r.ok) { okCount++; marcadas[lote[j].key] = true; }"
+      "marker": "if (r.ok || r.reintento) {"
     },
     {
       "id": "onsnapshot-error-visible",
@@ -490,7 +490,7 @@
       "fecha": "2026-11-12",
       "desc": "Los avisos push llegan a TODOS los dispositivos: cada uno guarda su suscripcion en pushSubscriptions.<deviceId> (campo puntual, no pisa a los otros), el cron manda a todas (dedupe por endpoint, borra la entrada 404/410) y los timers del Worker (Pomodoro/gym) van por dispositivo con subscriptions[]",
       "file": "push-reminders.js",
-      "marker": "sendTodas(wp, targets, a.title"
+      "marker": "sendTodas(wp, destinos, a.title"
     },
     {
       "id": "reportes-textos-sin-duplicar-conversion",
@@ -2941,6 +2941,209 @@
       "desc": "Deshacer un habito marcado por JARVIS revierte solo si la marca sigue como la dejo",
       "file": "jarvis-brain.js",
       "marker": "deshacer-habito-solo-si-sigue"
+    },
+    {
+      "id": "plata-automaticos-se-rehacen-al-unir",
+      "fecha": "2026-12-26",
+      "desc": "T97-T100, T103-T105: los automaticos de un equipo atrasado (pago de resumen, programado, fondo, gasto del mes) se apartan al combinar y se rehacen sobre lo combinado",
+      "file": "app.js",
+      "marker": "automaticos-se-rehacen-al-unir"
+    },
+    {
+      "id": "plata-favor-y-ajuste-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T101-T102: la misma plata a favor o el mismo ajuste hecho en los dos equipos cuenta una sola vez",
+      "file": "finanzas.js",
+      "marker": "compra: ch.id"
+    },
+    {
+      "id": "fondo-no-cumplido-se-reevalua",
+      "fecha": "2026-12-26",
+      "desc": "T110: el no cumplido que anoto solo un equipo atrasado se aparta y se reevalua sobre lo combinado",
+      "file": "app.js",
+      "marker": "out.noCumplidos.push"
+    },
+    {
+      "id": "presupuesto-solo-se-rearma",
+      "fecha": "2026-12-26",
+      "desc": "T111-T112: los meses de presupuesto que un equipo armo solo y nadie toco se apartan y se rearman sobre lo combinado",
+      "file": "finanzas.js",
+      "marker": "function autoPresupuesto("
+    },
+    {
+      "id": "reintegro-tarjeta-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T108: el reintegro a la tarjeta de una compra editada en los dos equipos queda una vez, con el monto y la fecha de la compra combinada",
+      "file": "app.js",
+      "marker": "function _autoReintegros("
+    },
+    {
+      "id": "ajuste-resumen-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T107: el mismo resumen conciliado en los dos equipos deja un solo ajuste",
+      "file": "app.js",
+      "marker": "JSON.stringify(['resumen', c.cardId"
+    },
+    {
+      "id": "pago-automatico-por-origen",
+      "fecha": "2026-12-26",
+      "desc": "El debito automatico del equipo atrasado se rehace una vez con lo combinado aunque despues haya cargado una compra vieja u otro pago",
+      "file": "app.js",
+      "marker": "function _autoPagar("
+    },
+    {
+      "id": "debito-hecho-se-conserva",
+      "fecha": "2026-12-27",
+      "desc": "Con la tarjeta o su cuenta de pago borrada en un equipo, el debito que ya se hizo queda registrado y no se cobra otra vez",
+      "file": "app.js",
+      "marker": "pago-hecho-se-conserva"
+    },
+    {
+      "id": "a-favor-sigue-a-su-pago",
+      "fecha": "2026-12-27",
+      "desc": "Compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada en el otro: el debito y lo que quedo a favor salen de la misma cuenta",
+      "file": "app.js",
+      "marker": "favor-sigue-al-pago"
+    },
+    {
+      "id": "baja-prevista-que-vuelve",
+      "fecha": "2026-12-27",
+      "desc": "Una baja anotada por la combinacion deja de contar apenas el registro reaparece: no tapa una perdida posterior",
+      "file": "app.js",
+      "marker": "baja-prevista-que-vuelve"
+    },
+    {
+      "id": "gasto-del-mes-por-origen",
+      "fecha": "2026-12-26",
+      "desc": "El gasto del mes de una compra o reparto con un 👎 o categoria se rehace con lo combinado y conserva la anotacion; si se borro el origen no queda huerfano",
+      "file": "app.js",
+      "marker": "const { c, notas: suyas } = _autoSinTocar("
+    },
+    {
+      "id": "programado-y-fondo-con-anotacion",
+      "fecha": "2026-12-26",
+      "desc": "Un programado aplicado o el credito de un fondo al que solo le anotaron categoria o veredicto se sigue rehaciendo con lo combinado",
+      "file": "app.js",
+      "marker": "const _autoSinNotas = t =>"
+    },
+    {
+      "id": "reintegro-recreado-en-los-dos-una-vez",
+      "fecha": "2026-12-26",
+      "desc": "T108: cambiar la fecha de la compra en los dos equipos sin cambiar el reintegro deja un solo reintegro",
+      "file": "app.js",
+      "marker": "reintegro-recreado-una-vez"
+    },
+    {
+      "id": "T113-fabrica",
+      "fecha": "2026-12-26",
+      "desc": "Meta de una tarea de Proyectos creada en los dos equipos sin verse: campo por campo gana lo que la persona cargo, no la version de fabrica; pasada a manana sigue alla",
+      "file": "app.js",
+      "marker": "ancestro-de-fabrica-proyecto"
+    },
+    {
+      "id": "T95-fabrica",
+      "fecha": "2026-12-26",
+      "desc": "Meta del cierre creada en los dos equipos sin verse: la edicion (texto, objetivo, hecha) no se pierde aunque guarde segundo",
+      "file": "app.js",
+      "marker": "ancestro-de-fabrica-cierre"
+    },
+    {
+      "id": "T95-deshacer",
+      "fecha": "2026-12-26",
+      "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea todas las metas de ese cierre, aunque alguna ya no estuviera (pudo sacarla el Deshacer del otro equipo)",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-reconfirma"
+    },
+    {
+      "id": "T118-bienestar",
+      "fecha": "2026-12-26",
+      "desc": "Bienestar tocado con la pantalla en el dia anterior se guarda en el dia que se ve",
+      "file": "app.js",
+      "marker": "bienestar-dia-que-se-ve"
+    },
+    {
+      "id": "T95-marcas-ajenas",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer el cierre no libera las marcas de lo que creo solo el otro equipo: borrado a mano no revive al volver a confirmar",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-marcas-ajenas"
+    },
+    {
+      "id": "T113-hecha-reprogramada",
+      "fecha": "2026-12-26",
+      "desc": "Tarea de Proyectos creada en los dos sin verse, pasada a otro dia en uno y tildada en el otro: queda hecha en el dia nuevo con lo cargado, no desaparece",
+      "file": "app.js",
+      "marker": "prj-hecha-en-su-fecha"
+    },
+    {
+      "id": "T95-marcas-campo",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer el cierre conserva la seccion y sus marcas para combinar campo por campo; y no saca la marca del otro equipo si el creo mas metas",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-marcas-campo-a-campo"
+    },
+    {
+      "id": "N-A1-mes-nuevo",
+      "fecha": "2026-12-27",
+      "desc": "Con la app abierta al pasar de mes, Movimientos pasa solo al mes nuevo y lo que se carga no va al dia 1 del mes anterior; tras «Marcar los que faltan» del cierre, lo que se carga va a hoy",
+      "file": "finanzas.js",
+      "marker": "movimientos-mes-nuevo"
+    },
+    {
+      "id": "N-A5-comida-dia",
+      "fecha": "2026-12-27",
+      "desc": "Lo que se tilda o escribe en Comidas con la pantalla en el dia anterior va al dia que se ve; la vista pasa sola al dia nuevo",
+      "file": "comidas.js",
+      "marker": "comida-dia-que-se-ve"
+    },
+    {
+      "id": "N-reparto-este-mes",
+      "fecha": "2026-12-27",
+      "desc": "Gasto repartido con la ventana abierta al cambiar de mes: «Este mes» es el de hoy y se guarda; antes no guardaba ni al reintentar",
+      "file": "reparto-gastos.js",
+      "marker": "reparto-este-mes-es-hoy"
+    },
+    {
+      "id": "aviso-clave-con-hora",
+      "fecha": "2026-12-27",
+      "desc": "Cambiar la hora de una meta, actividad o principio ya avisado perdia el aviso de la hora nueva: la clave de ya avisado (marca) ahora lleva la hora; las claves del formato anterior se respetan y no se reenvian",
+      "file": "deadlines.js",
+      "marker": "aviso-clave-con-hora"
+    },
+    {
+      "id": "aviso-repetida-sin-instancia",
+      "fecha": "2026-12-27",
+      "desc": "Una tarea repetida no avisaba si la app no se abria en dos dias (la instancia solo la crea la app): deadlines.js la calcula desde la regla, con el mismo id, sin doble aviso",
+      "file": "deadlines.js",
+      "marker": "aviso-repetida-sin-instancia"
+    },
+    {
+      "id": "aviso-reintento-por-equipo",
+      "fecha": "2026-12-27",
+      "desc": "Un envio con error pasajero a un equipo, con el otro recibiendo, no se reintentaba: queda {falta:[equipos]} y se reintenta solo a ese mientras el aviso siga en su ventana",
+      "file": "push-reminders.js",
+      "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "aviso-reintento-por-equipo-app",
+      "fecha": "2026-12-27",
+      "desc": "La app del equipo que no recibio el push muestra el aviso (no lo da por visto)",
+      "file": "recordatorios.js",
+      "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "vigia-bajas-30-dias",
+      "fecha": "2026-12-27",
+      "desc": "El vigilante de la nube ignoraba el vencimiento de 30 dias de las bajas: una baja vieja seguia explicando un faltante",
+      "file": "vigia-nube.js",
+      "marker": "vigia-bajas-30-dias"
+    },
+    {
+      "id": "aviso-clave-vieja-en-espejo",
+      "fecha": "2026-12-27",
+      "desc": "Una app sin actualizar volvia a mostrar metas, actividades y principios ya enviados: el cron anota tambien la key sin hora con la primera marca enviada",
+      "file": "push-reminders.js",
+      "marker": "La `key` sola que mira la app sin actualizar"
     }
   ]
 }

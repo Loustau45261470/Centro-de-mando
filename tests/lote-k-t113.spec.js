@@ -49,9 +49,9 @@ test('uno la borra a propósito: no reaparece', async ({ cmPage: page }) => {
 test('uno la pasa a mañana: no reaparece hoy ni queda dos veces', async ({ cmPage: page }) => {
   const r = await escena(page, { a: 'mueve', b: 'nada', yaSincronizada: true });
   for (const x of r) expect(x.pintado).toEqual(['man']);
-  // Creada por separado y movida antes de sincronizar: según quién guarde primero la copia de mañana puede no quedar (vuelve sola mañana).
+  // Creada por separado y movida antes de sincronizar: queda en mañana guarde quien guarde primero.
   const s = await escena(page, { a: 'mueve', b: 'nada' });
-  for (const x of s) { expect(x.pintado.filter(v => v.startsWith('hoy'))).toEqual([]); expect(x.pintado.length).toBeLessThanOrEqual(1); }
+  for (const x of s) expect(x.pintado).toEqual(['man']);
   sinRepetidos(s);
 });
 test('con un id viejo ya creada no se agrega otra', async ({ cmPage: page }) => {

@@ -72,6 +72,12 @@ const CMDeadlines = (() => {
   // reavisar, al desplegar, lo que ya se avisó con la fecha sin cambios.
   const KEY_CON_FECHA = { rec: 1, proy: 1, final: 1, cursada: 1, hito: 1, proyeccion: 1, pedido: 1, registro: 1 };
 
+  // aviso-clave-con-hora: metas, actividades y principios conservan `key` (la fecha ya va en el id) y suman `marca`, la clave de
+  // "ya avisado" con la hora: cambiar la hora avisa de nuevo. Quien anota o consulta avisos usa `marca || key`.
+  // En la nube el cron anota además la `key` sola con la PRIMERA marca enviada (texto): una app sin actualizar solo mira si
+  // es verdadero y así no repite. Acá esa `key` cuenta como avisada si vale `true` (formato anterior) o es esta misma marca.
+  const MARCA_CON_HORA = { meta: 1, actividad: 1 };
+
   function buildAlerts(it, opts) {
     const tz = opts.tz, out = [];
     const conFecha = !!KEY_CON_FECHA[it.kind];
@@ -79,6 +85,10 @@ const CMDeadlines = (() => {
     const mk = (suffix, at, title, lead) => {
       const a = { key: base + suffix, at, title, body: it.notifBody, lead: !!lead };
       if (conFecha) a.legacyKey = it.id + suffix;
+      else if (MARCA_CON_HORA[it.kind]) {
+        a.marca = it.id + '@' + it.datetime + suffix;
+        a.legacyKey = a.key;
+      }
       return a;
     };
     // `lead` = aviso de anticipación (tolera llegar tarde y pide interacción);
@@ -88,7 +98,9 @@ const CMDeadlines = (() => {
     if (it.kind === 'foco' || it.kind === 'principio') {
       // Chequeo de Foco y principio por horario: un solo aviso "es ahora" (tarde ya no sirve), con destino dentro de la app.
       // winMs propio (60 min): si el cron de Actions se atrasa más que la ventana corta, el chequeo no se pierde.
-      out.push({ key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: false, url: it.url, winMs: FOCO_WIN_MS });
+      const a = { key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: false, url: it.url, winMs: FOCO_WIN_MS };
+      if (it.kind === 'principio') { a.marca = it.id + '@' + it.datetime; a.legacyKey = it.id; }   // el id del foco ya lleva la hora
+      out.push(a);
     } else if (it.kind === 'debo') {
       // «Hoy DEBO» (cierre del día, foco.js): un aviso por día a las 07:15 con las metas del día marcadas debo:true y sin hacer.
       // Clave estable por fecha (debo_YYYY-MM-DD). lead:true → si el cron se atrasa, sigue sirviendo dentro de la ventana de 60 min.
@@ -140,6 +152,17 @@ const CMDeadlines = (() => {
     return out;
   }
 
+  // Tag de la notificación: la `key` de siempre; si de esa `key` ya salió un aviso a otra hora (`previo` = lo anotado en la
+  // nube), tag propio para que el nuevo no reemplace en silencio al anterior. Lo usan igual el cron y la app.
+  const tagAviso = (a, previo) => (a.marca && typeof previo === 'string' && previo !== a.marca ? a.marca : a.key);
+
+  // ¿La clave del formato anterior cuenta como «ya avisado» para este aviso? `seen` puede ser un objeto, un Map o un Set.
+  function vistoViejo(seen, a) {
+    if (!a.legacyKey || !seen) return false;
+    const k = a.legacyKey, v = typeof seen.get === 'function' ? seen.get(k) : typeof seen.has === 'function' ? seen.has(k) : seen[k];
+    return !!v && (typeof v !== 'string' || v === a.marca);
+  }
+
   function make(it, opts) {
     // `at` = momento que se muestra y por el que se ordena (día completo → 23:59).
     // Los avisos se calculan aparte a partir de la fecha (ver buildAlerts).
@@ -181,6 +204,18 @@ const CMDeadlines = (() => {
     const [i, d] = Math.abs(n).toFixed(2).split('.');
     return (n < 0 ? '-' : '') + '$' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d === '00' ? '' : ',' + d);
   };
+
+  // ── tareas del día que se repiten (S.goalRepeats) ───────────────────────
+  // aviso-repetida-sin-instancia: la instancia S.goals[fecha] la crea la app al abrirse; si no se abrió, el aviso sale igual de
+  // la regla. Mismo criterio que _grOccursOn/ensureGoalRepeats de app.js y mismo id ('rep:<regla>:<fecha>'), así la clave de
+  // "ya avisado" no cambia cuando la app la crea. Borrar, mover o pasar un día lo saltea (skips); quitar la repetición borra la regla.
+  function repSinCrear(S, date, delDia) {
+    const dow = new Date(date + 'T12:00:00').getDay();
+    return (Array.isArray(S.goalRepeats) ? S.goalRepeats : []).filter(r => {
+      if (!r || !r.id || date < (r.startDate || '') || !(r.byDays || []).includes(dow) || (r.skips || []).includes(date)) return false;
+      return !delDia.some(g => g && (g.repId === r.id || g.id === 'rep:' + r.id + ':' + date));
+    }).map(r => ({ id: 'rep:' + r.id + ':' + date, sinCrear: true, text: r.text, time: r.time, franja: r.franja, oblig: r.oblig, priority: r.priority }));
+  }
 
   // ── recordatorios que se repiten ────────────────────────────────────────
   // r.repetir = { cada:N, unidad:'min'|'h'|'d', desde:'HH:MM', hasta:'HH:MM', dias:[0..6], fin:'YYYY-MM-DD', pausado:bool, visto:'YYYY-MM-DDTHH:MM' }
@@ -431,13 +466,15 @@ const CMDeadlines = (() => {
     for (let i = -1; i <= ACT_WINDOW; i++) {
       const date = addDays(today, i);
 
-      (S.goals && S.goals[date] || []).forEach(g => {
+      const delDia = (S.goals && S.goals[date]) || [];
+      delDia.concat(repSinCrear(S, date, delDia)).forEach(g => {
         if (!g || g.done) return;
         const conHora = isTime(g.time), fr = !conHora && FRANJAS[g.franja];
         if (!conHora && !(fr && g.oblig)) return;   // la franja solo avisa si es obligatoria
         // "Obligatoria a esa hora": se marca en el aviso y sube a prioridad alta. Con franja avisa a la hora de arranque de la franja.
         const oblig = !!g.oblig;
-        add({ id: 'meta_' + g.id + '_' + date, kind: 'meta', kindLabel: 'Meta', icon: '🎯', tab: 'vida',
+        // Sin instancia creada no hay nada que mostrar ni tildar: sin `tab` solo genera el aviso.
+        add({ id: 'meta_' + g.id + '_' + date, kind: 'meta', kindLabel: 'Meta', icon: '🎯', tab: g.sinCrear ? undefined : 'vida',
               title: g.text || 'Meta', sub: oblig ? 'Obligatoria' : '', date, time: conHora ? g.time : fr[0], allDay: false,
               ...(fr ? { ahoraTxt: fr[1], cuandoTxt: fr[1].replace('Esta ', '').replace(/^./, c => c.toUpperCase()) } : {}),
               priority: oblig ? 'high' : g.priority === 'high' ? 'high' : g.priority === 'mid' ? 'medium' : 'low',
@@ -658,7 +695,7 @@ const CMDeadlines = (() => {
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
       const win = a.winMs || (a.lead ? winLead : winTimed);   // winMs propio del aviso gana sobre la regla por lead
-      if (a.at <= now && now - a.at < win && !has(a.key) && !(a.legacyKey && has(a.legacyKey))) out.push({ ...a, item: it });
+      if (a.at <= now && now - a.at < win && !has(a.marca || a.key) && !vistoViejo(seen, a)) out.push({ ...a, item: it });
     }));
     return out;
   }
@@ -683,12 +720,13 @@ const CMDeadlines = (() => {
     const now = (opts && opts.now) || Date.now();
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
-      if (a.legacyKey && a.at <= now && has(a.legacyKey) && !has(a.key)) out.push(a.key);
+      const m = a.marca || a.key;
+      if (a.at <= now && vistoViejo(seen, a) && !has(m)) out.push(m);
     }));
     return out;
   }
 
-  return { tareaEnProceso, tareaCuenta, tareasConteo, collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
+  return { tagAviso, tareaEnProceso, tareaCuenta, tareasConteo, collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
 })();
 
 if (typeof window !== 'undefined') window.CMDeadlines = CMDeadlines;
