@@ -705,11 +705,18 @@
     const m = (leer() || {}).metas || {}, l = ['man', 'cam', 'pro'].flatMap(listaK).filter(x => m[x.id]);
     return l.length ? '<p>Marcaste para ' + (+V.clave + 1) + ': ' + yLista(l.map(x => '<b>' + esc(x.text) + '</b>')) + '. Cargalas como metas cuando armes el año.</p>' : '<p>Ahí ves el balance de cada meta, pasás lo que no llegó y armás las nuevas.</p>';
   }
+  const lmiCampo = (M, v) => '<input class="inp" data-w="lmi" maxlength="120" placeholder="Una sola cosa" aria-label="Lo más importante del ' + NOMBRE[M.periodo][1] + '" value="' + esc(v) + '">';
+  // Sin números (año guardado aparte) no hay secciones, pero lo ya decidido y prometido se tiene que ver igual.
+  function decididoHtml(M) {
+    const pr = propiasHtml(), lmi = unRenglon((leer() || {}).lmi || '');
+    if (!pr && !lmi && !promesasSig().length && !['man', 'cam', 'pro'].some(k => listaK(k).length)) return '';
+    return (pr ? hx('#0FB9D6', 'Lo que te habías prometido', 'La marca la ponés vos', '<div data-h="propias">' + pr + '</div>') : '') + s7() + (lmi ? hx('#0FB9D6', 'Lo más importante del ' + NOMBRE[M.periodo][1], '', lmiCampo(M, lmi)) : '');
+  }
   const puertaAnual = () => V.periodo === 'anual' && typeof cierreAnualVentana === 'function' && cierreAnualVentana(hoyF()) === V.clave;
   function s8(M) {
     const an = M.periodo === 'anual', ag = M.cierre.yaTieneFecha || [], fin = ag.find(a => a.tipo === 'final'), lmi = unRenglon((leer() || {}).lmi || ''), tr = M.resumen.tramos, sig = +M.clave + 1;
     return cardPreg() + '<div class="g2">' + cardIa() + '<div>' + cardMan() + cardAgr() + '</div></div><div style="margin-top:14px">'
-      + hx('#0FB9D6', 'Lo más importante del ' + NOMBRE[M.periodo][1], '', '<input class="inp" data-w="lmi" maxlength="120" placeholder="Una sola cosa" aria-label="Lo más importante del ' + NOMBRE[M.periodo][1] + '" value="' + esc(lmi) + '">' + (fin ? '<div class="sug"><button type="button" class="rsm-chip" data-x="lmi" data-t="Rendir bien: ' + esc(fin.titulo) + '">' + esc(fin.titulo) + ' · ' + dm(fin.fecha) + '</button></div>' : '') + '<div class="rsm-sublbl">Ya tiene fecha</div>' + (ag.map(a => '<div class="rsm-ag"><b>' + dm(a.fecha) + '</b><span>' + esc(a.titulo) + '</span></div>').join('') || '<p class="rsm-vacio">No hay nada con fecha cargado para entonces.</p>'))
+      + hx('#0FB9D6', 'Lo más importante del ' + NOMBRE[M.periodo][1], '', lmiCampo(M, lmi) + (fin ? '<div class="sug"><button type="button" class="rsm-chip" data-x="lmi" data-t="Rendir bien: ' + esc(fin.titulo) + '">' + esc(fin.titulo) + ' · ' + dm(fin.fecha) + '</button></div>' : '') + '<div class="rsm-sublbl">Ya tiene fecha</div>' + (ag.map(a => '<div class="rsm-ag"><b>' + dm(a.fecha) + '</b><span>' + esc(a.titulo) + '</span></div>').join('') || '<p class="rsm-vacio">No hay nada con fecha cargado para entonces.</p>'))
       + (puertaAnual() ? '<div class="hx rv por"><div><h4>Cerrar el año y armar el siguiente</h4><div data-h="metassig">' + metasSigHtml() + '</div><button type="button" class="rsm-gb l" style="font-size:15px;padding:11px 18px" data-x="anual">Cerrar ' + M.clave + ' y armar ' + sig + '</button></div><div class="n"><span>' + M.clave + '</span><span class="fl">' + [0, 1, 2, 3].map(i => '<i style="--i:' + i + '"></i>').join('') + '</span><b>' + sig + '</b></div></div>' : '')
       + hx('#00D4FF', '', '', '<div data-h="cierre">' + cierreHtml() + '</div>') + '</div>'
       + '<div class="rsm-notas"><h4>Cómo se calcula</h4><ol><li><b>Días que cuentan</b>: solo los que ya pasaron. Los días de descanso no entran y un hábito cuenta desde que lo empezaste.</li><li><b>Comparar</b>: si el dato no existía en el período anterior, o existía a medias, aparece «—» y no se compara.</li><li><b>Índice</b>: el del período promedia las tasas que tengan datos. El de cada día no incluye promesas, porque se marcan al cerrar.</li>'
@@ -743,7 +750,7 @@
     return cardArea() + cardApr() + '<div class="g2">' + cardIa() + '<div>' + cardMan() + cardAgr() + '</div></div>';
   }
   function cuerpo(M) {
-    if (!M.resumen) return head(M, '') + hx('#F5A623', M.sinCargar ? 'Los números de ' + yLista(M.sinCargar.anios.map(String)) + ' todavía no están cargados' : 'Este período todavía no empezó', '', '<p class="rsm-vacio">' + (M.sinCargar ? 'Ese año está guardado aparte. Lo que escribas acá se guarda igual.' : 'La revisión se abre cuando pasen los primeros días.') + '</p>') + cardPreg() + textosHtml();
+    if (!M.resumen) return head(M, '') + hx('#F5A623', M.sinCargar ? 'Los números de ' + yLista(M.sinCargar.anios.map(String)) + ' todavía no están cargados' : 'Este período todavía no empezó', '', '<p class="rsm-vacio">' + (M.sinCargar ? 'Ese año está guardado aparte. Lo que escribas acá se guarda igual.' : 'La revisión se abre cuando pasen los primeros días.') + '</p>') + cardPreg() + (M.sinCargar ? decididoHtml(M) : '') + textosHtml();
     const n = M.diasPasados, cur = M.enCurso;
     if (cur && n < 10) {
       const pr = propiasHtml();
