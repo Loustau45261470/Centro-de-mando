@@ -1174,8 +1174,8 @@ function _ccConcilHtml(card, today) {
   const d = _ccConcilDatos(card, today);
   if (!d) {
     const c = _ccConcilDatos(card, today, true);
-    return c ? `<div class="cc-due cc-concil" data-card-id="${escHtml(card.id)}" data-resumen="${c.key}">Resumen de ${_ccMesDe(c.key)}: marcaste que coincide con el del banco (<b>${_ccPesos(c.total)}</b> para pagar).
-    <div class="cc-pays-bar"><button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilDeshacer('${escHtml(card.id)}','${c.key}')">Deshacer</button></div></div>` : '';
+    return c ? `<div class="cc-due cc-concil" data-card-id="${escHtml(card.id)}" data-resumen="${c.key}">Resumen de ${_ccMesDe(c.key)}: marcaste que coincide con el del banco. Hoy el Centro lo calcula en <b>${_ccPesos(c.total)}</b>.
+    <div class="cc-pays-bar"><button type="button" class="btn btn-ghost btn-sm pln-add" onclick="ccConcilDeshacer('${escHtml(card.id)}','${c.key}')">Deshacer</button></div></div>` : '';
   }
   const id = escHtml(card.id), mes = _ccMesDe(d.key);
   const acciones = _ccConcilEdit.has(card.id)
