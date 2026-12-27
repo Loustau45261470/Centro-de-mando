@@ -618,10 +618,10 @@ function checkReminderNotifications() {
   if (!('Notification' in window) || Notification.permission !== 'granted') { avisoPermisoNotif(); return; }
   CMDeadlines.dueAlerts(S, { now: Date.now(), windowMs: 20 * 60000, seen: _notifiedSet })
     .forEach(a => {
-      if (!_notifiedSet.claim(a.key)) return;
+      if (!_notifiedSet.claim(a.marca || a.key)) return;
       const o = {
         body: a.body,
-        tag: a.key,
+        tag: a.tag || a.key,
         requireInteraction: !!a.lead,
         icon: './icon.svg',
       };
@@ -707,7 +707,7 @@ async function avisosAlVolver() {
     const opts = () => ({ now: Date.now(), windowMs: 60 * 60000, windowLeadMs: 60 * 60000, seen: _notifiedSet });
     if (!CMDeadlines.dueAlerts(S, opts()).length) { checkReminderNotifications(); return; }
     await _avisosRefrescarNube();
-    const lista = CMDeadlines.dueAlerts(S, opts()).filter(a => _notifiedSet.claim(a.key));
+    const lista = CMDeadlines.dueAlerts(S, opts()).filter(a => _notifiedSet.claim(a.marca || a.key));
     if (lista.length) _avisoResumen(lista);
   } catch (e) {
   } finally { _avBusy = false; }

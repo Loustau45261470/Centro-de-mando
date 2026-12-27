@@ -72,6 +72,11 @@ const CMDeadlines = (() => {
   // reavisar, al desplegar, lo que ya se avisó con la fecha sin cambios.
   const KEY_CON_FECHA = { rec: 1, proy: 1, final: 1, cursada: 1, hito: 1, proyeccion: 1, pedido: 1, registro: 1 };
 
+  // aviso-clave-con-hora: metas, actividades y principios conservan `key` (la fecha ya va en el id) y suman `marca`, la clave de
+  // "ya avisado" con la hora: cambiar la hora avisa de nuevo. La `key` sola que ya esté anotada (formato anterior) se sigue
+  // respetando vía `legacyKey`. Quien anota o consulta avisos usa `marca || key`.
+  const MARCA_CON_HORA = { meta: 1, actividad: 1 };
+
   function buildAlerts(it, opts) {
     const tz = opts.tz, out = [];
     const conFecha = !!KEY_CON_FECHA[it.kind];
@@ -79,6 +84,10 @@ const CMDeadlines = (() => {
     const mk = (suffix, at, title, lead) => {
       const a = { key: base + suffix, at, title, body: it.notifBody, lead: !!lead };
       if (conFecha) a.legacyKey = it.id + suffix;
+      else if (MARCA_CON_HORA[it.kind]) {
+        a.marca = a.tag = it.id + '@' + it.datetime + suffix;   // tag propio: el de la hora nueva no reemplaza en silencio al anterior
+        a.legacyKey = a.key;
+      }
       return a;
     };
     // `lead` = aviso de anticipación (tolera llegar tarde y pide interacción);
@@ -88,7 +97,9 @@ const CMDeadlines = (() => {
     if (it.kind === 'foco' || it.kind === 'principio') {
       // Chequeo de Foco y principio por horario: un solo aviso "es ahora" (tarde ya no sirve), con destino dentro de la app.
       // winMs propio (60 min): si el cron de Actions se atrasa más que la ventana corta, el chequeo no se pierde.
-      out.push({ key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: false, url: it.url, winMs: FOCO_WIN_MS });
+      const a = { key: it.id, at: it.at, title: it.title, body: it.cuerpo, lead: false, url: it.url, winMs: FOCO_WIN_MS };
+      if (it.kind === 'principio') { a.marca = it.id + '@' + it.datetime; a.legacyKey = it.id; }   // el id del foco ya lleva la hora
+      out.push(a);
     } else if (it.kind === 'debo') {
       // «Hoy DEBO» (cierre del día, foco.js): un aviso por día a las 07:15 con las metas del día marcadas debo:true y sin hacer.
       // Clave estable por fecha (debo_YYYY-MM-DD). lead:true → si el cron se atrasa, sigue sirviendo dentro de la ventana de 60 min.
@@ -658,7 +669,7 @@ const CMDeadlines = (() => {
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
       const win = a.winMs || (a.lead ? winLead : winTimed);   // winMs propio del aviso gana sobre la regla por lead
-      if (a.at <= now && now - a.at < win && !has(a.key) && !(a.legacyKey && has(a.legacyKey))) out.push({ ...a, item: it });
+      if (a.at <= now && now - a.at < win && !has(a.marca || a.key) && !(a.legacyKey && has(a.legacyKey))) out.push({ ...a, item: it });
     }));
     return out;
   }
@@ -683,7 +694,8 @@ const CMDeadlines = (() => {
     const now = (opts && opts.now) || Date.now();
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
-      if (a.legacyKey && a.at <= now && has(a.legacyKey) && !has(a.key)) out.push(a.key);
+      const m = a.marca || a.key;
+      if (a.legacyKey && a.at <= now && has(a.legacyKey) && !has(m)) out.push(m);
     }));
     return out;
   }

@@ -106,7 +106,8 @@ function podarNotificados(items, notified, marcadas, migradas, now) {
   migradas.forEach(k => { out[k] = true; });
   for (const it of items) {
     for (const a of (it.alerts || [])) {
-      if (a.at > now - 7 * 24 * 3600000 && notified[a.key]) out[a.key] = true;
+      const m = a.marca || a.key;
+      if (a.at > now - 7 * 24 * 3600000 && notified[m]) out[m] = true;
     }
   }
   return out;
@@ -171,11 +172,11 @@ async function recordatorios(deps, data) {
   // Se manda por lotes y tras cada lote se persiste lo ya enviado: si el job muere a mitad, no se reenvía todo.
   for (let i = 0; i < alertas.length; i += LOTE) {
     const lote = alertas.slice(i, i + LOTE);
-    const rs = await Promise.all(lote.map(a => sendTodas(wp, targets, a.title, a.body, a.key, a.lead, a.url, a.lead)));
+    const rs = await Promise.all(lote.map(a => sendTodas(wp, targets, a.title, a.body, a.tag || a.key, a.lead, a.url, a.lead)));
     rs.forEach((r, j) => {
       r.dead.forEach(e => muertos.add(e));
       // Se marca como avisado si llegó a algún dispositivo. Si no llegó a ninguno y hubo 404/410: suscripción muerta, se reintenta si se reactiva.
-      if (r.ok) { okCount++; marcadas[lote[j].key] = true; }
+      if (r.ok) { okCount++; marcadas[lote[j].marca || lote[j].key] = true; }
       else if (r.code === 404 || r.code === 410) muerta = r.code;
       r.porTarget.forEach((x, ti) => {
         intentos[ti].probado = true;

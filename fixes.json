@@ -2948,6 +2948,13 @@
       "desc": "Deshacer el cierre conserva la seccion y sus marcas para combinar campo por campo; y no saca la marca del otro equipo si el creo mas metas",
       "file": "objetivos.js",
       "marker": "cierre-deshacer-marcas-campo-a-campo"
+    },
+    {
+      "id": "aviso-clave-con-hora",
+      "fecha": "2026-12-27",
+      "desc": "Cambiar la hora de una meta, actividad o principio ya avisado perdia el aviso de la hora nueva: la clave de ya avisado (marca) ahora lleva la hora; las claves del formato anterior se respetan y no se reenvian",
+      "file": "deadlines.js",
+      "marker": "aviso-clave-con-hora"
     }
   ]
 }
