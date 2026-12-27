@@ -2852,13 +2852,6 @@
       "marker": "sueno-dia-que-se-ve"
     },
     {
-      "id": "punto-previo-de-los-dos",
-      "fecha": "2026-12-26",
-      "desc": "El punto de patrimonio de un día anterior cambiado en los dos equipos quedaba con el valor de la nube: se perdían los movimientos del otro (p. ej. el cierre del 31/12).",
-      "file": "app.js",
-      "marker": "punto-previo-de-los-dos"
-    },
-    {
       "id": "planner-horario-combinado",
       "fecha": "2026-12-26",
       "desc": "La ventana de actividad validaba el horario antes de combinar con el otro equipo: su hora mas la duracion de aca quedaba fuera de la ventana 05:00-00:00. Ahora se valida tambien el resultado combinado y avisa sin guardar.",
