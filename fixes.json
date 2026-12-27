@@ -3186,6 +3186,41 @@
       "desc": "Categoría, horario, repetir y menú de la tarea usaban el lugar en la lista y podían actuar sobre otra",
       "file": "app.js",
       "marker": "ventanas-tarea-por-id"
+    },
+    {
+      "id": "vuelve-con-su-reintegro",
+      "fecha": "2026-12-27",
+      "desc": "Gasto o compra borrado en un equipo y editado en el otro: volvía sin su reintegro (ni su pago a la tarjeta) y la plata quedaba corrida",
+      "file": "app.js",
+      "marker": "vuelve-con-su-reintegro"
+    },
+    {
+      "id": "reemplazo-una-sola-vez",
+      "fecha": "2026-12-27",
+      "desc": "Compra sacada de la tarjeta, o gasto repartido, en un equipo y editado en el otro: se cobraba dos veces",
+      "file": "app.js",
+      "marker": "reemplazo-una-sola-vez"
+    },
+    {
+      "id": "sacar-anota-su-origen",
+      "fecha": "2026-12-27",
+      "desc": "El gasto que sale de sacar una compra de la tarjeta anota de qué compra viene, para no cobrarla dos veces al combinar",
+      "file": "finanzas.js",
+      "marker": "sacar-anota-su-origen"
+    },
+    {
+      "id": "repartir-anota-su-origen",
+      "fecha": "2026-12-27",
+      "desc": "El reparto anota de qué gasto viene, para no descontarlo dos veces al combinar",
+      "file": "reparto-gastos.js",
+      "marker": "repartir-anota-su-origen"
+    },
+    {
+      "id": "reintegro-pago-suelto",
+      "fecha": "2026-12-27",
+      "desc": "Borrar una compra cuyo reintegro a la tarjeta había quedado sin su ingreso dejaba el pago suelto: plata a favor sin compra",
+      "file": "finanzas.js",
+      "marker": "reintegro-pago-suelto"
     }
   ]
 }
