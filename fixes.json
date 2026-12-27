@@ -3228,6 +3228,13 @@
       "desc": "Fondo atado a un objetivo evaluado antes que el objetivo vencido: quedaba no cumplido según qué sección se abría primero",
       "file": "finanzas.js",
       "marker": "fondo-despues-del-objetivo"
+    },
+    {
+      "id": "nube-acreditado-no-baja",
+      "fecha": "2026-12-27",
+      "desc": "Lo que la app ya había acreditado y subido (monto del fondo u objetivo hecho) bajaba al combinar si después se desmarcaba un día; solo sube, salvo decisión a mano",
+      "file": "app.js",
+      "marker": "nube-acreditado-no-baja"
     }
   ]
 }

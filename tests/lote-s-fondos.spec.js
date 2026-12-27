@@ -97,6 +97,34 @@ test('cambiar la regla del fondo en enero no acredita diciembre', async ({ cmPag
   expect(r).toMatchObject({ saldo: 100000, gastos: [], fondos: { H: 0 } });
 });
 
+test('un equipo anula el mes y el otro cambia la regla del fondo: queda anulado y sin gasto', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const b = X.base(31, 90, 'H'), regla = () => { openFundModal('H'); document.getElementById('fundThreshold').value = '50'; saveFund(); };
+    return X.dos(b, X.equipo(b, X.finanzas, () => pfCancelCredit('H', '2026-12')), X.equipo(b, X.finanzas, regla));
+  });
+  r.forEach(x => expect(x).toMatchObject({ saldo: 100000, gastos: [], fondos: { H: 0 } }));
+});
+
+// Lo que la app ya acreditó y se subió no baja al combinar, aunque después se desmarque un día; una decisión a mano sí manda.
+test('acreditado y subido, y después se desmarca el 31: no baja, vuelva antes o después el equipo sin señal', async ({ cmPage: page }) => {
+  const r = await page.evaluate(() => {
+    const u = (b, l, n) => { S = X.clon(l); return X.clon(_mergeStates(X.clon(b), X.clon(l), X.clon(n))); }, res = [];
+    const desmarcar = () => { delete S.habitTrackers.salud[0].days['2026-12-31']; };
+    for (const cerrado of [false, true]) {   // cerrado: los dos ya habían visto el cierre sin el 31
+      const b = cerrado ? X.equipo(X.base(30, 100), X.finanzas, X.objetivos) : X.base(30, 100);
+      const a = X.equipo(b, X.marcar(31), X.finanzas, X.objetivos), a2 = X.equipo(a, desmarcar, X.finanzas, X.objetivos);
+      const z = X.equipo(b, X.objetivos, X.finanzas, () => { S.purchaseFundSpends.push({ id: 'c', fundId: 'D', date: '2027-01-01', desc: 'x', amount: 1 }); });
+      const primero = u(b, z, a2), despues = u(a, a2, u(b, z, a));
+      res.push(primero, despues, X.equipo(primero, X.finanzas, X.objetivos), u(a2, a2, primero), u(b, z, primero));
+    }
+    const b = X.base(30, 100), a = X.equipo(b, X.marcar(31), X.finanzas), a2 = X.equipo(a, desmarcar, X.finanzas);
+    const anulado = X.equipo(b, X.finanzas, () => pfCancelCredit('D', '2026-12'));
+    return { no: res.map(X.ver), aMano: X.ver(u(b, anulado, a2)).fondos.D };
+  });
+  r.no.forEach(x => expect(x).toEqual({ saldo: 99190, gastos: ['D 310', 'H 100', 'M 100', 'T 300'], hechos: [true, true], fondos: { H: 100, D: 310, T: 300, M: 100 } }));
+  expect(r.aMano).toBe(0);
+});
+
 // ── A4 ──
 test('el objetivo del trimestre y la meta del mes se marcan cuando se carga después lo del 31', async ({ cmPage: page }) => {
   const r = await page.evaluate(() => {

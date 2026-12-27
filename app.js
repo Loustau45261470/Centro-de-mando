@@ -2044,17 +2044,19 @@ function _autoMetas(s) {
 }
 // Movimiento sin lo que la persona puede anotarle sin mover plata.
 const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict'].forEach(k => delete o[k]); return o; };
-// La persona ya decidió ese mes del fondo en `s` (lo forzó o anuló, cambió el monto o borró el gasto, o cambió la regla): no compite con el cálculo de la app.
+// La persona ya decidió ese mes del fondo en `s` (lo forzó o anuló, cambió el monto o borró el gasto): no compite con el cálculo de la app.
 function _autoFondoAMano(s, fondo, mes) {
   const r = ((s.purchaseFundLog || {})[fondo] || {})[mes];
   if (!r || !(+r.credited > 0)) return !!(r && r.manual);
   const t = r.txnId && _autoLista(s.transactions).find(q => q.id === r.txnId);
-  return !!(r.manual || r.fijo || (r.txnId && (!t || t.amount !== r.credited)));
+  return !!(r.manual || (r.txnId && (!t || t.amount !== r.credited)));
 }
-// Los automáticos que `x` tiene y el ancestro no. `otro`: cómo está el otro equipo.
-function _autoCandidatos(base, x, otro) {
+// La persona marcó o desmarcó ese objetivo.
+const _autoMetaAMano = o => !!o && (o.autoEval === true || !!o.done !== (o.autoEval === 'si'));
+// Los automáticos que `x` tiene y el ancestro no. `otro`: cómo está el otro equipo. `enNube`: `x` es lo que ya está subido.
+function _autoCandidatos(base, x, otro, enNube) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
-  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], completados: [], presu: [], metas: [] };
+  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], completados: [], presu: [], metas: [], hechas: [] };
   const hoy = getActiveDate(), equipos = [x, otro], nuevos = s => _autoLista(s.cardPayments).filter(p => !pagosBase.has(p.id));
   // Un resumen que en el otro equipo pagó la persona desde Cuotas lleva el mismo id: tampoco se toca, se combina como siempre.
   const aMano = new Set(equipos.flatMap(nuevos).filter(p => p.via).map(p => p.id));
@@ -2079,14 +2081,15 @@ function _autoCandidatos(base, x, otro) {
   out.meses = tx.filter(t => !txBase.has(t.id) && String(t.id).slice(-7) <= hoy.slice(0, 7) && ((t.cardChargeId && String(t.id).startsWith('cc:')) || (t.repartoId && String(t.id).startsWith('rp:'))));
   Object.entries(x.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.entries(meses || {}).forEach(([mes, r]) => {
     const delOtro = ((otro.purchaseFundLog || {})[fondo] || {})[mes], otroPago = !!delOtro && +delOtro.credited > 0;
-    if (r && r.fijo && (r.credited || !otroPago)) return;   // regla del fondo cambiada con el mes cerrado: queda, salvo un «no cumplido» que el otro equipo ya acreditó
+    const aMano = _autoFondoAMano(otro, fondo, mes) && !_autoFondoAMano(x, fondo, mes);
+    // Regla del fondo cambiada con el mes cerrado: queda, salvo lo decidido a mano en el otro equipo o un «no cumplido» que el otro ya acreditó.
+    if (r && r.fijo && (r.credited ? !aMano : !otroPago)) return;
     const antes = ((base.purchaseFundLog || {})[fondo] || {})[mes], tb = r && txBase.get(r.txnId), tx1 = r && porId.get(r.txnId);
     const t = r && r.manual === false && r.txnId && !tb && tx1;
-    const aMano = _autoFondoAMano(otro, fondo, mes) && !_autoFondoAMano(x, fondo, mes);
     if (t && conCuenta(t)) { if (!(delOtro && delOtro.fijo && !otroPago)) out.fondos.push({ t, fondo, mes, aMano }); }
     // Fondo «por día» que la app completó con días cargados después: solo ella cambia lo acreditado sin `manual`. fondo-completado-se-rehace
     else if (tb && tx1 && antes && antes.manual === false && r.manual === false && r.credited !== antes.credited && tb.amount === antes.credited && tx1.amount === r.credited
-      && conCuenta(tx1)) out.completados.push({ t: tx1, fondo, mes, antes });
+      && conCuenta(tx1)) out.completados.push({ t: tx1, fondo, mes, antes, aMano });
     // «No cumplido» que anotó la app sola (sin gasto). El que se marca a mano lleva `manual`.
     else if (r && r.met === false && !r.credited && !r.txnId && !r.manual && !((base.purchaseFundLog || {})[fondo] || {})[mes]) out.noCumplidos.push({ fondo, mes });
   }));
@@ -2101,7 +2104,11 @@ function _autoCandidatos(base, x, otro) {
   const cerradas = _autoMetas(x).filter(({ o }) => (o.autoEval === 'si' && o.done) || (o.autoEval === 'no' && !o.done));
   if (cerradas.length) {
     const [antes, suyas] = [base, otro].map(s => new Map(_autoMetas(s).map(m => [m.k, m.o])));
-    out.metas = cerradas.filter(({ k, o, mes }) => { const b = antes.get(k); return !b || !b.autoEval || (b.autoEval === 'no' && o.autoEval === 'si' && (_mesEnRevision(mes) || (suyas.get(k) || {}).autoEval === true)); }).map(m => m.k);
+    out.metas = cerradas.filter(({ k, o, mes }) => {
+      const b = antes.get(k);
+      if (enNube && o.done && !_autoMetaAMano(suyas.get(k))) { if (!b || b.autoEval !== 'si') out.hechas.push(k); return false; }   // lo cumplido que ya se subió queda. nube-acreditado-no-baja
+      return !b || !b.autoEval || (b.autoEval === 'no' && o.autoEval === 'si' && (_mesEnRevision(mes) || (suyas.get(k) || {}).autoEval === true));
+    }).map(m => m.k);
   }
   return out;
 }
@@ -2148,8 +2155,8 @@ function _autoSacar(base, x, c) {
 }
 // De los candidatos, los que se rehacen. Pagos, gastos del mes y programados ya vienen elegidos por su origen; lo de fondos y presupuesto
 // se compara con lo que arma la app con los datos de ese lado. `notas`: lo que anotó la persona, para volver a ponerlo.
-function _autoSinTocar(base, x, otro) {
-  const c = _autoCandidatos(base, x, otro), notas = [];
+function _autoSinTocar(base, x, otro, enNube) {
+  const c = _autoCandidatos(base, x, otro, enNube), notas = [];
   const origen = new Map(_autoLista(x.cardCharges).concat(_autoLista(x.repartos)).map(o => [o.id, o])), calculado = ['id', 'date', 'name', 'type', 'amount', 'currency', 'accountId', 'cardChargeId', 'repartoId'];
   c.meses.forEach(t => {
     const o = origen.get(t.cardChargeId || t.repartoId), n = Object.assign({}, t);
@@ -2267,20 +2274,35 @@ function _autoReintegros(out, compras) {
     if (p && c && c.refund && c.refund.cardId) Object.assign(p, { amount: c.refund.amount, date: c.date, cardId: c.refund.cardId });
   });
 }
+// Lo que la app ya acreditó y está en la nube nunca baja ni se va por rehacer la cuenta (en el otro equipo pudo faltar o desmarcarse un día):
+// solo sube. Una decisión a mano sobre ese mes manda siempre. nube-acreditado-no-baja
+function _autoNoBajar(out, { t, fondo, mes }) {
+  if (!_autoLista(out.purchaseFunds).some(f => f.id === fondo) || _autoFondoAMano(out, fondo, mes)) return;
+  const log = out.purchaseFundLog[fondo] || (out.purchaseFundLog[fondo] = {}), r = log[mes];
+  let q = _autoLista(out.transactions).find(z => z.id === ((r && r.txnId) || t.id));
+  const falta = Math.round((t.amount - (q ? q.amount : 0)) * 100);
+  if (falta <= 0) return;
+  if (!q) out.transactions.unshift(q = _autoCopia(t));
+  q.amount = t.amount;
+  const a = _autoLista(out.accounts).find(z => z.id === q.accountId);
+  if (a) a.balance = (Math.round(a.balance * 100) - falta) / 100;
+  log[mes] = Object.assign({}, r, { credited: t.amount, met: true, txnId: q.id, manual: false });
+}
 // Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
 function _autoCombinar(base, local, cloud) {
   if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
   const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
-  const hay = lados.map((x, i) => _autoCandidatos(base, x, lados[1 - i])).concat(dobles).some(c => Object.values(c).some(l => l.length));
+  const hay = lados.map((x, i) => _autoCandidatos(base, x, lados[1 - i], i === 1)).concat(dobles).some(c => Object.values(c).some(l => l.length));
   if (!hay) return null;
   if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar (compara el estado entero: va después de lo liviano)
   if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
   const claves = new Set(), meses = new Set();
-  const notas = [], pagos = [], revisar = new Set();
+  const notas = [], pagos = [], revisar = new Set(), subidos = [];
   let rehacer = false, hasta = '';
   const copias = lados.map((x, i) => {
-    const { c, notas: suyas } = _autoSinTocar(base, x, lados[1 - i]), d = dobles[i];
+    const { c, notas: suyas } = _autoSinTocar(base, x, lados[1 - i], i === 1), d = dobles[i];
     notas.push(...suyas); pagos.push(c.pagos); c.fondos.concat(c.completados).forEach(f => revisar.add(f.fondo + '|' + f.mes));
+    if (i === 1) subidos.push(...c.fondos.concat(c.completados).filter(f => !f.aMano));
     if (Object.entries(c).some(([k, l]) => k !== 'presu' && l.length)) rehacer = true;
     if (c.presu.length) { c.presu.forEach(mk => meses.add(mk)); const h = _autoHasta(x, c.presu); if (h > hasta) hasta = h; }
     c.pagos.concat(d.pagos).forEach(p => claves.add('cardPayments|' + p.id));
@@ -2297,6 +2319,7 @@ function _autoCombinar(base, local, cloud) {
     const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);
     _autoPagar(base, out, lados, pagos);
     autoRehacer(out, revisar);
+    subidos.forEach(f => _autoNoBajar(out, f));
     notas.forEach(({ id, fondo, mes, n }) => {   // si los dos anotaron lo mismo distinto, queda lo de la nube (va segunda)
       const r = fondo && ((out.purchaseFundLog || {})[fondo] || {})[mes], t = out.transactions.find(q => q && q.id === (fondo ? r && r.txnId : id));
       if (t) Object.assign(t, n);
