@@ -222,10 +222,12 @@ test('compra pagada, borrada «a favor» en un equipo y corregida en el otro: vu
       ajuste_antes: O.caso(base, '2026-12-01', () => ajuste(80), '2026-12-12', favor),
       ajuste_despues: O.caso(base, '2026-12-12', () => { O.abrir(); ajuste(130); }, '2026-12-12', favor),
       sin_tocar: O.caso(base, '2026-12-12', () => { O.abrir(); O.nota(); }, '2026-12-12', favor),
+      // Corregida con otra fecha: pasa al vencimiento que viene, y lo que quedó a favor la cubre.
+      otro_mes: O.caso(base, '2026-12-06', () => { _txnEditChargeId = 'c1'; _saveEditedCardCharge(Object.assign({}, S.cardCharges.find(c => c.id === 'c1'), { date: '2026-12-06' })); }, '2026-12-12', favor),
     };
   });
   const pagada = { saldos: { a: 700 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 };
-  ['nombre', 'nombre_sin_abrir', 'mismo_dia', 'sin_tocar'].forEach(k => espera(r[k], pagada));
+  ['nombre', 'nombre_sin_abrir', 'mismo_dia', 'sin_tocar', 'otro_mes'].forEach(k => espera(r[k], pagada));
   espera(r.ajuste_antes, pagada);   // el ajuste entra el mes que viene: los 20 quedan a favor
   espera(r.ajuste_despues, { saldos: { a: 700 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 30 });
 });
@@ -238,6 +240,15 @@ test('resumen adelantado desde otra cuenta y cuenta de pago cambiada: lo que que
     return O.caso(base, '2026-12-12', adelanta, '2026-12-12', () => { O.abrir(); O.borrar('c1', 'favor'); });
   });
   espera(r, { saldos: { a: 900, b: 800, d: 1000 }, pagos: ['manual 200 b', 'manual favor 100 a'], pendiente: 0 });
+});
+
+test('plata «a favor» que no dice de qué pago salió y cuenta de pago cambiada: otro guardado no cambia nada', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const cuentas = ['a', 'b'].map(id => ({ id, name: id, type: 'bank', balance: 1000, currency: 'ARS' })), base = H.base({ accounts: cuentas, cardCharges: [O.c1, O.c2] });
+    const vieja = () => { O.abrir(); O.borrar('c1', 'favor'); S.cardPayments.forEach(x => { delete x.de; }); S.cards[0].payAccountId = 'b'; };
+    return O.caso(base, '2026-12-12', vieja, '2026-12-01', () => O.monto('c2', 400));
+  });
+  r.forEach(x => expect(x.segundoGuardadoIgual.slice(0, 4)).toEqual([true, true, true, true]));
 });
 
 test('compra en cuotas pagada y borrada en un equipo; en el otro, un ajuste a la baja que entra recién el mes que viene: el débito ya hecho no se achica', async ({ cmPage: p }) => {

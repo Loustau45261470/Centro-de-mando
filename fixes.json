@@ -2852,6 +2852,13 @@
       "marker": "favor-sin-pago-no-se-mueve"
     },
     {
+      "id": "favor-sin-origen-como-siempre",
+      "fecha": "2026-12-27",
+      "desc": "Plata a favor que no dice de que pago salio: la tarjeta se combina como siempre; antes la segunda combinacion podia dar distinto",
+      "file": "app.js",
+      "marker": "favor-sin-origen-como-siempre"
+    },
+    {
       "id": "baja-prevista-que-vuelve",
       "fecha": "2026-12-27",
       "desc": "Una baja anotada por la combinacion deja de contar apenas el registro reaparece: no tapa una perdida posterior",
