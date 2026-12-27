@@ -338,39 +338,6 @@ window.CMHistorial = (() => {
   }
   const plata = (n, moneda) => fmtMoney(n, moneda || 'ARS', Math.round(n * 100) % 100 ? 2 : 0);
 
-  // Un pago a mano que vuelve, de un resumen (tarjeta y vencimiento) que en el medio pagó el débito automático, no se repone: contaba dos
-  // veces. Qué resumen cubría lo dice el motor de tarjetas, nunca el parecido de importe. Si no se puede asegurar, se repone y se avisa.
-  // pago-a-mano-ya-debitado
-  function pagosYaDebitados(actual, junto, ver) {
-    const fuera = new Set(), avisos = [], motor = window.CMTarjetas;
-    const lista = x => Array.isArray(x) ? x.filter(Boolean) : [], cents = n => Math.round((+n || 0) * 100);
-    const hoy = new Set(lista(actual.cardPayments).map(p => p.id)), antes = new Set(lista(ver.cardPayments).map(p => p.id));
-    const falta = (card, st, pagos) => new Map(motor.pendingDues(card, lista(st.cardCharges), '1900-01-01', '2999-12-31', lista(st.cardDues), pagos).map(d => [d.dueDate, cents(d.amount)]));
-    const debitado = (st, key) => lista(st.cardPayments).filter(p => p.key === key && !p.anulado).reduce((n, p) => n + cents(p.amount), 0);
-    const usado = new Map(), dm = iso => String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7);
-    lista(junto.cardPayments).forEach(p => {
-      if (!motor || p.kind !== 'manual' || p.favor || p.anulado || hoy.has(p.id) || !antes.has(p.id)) return;
-      const card = lista(junto.cards).find(c => c.id === p.cardId), vieja = lista(ver.cards).find(c => c.id === p.cardId);
-      if (!card || !vieja) return;
-      // Qué resúmenes cubría en la versión vieja: lo que pasa a faltar si se lo saca.
-      const con = falta(vieja, ver, lista(ver.cardPayments)), sin = falta(vieja, ver, lista(ver.cardPayments).filter(x => x.id !== p.id));
-      const cubria = [...sin].map(([due, n]) => [due, n - (con.get(due) || 0)]).filter(x => x[1] > 0);
-      const ahora = falta(card, junto, lista(actual.cardPayments));
-      const pisados = cubria.filter(([due, n]) => (ahora.get(due) || 0) < n);   // otro pago posterior ya cubrió (parte de) ese resumen
-      if (!pisados.length) return;
-      const key = due => 'auto:' + card.id + ':' + due;
-      const seguro = cubria.reduce((s, x) => s + x[1], 0) === cents(p.amount) && cubria.every(([due, n]) => debitado(actual, key(due)) - debitado(ver, key(due)) - (usado.get(key(due)) || 0) >= n);
-      const cuenta = lista(junto.accounts).find(a => a.id === p.accountId);
-      const cual = 'el pago de ' + plata(p.amount, cuenta && cuenta.currency) + ' del ' + dm(p.date) + ' a la tarjeta ' + (card.name || '');
-      const venc = pisados.map(x => dm(x[0])).join(' y ');
-      if (!seguro) { avisos.push('Repuse ' + cual + ', pero el resumen que vence el ' + venc + ' tiene además otro pago: revisá que no esté dos veces.'); return; }
-      cubria.forEach(([due, n]) => usado.set(key(due), (usado.get(key(due)) || 0) + n));
-      fuera.add(p.id);
-      avisos.push('No repuse ' + cual + ': el débito automático ya pagó ese resumen (vence el ' + venc + ') y se habría contado dos veces.' + (cuenta ? ' Revisá el saldo de ' + cuenta.name + '.' : ''));
-    });
-    if (fuera.size) junto.cardPayments = junto.cardPayments.filter(p => !p || !fuera.has(p.id));
-    return avisos;
-  }
 
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
   async function aplicar(modo, ver, raw, cuando) {
@@ -387,10 +354,9 @@ window.CMHistorial = (() => {
     let nuevo = raw, avisos = [];
     if (modo === 'falta') {
       const actual = JSON.parse(actualStr), junto = _merge3(undefined, ver, JSON.parse(actualStr));
-      const pagos = pagosYaDebitados(actual, junto, ver);   // antes de mirar saldos: lo que no vuelve no los mueve
       const r = ajustarSaldos(actual, junto, ver);
       nuevo = JSON.stringify(r.junto);
-      avisos = pagos.concat(r.vueltas);
+      avisos = r.vueltas;
       if (r.dudosas.length) avisos.push('Revisá el saldo de ' + r.dudosas.join(', ') + ': no pude saber si ya contaba lo recuperado y no lo toqué.');
     }
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).

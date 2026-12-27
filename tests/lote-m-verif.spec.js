@@ -1,4 +1,4 @@
-// Lote M, hallazgos del verificador ciego: «Listo» de «Recuperar lo que falta», pago de tarjeta repetido, cuenta que vuelve con plata,
+// Lote M, hallazgos del verificador ciego: «Listo» de «Recuperar lo que falta», pago de tarjeta que vuelve, cuenta que vuelve con plata,
 // ventanas de la tarea y recuperar sin el estado cargado.
 'use strict';
 const { test, expect } = require('./support/fixtures');
@@ -48,36 +48,30 @@ for (const modo of ['falla', 'cuelga', 'normal']) {
 const TARJETA = CUENTAS + "st.cards = [{ id: 'k', name: 'Visa', limit: 1000000, openingUsed: 0, payAccountId: 'acc-b', closeDay: 1, dueDay: 10 }]; st.ccSetAtRepair1 = true; st.transactions = []; st.cardDues = [];";
 const compra = (id, date, amount) => `{ id: '${id}', cardId: 'k', date: '${date}', name: '${id}', amount: ${amount}, mode: 'now1', installments: 1 }`;
 const MANUAL = monto => `{ id: 'm1', key: 'manual:m1', cardId: 'k', date: '2026-12-05', amount: ${monto}, accountId: 'acc-b', kind: 'manual' }`;
-const AUTO = "{ id: 'auto:k:2026-12-10', key: 'auto:k:2026-12-10', cardId: 'k', date: '2026-12-10', amount: 100, accountId: 'acc-b', kind: 'auto' }";
-const pagos = page => page.evaluate(() => ({ ids: S.cardPayments.map(p => p.id).sort(), saldo: S.accounts.find(a => a.id === 'acc-b').balance }));
-
-test('pago a mano de un resumen que ya pagó el débito: no se repone y se dice cuál', async ({ cmPage }) => {
-  const c = `st.cardCharges = [${compra('c1', '2026-11-20', 100)}];`;
-  await preparar(cmPage, TARJETA + c + `st.cardPayments = [${MANUAL(100)}]; st.accounts[1].balance = 400;`,
-    TARJETA + c + `st.cardPayments = [${AUTO}]; st.accounts[1].balance = 400;`);
-  await pedir(cmPage, '.hv-falta');
-  await expect(toast(cmPage, 'No repuse el pago de ARS 100 del 05/12 a la tarjeta Visa')).toBeVisible({ timeout: 40000 });
-  expect(await pagos(cmPage)).toEqual({ ids: ['auto:k:2026-12-10'], saldo: 400 });
-});
-
-test('pago a mano que cubre además otro resumen: se repone y se avisa', async ({ cmPage }) => {
-  const c = `st.cardCharges = [${compra('c1', '2026-11-20', 100)}, ${compra('c2', '2026-12-20', 50)}];`;
-  await preparar(cmPage, TARJETA + c + `st.cardPayments = [${MANUAL(150)}]; st.accounts[1].balance = 350;`,
-    TARJETA + c + `st.cardPayments = [${AUTO}]; st.accounts[1].balance = 400;`);
-  await pedir(cmPage, '.hv-falta');
-  await expect(toast(cmPage, 'revisá que no esté dos veces')).toBeVisible({ timeout: 40000 });
-  expect((await pagos(cmPage)).ids).toEqual(['auto:k:2026-12-10', 'm1']);
-});
-
-test('pago a mano perdido sin ningún otro pago: se repone como siempre', async ({ cmPage }) => {
-  const c = `st.cardCharges = [${compra('c3', '2027-03-20', 100)}];`;
-  await preparar(cmPage, TARJETA + c + `st.cardPayments = [${MANUAL(100)}]; st.accounts[1].balance = 400;`,
-    TARJETA + c + 'st.cardPayments = [];');
-  await pedir(cmPage, '.hv-falta');
-  await expect(toast(cmPage, 'Listo: recuperé')).toBeVisible({ timeout: 40000 });
-  await expect(toast(cmPage, 'pago de ARS')).toHaveCount(0);
-  expect((await pagos(cmPage)).ids).toEqual(['m1']);
-});
+// El pago a mano que vuelve se repone siempre, también si mientras tanto el débito ya pagó ese resumen: queda a favor en la tarjeta, el
+// patrimonio es exacto y se compensa en el resumen siguiente. Real: saldo 500, dos resúmenes de 100 pagados una vez cada uno → 300.
+const foto = page => page.evaluate(() => ({ b: S.accounts.find(a => a.id === 'acc-b').balance, patrimonio: calcNetWorth() }));
+for (const [caso, hoy] of [
+  ['deshecho', "window.confirm = () => true; undoCardPayment('m1');"],
+  ['perdido (la plata nunca volvió)', 'st.cardPayments = [];'],
+]) {
+  test(`pago a mano ${caso}: patrimonio exacto al recuperar y saldo correcto tras el resumen siguiente`, async ({ cmPage }) => {
+    const c1 = `st.cardCharges = [${compra('c1', '2026-10-20', 100)}];`;
+    await preparar(cmPage, TARJETA + c1 + `st.cardPayments = [${MANUAL(100)}]; st.accounts[1].balance = 400;`,
+      TARJETA + c1 + `st.cardPayments = [${MANUAL(100)}]; st.accounts[1].balance = 400;`);
+    const bien = (await foto(cmPage)).patrimonio;
+    await cmPage.evaluate(hoy => { new Function('st', hoy)(S); cardsCatchUp(); saveState(); }, hoy);
+    await quieto(cmPage);
+    await pedir(cmPage, '.hv-falta');
+    await expect(toast(cmPage, 'Listo: recuperé')).toBeVisible({ timeout: 40000 });
+    await quieto(cmPage);
+    expect((await foto(cmPage)).patrimonio).toBe(bien);
+    expect(await cmPage.evaluate(() => S.cardPayments.map(p => p.id).sort())).toEqual(['auto:k:2026-11-10', 'm1']);
+    await cmPage.evaluate(c2 => { S.cardCharges.push(c2); cardsCatchUp(); saveState(); },
+      { id: 'c2', cardId: 'k', date: '2026-11-20', name: 'c2', amount: 100, mode: 'now1', installments: 1 });
+    expect(await foto(cmPage)).toEqual({ b: 300, patrimonio: bien - 100 });   // la compra nueva es la única diferencia
+  });
+}
 
 const VIEJA_850 = CUENTAS + 'st.accounts[0].balance = 850; st.transactions = [];';
 const HOY_SIN_A = CUENTAS + 'st.accounts.shift(); st.transactions = [];';

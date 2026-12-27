@@ -3146,13 +3146,6 @@
       "marker": "recuperar-sin-confirmar"
     },
     {
-      "id": "pago-a-mano-ya-debitado",
-      "fecha": "2026-12-26",
-      "desc": "Recuperar reponía un pago de tarjeta a mano de un resumen que ya había pagado el débito automático (contado dos veces)",
-      "file": "historial-versiones.js",
-      "marker": "pago-a-mano-ya-debitado"
-    },
-    {
       "id": "volvio-cuenta-con-plata",
       "fecha": "2026-12-26",
       "desc": "La cuenta borrada volvía con el saldo viejo, sin descontar lo movido después y sin aviso",
