@@ -474,7 +474,7 @@
   .rvp .ck{min-height:46px;padding-right:13px}
   .rvp .rsm-pl{min-height:46px}
   .rvp .pil button{position:relative;margin-block:5px}
-  .rvp .pil button::after{content:"";position:absolute;inset:-10px 0}
+  .rvp .pil button::after{content:"";position:absolute;inset:-12px 0}
   .rvp .rsm-tg{position:relative}
   .rvp .rsm-tabs.tabsm{z-index:4;padding-right:48px}   /* al quedar fijas arriba no tapan la X de cerrar */
   .rvp .rsm-x::after,.rvp .rsm-tg::after{content:"";position:absolute;inset:-8px}
