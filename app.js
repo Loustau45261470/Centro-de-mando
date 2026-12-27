@@ -2035,12 +2035,19 @@ function _autoLecturaNueva(base, lados, id) {
   const b = _autoLista(base.accounts).find(a => a.id === id);
   return !!b && lados.some(s => { const a = _autoLista(s.accounts).find(x => x.id === id); return !!a && !!a.carteraGen && a.carteraGen !== b.carteraGen; });
 }
+// Objetivos del trimestre y metas del mes, con el último mes de su período. Los que cerró la app sola llevan `autoEval` 'si' o 'no' (qobjAutoCerrar).
+function _autoMetas(s) {
+  const l = [], sumar = (p, de, lista) => { const r = _periodDateRange(String(p)); _autoLista(lista).forEach(o => l.push({ k: `${de}|${p}|${o.id}`, o, mes: r ? r[1].slice(0, 7) : '' })); };
+  _autoLista((s.quarterlyObjectives || {}).periods).forEach(p => sumar(p.id, 'q', p.objectives));
+  Object.entries(s.monthlyGoals || {}).forEach(([sec, meses]) => { if (_esObj(meses)) Object.entries(meses).forEach(([mk, lista]) => sumar(mk, sec, lista)); });
+  return l;
+}
 // Movimiento sin lo que la persona puede anotarle sin mover plata.
 const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict'].forEach(k => delete o[k]); return o; };
 // Los automáticos que `x` tiene y el ancestro no. `otro`: cómo está el otro equipo.
 function _autoCandidatos(base, x, otro) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
-  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
+  const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [], metas: [] };
   const hoy = getActiveDate(), equipos = [x, otro], nuevos = s => _autoLista(s.cardPayments).filter(p => !pagosBase.has(p.id));
   // Un resumen que en el otro equipo pagó la persona desde Cuotas lleva el mismo id: tampoco se toca, se combina como siempre.
   const aMano = new Set(equipos.flatMap(nuevos).filter(p => p.via).map(p => p.id));
@@ -2076,6 +2083,12 @@ function _autoCandidatos(base, x, otro) {
     const antes = (base.budgets || {})[mes];
     if (!antes || (antes.auto !== undefined && !antes.touched && !_autoMismo(_autoMesForma(antes), _autoMesForma(b)))) out.presu.push(mes);
   });
+  // Objetivos que cerró la app sola desde el ancestro. Los que tocó la persona llevan `autoEval` true o no coinciden con su marca. meta-cerrada-sola-se-rehace
+  const cerradas = _autoMetas(x).filter(({ o }) => (o.autoEval === 'si' && o.done) || (o.autoEval === 'no' && !o.done));
+  if (cerradas.length) {
+    const [antes, suyas] = [base, otro].map(s => new Map(_autoMetas(s).map(m => [m.k, m.o])));
+    out.metas = cerradas.filter(({ k, o, mes }) => { const b = antes.get(k); return !b || !b.autoEval || (b.autoEval === 'no' && o.autoEval === 'si' && (_mesEnRevision(mes) || (suyas.get(k) || {}).autoEval === true)); }).map(m => m.k);
+  }
   return out;
 }
 // Lo que importa de un mes de presupuesto para saber si es tal cual lo arma la app.
@@ -2101,6 +2114,14 @@ function _autoSacar(base, x, c) {
     if (!Object.keys(s.purchaseFundLog[f.fondo]).length && !(base.purchaseFundLog || {})[f.fondo]) delete s.purchaseFundLog[f.fondo];
   });
   c.presu.forEach(mk => { const antes = (base.budgets || {})[mk]; if (antes) s.budgets[mk] = _autoCopia(antes); else delete s.budgets[mk]; });
+  if ((c.metas || []).length) {
+    const suyas = new Set(c.metas), antes = new Map(_autoMetas(base).map(m => [m.k, m.o]));
+    _autoMetas(s).forEach(({ k, o }) => {
+      if (!suyas.has(k)) return;
+      const b = antes.get(k), v = b && !b.done ? b : { done: false };   // antes de cerrarla la app estaba sin hacer
+      ['autoEval', 'done', 'doneAt'].forEach(q => { if (v[q] === undefined) delete o[q]; else o[q] = v[q]; });
+    });
+  }
   return s;
 }
 // De los candidatos, los que se rehacen. Pagos, gastos del mes y programados ya vienen elegidos por su origen; lo de fondos y presupuesto

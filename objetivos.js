@@ -306,15 +306,29 @@ function qobjLinkHTML(periodId, link, text, conRitmo, alta) {
   </div>`;
 }
 
-// Al cerrar el período (mes o trimestre), una sola vez: un objetivo de % con meta queda hecho si se cumplió. Si ya estaba marcado o lo desmarcás a mano, se respeta.
+// Cambiar la meta o el enlace de un objetivo que ya cerró sin cumplirse no lo da por cumplido.
+function _qobjReglaCambiada(o, r) {
+  if (o.autoEval === 'no' && (r.link !== JSON.stringify(o.link || null) || _qobjMetaDeTexto(r.text) !== _qobjMetaDeTexto(o.text))) o.autoEval = true;
+}
+function _mesEnRevision(mk) {   // el último mes cerrado, hasta que cierra el siguiente. Lo cerrado antes de esta versión queda como está
+  return mk >= '2026-12' && _pfNextMonth(mk) === _curMonthKey() && !(window.CMAnual && CMAnual.completo() === false);
+}
+// Al cerrar el período (mes o trimestre): un objetivo de % con meta queda hecho si se cumplió. Si ya estaba marcado o lo desmarcás a mano, se respeta.
+// `autoEval`: 'si' = lo marcó la app; 'no' = la app vio que no se cumplió; true = lo decidió la persona (o se evaluó con una versión anterior): no se toca más.
+// El 'no' se vuelve a mirar mientras dura el mes siguiente: lo del último día se suele cargar después. objetivo-no-se-revisa
 function qobjAutoCerrar() {
   let changed = false;
   const evalIt = (it, periodId, hasta) => {
-    if (!it || !it.link || it.autoEval || (it.link.type !== 'habit' && it.link.type !== 'sleep') || !_qobjPeriodClosed(periodId)) return;
+    if (!it) return;
+    if ((it.autoEval === 'si' && !it.done) || (it.autoEval === 'no' && it.done)) { it.autoEval = true; changed = true; }   // la persona la cambió después
+    const revisa = it.autoEval === 'no' && _mesEnRevision(String(hasta).slice(0, 7));
+    if (!it.link || (it.autoEval && !revisa) || (it.link.type !== 'habit' && it.link.type !== 'sleep') || !_qobjPeriodClosed(periodId)) return;
     const p = qobjLinkProgress(periodId, it.link, it.text, _qobjAltaDe(it));
     if (!p || p.kind !== 'pct' || !p.meta || p.sinDias) return;
-    it.autoEval = true; changed = true;
-    if (p.ok && !it.done) { it.done = true; if (periodId.charAt(0) === 't') it.doneAt = hasta; }
+    const queda = it.done ? true : p.ok ? 'si' : 'no';
+    if (it.autoEval === queda) return;
+    it.autoEval = queda; changed = true;
+    if (queda === 'si') { it.done = true; if (periodId.charAt(0) === 't') it.doneAt = hasta; }
   };
   try {
     Object.values(S.monthlyGoals || {}).forEach(sec => Object.entries(sec || {}).forEach(([mk, arr]) => {
@@ -628,6 +642,7 @@ function toggleMonthlyGoal(tabName, monthKey, ref) {
   const goals = getMonthlyGoals(tabName, monthKey), idx = _mgPos(goals, ref);
   if (!goals[idx]) return _refreshMonthly(tabName);
   goals[idx].done = !goals[idx].done;
+  if (goals[idx].autoEval) goals[idx].autoEval = true;   // decidido a mano
   saveState(); _refreshMonthly(tabName);
 }
 
@@ -709,6 +724,7 @@ function saveNewMonthlyGoal() {
     if (!g) { showToast('Esta meta se borró en el otro equipo', 5000); return; }
     const r = _combinarEdicion(_mgoalEdit.orig, _mgForma(g.text, g.link, g.qobjId), _mgoalEdit.base, _mgLeer());
     const l = JSON.parse(r.link);
+    _qobjReglaCambiada(g, r);
     g.text = r.text;
     if (l) g.link = l; else delete g.link;
     if (_cxModalSel !== undefined) { if (r.qobjId != null) g.qobjId = r.qobjId; else delete g.qobjId; }   // sin selector en la ventana no se toca
@@ -995,6 +1011,7 @@ function toggleQObj(periodId, objId) {
   const period = S.quarterlyObjectives.periods.find(p=>p.id===periodId);
   const o = period.objectives.find(o=>o.id===objId);
   o.done = !o.done;
+  if (o.autoEval) o.autoEval = true;   // decidido a mano
   if (o.done) { const n = new Date(), q = x => String(x).padStart(2, '0'); o.doneAt = n.getFullYear() + '-' + q(n.getMonth() + 1) + '-' + q(n.getDate()); } else delete o.doneAt;
   saveState(); renderQuarterlyObjectives();
   if (o.done) {
@@ -1074,6 +1091,7 @@ function saveEditQObj() {
   const o = _qobjBuscar(periodId, objId);   // ventana-objetivo-trimestre-solo-lo-cambiado
   if (!o) { showToast('Este objetivo se borró en el otro equipo', 5000); return; }
   const r = _combinarEdicion(_qobjEdit.orig, _qobjForma(o.text, o.link, o.annualId), _qobjEdit.base, _qobjLeer());
+  _qobjReglaCambiada(o, r);
   o.text = r.text;
   o.link = JSON.parse(r.link);
   if (r.annualId) o.annualId = r.annualId; else delete o.annualId;

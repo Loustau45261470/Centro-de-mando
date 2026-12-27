@@ -646,6 +646,7 @@ function autoRehacer(estado) {
     materializeCardExpenses();
     if (typeof materializeRepartos === 'function') materializeRepartos();
     applyCardAutoPayments();
+    qobjAutoCerrar();
     pfCatchUp();
     return S;
   } finally { [S, saveState, snapshotNW, showToast] = antes; }
