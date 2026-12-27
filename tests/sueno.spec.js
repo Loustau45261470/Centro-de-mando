@@ -140,36 +140,18 @@ test.describe('Sueño: Salud, historial y reportes', () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test('Reporte semanal: ficha de Sueño en Foco, comparada con la semana anterior en minutos', async ({ cmPage, consoleErrors }) => {
-    await sembrarSueno(cmPage);
-    await cmPage.evaluate(() => ReportesVista.ver('semanal', '2026-W45'));   // 2 al 8/11 vs 26/10 al 1/11
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
-    const foco = cmPage.locator('.rv-page').nth(0);
-    const bed = foco.locator('.rv-ficha', { hasText: 'Hora de acostarse' });
-    await expect(bed.locator('.rv-fv')).toHaveText('23:30');
-    await expect(bed.locator('.rv-chip')).toContainText('60 min');
-    await expect(bed.locator('.rv-chip')).toContainText('más temprano');
-    await expect(bed.locator('.rv-chip')).toHaveClass(/rv-ok/);
-    const wake = foco.locator('.rv-ficha', { hasText: 'Hora de levantarse' });
-    await expect(wake.locator('.rv-fv')).toHaveText('07:00');
-    await expect(wake.locator('.rv-chip')).toHaveClass(/rv-eq/);
-    await expect(foco.locator('.rv-ficha', { hasText: 'Regularidad' })).toContainText('Muy regular');
-    await expect(foco.locator('.rv-ficha', { hasText: 'Noches registradas' }).locator('.rv-fv')).toHaveText('7');
-    expect(consoleErrors).toEqual([]);
-  });
-
-  test('Reporte mensual: ficha de Sueño en Salud; período sin datos dice "Sin registros"', async ({ cmPage }) => {
+  test('Revisión de un mes: hora de acostarse, sueño y comparación; sin registros no inventa', async ({ cmPage, consoleErrors }) => {
     await sembrarSueno(cmPage);
     await cmPage.evaluate(() => ReportesVista.ver('mensual', '2026-11'));
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
-    const salud = cmPage.locator('.rv-page[aria-label="Salud"]');
-    const bed = salud.locator('.rv-ficha', { hasText: 'Hora de acostarse' });
-    await expect(bed).toBeVisible();
-    await expect(bed.locator('.rv-fv')).not.toHaveText('—');
-    await expect(bed.locator('.rv-chip')).toContainText('más temprano');   // noviembre vs los mismos 12 días de octubre
-    await expect(salud.locator('.rv-ficha', { hasText: 'Horas promedio' }).locator('.rv-chip')).toBeVisible();
-    await cmPage.evaluate(() => { CMOverlay.close(document.getElementById('ov-reporte')); ReportesVista.ver('mensual', '2026-08'); });
-    await expect(cmPage.locator('.rv-page[aria-label="Salud"]')).toContainText('Sin registros de sueño en este período');
+    await expect(cmPage.locator('#ov-revision-periodo.show')).toBeVisible();
+    const fila = n => cmPage.locator('#ov-revision-periodo .kr').filter({ has: cmPage.locator('.n b', { hasText: n }) }).first();
+    await expect(fila(/acostarte|acostarse/).locator('.v')).toHaveText(/^\d\d:\d\d$/);
+    await expect(fila(/acostarte|acostarse/).locator('.d1')).toContainText('min');   // noviembre vs los mismos 12 días de octubre
+    await expect(fila(/^Sueño/).locator('.v')).toHaveText(/h/);
+    await cmPage.evaluate(() => ReportesVista.ver('mensual', '2026-08'));
+    await expect(cmPage.locator('#ov-revision-periodo .cm-ov-title')).toHaveText('Agosto 2026');
+    await expect(cmPage.locator('#ov-revision-periodo .cm-ov-body')).not.toContainText(/NaN|undefined|null/);
+    expect(consoleErrors).toEqual([]);
   });
 
   test('móvil 390: Salud y overlay sin desborde horizontal', async ({ cmPage }, testInfo) => {

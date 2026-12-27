@@ -204,11 +204,7 @@ test.describe('Consejero', () => {
 test.describe('Consejero: veredicto del reporte', () => {
   const irAlVeredicto = async (page) => {
     await page.evaluate(() => ReportesVista.ver('mensual', '2026-11'));
-    await expect(page.locator('#ov-reporte.show')).toBeVisible();
-    const i = (await page.locator('.rv-page').count()) - 1;
-    await page.locator('.rv-dot').nth(i).click();
-    await expect(page.locator('.rv-dot').nth(i)).toHaveClass(/on/);
-    await expect.poll(() => page.locator('.rv-page').nth(i).evaluate((p) => Math.abs(p.getBoundingClientRect().left - p.parentElement.getBoundingClientRect().left)), { timeout: 5000 }).toBeLessThan(2);
+    await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
   };
   const item = (page) => page.evaluate(() => (S.reportes && S.reportes.items && S.reportes.items['mensual:2026-11']) || null);
 
@@ -218,13 +214,13 @@ test.describe('Consejero: veredicto del reporte', () => {
     const reqs = await espiar(cmPage, (route) => route.fulfill(OK('Veredicto número ' + (++n) + ': mes parejo.')));
     await sembrar(cmPage);
     await irAlVeredicto(cmPage);
-    const pg = cmPage.locator('.rv-page').last();
-    await expect(pg.locator('[data-rvact="acuerdo"]')).toBeDisabled();
-    await pg.locator('[data-rvf="agr"]').fill('Agradezco la salud');
-    await pg.locator('[data-rvf="agr"]').blur();
-    await pg.locator('[data-rvact="veredicto"]').click();
-    await expect(pg.locator('.rv-vtxt')).toContainText('Veredicto número 1');
-    await expect(pg.locator('[data-rvact="acuerdo"]')).toBeEnabled();
+    const pg = cmPage.locator('#ov-revision-periodo');
+    await expect(pg.locator('[data-x="conf"]')).toHaveCount(0);
+    await pg.locator('[data-w="agr"]').fill('Agradezco la salud');
+    await pg.locator('[data-w="agr"]').blur();
+    await pg.locator('[data-x="ia"]').click();
+    await expect(pg.locator('.vtx')).toContainText('Veredicto número 1');
+    await expect(pg.locator('[data-x="conf"]')).toBeEnabled();
     const it = await item(cmPage);
     expect(it.veredicto.ia.estado).toBe('listo'); expect(it.veredicto.ia.texto).toContain('Veredicto número 1'); expect(it.veredicto.ia.el).toBeTruthy();
     expect(it.agradecimientos).toBe('Agradezco la salud');
@@ -232,19 +228,18 @@ test.describe('Consejero: veredicto del reporte', () => {
     for (const t of ['Lo más difícil primero', 'Agradezco la salud', 'Período: Noviembre 2026', 'EN CURSO', 'Escribí el veredicto']) expect(user, t).toContain(t);
     expect(JSON.parse(reqs[0].body).systemInstruction.parts[0].text).toContain('veredicto del período');
     expect(reqs[0].key === KEY).toBe(true);
-    await expect(pg.locator('[data-rvact="veredicto"]')).toHaveText('Regenerar veredicto');
+    await expect(pg.locator('[data-x="ia"]')).toHaveText('Pedirlo de nuevo');
     await cmPage.screenshot({ path: testInfo.outputPath('veredicto-generado.png') });
-    // regenerar: cancelar la confirmación no llama; aceptar reemplaza
-    cmPage.once('dialog', (d) => d.dismiss());
-    await pg.locator('[data-rvact="veredicto"]').click();
+    // pedirlo de nuevo: el primer toque pregunta y no llama; el segundo reemplaza
+    await pg.locator('[data-x="ia"]').click();
+    await expect(pg.locator('[data-x="ia"]')).toHaveText('¿Reemplazarlo?');
     expect(reqs).toHaveLength(1);
-    cmPage.once('dialog', (d) => d.accept());
-    await pg.locator('[data-rvact="veredicto"]').click();
-    await expect(pg.locator('.rv-vtxt')).toContainText('Veredicto número 2');
+    await pg.locator('[data-x="ia"]').click();
+    await expect(pg.locator('.vtx')).toContainText('Veredicto número 2');
     expect(reqs).toHaveLength(2);
     // con conformidad registrada ya no se regenera
-    await pg.locator('[data-rvact="acuerdo"]').click();
-    await expect(pg.locator('[data-rvact="veredicto"]')).toBeDisabled();
+    await pg.locator('[data-x="conf"]').click();
+    await expect(pg.locator('[data-x="ia"]')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -252,11 +247,11 @@ test.describe('Consejero: veredicto del reporte', () => {
     await espiar(cmPage, (route) => route.fulfill({ status: 429, contentType: 'application/json', body: '{}' }));
     await sembrar(cmPage);
     await irAlVeredicto(cmPage);
-    const pg = cmPage.locator('.rv-page').last();
-    await pg.locator('[data-rvact="veredicto"]').click();
-    await expect(pg.locator('.rv-iaerr')).toContainText('cuota de Google');
-    await expect(pg.locator('[data-rvact="acuerdo"]')).toBeDisabled();
-    await expect(pg.locator('[data-rvact="veredicto"]')).toBeEnabled();
+    const pg = cmPage.locator('#ov-revision-periodo');
+    await pg.locator('[data-x="ia"]').click();
+    await expect(pg.locator('[data-h="ia"] [role="alert"]')).toContainText('cuota de Google');
+    await expect(pg.locator('[data-x="conf"]')).toHaveCount(0);
+    await expect(pg.locator('[data-x="ia"]')).toBeEnabled();
     const it = await item(cmPage);
     expect(!it || it.veredicto.ia.estado === 'pendiente').toBe(true);
   });
@@ -267,24 +262,23 @@ test.describe('Consejero: veredicto del reporte', () => {
     await espiar(cmPage, async (route) => { if (++n === 2) await compuerta; await route.fulfill(OK('Texto ' + n)); });
     await sembrar(cmPage);
     await irAlVeredicto(cmPage);
-    const pg = cmPage.locator('.rv-page').last();
-    await pg.locator('[data-rvact="veredicto"]').click();
-    await expect(pg.locator('.rv-vtxt')).toContainText('Texto 1');
-    cmPage.once('dialog', (d) => d.accept());
-    await pg.locator('[data-rvact="veredicto"]').click();   // 2.ª consulta, retenida
-    await expect(pg.locator('[data-rvact="veredicto"]')).toBeDisabled();
-    await cmPage.evaluate(() => { S.reportes.items['mensual:2026-11'].editadoEn = new Date(Date.now() + 60000).toISOString(); });   // "llegó" otra versión por sync
+    const pg = cmPage.locator('#ov-revision-periodo');
+    await pg.locator('[data-x="ia"]').click();
+    await expect(pg.locator('.vtx')).toContainText('Texto 1');
+    await pg.locator('[data-x="ia"]').click();
+    await pg.locator('[data-x="ia"]').click();   // 2.ª consulta, retenida
+    await expect(pg.locator('[data-x="ia"]')).toBeDisabled();
+    await cmPage.evaluate(() => { const i = S.reportes.items['mensual:2026-11']; i.veredicto.ia.texto = 'Texto del otro equipo'; i.editadoEn = new Date(Date.now() + 60000).toISOString(); });   // "llegó" otra versión por sync
     liberar();
-    await expect(pg.locator('.rv-iaerr')).toContainText('otro dispositivo');
-    await expect(cmPage.locator('#rv-conf')).toBeVisible();
-    expect((await item(cmPage)).veredicto.ia.texto).toBe('Texto 1');
+    await expect(pg.locator('[data-h="ia"] [role="alert"]')).toContainText('otro equipo');
+    expect((await item(cmPage)).veredicto.ia.texto).toBe('Texto del otro equipo');
   });
 });
 
 test.describe('Consejero: ajustes de review', () => {
   const irA = async (page, clave) => {
     await page.evaluate((c) => ReportesVista.ver('mensual', c), clave);
-    await expect(page.locator('#ov-reporte.show')).toBeVisible();
+    await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
   };
 
   test('veredicto de un mes pasado: sin cierres fuera del rango ni objetivos de hoy', async ({ cmPage }) => {
@@ -292,7 +286,7 @@ test.describe('Consejero: ajustes de review', () => {
     await sembrar(cmPage);
     await cmPage.evaluate(() => { S.foco.dias['2026-10-15'] = { atencion: 2, energia: 2, nota: 'Nota de octubre' }; });
     await irA(cmPage, '2026-10');
-    await cmPage.locator('[data-rvact="veredicto"]').last().click();
+    await cmPage.locator('#ov-revision-periodo [data-x="ia"]').click();
     await expect.poll(() => reqs.length).toBe(1);
     const user = JSON.parse(reqs[0].body).contents[0].parts[0].text;
     expect(user).toContain('Nota de octubre');
@@ -305,14 +299,13 @@ test.describe('Consejero: ajustes de review', () => {
     const reqs = await espiar(cmPage, async (route) => { await compuerta; await route.fulfill(OK('Texto A')); });
     await sembrar(cmPage);
     await irA(cmPage, '2026-10');
-    await cmPage.locator('[data-rvact="veredicto"]').last().click();
+    await cmPage.locator('#ov-revision-periodo [data-x="ia"]').click();
     await expect.poll(() => reqs.length).toBe(1);
     await irA(cmPage, '2026-09');
     liberar();
-    await expect.poll(() => cmPage.evaluate(() => _rvIaBusy)).toBe(false);
-    const b = cmPage.locator('[data-rvact="veredicto"]').last();
+    const b = cmPage.locator('#ov-revision-periodo [data-x="ia"]');
     await expect(b).toBeEnabled();
-    await expect(b).toHaveText('Generar veredicto');
+    await expect(b).toHaveText('Pedir el veredicto');
   });
 
   test('120 principios largos: el prompt no pasa de ~45 KB', async ({ cmPage }) => {

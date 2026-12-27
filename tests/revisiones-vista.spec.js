@@ -32,7 +32,7 @@ function semilla(desde) {
     const at = Math.max(1, Math.min(5, Math.round(2.2 + (h - 6) * .9 + rnd() * 1.4))), en = Math.max(1, Math.min(5, Math.round(2.4 + (A.workoutLog[d] ? .8 : 0) + rnd() * 1.6)));
     A.foco.dias[d] = { atencion: at, energia: en, nota: '', repetir: rnd() < .09 ? ['Estudiar sin el celular cerca'] : [], noRepetir: rnd() < .11 ? ['Celular en la cama'] : rnd() < .04 ? ['Dejar todo para la noche'] : [] };
     if (rnd() < .8) A.transactions.push({ id: 't' + (n++), type: 'expense', amount: 6000 + Math.floor(rnd() * 16000) + (d.startsWith('2026-12') && dow === 6 ? 52000 : 0), date: d, name: 'Gasto', category: d.startsWith('2026-12') && dow === 6 ? 'friends' : ['clean_food', 'home', 'books', 'sports', 'girlfriend'][Math.floor(rnd() * 5)], currency: 'ARS', accountId: 'c1', verdict: rnd() < .7 ? (rnd() < .22 ? 'bad' : 'good') : undefined });
-    if (d.endsWith('-01')) { A.transactions.push({ id: 't' + (n++), type: 'expense', amount: 88000, date: d, name: 'Cuota', category: 'home', currency: 'ARS', accountId: 'c1', cardChargeId: 'cc1' }); A.budgets[d.slice(0, 7)] = { fixed: [{ v1: 1, v2: 1, v3: 180000, category: 'home' }], reserved: [{ amount: 120000, category: 'clean_food' }, { amount: 90000, category: 'friends' }], seasonal: [{ amount: 160000, category: 'books' }] }; }
+    if (d.endsWith('-01')) { A.transactions.push({ id: 't' + (n++), type: 'expense', amount: 88000, date: d, name: 'Heladera (2/12)', category: 'home', currency: 'ARS', accountId: 'c1', cardChargeId: 'cc1' }); A.budgets[d.slice(0, 7)] = { fixed: [{ v1: 1, v2: 1, v3: 180000, category: 'home' }], reserved: [{ amount: 120000, category: 'clean_food' }, { amount: 90000, category: 'friends' }], seasonal: [{ amount: 160000, category: 'books' }] }; }
     if (d.endsWith('-05')) A.transactions.push({ id: 't' + (n++), type: 'income', amount: 980000, date: d, name: 'Sueldo', category: 'salary', currency: 'ARS', accountId: 'c1' });
     nw += Math.floor(rnd() * 26000) - 5000; A.nwHistory.push({ date: d, value: nw, c: 1 });
     A.accountHistory.push({ date: d, accountId: 'c1', balance: 2000000 + i * 700 }, { date: d, accountId: 'i1', balance: 1800000 });
@@ -53,7 +53,8 @@ function semilla(desde) {
 }
 const VACIO = () => { ['goals', 'sleepLog', 'workoutLog', 'revisionSemanal', 'budgets'].forEach(k => { S[k] = {}; }); ['pomodoroHistory', 'transactions', 'nwHistory', 'accountHistory', 'carteraTx', 'registros', 'registroRespuestas', 'aprendizajes', 'accounts'].forEach(k => { S[k] = []; }); S.habitTrackers = { vida: [], salud: [], conocimiento: [], finanzas: [], ia: [] }; S.foco = { dias: {}, chequeos: [], pantalla: {} }; S.comidas = { alimentos: [], registro: {} }; S.sgc = { semanas: {}, finales: [] }; S.quarterlyObjectives = { activePeriod: null, periods: [] }; S.principios = { reglas: [], objetivos: [], categorias: [], extras: {} }; S.monthlyGoals = {}; S.reportes = { items: {}, config: {} }; };
 
-const foto = page => page.evaluate(() => JSON.stringify(S));
+const foto = page => page.evaluate(() => Object.fromEntries(Object.entries(S).map(([k, v]) => [k, JSON.stringify(v)])));
+const cambios = (page, antes) => page.evaluate(a => [...new Set(Object.keys(a).concat(Object.keys(S)))].filter(k => a[k] !== JSON.stringify(S[k])), antes);   // qué partes de S cambiaron
 const item = (page, k) => page.evaluate(k => (S.reportes.items || {})[k] || null, k);
 const abrir = async (page, p, c) => { await page.evaluate(([p, c]) => RevisionPeriodo.abrir(p, c), [p, c]); await expect(page.locator((p === 'semanal' ? SEM : OV) + '.show')).toBeVisible(); };
 const remoto = (page, fn, arg) => page.evaluate(([f, a]) => { const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o, a); _applyRemoteState(JSON.stringify(o), Date.now()); }, [fn.toString(), arg]);
@@ -80,7 +81,7 @@ test.describe('Revisiones: mirar', () => {
       expect(await sinDesborde(cmPage), p + c).toEqual({ doc: true, malos: [] });
     }
     await cmPage.keyboard.press('Escape');
-    expect(await foto(cmPage)).toBe(antes);
+    expect(await cambios(cmPage, antes)).toEqual([]);
     expect(await cmPage.evaluate(() => window.__g)).toBe(0);
     expect(consoleErrors).toEqual([]);
   });
@@ -211,7 +212,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     await c.click(); await c.pressSequentially('ab'); await c.press('Backspace'); await c.press('Backspace');
     await cmPage.locator(OV + ' [data-w="man"]').click();
     await cmPage.keyboard.press('Escape');
-    expect(await foto(cmPage)).toBe(antes);
+    expect(await cambios(cmPage, antes)).toEqual([]);
   });
 
   test('preguntas: agregar, contestar, editar, ordenar, quitar y ver la respuesta anterior', async ({ cmPage }) => {

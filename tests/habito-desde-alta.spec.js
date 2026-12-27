@@ -193,15 +193,15 @@ test.describe('Reportes y Revisión semanal también cuentan desde la creación 
     await sembrar(page, [nuevo()]);
     const antes = await page.evaluate(() => JSON.stringify(S.habitTrackers));
     await page.evaluate(() => { Principios.abrir('revisiones'); ReportesVista.ver('mensual', '2026-11'); });
-    await expect(page.locator('#ov-reporte.show')).toBeVisible();
-    const hab = page.locator('#ov-reporte .rv-hab', { hasText: 'Hábito nuevo' });
-    await expect(hab.locator('.rv-mm .rv-c')).toHaveCount(30);
+    await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
+    const hab = page.locator('#ov-revision-periodo .hbs > .hx', { hasText: 'Hábito nuevo' });
+    await expect(hab.locator('.mm i')).toHaveCount(30);
     // 1..9 = descanso (antes del alta); 10, 11 y 19 sin registro; 12–16 hecho; 17 parcial; 18 incumplido
-    await expect(hab.locator('.rv-c.rv-r')).toHaveCount(9);
-    for (let n = 1; n <= 9; n++) await expect(hab.locator('.rv-c[data-d="' + d(n) + '"]'), 'día ' + n).toHaveClass(/\brv-r\b/);
-    await expect(hab.locator('.rv-c[data-d="' + d(10) + '"]')).toHaveClass(/\brv-n\b/);
-    await expect(hab.locator('.rv-c.rv-d')).toHaveCount(5);
-    await expect(hab.locator('.rv-c.rv-m')).toHaveCount(1);
+    await expect(hab.locator('.mm i.r')).toHaveCount(9);
+    for (let n = 1; n <= 9; n++) await expect(hab.locator('.mm i').nth(n - 1), 'día ' + n).toHaveClass('r');
+    await expect(hab.locator('.mm i').nth(9)).toHaveClass('n');
+    await expect(hab.locator('.mm i.d')).toHaveCount(5);
+    await expect(hab.locator('.mm i.m')).toHaveCount(1);
     expect(await page.evaluate(() => JSON.stringify(S.habitTrackers))).toBe(antes);
   });
 

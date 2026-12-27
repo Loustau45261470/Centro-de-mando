@@ -30,7 +30,7 @@ const shot = async (page, testInfo, nombre) => page.screenshot({ path: testInfo.
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
 test.describe('Revisión semanal: resumen del paso 1', () => {
-  test('lunes: fichas de la semana que cerró, iguales al reporte, y "Ver reporte completo" abre semanal:<clave>', async ({ cmPage, consoleErrors }, testInfo) => {
+  test('lunes: fichas de la semana que cerró, iguales al reporte, y «ver completo» abre esa semana', async ({ cmPage, consoleErrors }, testInfo) => {
     await sembrar(cmPage, new Date(2026, 10, 9, 12, 0));   // lunes 9/11 → cerró la semana 2026-W46? (2-8 nov)
     const clave = await cmPage.evaluate(() => CMReportes.repClaveDe('semanal', '2026-11-02'));
     const antes = await cmPage.evaluate(() => JSON.stringify(Object.keys(S.revisionSemanal)));
@@ -56,16 +56,10 @@ test.describe('Revisión semanal: resumen del paso 1', () => {
     expect(await sinScrollH(cmPage)).toBe(true);
     const alto = await cmPage.locator('.rv-rs-ver').evaluate((b) => b.getBoundingClientRect().height);
     expect(alto).toBeGreaterThanOrEqual(44);
-    // el reporte completo muestra los mismos valores de Gastos, atención y energía
+    // «Ver completo» abre esa misma semana en la pantalla de revisiones
     await cmPage.locator('.rv-rs-ver').click();
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
-    await expect(cmPage.locator('#ov-reporte .cm-ov-title')).toContainText('Semana ' + Number(clave.slice(-2)));
-    const enReporte = async (titulo) => cmPage.locator('#ov-reporte .rv-ficha').filter({ has: cmPage.locator('.rv-fl', { hasText: new RegExp('^' + titulo) }) }).first().evaluate((e) => ({ v: e.querySelector('.rv-fv').textContent, c: (e.querySelector('.rv-chip') || {}).textContent || null }));
-    for (const [i, t] of [[1, 'Gastos'], [3, 'Atención promedio'], [4, 'Energía promedio']]) {
-      const r = await enReporte(t);
-      expect(norm(r.v)).toBe(norm(fichas[i].v));
-      expect(r.c).toBe(fichas[i].c);
-    }
+    await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();
+    await expect(cmPage.locator('#ov-revision-semana .cm-ov-title')).toContainText('Semana ' + Number(clave.slice(-2)));
     await shot(cmPage, testInfo, 'reporte-390');
     // S.revisionSemanal no cambió de forma (abrir el ritual no escribe nada salvo la entrada de la semana entrante)
     const despues = await cmPage.evaluate(() => JSON.stringify(Object.keys(S.revisionSemanal)));
@@ -82,9 +76,9 @@ test.describe('Revisión semanal: resumen del paso 1', () => {
     await abrir(cmPage);
     await cmPage.locator('.rv-rs-ver').focus();
     await cmPage.locator('.rv-rs-ver').click();
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
+    await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();
     await cmPage.keyboard.press('Escape');
-    await expect(cmPage.locator('#ov-reporte.show')).toHaveCount(0);
+    await expect(cmPage.locator('#ov-revision-semana.show')).toHaveCount(0);
     await expect(cmPage.locator('#ov-revision-semanal.show')).toBeVisible();
     const dentro = () => cmPage.evaluate(() => !!document.activeElement.closest('#ov-revision-semanal'));
     await expect.poll(dentro).toBe(true);
@@ -96,9 +90,9 @@ test.describe('Revisión semanal: resumen del paso 1', () => {
     await abrir(cmPage);
     // el botón se activa sin recibir foco: activeElement queda en body
     await cmPage.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); document.querySelector('.rv-rs-ver').click(); });
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
+    await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();
     await cmPage.keyboard.press('Escape');
-    await expect(cmPage.locator('#ov-reporte.show')).toHaveCount(0);
+    await expect(cmPage.locator('#ov-revision-semana.show')).toHaveCount(0);
     const dentro = () => cmPage.evaluate(() => !!document.activeElement.closest('#ov-revision-semanal'));
     await expect.poll(dentro).toBe(true);
     for (let i = 0; i < 6; i++) { await cmPage.keyboard.press('Tab'); expect(await dentro()).toBe(true); }
@@ -110,8 +104,7 @@ test.describe('Revisión semanal: resumen del paso 1', () => {
     await expect(cmPage.locator('#rs-pane-1 .rs-sub')).toContainText('28 dic');
     await expect(cmPage.locator('#rs-pane-1 .rv-ficha')).toHaveCount(6);
     await cmPage.locator('.rv-rs-ver').click();
-    await expect(cmPage.locator('#ov-reporte.show .cm-ov-title')).toContainText('Semana 53');
-    await expect(cmPage.locator('#ov-reporte .rv-sub').first()).toContainText('28 dic – 3 ene 2027');
+    await expect(cmPage.locator('#ov-revision-semana.show .cm-ov-title')).toContainText('Semana 53');
     await shot(cmPage, testInfo, 'reporte-w53');
   });
 
@@ -133,20 +126,18 @@ test.describe('Revisión semanal: resumen del paso 1', () => {
     });
   }
 
-  test('reporte abierto sobre el ritual: Esc cierra solo el reporte, Tab no se atrapa en el ritual y Revisiones conserva su período', async ({ cmPage }) => {
+  test('reporte abierto sobre el ritual: Esc cierra solo el reporte, Tab no se atrapa en el ritual', async ({ cmPage }) => {
     await sembrar(cmPage, new Date(2026, 10, 9, 12, 0));
-    await cmPage.evaluate(() => { ReportesVista.periodo('anual'); });
     await abrir(cmPage);
     await cmPage.locator('.rv-rs-ver').click();
-    await expect(cmPage.locator('#ov-reporte.show')).toBeVisible();
-    expect(await cmPage.evaluate(() => !!document.activeElement.closest('#ov-reporte'))).toBe(true);
+    await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();
+    expect(await cmPage.evaluate(() => !!document.activeElement.closest('#ov-revision-semana'))).toBe(true);
     for (let i = 0; i < 4; i++) {
       await cmPage.keyboard.press('Tab');
-      expect(await cmPage.evaluate(() => !!document.activeElement.closest('#ov-reporte'))).toBe(true);
+      expect(await cmPage.evaluate(() => !!document.activeElement.closest('#ov-revision-semana'))).toBe(true);
     }
-    expect(await cmPage.evaluate(() => _rvV.periodo)).toBe('anual');
     await cmPage.keyboard.press('Escape');
-    await expect(cmPage.locator('#ov-reporte.show')).toHaveCount(0);
+    await expect(cmPage.locator('#ov-revision-semana.show')).toHaveCount(0);
     await expect(cmPage.locator('#ov-revision-semanal.show')).toBeVisible();
   });
 

@@ -77,24 +77,29 @@
   }
 
   // ════ Estado de la pantalla (nada de esto se guarda) ════
-  const V = { periodo: 'mensual', clave: '', met: 'idx', area: 'Vida', qi: 0, edit: false, hist: false, tab: 'a', M: null, paran: [], ov: null, body: null, firma: '', timer: 0, foco: null, iaBusy: false, iaErr: '', listas: {}, toque: false, sucio: new Set(), ultimaIA: '' };
+  const V = { periodo: 'mensual', clave: '', met: 'idx', area: 'Vida', qi: 0, edit: false, hist: false, tab: 'a', M: null, paran: [], ov: null, body: null, firma: '', timer: 0, foco: null, iaBusy: false, iaErr: '', listas: {}, toque: false, propio: false, ajeno: false, sucio: new Set(), ultimaIA: '' };
   const esPeriodo = p => p !== 'semanal';
 
   // ── cálculo ──
-  // Las metas vinculadas a plata siembran las categorías al calcular: se repone como estaba, mirar no toca S.
+  // Leer categorías de gasto o Principios por primera vez los siembra en S: se repone como estaba, mirar no toca S.
+  function sinTocarS(fn) {
+    const antes = {}, poner = (k, v) => { if (v === undefined) delete S[k]; else S[k] = v; };
+    if (!S.txnCategoriesSeeded) ['txnCategories', 'txnCategoriesSeeded'].forEach(k => { antes[k] = S[k]; });
+    const p = S.principios;
+    if (!p || !p.sembrado || !['principios', 'objetivos', 'categorias'].every(k => Array.isArray(p[k])) || !p.extras) { antes.principios = p; S.principios = Object.assign({}, p); }
+    try { return fn(); } finally { Object.keys(antes).forEach(k => poner(k, antes[k])); }
+  }
   function avanceMeta(id, link, texto, o) {
     if (typeof qobjLinkProgress !== 'function') return null;
-    const sembrada = S.txnCategoriesSeeded, cats = S.txnCategories;
-    let p = null;
-    try { p = qobjLinkProgress(id, link, texto, typeof _qobjAltaDe === 'function' ? _qobjAltaDe(o) : null); } catch (e) { p = null; }
-    if (!sembrada && S.txnCategoriesSeeded) { if (sembrada === undefined) delete S.txnCategoriesSeeded; else S.txnCategoriesSeeded = sembrada; if (cats === undefined) delete S.txnCategories; else S.txnCategories = cats; }
-    return p;
+    try { return sinTocarS(() => qobjLinkProgress(id, link, texto, typeof _qobjAltaDe === 'function' ? _qobjAltaDe(o) : null)); } catch (e) { return null; }
   }
   const deps = () => ({ qobjProgress: avanceMeta });
   function modelo(periodo, clave) {
-    const hoy = hoyF(), M = P().rpRevision(S, periodo, clave, hoy, deps());
-    if (M && M.resumen) gastoSinCuotas(M, hoy);
-    return M;
+    return sinTocarS(() => {
+      const hoy = hoyF(), M = P().rpRevision(S, periodo, clave, hoy, deps());
+      if (M && M.resumen) gastoSinCuotas(M, hoy);
+      return M;
+    });
   }
   // El gasto que se muestra es sin las cuotas de tarjeta del día 1 (van aparte), igual que en la semanal.
   function gastoSinCuotas(M, hoy) {
@@ -120,9 +125,9 @@
         f.mejorMes = con.every(s => s.v === m.v) ? null : Object.assign({}, m, { nota: f.mejorMesNota, empatados: con.filter(s => s.v === m.v && s.mes !== m.mes).map(s => s.mes) });
       }
       if (f.vsAnterior.tono !== 'na') Object.assign(f.vsAnterior, cmp(act.total, hay ? ant.total : null));
-      if (f.vsPrevios) {   // los tres meses previos, cada uno con los mismos días que van de este
-        let mk = M.clave; const p = [0, 1, 2].map(() => { mk = r.repAnterior('mensual', mk); const c = r.repRangoComparable(M.rango, r.repRango('mensual', mk), hoy); return g(c.desde, c.hasta).total; }), p3 = prom(p);
-        f.vsPrevios = Object.assign(cmp(act.total, p3), { promedio: p3 });
+      if (f.vsPrevios) {   // los meses que promedió el cálculo, cada uno con los mismos días que van de este
+        const p = f.vsPrevios.mesesUsados.map(mk => { const c = r.repRangoComparable(M.rango, r.repRango('mensual', mk), hoy); return g(c.desde, c.hasta).total; }), p3 = prom(p);
+        f.vsPrevios = Object.assign(cmp(act.total, p3), { promedio: p3, mesesUsados: f.vsPrevios.mesesUsados });
       }
     }
     M.evolucion.tramos.forEach(t => { if (t.gasto != null) t.gasto = g(t.desde, t.hasta).total; });
@@ -142,20 +147,23 @@
   const uid = () => _prUid();   // al azar: solo cuando la persona agrega algo
   const norm = t => C().rsNorm(t);
   const lista = (it, k) => (it && Array.isArray(it[k]) ? it[k] : []);
+  const notarAjeno = () => { if (!V.propio && firma() !== V.firma) V.ajeno = true; };   // llegó algo del otro equipo y todavía no se mostró
   // Cambia un ítem sobre lo que hay AHORA en S. mut → false: no había nada que guardar (y no se crea nada).
   function tocar(p, c, mut) {
+    notarAjeno();
     const k = clavePares(p, c), hay = items()[k];
     const it = hay ? R().repItemCompletar(hay, p, c) : R().repItemNuevo(p, c);
     if (mut(it) === false) return false;
     it.editadoEn = new Date(Math.max(Date.now(), Date.parse(it.editadoEn || 0) + 1)).toISOString();
     if (!S.reportes || typeof S.reportes !== 'object') S.reportes = {};
     if (!S.reportes.items || typeof S.reportes.items !== 'object') S.reportes.items = {};
-    S.reportes.items[k] = it;
+    S.reportes.items[k] = it; V.propio = true;   // desde acá la firma cambia por lo propio, hasta guardar()
     return true;
   }
-  function guardar() { V.toque = true; if (typeof saveState === 'function') saveState(); V.firma = firma(); }
+  function guardar() { V.toque = true; if (typeof saveState === 'function') saveState(); V.firma = firma(); V.propio = false; }
   const cambiar = mut => { if (!tocar(V.periodo, V.clave, mut)) return false; guardar(); return true; };
   function preguntasS() {   // la lista de preguntas de S, creada al tocar
+    notarAjeno();
     if (!S.reportes || typeof S.reportes !== 'object') S.reportes = {};
     if (!S.reportes.config || typeof S.reportes.config !== 'object') S.reportes.config = {};
     if (!Array.isArray(S.reportes.config.preguntas)) S.reportes.config.preguntas = [];
@@ -207,8 +215,8 @@
   const firma = () => [(leer() || {}).editadoEn, esPeriodo(V.periodo) ? (leer(V.periodo, sigClave()) || {}).editadoEn : '', JSON.stringify(config().preguntas || [])].join('|');
   function mirarOtroEquipo() {
     if (!V.body) return;
-    const f = firma(); if (f === V.firma) return;
-    V.firma = f;
+    const f = firma(); if (f === V.firma && !V.ajeno) return;
+    V.firma = f; V.ajeno = false;
     if ((V.toque || pend.size) && typeof _syncEv === 'function') _syncEv('reporte-conflicto', { item: V.periodo + ':' + V.clave, actual: (leer() || {}).editadoEn || null });
     const av = V.body.querySelector('[data-otro]'); if (av) av.hidden = false;
     Object.keys(HOSTS).forEach(n => { if (V.body.querySelector('[data-h="' + n + '"]')) escribiendoEn(n) ? V.sucio.add(n) : repinta(n); });
@@ -222,7 +230,7 @@
     if (V.listas[p]) return V.listas[p];
     let l = [];
     if (p === 'semanal') l = window.RevisionSemanalVista && RevisionSemanalVista.semanas ? RevisionSemanalVista.semanas(hoyF()) : [];
-    else l = P().rpPeriodos(S, p, hoyF(), deps());
+    else l = sinTocarS(() => P().rpPeriodos(S, p, hoyF(), deps()));
     return (V.listas[p] = l);
   }
   const etiqueta = (p, c) => (p === 'semanal' ? 'Semana ' + +c.slice(-2) + (c.slice(0, 4) !== hoyF().slice(0, 4) ? ' de ' + c.slice(0, 4) : '') : P().rpEtiqueta(p, c));
@@ -263,14 +271,14 @@
 
   // ════ 01 · Resumen ════
   // «Partes del índice» es vocabulario interno: en pantalla se dice qué pasó.
-  const sinPartes = t => String(t).replace('con el índice armado con otras partes', 'porque no registrabas lo mismo').replace('No hay dos meses con las mismas partes en el índice: no se comparan', 'En cada mes registraste cosas distintas, así que no se comparan');
+  const sinPartes = t => String(t).replace('con el índice armado con otras partes', 'porque no registrabas lo mismo').replace(/otras partes/g, 'no registrabas lo mismo').replace('No hay dos meses con las mismas partes en el índice: no se comparan', 'En cada mes registraste cosas distintas, así que no se comparan');
   function hallazgo(M) {
     const h = M.resumen.hallazgo, an = M.periodo === 'anual';
     const nada = () => (M.resumen.indice.valor == null ? 'No hay hábitos ni metas registrados en este período.' : M.indicadores.some(f => f.vsAnterior.tono !== 'na') ? 'Contra ' + antC(M) + ' no hay un cambio que se destaque del resto.' : 'Todavía no hay un período anterior con datos para comparar.');
     if (!h) return M.periodo !== 'mensual' && M.resumen.indice.valor != null && M.resumen.porMes.motivo ? 'No hay un mes que se destaque. ' + sinPartes(M.resumen.porMes.motivo) + '.' : nada();
     if (h.tipo === 'quiebre') {
       const q = h.datos, baja = q.despues < q.antes, e = M.resumen.finales.filter(f => f.rendido && f.fecha >= mas(q.fecha, -2) && f.fecha <= q.fecha).pop(), d = e && R().repDiasEntre(e.fecha, q.fecha);
-      return cap(mesDe(M.clave)) + ' se partió en dos el ' + dm(q.fecha) + (e && e.materia ? ', ' + ['el día', 'al día siguiente', 'dos días después'][d] + ' del final de ' + esc(e.materia) : '') + ': <b' + (baja ? '' : ' class="m"') + '>' + q.antes + '</b> de índice antes, <b' + (baja ? ' class="m"' : '') + '>' + q.despues + '</b> después.';
+      return cap(mesDe(M.clave)) + ' se partió en dos el ' + dm(q.fecha) + (e && e.materia ? ', ' + ['el día', 'al día siguiente', 'dos días después'][d] + ' del final de ' + esc(e.materia) : '') + ': <b' + (baja ? '' : ' class="m"') + '>' + q.antes + '</b> de índice antes, <b' + (baja ? ' class="m"' : '') + '>' + q.despues + '</b> después' + (q.afuera.length ? ', sin contar ' + yLista(q.afuera.map(minus)) : '') + '.';
     }
     if (h.tipo === 'meses') { const a = h.datos.mejor, b = h.datos.peor, solo = x => M.resumen.porMes.lista.filter(m => m.indice === x.indice).length === 1;
       return an && solo(a) && solo(b) && !/\(/.test(h.texto) ? 'Tu año fue de <b class="m">' + b.indice + '</b> en ' + mesDe(b.mes) + ' a <b>' + a.indice + '</b> en ' + mesDe(a.mes) + '.'
@@ -321,7 +329,8 @@
     if (qc) {
       const a = qc.a, b = qc.b, na = qc.entre === 'quiebre' ? 'antes del ' + dm(M.resumen.quiebre.fecha) : mesDe(M.resumen.porMes.mejor.mes), nb = qc.entre === 'quiebre' ? 'después' : mesDe(M.resumen.porMes.peor.mes);
       const f = [['Dormías', a.sueno, b.sueno, hm], ['Te acostabas', a.bed, b.bed, reloj, 1], ['Estudio por día', a.estudioPorDia, b.estudioPorDia, hm], ['Entrenos por semana', a.entrenosPorSemana, b.entrenosPorSemana, v => nf(v, 1)]].filter(z => z[1] != null && z[2] != null);
-      if (f.length) vs = '<p class="vsl">Qué cambió entre <b>' + na + '</b> y <i>' + nb + '</i></p><div class="vs">' + f.map((z, i) => { const w = v => (z[4] ? Math.max(8, Math.min(100, (v - 1400) / 110 * 100)) : v / (Math.max(z[1], z[2]) || 1) * 100); return '<div><span>' + z[0] + '</span><p>' + bar(w(z[1]), i * 2, '#10E07C') + '<b>' + z[3](z[1]) + '</b></p><p>' + bar(w(z[2]), i * 2 + 1, '#FF6B85') + '<b>' + z[3](z[2]) + '</b></p></div>'; }).join('') + '</div>';
+      const [ga, gb] = qc.entre === 'quiebre' && M.resumen.quiebre.despues > M.resumen.quiebre.antes ? ['i', 'b'] : ['b', 'i'], cl = { b: '#10E07C', i: '#FF6B85' };   // verde el lado bueno
+      if (f.length) vs = '<p class="vsl">Qué cambió entre <' + ga + '>' + na + '</' + ga + '> y <' + gb + '>' + nb + '</' + gb + '></p><div class="vs">' + f.map((z, i) => { const w = v => (z[4] ? Math.max(8, Math.min(100, (v - 1400) / 110 * 100)) : v / (Math.max(z[1], z[2]) || 1) * 100); return '<div><span>' + z[0] + '</span><p>' + bar(w(z[1]), i * 2, cl[ga]) + '<b>' + z[3](z[1]) + '</b></p><p>' + bar(w(z[2]), i * 2 + 1, cl[gb]) + '<b>' + z[3](z[2]) + '</b></p></div>'; }).join('') + '</div>';
     }
     const H1 = hx('#0FB9D6', '', '', '<div class="eb">El hallazgo del ' + NOMBRE[M.periodo][0] + '</div><h4 class="hall">' + hallazgo(M) + '</h4>' + bullets(M) + vs), H2 = hx('#00D4FF', '', '', ring, { k: 1, c: 'ixc' });
     const de = ['man', 'cam', 'pro'].map((k, i) => { const t = listaK(k)[0]; return t && t.text.trim() ? hx(KA[k], '', '', '<div class="tg">' + KT[k] + '</div><p>' + esc(t.text) + '</p>' + (t.why ? '<small>' + esc(t.why) + '</small>' : ''), { k: i }) : ''; }).join('');
@@ -334,12 +343,23 @@
     if (d) return 'registrás desde el ' + d[1];
     if (/partes/.test(m)) return 'antes no registrabas lo mismo';
     if (/en curso/.test(m)) return 'mes en curso';
+    if (/Pocos registros en el período anterior/.test(m)) return 'antes hay pocos gastos cargados';
     if (/Pocos registros/.test(m)) return 'hay pocos gastos cargados en el período';
     if (/registraba/.test(m)) return 'antes no lo registrabas';
     if (/archivado/.test(m)) return 'ese año no está cargado';
     if (/promesas/i.test(m)) return /sin marcar/.test(m) ? 'hay promesas sin marcar' : /entero/.test(m) ? 'las promesas son del mes entero' : 'no había promesas';
     const v = m.match(/nada cargado en (.+)/); if (v) return 'sin nada cargado en ' + v[1];
     return 'sin dato anterior';
+  }
+  // Cada mes que no compite por «mejor mes», con su motivo. Si pasa en pocos indicadores, dice en cuáles.
+  function noCompiten(M) {
+    const por = {};
+    M.indicadores.filter(f => f.actual != null).forEach(f => Object.entries(f.mejorMesMotivos || {}).forEach(([m, mot]) => { const x = por[mot] = por[mot] || {}; (x[m] = x[m] || []).push(minus(f.nombre)); }));
+    const l = ['sin terminar', 'pocos registros', 'sin registros'].filter(k => por[k]).map(k => {
+      const g = {}; Object.keys(por[k]).sort().forEach(m => { const q = k === 'sin terminar' ? '' : por[k][m].length > 3 ? 'varios indicadores' : yLista(por[k][m]); (g[q] = g[q] || []).push(mesDe(m)); });
+      return Object.entries(g).map(([q, ms]) => yLista(ms) + ' (' + (k === 'pocos registros' ? 'con ' : '') + k + (q ? ' en ' + q : '') + ')').join(', ');
+    });
+    return l.length ? '<span>No compiten por el mejor: ' + esc(l.join('; ')) + '</span>' : '';
   }
   function s2(M) {
     const an = M.periodo === 'anual', esM = M.periodo === 'mensual'; let h = '';
@@ -349,7 +369,7 @@
       const lee = e.ml && e.bn ? 'Mejoró: ' + tx(e.bn) + '. Pide atención: ' + tx(e.ml) + '.' : e.ml ? 'Pide atención: ' + tx(e.ml) + '.' : e.bn ? (hayT('mal') ? '' : 'Nada empeoró. ') + 'Lo que más mejoró: ' + tx(e.bn) + '.' : hayT('bien') || hayT('mal') ? 'Varios cambios contra ' + antC(M) + ', ninguno se destaca.' : pr.some(f => f.vsAnterior.tono !== 'na') ? 'Sin cambios contra ' + antC(M) + '.' : 'Todavía no hay con qué comparar.';
       const una = f => {
         if (f.actual == null) return '<div class="kr nul"><span class="n"><b>' + f.nombre + '</b><small>' + esc(_rvMotivo(f.motivo || 'No hay nada cargado en ese período')) + '</small></span><span class="v">' + (f.total > 0 ? f.hechas + ' de ' + f.total : 'sin dato') + '</span><span class="d1"></span><span class="d2"></span><span class="s">' + spark(f.serie12, f.mejorMes) + '</span></div>';
-        const v = f.vsAnterior, col3 = esM ? (f.vsPrevios ? chip(f, f.vsPrevios, 1) + '<small>promedio ' + T[f.tipo][0](f.vsPrevios.promedio) + '</small>' : '<span class="rsm-d na">—</span>') : f.mejorMes ? '<b' + (f.mejorMes.nota ? ' title="' + esc(f.mejorMes.nota) + '"' : '') + '>' + cap(mesDe(f.mejorMes.mes)) + ((f.mejorMes.empatados || []).length ? ' y ' + f.mejorMes.empatados.length + ' más' : '') + '</b><small>' + T[f.tipo][0](f.mejorMes.v) + '</small>' : '<span class="rsm-d na">—</span>';
+        const v = f.vsAnterior, col3 = esM ? (f.vsPrevios ? chip(f, f.vsPrevios, 1) + '<small>promedio ' + (f.vsPrevios.mesesUsados.length < 3 ? 'de ' + f.vsPrevios.mesesUsados.length + ' meses ' : '') + T[f.tipo][0](f.vsPrevios.promedio) + '</small>' : '<span class="rsm-d na">—</span>') : f.mejorMes ? '<b' + (f.mejorMes.nota ? ' title="' + esc(f.mejorMes.nota) + '"' : '') + '>' + cap(mesDe(f.mejorMes.mes)) + ((f.mejorMes.empatados || []).length ? ' y ' + f.mejorMes.empatados.length + ' más' : '') + '</b><small>' + T[f.tipo][0](f.mejorMes.v) + '</small>' : '<span class="rsm-d na">—</span>';
         return '<div class="kr"><span class="n"><b>' + f.nombre + '</b>' + (f.det ? '<small>' + esc(f.det) + '</small>' : '') + '</span><span class="v">' + T[f.tipo][0](f.actual) + (f.id === 'racha' ? ' días' : '') + '</span><span class="d1" data-l="' + (an ? '' : 'Contra ' + antC(M)) + '">' + chip(f, v)
           + (v.tono === 'na' ? '<small>' + porQueNo(v) + '</small>' : v.baseMinima ? '<small>hay muy poco para comparar</small>' : an ? '<small>' + (v.modo === 'semestres' ? '2.º semestre contra el 1.º' : 'contra ' + antC(M)) + '</small>' : '') + '</span><span class="d2">' + col3 + '</span><span class="s">' + spark(f.serie12, f.mejorMes) + '</span></div>';
       };
@@ -358,7 +378,7 @@
     });
     if (!h) return '';
     return '<div class="kr hd"><span>Indicador</span><span>' + (esM ? cap(mesDe(M.clave)) : an ? M.clave : 'Período') + '</span><span>Contra ' + antC(M) + '</span><span>' + (esM ? 'Contra tus 3 meses previos' : 'Tu mejor mes') + '</span><span>Últimos 12 meses</span></div>' + h
-      + '<div class="rsm-leg"><span><b class="ok">▲ +</b> mejor</span><span><b class="bad">▼ −</b> peor</span><span><b class="eq">=</b> igual</span><span>En gasto, pantalla y hora de acostarte, bajar es mejor</span><span>Punto verde: el mejor de los 12 meses. Punto blanco: el último</span>' + (M.indicadores.some(f => f.mejorMesNota) ? '<span>Un mes sin terminar o con muy pocos días no compite como el mejor</span>' : '') + '</div>' + plata(M);
+      + '<div class="rsm-leg"><span><b class="ok">▲ +</b> mejor</span><span><b class="bad">▼ −</b> peor</span><span><b class="eq">=</b> igual</span><span>En gasto, pantalla y hora de acostarte, bajar es mejor</span><span>Punto verde: el mejor de los 12 meses. Punto blanco: el último</span>' + noCompiten(M) + '</div>' + plata(M);
   }
   function plata(M) {
     const pl = M.plata, G = COL.Finanzas, an = M.periodo === 'anual', esM = M.periodo === 'mensual'; if (!pl) return ''; let o = '';
@@ -428,8 +448,9 @@
     const pt = ps.map(q => [X(q.d), Y(q.v), q]), d = pt.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(''), q = M.resumen.quiebre, tr = M.resumen.tramos; let g = '';
     const banda = (r, c, t) => { const a = X(r.desde), b = X(r.hasta); g += '<rect x="' + a + '" y="26" width="' + Math.max(8, b - a) + '" height="' + (H - 70) + '" fill="' + c + '" opacity=".13" rx="6"/><text x="' + Math.min(W - 90, Math.max(90, (a + b) / 2)) + '" y="' + (H - 52) + '" text-anchor="middle" style="font-size:' + fs + 'px;fill:' + c + ';font-weight:600">' + t + '</text>'; };
     if (k === 'idx' && tr && !q) { banda(tr.mejor, '#10E07C', 'mejor tramo'); banda(tr.peor, '#FF6B85', 'más flojo'); }
-    if (q && k !== 'entrenos') { const a = prom(ps.filter(z => z.d < q.fecha).map(z => z.v)), b = prom(ps.filter(z => z.d >= q.fecha).map(z => z.v)), xq = X(q.fecha) - 8;
-      if (a != null && b != null) g += '<line x1="16" x2="' + xq + '" y1="' + Y(a) + '" y2="' + Y(a) + '" stroke="#10E07C" stroke-width="2" stroke-dasharray="7 5"/><line x1="' + xq + '" x2="' + (W - 16) + '" y1="' + Y(b) + '" y2="' + Y(b) + '" stroke="#FF6B85" stroke-width="2" stroke-dasharray="7 5"/><text x="20" y="' + (Y(a) - 9) + '" style="font-size:' + fs + 'px;fill:#9EF0C4;font-weight:700">antes ' + METS[k][1](a) + '</text><text x="' + (W - 20) + '" y="' + (Y(b) - 9) + '" text-anchor="end" style="font-size:' + fs + 'px;fill:#FF9DB0;font-weight:700">después ' + METS[k][1](b) + '</text>'; }
+    if (q && k !== 'entrenos') { const ix = k === 'idx', a = ix ? q.antes : prom(ps.filter(z => z.d < q.fecha).map(z => z.v)), b = ix ? q.despues : prom(ps.filter(z => z.d >= q.fecha).map(z => z.v)), xq = X(q.fecha) - 8;
+      const [ca, cb] = q.despues < q.antes ? [['#10E07C', '#9EF0C4'], ['#FF6B85', '#FF9DB0']] : [['#FF6B85', '#FF9DB0'], ['#10E07C', '#9EF0C4']];
+      if (a != null && b != null) g += '<line x1="16" x2="' + xq + '" y1="' + Y(a) + '" y2="' + Y(a) + '" stroke="' + ca[0] + '" stroke-width="2" stroke-dasharray="7 5"/><line x1="' + xq + '" x2="' + (W - 16) + '" y1="' + Y(b) + '" y2="' + Y(b) + '" stroke="' + cb[0] + '" stroke-width="2" stroke-dasharray="7 5"/><text x="20" y="' + (Y(a) - 9) + '" style="font-size:' + fs + 'px;fill:' + ca[1] + ';font-weight:700">antes ' + METS[k][1](a) + '</text><text x="' + (W - 20) + '" y="' + (Y(b) - 9) + '" text-anchor="end" style="font-size:' + fs + 'px;fill:' + cb[1] + ';font-weight:700">después ' + METS[k][1](b) + '</text>'; }
     const ex = M.evolucion.finales, mudo = cel && ex.length > 2, dx = ex.map(e => X(e.fecha)), pu = [];
     ex.forEach((e, i) => {
       const a = dx[i], tx = mudo ? '' : e.materia + (e.rendido ? (e.aprobado ? '' : ' · no') : ' · sin rendir'), w = tx.length * fs * .56;
@@ -741,7 +762,7 @@
     try { V.M = modelo(V.periodo, V.clave); h = cuerpo(V.M); } catch (e) { console.error('[revision-periodo-vista]', e); V.M = null; h = '<div class="hx in"><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p></div>'; }
     V.body.innerHTML = cabecera(V.periodo, V.clave) + '<div class="rvp' + (quietoTop ? '' : ' cambia') + '">' + h + '</div>';
     centrarRiel(V.body); observar(V.body); reactores(); linea(); espia();
-    V.body.scrollTop = quietoTop ? top : 0; V.firma = firma();
+    V.body.scrollTop = quietoTop ? top : 0; V.firma = firma(); V.ajeno = V.propio = false;
   }
   function seccion(n) {   // vuelve a armar una sección con los números de ahora, sin mover el resto
     const e = V.body.querySelector('[data-s="' + n + '"]'); if (!e) return; V.M = modelo(V.periodo, V.clave);
@@ -885,7 +906,7 @@
     try { r = await Consejero.generarVeredicto({ resumen: ReportesVista.resumenIA(p, c), textos: ReportesVista.textosParaIA(it0) }); } catch (e) { r = { ok: false, error: 'No se pudo pedir el veredicto. Probá de nuevo.' }; }
     V.iaBusy = false;
     if (!V.body || V.periodo !== p || V.clave !== c) return;   // mientras tanto se cerró o se abrió otra: no se escribe en la equivocada
-    if (r.ok) { if (!cambiar(it => { if (it.veredicto.conformidad) return false; it.veredicto.ia = { estado: 'listo', texto: r.texto, el: new Date().toISOString() }; })) V.iaErr = 'No se guardó: ya estabas de acuerdo con el veredicto anterior.'; } else V.iaErr = r.error;
+    if (r.ok) { if (!cambiar(it => { if (it.veredicto.conformidad || (it.veredicto.ia.texto || '') !== (it0.veredicto.ia.texto || '')) return false; it.veredicto.ia = { estado: 'listo', texto: r.texto, el: new Date().toISOString() }; })) V.iaErr = 'No se guardó: en tu otro equipo ya había quedado otro veredicto.'; } else V.iaErr = r.error;
     repinta('ia', 'cierre');
   }
 
@@ -960,7 +981,7 @@
   function semanalMonta(overlay, body, clave) {   // después de dibujar: sus eventos, su reloj y qué ítem está abierto
     const misma = V.body === body && V.clave === clave && V.periodo === 'semanal';
     if (!misma) { parar(); if (!V.body) V.foco = document.activeElement; reset('semanal', clave); V.M = null; }
-    V.ov = overlay; V.body = body; eventos(body); overlay.classList.remove('rvp-ya'); V.firma = firma(); vigilar(); centrarRiel(body); parar(); observar(body);
+    V.ov = overlay; V.body = body; eventos(body); overlay.classList.remove('rvp-ya'); V.firma = firma(); V.ajeno = V.propio = false; vigilar(); centrarRiel(body); parar(); observar(body);
   }
   function semanalTextos(clave) {   // lo que se escribió en el viejo reporte de esa semana: se sigue viendo y editando
     volcar(); const p = V.periodo, c = V.clave, M = V.M; V.periodo = 'semanal'; V.clave = clave; V.M = null; let h = '';
