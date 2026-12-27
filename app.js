@@ -1852,6 +1852,39 @@ function _cobrosCombinar(base, local, cloud, out) {
   });
   return out;
 }
+// Un gasto o una compra que un equipo borró, sacó de la tarjeta o repartió, y el otro editó sin haberlo visto: gana lo editado y vuelve. Las
+// listas se combinan por separado, así que volvía a medias o repetido. Todo se reconoce por id, nunca por parecido. Dos reglas:
+//  · Vuelve entero: lo que cuelga de él (reintegro, su pago a la tarjeta, gasto del mes) sale del equipo que lo tenía. vuelve-con-su-reintegro
+//  · Lo que lo había reemplazado (`vieneDe`: gasto sacado de la tarjeta, reparto) es la misma plata: se va, con lo suyo, y avisa. Si algún
+//    equipo tenía los dos a la vez (la persona recuperó el original), no se toca. reemplazo-una-sola-vez
+// Va antes de _saldosCombinar, que calcula los saldos con estos registros. No muta las entradas.
+function _origenCombinar(base, local, cloud, out) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return out;   // sin ancestro no se sabe qué hizo cada uno
+  const ids = s => new Set(['cardCharges', 'transactions', 'repartos'].flatMap(k => _autoLista(s[k]).map(x => x.id)));
+  const [enB, enL, enC, enOut] = [base, local, cloud, out].map(ids), archivado = x => _aniosFuera.has(String(x.date).slice(0, 4));
+  const fuera = new Set(['transactions', 'repartos'].flatMap(k => _autoLista(out[k])).filter(x => Array.isArray(x.vieneDe) && !archivado(x)
+    && x.vieneDe.some(id => enOut.has(id) && ![enB, enL, enC].some(s => s.has(id) && s.has(x.id)))).map(x => x.id));
+  if (fuera.size) {
+    const claves = [];
+    ['transactions', 'repartos', 'cardPayments'].forEach(k => {
+      const sobra = x => !!x && ((k !== 'cardPayments' && fuera.has(x.id)) || fuera.has(x.repartoId) || fuera.has(x.refundOf));
+      if (!_autoLista(out[k]).some(sobra)) return;
+      out[k].filter(sobra).forEach(x => claves.push(k + '|' + x.id));
+      out[k] = out[k].filter(x => !sobra(x));
+    });
+    _bajasPrevistas(claves);
+    showToast('En un equipo sacaste de la tarjeta o repartiste un gasto que en el otro editaste: quedó el editado, una sola vez. Si querés, volvé a sacarlo o repartirlo.', 9000);
+  }
+  // Los que un equipo borró y quedaron por lo que hizo el otro → el equipo que los tenía.
+  const vuelve = new Map(['cardCharges', 'transactions'].flatMap(k => _autoLista(out[k]))
+    .filter(x => enB.has(x.id) && enL.has(x.id) !== enC.has(x.id) && !archivado(x)).map(x => [x.id, enL.has(x.id) ? local : cloud]));
+  if (vuelve.size) ['transactions', 'cardPayments'].forEach(k => {
+    const hay = new Set(_autoLista(out[k]).map(x => x.id));
+    const faltan = [local, cloud].flatMap(s => _autoLista(s[k]).filter(x => !hay.has(x.id) && [x.refundOf, k === 'transactions' ? x.cardChargeId : ''].some(id => id && vuelve.get(id) === s)));
+    if (faltan.length) out[k] = k === 'transactions' ? faltan.concat(out[k] || []) : (out[k] || []).concat(faltan);
+  });
+  return out;
+}
 // Historial de patrimonio y de saldos: un punto por día (y por cuenta). Sus puntos no tienen id, así que al combinar quedaban los
 // de los dos equipos y el gráfico los sumaba. El último día se recalcula con los saldos ya combinados; en los anteriores queda
 // el primero (el de la nube). historial-un-punto-por-dia
@@ -2383,7 +2416,7 @@ function _mergeStatesNucleo(base, local, cloud) {
   try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
-  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
+  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out))));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en

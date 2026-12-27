@@ -2015,8 +2015,7 @@ function _addRefund(owner, name, date) {
 }
 // Quita el/los ingresos de reintegro de `ownerId` y revierte su efecto en el saldo. Devuelve los movimientos quitados.
 function _removeRefundOf(ownerId) {
-  const gone = (S.transactions || []).filter(t => t && t.refundOf === ownerId);
-  if (!gone.length) return gone;
+  const gone = (S.transactions || []).filter(t => t && t.refundOf === ownerId);   // sin ingreso igual se quita el pago: si no, quedaba plata a favor sin compra. reintegro-pago-suelto
   S.transactions = S.transactions.filter(t => !(t && t.refundOf === ownerId));
   gone.forEach(t => { const acc = S.accounts.find(a => a.id === t.accountId); if (acc) acc.balance = _ccRound(acc.balance - t.amount); });
   // El reintegro a la tarjeta también sale de los pagos (vuelve a subir lo usado). Se guarda aparte, sin persistir, para el deshacer.
@@ -2781,9 +2780,11 @@ function _cardChargeToTxn() {
   if (!document.getElementById('txnName').value.trim()) { showToast('Escribe la descripción'); return; }   // antes del aviso
   if (!confirm(`¿Sacar "${ch.name || 'Compra con tarjeta'}" de la tarjeta? Se quitan sus cuotas y queda como un gasto común, sin tarjeta.`)) return;
   _ceRefrescar(ch);
-  const first = S.transactions[0];
-  addTransaction(ch.date);
-  if (S.transactions[0] === first) return;   // no se guardó (falta la descripción, etc.): la compra queda como estaba
+  const nuevo = uid();
+  addTransaction(ch.date, nuevo);
+  const gasto = S.transactions.find(t => t.id === nuevo);
+  if (!gasto) return;   // no se guardó (falta la descripción, etc.): la compra queda como estaba
+  gasto.vieneDe = [id];   // de qué compra salió: si el otro equipo la editó, al combinar no se cobra dos veces (_origenCombinar). sacar-anota-su-origen
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   S.cardCharges = S.cardCharges.filter(c => c.id !== id);
   S.transactions = S.transactions.filter(t => t.cardChargeId !== id);
