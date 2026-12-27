@@ -138,12 +138,16 @@ test.describe('lote M: copia previa a restaurar (T125/T126)', () => {
 
   test('doble toque (salir y volver a confirmar mientras guarda): una sola restauración', async ({ cmPage }) => {
     await preparar(cmPage);
-    await enganchar(cmPage, 'copia', 'lenta');
+    await enganchar(cmPage, 'copia', 'cuelga');   // la primera queda esperando hasta que se la suelte: no depende de lo que tarden los toques
     await pedir(cmPage, '.hv-falta');
+    await cmPage.waitForFunction(() => window.__soltar.length === 1);
     await cmPage.locator('.hv-back').click();
     await cmPage.locator('.hv-item', { hasText: 'Equipo A' }).click();
     await cmPage.locator('.hv-falta').click();
     await cmPage.locator('.hv-si').click();
+    await cmPage.waitForTimeout(1500);
+    expect(await cmPage.evaluate(() => window.__veces), 'el segundo toque no empieza otra copia').toBe(1);
+    await cmPage.evaluate(() => window.__soltar.splice(0).forEach(f => f()));
     await expect.poll(async () => (await foto(cmPage)).vieja, { timeout: 25000 }).toBe(1);
     await cmPage.waitForTimeout(3000);
     expect(await copias(cmPage)).toHaveLength(1);
