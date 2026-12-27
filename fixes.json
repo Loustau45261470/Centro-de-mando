@@ -2948,6 +2948,13 @@
       "desc": "Deshacer el cierre conserva la seccion y sus marcas para combinar campo por campo; y no saca la marca del otro equipo si el creo mas metas",
       "file": "objetivos.js",
       "marker": "cierre-deshacer-marcas-campo-a-campo"
+    },
+    {
+      "id": "N-A1-mes-nuevo",
+      "fecha": "2026-12-27",
+      "desc": "Con la app abierta al pasar de mes, Movimientos pasa solo al mes nuevo y lo que se carga no va al dia 1 del mes anterior; tras «Marcar los que faltan» del cierre, lo que se carga va a hoy",
+      "file": "finanzas.js",
+      "marker": "movimientos-mes-nuevo"
     }
   ]
 }

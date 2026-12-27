@@ -1662,6 +1662,7 @@ function _lastTxnAccount() {
 // La llama openModal('modal-add-txn'): deja el formulario en su estado inicial (Gasto, pesos, último medio de pago usado).
 function initTxnForm() {
   const g = (id) => document.getElementById(id);
+  _txnMesAlDia();
   if (_coverTxnEditId) _coverEditOff();   // venía de editar un gasto cubierto: vuelve a modo alta
   if (_txnEditChargeId) {   // venía de editar una compra: vuelve a modo alta y sin los datos de esa compra
     _setTxnEditMode(null);
@@ -1868,9 +1869,7 @@ let _txnRefundAccTouched = false;   // el usuario ya eligió la cuenta: no se la
 function _txnRefundAllowed() {
   if (!_txnDiscountAllowed()) return false;
   if (_txnPayCardId()) return true;
-  const now = new Date();
-  const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  return document.getElementById('txnCurrency').value === 'ARS' && (txnActiveMonth || curMK) === curMK;
+  return document.getElementById('txnCurrency').value === 'ARS' && _txnMesCarga() === _pfMonthKey(new Date());
 }
 // Descuento en el precio o reintegro: arranca en el último que usaste con ESTE medio de pago (tarjeta o cuenta), según tus
 // compras y gastos ya cargados; sin ninguno, en el precio. Si el usuario lo eligió a mano, no se le cambia.
@@ -2107,7 +2106,7 @@ function _txnPrintImpact() {
   if (_txnEditChargeId) mk = old ? String(old.date).slice(0, 7) : null;   // compra que deja la tarjeta: conserva su fecha
   else {
     const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    mk = (txnActiveMonth || curMK) !== curMK ? txnActiveMonth : getActiveDate().slice(0, 7);
+    mk = _txnMesCarga() !== curMK ? txnActiveMonth : getActiveDate().slice(0, 7);
   }
   if (!mk) return null;
   if (typeof repUiOn === 'function' && !_txnEditChargeId && repUiOn('txnRep')) {   // gasto repartido: cuenta la parte de este mes
@@ -3112,7 +3111,7 @@ function _saveCoverTxn({ name, amount, accountId }) {
   if (_coverTxnEditId && !old) { showToast('Este gasto se borró en el otro equipo', 5000); return; }   // ventana-gasto-cubierto-solo-lo-cambiado
   if (_ctYaNoCubierto(old)) { showToast(_CT_CAMBIADO, 5000); return; }   // ventana-gasto-cubierto-pasado-a-comun
   if (old && _coverCollectedAny(old)) { closeModal('modal-add-txn'); showToast(_COVER_TXN_EDIT_MSG, 5500); return; }
-  if (!old && (txnActiveMonth || curMK) !== curMK) { showToast('Un gasto que cubre otra persona se carga en el mes en curso.', 5000); return; }
+  if (!old && _txnMesCarga() !== curMK) { showToast('Un gasto que cubre otra persona se carga en el mes en curso.', 5000); return; }
   const date = old ? old.date : getActiveDate();
   let quien = _coverWhoRead();
   if (old) {   // solo lo cambiado en la ventana; lo demás, como está ahora
@@ -5854,6 +5853,19 @@ function deleteSeasonalLine(lineId) {
 }
 
 let txnActiveMonth = null;
+// movimientos-mes-nuevo: con la app abierta al cambiar el mes, si se mostraba el mes en curso pasa solo al nuevo. Un mes elegido a mano (pasado o futuro) queda.
+let _txnMesEnCurso = null;   // mes en curso la última vez que se miró
+let _txnMesCierre = null;    // mes que abrió «Marcar los que faltan» (cierre del mes): es para clasificar, lo que se carga va a hoy
+function _txnMesAlDia() {
+  const cur = _pfMonthKey(new Date());
+  if (!txnActiveMonth || (txnActiveMonth === _txnMesEnCurso && cur !== _txnMesEnCurso)) txnActiveMonth = cur;
+  _txnMesEnCurso = cur;
+}
+// Mes al que va un movimiento nuevo.
+function _txnMesCarga() {
+  _txnMesAlDia();
+  return txnActiveMonth === _txnMesCierre ? _txnMesEnCurso : txnActiveMonth;
+}
 // Filtro de categoría exclusivo del overlay de historial completo (secciones-fab.js).
 // Por defecto vacío ("todas") — así la lista del mes activo en la pestaña principal de
 // Finanzas nunca se ve afectada; se resetea a '' al cerrar el overlay.
@@ -5896,7 +5908,7 @@ function getAvailableMonths() {
   return [...months].sort().reverse();
 }
 
-function setTxnMonth(m) { txnActiveMonth = m; renderActivity(); }
+function setTxnMonth(m) { _txnMesAlDia(); _txnMesCierre = null; txnActiveMonth = m; renderActivity(); }
 // Selector Mes + Año (en vez de una fila de botones que se corta): solo ofrece meses con registro o hasta un año vista.
 function _txnMonthPickerHtml(months) {
   const [ay, am] = txnActiveMonth.split('-');
@@ -5960,13 +5972,17 @@ function updateTxnMonthNotice() {
   if (_txnPayCardId()) { notice.style.display = 'none'; return; }   // compra con tarjeta: manda la fecha de la compra
   const now = new Date();
   const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  const targetMonth = txnActiveMonth || curMK;
-  if (targetMonth === curMK) { notice.style.display = 'none'; return; }
+  const targetMonth = _txnMesCarga();
+  if (targetMonth === curMK) {   // en pantalla puede estar el mes que se está cerrando: se aclara a dónde va
+    notice.textContent = 'Se va a cargar con la fecha de hoy.';
+    notice.style.display = txnActiveMonth === curMK ? 'none' : ''; return;
+  }
   const type = document.getElementById('txnType')?.value;
   const [y, mo] = targetMonth.split('-');
   const lbl = CAL_MONTHS[+mo-1] + ' ' + y;
   notice.textContent = type === 'income'
     ? `Se va a cargar en ${lbl}.`
+    : targetMonth < curMK ? `Se va a cargar en ${lbl} con fecha del día 1 · cuenta desde ahora, no queda pendiente.`
     : `Se va a cargar en ${lbl} · quedará pendiente hasta esa fecha.`;
   notice.style.display = '';
 }
@@ -6038,7 +6054,8 @@ function renderActivity() {
   const now = new Date();
   const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
 
-  if (!txnActiveMonth || !months.includes(txnActiveMonth)) txnActiveMonth = curMK;
+  _txnMesAlDia();
+  if (!months.includes(txnActiveMonth)) txnActiveMonth = curMK;
 
   // Month filter tabs (sección + espejo en el overlay de historial)
   const chipsHtml = _txnMonthPickerHtml(months);
@@ -6742,6 +6759,7 @@ function _txnCurrencyErr(accountId, currency) {
 // forcedDate: la usan _cardChargeToTxn (compra que deja la tarjeta) y _coverTxnToNormal (gasto que deja de estar cubierto, que además
 // pasa su id): conserva la fecha original y nunca queda pendiente.
 function addTransaction(forcedDate, forcedId) {
+  _txnMesAlDia();   // antes de mirar «Repartir en meses», que solo vale en el mes en curso
   if (montoMalo(['txnAmount', ...(_coverOn() && _txnPayCardId() ? document.querySelectorAll('#ccCoverRows .cc-cover-a') : [])])) return;   // también las filas de «compra cubierta»
   if (!forcedDate && _coverTxnEditId && (_txnPayCardId() || !_coverOn())) return _coverTxnToNormal();   // editando un gasto cubierto nunca se da de alta otro
   if (!forcedDate && _txnEditChargeId && !_txnPayCardId()) return _cardChargeToTxn();
@@ -6773,7 +6791,7 @@ function addTransaction(forcedDate, forcedId) {
   // specs/gastos-programados.md).
   const now = new Date();
   const curMK = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  const targetMonth = txnActiveMonth || curMK;
+  const targetMonth = _txnMesCarga();
   const pending = !forcedDate && type === 'expense' && targetMonth !== curMK;
   // Sin cuenta también se puede programar: cuando llega el mes cuenta para el balance y no mueve ningún saldo (applyPendingScheduledExpenses).
   const date = forcedDate || (targetMonth !== curMK ? `${targetMonth}-01` : getActiveDate());
@@ -7062,7 +7080,7 @@ function cierreMesTog(inp) {   // en el lugar (sin repintar la card: el foco del
 }
 function cierreMesMarcar() {   // Movimientos del mes cerrado, filtrados en «sin clasificar»
   const M = _cmcM; if (!M) return;
-  txnActiveMonth = M.mk; txnHistVerdictFilter = 'none'; txnHistCatFilter = '';
+  _txnMesAlDia(); txnActiveMonth = _txnMesCierre = M.mk; txnHistVerdictFilter = 'none'; txnHistCatFilter = '';
   if (typeof openBudgetOverlay === 'function') openBudgetOverlay('historial');
   if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter();
   renderActivity();
