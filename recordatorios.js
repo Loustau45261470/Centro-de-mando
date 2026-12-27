@@ -547,7 +547,9 @@ const _avMem = {};            // respaldo si localStorage no está disponible
 const _avisosNube = {};       // espejo de notifiedReminders del documento
 function avisosNubeSet(m) {
   Object.keys(_avisosNube).forEach(k => delete _avisosNube[k]);
-  if (m && typeof m === 'object') Object.keys(m).forEach(k => { if (m[k]) _avisosNube[k] = true; });
+  // aviso-reintento-por-equipo: { falta: [equipos] } = a esos equipos el push no les llegó; en ellos la app sí lo muestra.
+  const yo = typeof _pushDeviceId === 'function' ? _pushDeviceId() : null;
+  if (m && typeof m === 'object') Object.keys(m).forEach(k => { const v = m[k]; if (v && !(v.falta && v.falta.includes(yo))) _avisosNube[k] = true; });
 }
 function _avLeer() {
   try { const o = JSON.parse(localStorage.getItem(_AV_LS) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return Object.assign({}, _avMem); }

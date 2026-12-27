@@ -167,3 +167,84 @@ test.describe('N2: tarea repetida sin abrir la app', () => {
     expect(await m.correr(ms(f, '08:00'))).toEqual([]);
   });
 });
+
+// recordatorios.js: el registro de «ya avisado» de la app, con el código real.
+function appDe(equipo, nube) {
+  const fs = require('fs'), vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'recordatorios.js'), 'utf8');
+  const c = { localStorage: { getItem: () => null, setItem() {} }, _pushDeviceId: () => equipo };
+  vm.createContext(c);
+  vm.runInContext(src.slice(src.indexOf('const _AV_LS'), src.indexOf('function initNotifications')) + ';this.set=_notifiedSet;', c);
+  c.avisosNubeSet(nube);
+  return c.set;
+}
+
+test.describe('N3: el envío falla a un equipo y sale al otro', () => {
+  soloEscritorio();
+  const R = (dt) => estado({ reminders: { vida: [{ id: 'r1', title: 'Pagar', datetime: dt || '2026-12-31T23:55', priority: 'high' }] } });
+  const K = 'r1@2026-12-31T23:55';
+  const t = (min) => ms('2026-12-31', '23:55') + min * 60000;   // 5 min después ya es 2027
+  const falla = (equipo, code) => (s) => (s.endpoint.includes('.' + equipo + '.') ? code : 0);
+
+  for (const code of [503, 500, 429, 'red']) {
+    test(`error pasajero (${code}): se reintenta solo a ese equipo, cruzando el año, y el otro no recibe repetido`, async () => {
+      const m = mundo(R());
+      m.fallo = falla('cel', code);
+      expect(await m.correr(t(0))).toEqual(['pc ' + K]);
+      expect(await m.correr(t(5))).toEqual([]);   // sigue caído
+      expect(appDe('dcel', m.doc.notifiedReminders).has(K)).toBe(false);   // la app de ese equipo lo puede mostrar
+      expect(appDe('dpc', m.doc.notifiedReminders).has(K)).toBe(true);
+      m.fallo = () => 0;
+      expect(await m.correr(t(10))).toEqual(['cel ' + K]);
+      expect(await m.correr(t(15))).toEqual([]);
+      expect(m.doc.notifiedReminders[K]).toBe(true);
+      expect(appDe('dcel', m.doc.notifiedReminders).has(K)).toBe(true);
+    });
+  }
+
+  test('tope: fuera de la ventana del aviso ya no se reintenta', async () => {
+    const m = mundo(R());
+    m.fallo = falla('cel', 503);
+    await m.correr(t(0));
+    m.fallo = () => 0;
+    expect(await m.correr(t(25))).toEqual([]);
+  });
+
+  test('muchos avisos (por lotes): cada uno se reintenta una vez', async () => {
+    const m = mundo(estado({ reminders: { vida: Array.from({ length: 7 }, (_, i) => ({ id: 'r' + i, title: 't', datetime: '2026-12-31T23:55' })) } }));
+    m.fallo = falla('cel', 503);
+    expect(await m.correr(t(0))).toHaveLength(7);
+    m.fallo = () => 0;
+    const segunda = await m.correr(t(5));
+    expect(segunda).toHaveLength(7);
+    expect(segunda.every((x) => x.startsWith('cel '))).toBe(true);
+  });
+
+  test('suscripción muerta (404/410) queda como antes: aviso marcado, entrada borrada y sin reintento', async () => {
+    for (const code of [404, 410]) {
+      const m = mundo(R());
+      m.fallo = falla('cel', code);
+      await m.correr(t(0));
+      expect(m.doc.notifiedReminders[K]).toBe(true);
+      expect(Object.keys(m.doc.pushSubscriptions)).toEqual(['dpc']);
+      expect(m.doc.pushDead).toBeUndefined();
+    }
+  });
+
+  test('en el reintento el equipo resulta muerto: se borra, no se declara caído todo y no queda pendiente', async () => {
+    const m = mundo(R());
+    m.fallo = falla('cel', 503);
+    await m.correr(t(0));
+    m.fallo = falla('cel', 410);
+    expect(await m.correr(t(5))).toEqual([]);
+    expect(m.doc.pushDead).toBeUndefined();
+    expect(m.doc.notifiedReminders[K]).toBe(true);
+    expect(Object.keys(m.doc.pushSubscriptions)).toEqual(['dpc']);
+  });
+
+  test('CRÍTICO: un «true» anotado por la versión anterior no se reintenta ni se reenvía', async () => {
+    const m = mundo(R(), { notifiedReminders: { [K]: true } });
+    expect(await m.correr(t(0))).toEqual([]);
+    expect(appDe('dcel', m.doc.notifiedReminders).has(K)).toBe(true);
+  });
+});

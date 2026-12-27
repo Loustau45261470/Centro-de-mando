@@ -2962,6 +2962,20 @@
       "desc": "Una tarea repetida no avisaba si la app no se abria en dos dias (la instancia solo la crea la app): deadlines.js la calcula desde la regla, con el mismo id, sin doble aviso",
       "file": "deadlines.js",
       "marker": "aviso-repetida-sin-instancia"
+    },
+    {
+      "id": "aviso-reintento-por-equipo",
+      "fecha": "2026-12-27",
+      "desc": "Un envio con error pasajero a un equipo, con el otro recibiendo, no se reintentaba: queda {falta:[equipos]} y se reintenta solo a ese mientras el aviso siga en su ventana",
+      "file": "push-reminders.js",
+      "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "aviso-reintento-por-equipo-app",
+      "fecha": "2026-12-27",
+      "desc": "La app del equipo que no recibio el push muestra el aviso (no lo da por visto)",
+      "file": "recordatorios.js",
+      "marker": "aviso-reintento-por-equipo"
     }
   ]
 }
