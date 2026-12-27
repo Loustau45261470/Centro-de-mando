@@ -96,8 +96,23 @@
     return { comps, valor: c.rsIndice(comps.map(x => x[1])) };
   }
 
-  function modelo(hoy) {
-    const c = C(), sem = c.rsSemana(hoy), D = armar(sem), deps = crearDeps(D, sem);
+  // La semana a revisar: la última que terminó, o la que se eligió en el selector (ya cerrada: se arma desde el lunes que la sigue).
+  function semanaDe(hoy, clave) {
+    const sem = C().rsSemana(hoy); if (!clave || clave === sem.clave) return sem;
+    const rg = R().repRango('semanal', clave); if (!rg || rg.hasta > sem.hasta) return sem;
+    return Object.assign(C().rsSemana(R().repSumarDias(rg.hasta, 1)), { hoy });
+  }
+  // Para el selector: las últimas 53 semanas con su índice, sin las anteriores a tus primeros datos.
+  function semanas(hoy) {
+    const ult = C().rsSemana(hoy), D = armar(ult), out = [];
+    for (let i = 0, d = hoy; i < 7; i++, d = R().repSumarDias(ult.hasta, 1 - 56 * i)) {
+      out.unshift(...C().rsSemana(d).serie.map(w => { const e = RS().entrada(R().repClaveDe('semanal', R().repSumarDias(w.hasta, 1)), false); return { clave: w.clave, indice: indiceSemana(D, w, ult).valor, enCurso: ult.enCurso && w.clave === ult.clave, cerrada: !!(e && e.hechaEl) }; }));
+    }
+    const l = out.slice(-53), p = l.findIndex(w => w.indice != null); return p < 0 ? l.slice(-1) : l.slice(p);
+  }
+
+  function modelo(hoy, clave) {
+    const c = C(), sem = semanaDe(hoy, clave), D = armar(sem), deps = crearDeps(D, sem);
     const filas = c.rsIndicadores(D, sem, deps);
     const dias = c.rsDias(D, sem, { gastoDia: deps.gastoDia });
     const mp = c.rsMejorPeor(dias);
@@ -618,8 +633,8 @@
   function repintar() {   // los números cambian (se marcó una promesa, se movió una meta...): se arma de nuevo conservando dónde estabas
     if (!_ovBody) return;
     const top = _ovBody.scrollTop, tab = (_ovBody.querySelector('[data-rsm-tab].on') || { dataset: {} }).dataset.rsmTab;
-    guardar(); X.M = modelo(X.hoy);
-    _ovBody.innerHTML = render(X.M); enlazar();
+    guardar(); X.M = modelo(X.hoy, X.sem.clave);
+    _ovBody.innerHTML = conSelector(X.sem.clave, render(X.M)); enlazar(); RevisionPeriodo.semanalMonta(_ov, _ovBody, X.sem.clave);
     if (tab && tab !== 'a') { const b = _ovBody.querySelector('[data-rsm-tab="' + tab + '"]'); if (b) b.click(); }
     _ovBody.scrollTop = top;
   }
@@ -770,22 +785,27 @@
     return head + desk + dMobile;
   }
 
+  // El selector de períodos va arriba y, al final, lo que se escribió en el viejo reporte de esa semana (revision-periodo-vista.js).
+  const conSelector = (clave, html) => RevisionPeriodo.cabecera('semanal', clave) + html + RevisionPeriodo.semanalTextos(clave);
+
   let _ov = null;
-  function abrir() {
+  function abrir(clave) {
     if (typeof CMOverlay === 'undefined' || !window.CMRevSem || !window.CMReportes) { if (typeof showToast === 'function') showToast('La revisión semanal no está disponible'); return; }
     const hoy = typeof getActiveDate === 'function' ? getActiveDate() : R().repFecha(new Date());
-    X = null;
-    const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: () => { if (_tmr) guardar(); } });
+    if (_tmr) guardar();   // al pasar a otra semana, lo que se estaba escribiendo se guarda en la suya
+    X = null; clave = semanaDe(hoy, typeof clave === 'string' ? clave : '').clave;
+    const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: ov => { if (_tmr) guardar(); RevisionPeriodo.alCerrar(ov); } });
     _ov = overlay; _ovBody = body;
     let html;
-    try { html = render(modelo(hoy)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
-    body.innerHTML = html;
+    try { html = render(modelo(hoy, clave)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
+    body.innerHTML = conSelector(clave, html);
     if (!body.dataset.rsmEv) { body.dataset.rsmEv = '1'; eventos(body); }
-    enlazar();
+    enlazar(); RevisionPeriodo.semanalMonta(overlay, body, clave);
+    if (!overlay.classList.contains('show')) document.body.appendChild(overlay);   // siempre encima de la ventana desde la que se abrió
     CMOverlay.open(overlay);
-    body.scrollTop = 0;
+    body.scrollTop = 0; RevisionPeriodo.semanalMonta(overlay, body, clave);
   }
 
-  window.RevisionSemanalVista = { abrir, modelo, render };
+  window.RevisionSemanalVista = { abrir, modelo, render, semanas };
   window.abrirRevisionSemanalVista = abrir;
 })();

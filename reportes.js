@@ -596,11 +596,17 @@ const _repTxt = s => typeof s === 'string' && s.trim() !== '';
 function _repTextos(it) { return REP_SECCIONES.some(s => _repTxt(it.estancamientos && it.estancamientos[s]) || _repTxt(it.deterioro && it.deterioro[s])) || _repTxt(it.agradecimientos); }
 function _repVeredicto(it) { const v = it.veredicto || {}; return !!(v.conformidad || (v.manual && _repTxt(v.manual.texto)) || (v.ia && _repTxt(v.ia.texto))); }
 function _repRespuestas(it) { const r = it.respuestas; return r && typeof r === 'object' ? Object.keys(r).filter(k => r[k] && _repTxt(r[k].texto)).length : 0; }
-function repItemTieneContenido(it) { return !!it && typeof it === 'object' && (_repTextos(it) || _repRespuestas(it) > 0 || (Array.isArray(it.aprendizajes) && it.aprendizajes.length > 0) || _repVeredicto(it)); }
-function repResumenItem(it) {   // ['textos', 'respuestas 2', 'aprendizajes 3', 'veredicto'] según lo que tenga escrito
+const _repConTexto = l => (Array.isArray(l) ? l.filter(x => x && _repTxt(x.text)).length : 0);
+const _repDecisiones = it => _repConTexto(it.mantener) + _repConTexto(it.cambiar) + _repConTexto(it.probar);
+function repItemTieneContenido(it) { return !!it && typeof it === 'object' && (_repTextos(it) || _repRespuestas(it) > 0 || (Array.isArray(it.aprendizajes) && it.aprendizajes.length > 0) || _repVeredicto(it)
+  || _repConTexto(it.promesas) > 0 || _repDecisiones(it) > 0 || _repTxt(it.lmi) || !!it.cerradaEl); }
+function repResumenItem(it) {   // ['textos', 'respuestas 2', 'promesas 3', 'decisiones 4', 'aprendizajes 3', 'veredicto'] según lo que tenga escrito
   const r = [];
   if (_repTextos(it)) r.push('textos');
   if (_repRespuestas(it)) r.push('respuestas ' + _repRespuestas(it));
+  if (_repConTexto(it.promesas)) r.push('promesas ' + _repConTexto(it.promesas));
+  if (_repDecisiones(it)) r.push('decisiones ' + _repDecisiones(it));
+  if (_repTxt(it.lmi)) r.push('lo más importante');
   if (Array.isArray(it.aprendizajes) && it.aprendizajes.length) r.push('aprendizajes ' + it.aprendizajes.length);
   if (_repVeredicto(it)) r.push('veredicto');
   return r;
