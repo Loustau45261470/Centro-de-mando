@@ -104,9 +104,11 @@ function idsArchivados(doc) {
 
 // De `faltan`, lo que nadie explica: ni un libro de bajas ni un archivo por año. Lo de adentro de un libro, negocio, trimestre
 // o carpeta que se borró entero (y no está en `actuales`) queda explicado con él. `en`: de qué carpeta colgaba cada proyecto.
-async function sinExplicar(col, faltan, actuales, en) {
+async function sinExplicar(col, faltan, actuales, en, now) {
   const explicados = new Set();
-  (await porPrefijo(col, 'vigia_bajas_')).forEach(d => Object.keys((d.data() || {}).b || {}).forEach(k => explicados.add(k)));
+  // vigia-bajas-30-dias: una baja del libro explica solo mientras la app la conserva (mismo plazo que _bajasManuales).
+  const plazo = CMRedBajas.DIAS_LIBRO * 864e5;
+  (await porPrefijo(col, 'vigia_bajas_')).forEach(d => Object.entries((d.data() || {}).b || {}).forEach(([k, ts]) => { if (now - ts <= plazo) explicados.add(k); }));
   if (faltan.some(k => !explicados.has(k))) {
     (await porPrefijo(col, 'archive_')).filter(d => !d.id.endsWith('_bak')).forEach(d => {
       try { idsArchivados(d.data()).forEach(k => explicados.add(k)); }
@@ -148,7 +150,7 @@ async function vigilar({ data, db, now, enviar }) {
   const previos = (mem && mem.ids) || {};
   const enPrevio = (mem && mem.en) || {};
   let faltan = Object.keys(previos).filter(k => !actuales.has(k) && !CMRedBajas.fabricaRepetida(k, previos[k], estado, enPrevio));
-  if (faltan.length) faltan = await sinExplicar(col, faltan, actuales, enPrevio);
+  if (faltan.length) faltan = await sinExplicar(col, faltan, actuales, enPrevio, now);
 
   // Lo que falta sin explicación sigue en la memoria como sospechoso; lo que reapareció o se explicó sale solo.
   const sos = {}, avisados = (mem && mem.avisados) || [];

@@ -138,7 +138,7 @@ test.describe('vigilante', () => {
     const st = todo();
     st.goals = { '2026-12-09': st.goals['2026-12-01'].concat(st.goals['2026-12-02']) };
     st.proyectos = { vida: [st.proyectos.vida[1]], ia: null };   // P y todo lo de adentro, borrados
-    s.docs.set('vigia_bajas_pc', { b: { 'proyectos|P': 1 } });   // solo la carpeta: lo de adentro queda explicado con ella
+    s.docs.set('vigia_bajas_pc', { b: { 'proyectos|P': Date.UTC(2026, 11, 24, 12) } });   // solo la carpeta: lo de adentro queda explicado con ella
     s.docs.set('archive_2025', { fmt: 2, stateZ: gz({ d: { goals: [['2025-03-01', antes.goals['2025-03-01']]] } }) });
     await s.correr(st); await s.correr(); await s.correr();
     expect(s.avisos).toEqual([]);
