@@ -1463,9 +1463,10 @@ const _idsUnicos = a => Array.isArray(a) && a.length > 0 && a.every(x => _esObj(
 // _confColl: solo visibilidad. _mergeStates lo arma para juntar las rutas donde el mismo dato cambió distinto en los dos lados (gana la nube, como siempre).
 let _confColl = null;
 // T5-C: textos que escribe Tobías (notas, reflexiones, principios, reportes). Si los dos equipos cambiaron el mismo, se combinan
-// línea por línea y no se descarta ninguno. «text» queda afuera: es el título de tareas y metas.
+// línea por línea y no se descarta ninguno. «text» queda afuera (es el título de tareas y metas), salvo en
+// mantener, cambiar y probar de las revisiones, donde es lo que se escribe.
 const RN_OTRA_VERSION = '— Versión del otro equipo —';
-const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|aprendizaje|error|propuesta|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|respuesta|lmi|proposito|(estancamientos|deterioro)\.[^.]+)$/;
+const _RUTA_TEXTO = /(^|\.)(texto|notas?|notes|description|descripcion|suceso|hiceBien|hiceMal|aprendi|aprendizaje|error|propuesta|mejorarProxima|enunciado|porque|haz|noHagas|why|familia|intereses|agradecimientos|queHago|pensamiento|respuesta|lmi|proposito|(estancamientos|deterioro)\.[^.]+)$|^reportes\.items\.[^.]+\.(mantener|cambiar|probar)\..+\.text$/;
 // Una casilla es la misma línea esté tildada o no.
 const _claveLinea = v => v.replace(/^(\s*(?:[-*]\s+)?)\[[ xX]?\]/, '$1[]');
 // Pares [línea de base, línea de x] que siguen siendo la misma, en orden.
