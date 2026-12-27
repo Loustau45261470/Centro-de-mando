@@ -3875,7 +3875,6 @@ function pfCatchUp() {
     let mk = fund.createdMonth || curMK, guard = 0;
     while (mk < curMK && guard++ < 600) {
       if (log[mk] === undefined && _pfAppliesToMonth(fund, mk)) {
-        if (fund.condition && fund.condition.type === 'objetivo') qobjAutoCerrar();   // fondo-despues-del-objetivo: primero se marca el objetivo que venció (objetivos.js)
         const r = pfEvalMonth(fund, mk, false);
         if (!r.broken) {                      // condición rota → no acredita ni marca el mes
           const isDaily = fund.condition && fund.condition.type === 'diario';

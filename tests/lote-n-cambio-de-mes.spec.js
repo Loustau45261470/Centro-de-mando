@@ -1,5 +1,5 @@
-// Con la app abierta al cambiar de día, mes y año: Movimientos pasa al mes nuevo, el fondo atado a un objetivo no depende de qué sección se abre
-// primero y lo que se tilda en Comidas va al día que se ve. Datos inventados. Los clics van por DOM: con el reloj simulado el clic con posición no llega.
+// Con la app abierta al cambiar de día, mes y año: Movimientos pasa al mes nuevo y lo que se tilda en Comidas va al día
+// que se ve. Datos inventados. Los clics van por DOM: con el reloj simulado el clic con posición no llega.
 'use strict';
 const { test, expect, waitForBoot } = require('./support/fixtures');
 
@@ -71,25 +71,6 @@ test('«Marcar los que faltan» muestra diciembre, pero el gasto siguiente va a 
   expect(await page.evaluate(() => [txnActiveMonth, txnHistVerdictFilter])).toEqual(['2026-12', 'none']);
   expect(await cargar(page)).toEqual({ aviso: 'Se va a cargar con la fecha de hoy.', date: '2027-01-03', pending: false, saldo: 80000, mes: '2026-12' });
 });
-
-for (const cumple of [true, false]) {
-  test(`fondo atado a un objetivo ${cumple ? 'cumplido se acredita una sola vez' : 'no cumplido no se acredita'}, sin importar qué se abre primero`, async ({ cmPage: page }) => {
-    await arrancar(page, new Date(2027, 0, 1, 9, 0, 0));
-    const correr = (orden) => page.evaluate(({ orden, cumple }) => {
-      const days = {};
-      for (let m = 10; m <= 12; m++) for (let d = 1; d <= (cumple ? 31 : 10); d++) days[`2026-${m}-${String(d).padStart(2, '0')}`] = 'done';
-      S.habitTrackers = { vida: [], finanzas: [], conocimiento: [], ia: [], salud: [{ id: 'g', name: 'Gimnasio', emoji: '🏋️', days }] };
-      S.quarterlyObjectives = { activePeriod: 't4-2026', periods: [{ id: 't4-2026', label: 'T4 2026', objectives: [{ id: 'o1', text: 'Gimnasio 80%', done: false, section: 'salud', link: { type: 'habit', section: 'salud', habitId: 'g', target: 80, metric: 'pct' } }] }] };
-      S.accounts = [{ id: 'mp', name: 'Cuenta', type: 'wallet', balance: 500000, currency: 'ARS' }]; S.transactions = []; S.purchaseFundLog = {};
-      S.purchaseFunds = [{ id: 'f', name: 'Notebook', monthlyAmount: 50000, accountId: 'mp', createdMonth: '2026-12', condition: { type: 'objetivo', scope: 'trimestral', periodKey: 't4-2026', goalId: 'o1' } }];
-      orden.forEach((f) => window[f]());
-      return [S.transactions.map((t) => t.amount), S.accounts[0].balance, S.purchaseFundLog.f['2026-12'].met];
-    }, { orden, cumple });
-    const esperado = cumple ? [[150000], 350000, true] : [[], 500000, false];
-    expect(await correr(['pfCatchUp', 'qobjAutoCerrar', 'pfCatchUp'])).toEqual(esperado);
-    expect(await correr(['qobjAutoCerrar', 'pfCatchUp', 'pfCatchUp'])).toEqual(esperado);
-  });
-}
 
 const casilla = (page, comida) => page.locator(`#dietaBody .com-bloque[data-com="${comida}"] .com-row input[type="checkbox"]`);
 async function comidas(page) {

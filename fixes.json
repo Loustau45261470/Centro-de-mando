@@ -2957,13 +2957,6 @@
       "marker": "movimientos-mes-nuevo"
     },
     {
-      "id": "N-A2-fondo-objetivo",
-      "fecha": "2026-12-27",
-      "desc": "Un fondo atado a un objetivo se evalua despues de cerrar el objetivo vencido: mismo resultado sin importar que seccion se abre primero",
-      "file": "finanzas.js",
-      "marker": "fondo-despues-del-objetivo"
-    },
-    {
       "id": "N-A5-comida-dia",
       "fecha": "2026-12-27",
       "desc": "Lo que se tilda o escribe en Comidas con la pantalla en el dia anterior va al dia que se ve; la vista pasa sola al dia nuevo",
