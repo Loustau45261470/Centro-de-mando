@@ -129,12 +129,31 @@ for (const ancho of [1280, 390]) {
       const antes = await foto(page);
       await linea(page).getByRole('button', { name: 'Coincide' }).click();
       await expect(page.locator('#toast')).toContainText('Resumen de noviembre conciliado');
-      await expect(linea(page)).toHaveCount(0);
+      await expect(linea(page)).toContainText('marcaste que coincide');
+      await expect(linea(page).getByRole('button', { name: 'Coincide' })).toHaveCount(0);
       expect(await foto(page)).toBe(antes);
       await hoyEs(page, '2026-12-05');
       await expect(page.locator('#tj-pane-tarjetas .cc-row[data-card-id="vis"]')).toBeVisible();
-      await expect(linea(page)).toHaveCount(0);
+      await expect(linea(page)).toContainText('marcaste que coincide');
+      await expect(linea(page).getByRole('button', { name: 'Coincide' })).toHaveCount(0);
       expect(await page.evaluate(() => S.cards[0].conciliados)).toEqual(['2026-11']);
+      expect(consoleErrors).toEqual([]);
+    });
+
+    test('(b2) «Coincide» tocado sin querer se deshace: vuelve la pregunta, no cambia plata y el otro equipo no lo repone', async ({ cmPage: page, consoleErrors }) => {
+      await preparar(page, '2026-12-01', NOV);
+      await abrirTarjetas(page, 'tarjetas');
+      const antes = await foto(page);
+      await linea(page).getByRole('button', { name: 'Coincide' }).click();
+      const marcado = await page.evaluate(() => JSON.stringify(S));
+      await linea(page).getByRole('button', { name: 'Deshacer' }).click();
+      await expect(linea(page)).toContainText('¿Coincide con el del banco?');
+      expect(await foto(page)).toBe(antes);
+      const r = await page.evaluate((m) => {   // el otro equipo seguía con la marca y cambió otra cosa, en los dos órdenes
+        const otro = JSON.parse(m); otro.cards[0].name = 'Visa 2'; const mio = JSON.stringify(S), o = JSON.stringify(otro);
+        return [_mergeStates(JSON.parse(m), JSON.parse(mio), JSON.parse(o)), _mergeStates(JSON.parse(m), JSON.parse(o), JSON.parse(mio))].map(x => [x.cards[0].conciliados, x.cards[0].name]);
+      }, marcado);
+      expect(r).toEqual([[[], 'Visa 2'], [[], 'Visa 2']]);
       expect(consoleErrors).toEqual([]);
     });
 
