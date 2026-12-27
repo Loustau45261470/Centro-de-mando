@@ -2962,6 +2962,13 @@
       "desc": "Lo que se tilda o escribe en Comidas con la pantalla en el dia anterior va al dia que se ve; la vista pasa sola al dia nuevo",
       "file": "comidas.js",
       "marker": "comida-dia-que-se-ve"
+    },
+    {
+      "id": "N-reparto-este-mes",
+      "fecha": "2026-12-27",
+      "desc": "Gasto repartido con la ventana abierta al cambiar de mes: «Este mes» es el de hoy y se guarda; antes no guardaba ni al reintentar",
+      "file": "reparto-gastos.js",
+      "marker": "reparto-este-mes-es-hoy"
     }
   ]
 }

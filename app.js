@@ -6842,6 +6842,7 @@ function _sleepCambioDia() {
   const el = document.getElementById('sleepNotesText');
   if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
   comCambioDia();   // comidas.js
+  repCambioDia();   // reparto-gastos.js
 }
 
 function saveSleepTimes() {

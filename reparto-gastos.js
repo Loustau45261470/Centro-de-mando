@@ -229,7 +229,7 @@ function _repEligible(p) {
     if (v('txnType') !== 'expense' || _txnPayCardId() || _txnEditChargeId) return false;
     if (_txnDiscountPct() > 0) return false;   // no se combina con descuento ni reintegro
     const now = new Date(), curMK = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    if ((txnActiveMonth || curMK) !== curMK) return false;   // en un mes futuro el gasto queda pendiente
+    if (_txnMesCarga() !== curMK) return false;   // en un mes futuro el gasto queda pendiente
   } else if (!_repEditOk || v('editTxnType') !== 'expense') return false;
   return v(cfg.cur) === 'ARS' && (!v(cfg.acc) || !!_repAccount(v(cfg.acc)));   // sin cuenta también se puede repartir
 }
@@ -288,12 +288,19 @@ function repUiReset(p) {
   if (p === 'txnRep') _repBase.txnRep = getActiveDate().slice(0, 7);
 }
 
+// reparto-este-mes-es-hoy: con la ventana abierta al cambiar el mes, «Este mes» pasa al nuevo. «Mes siguiente» y el elegido a mano siguen en el mes que muestran.
+function repCambioDia() {   // al guardar, en el repaso del minuto y al volver a la app (_sleepCambioDia, app.js)
+  const desde = _repById('txnRepDesde');
+  if (desde && desde.value === 'cur' && _repBase.txnRep !== getActiveDate().slice(0, 7)) repUiSync('txnRep');
+}
+
 // Gasto nuevo con "Repartir en meses" tildado (lo llama addTransaction).
 function _repAddFromTxnForm(base) {
+  repCambioDia();
   const r = _repRead('txnRep');
   const cfg = { date: getActiveDate(), name: base.name, amount: base.amount, accountId: base.accountId, category: base.category, desde: r.desde, meses: r.meses };
   const err = _repError(cfg);
-  if (err) { showToast(err, 4500); return; }
+  if (err) { repUiSync('txnRep'); showToast(err, 4500); return; }   // la vista previa pasa a contar desde hoy
   _rememberTxnAccount();
   const rep = _repCreate(cfg);
   _repDone();
