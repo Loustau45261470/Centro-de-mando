@@ -252,7 +252,19 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   // La tarea de hoy o de mañana que la app crea sola de una repetición cargada en el otro equipo: está bien si la regla existe, cae ese día y no se salteó.
   const deLaRepeticion = d => { const m = d.tipo === 'sobra' && d.ruta.match(/^goals\/(\d{4}-\d\d-\d\d)\/#rep:(.+):\1$/), r = m && (verdad.goalRepeats || []).find(x => x.id === m[2]);
     return !!r && (r.byDays || []).includes(new Date(m[1] + 'T12:00:00').getDay()) && m[1] >= (r.startDate || '') && !(r.skips || []).includes(m[1]); };
-  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d) && !edicionGana(d) && !deLaRepeticion(d));
+  // La PC simulada escribe la compra o el fondo directo en la nube, sin el gasto del mes ni el «no cumplido» que la app anota sola al abrirse.
+  // La verdad se recalcula con las funciones de la app sobre las compras y fondos que tienen que quedar: vale solo si lo que hay es
+  // exactamente eso (el gasto del mes = lo que dice la compra). Cualquier otro monto, o el gasto de una compra borrada, sigue siendo falla.
+  const sola = await p.evaluate(v => {
+    v.transactions = (v.transactions || []).filter(t => !String(t.id).startsWith('cc:'));
+    Object.values(v.purchaseFundLog || {}).forEach(meses => Object.keys(meses).forEach(m => { const r = meses[m]; if (r && r.met === false && !r.credited && !r.txnId && !r.manual) delete meses[m]; }));
+    return JSON.parse(JSON.stringify(autoRehacer(v)));
+  }, ET.clon(verdad));
+  const difsSola = [[n, 'nube'], [v, 'pantalla']].flatMap(([st, donde]) => ET.comparar(sinDerivadas(sola), sinDerivadas(st), inicio).map(d => Object.assign(d, { donde })));
+  const dentro = (a, b) => a === b || a.startsWith(b + '/');
+  const anotaSola = d => (d.tipo === 'sobra' ? /^(transactions\/#cc:[^/]+|purchaseFundLog\/.+)$/ : d.tipo === 'distinto' ? /^transactions\/#cc:[^/]+\/amount$/ : /^$/).test(d.ruta)
+    && !difsSola.some(x => x.donde === d.donde && (dentro(x.ruta, d.ruta) || dentro(d.ruta, x.ruta)));
+  const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d) && !edicionGana(d) && !deLaRepeticion(d) && !anotaSola(d));
   console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
   nuevas.slice(0, 12).forEach(d => console.log(`[B${semilla}] NUEVA ${d.donde}: ${JSON.stringify(d).slice(0, 300)}`));
   if (consoleErrors.length) console.log(`[B${semilla}] consola: ${consoleErrors.slice(0, 3).join(' | ').slice(0, 500)}`);
