@@ -3214,6 +3214,13 @@
       "desc": "Ventana «Corregir respuesta» (o aviso pendiente ya contestado en el otro equipo): al guardar pisaba entera la respuesta, con el pensamiento, el pulgar y el «qué hago» del otro equipo",
       "file": "registros.js",
       "marker": "respuesta-solo-lo-tocado"
+    },
+    {
+      "id": "push-cron-vencido",
+      "fecha": "2026-12-27",
+      "desc": "Vencida la clave con la que el Worker dispara los avisos (401/403), la app no lo mostraba",
+      "file": "app.js",
+      "marker": "push-cron-vencido"
     }
   ]
 }

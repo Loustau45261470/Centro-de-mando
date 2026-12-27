@@ -499,7 +499,7 @@ async function _subscribePush(pubKey, nueva) {
     }
     await _DOC().update(upd);
     try { localStorage.setItem('cm_push_sub_at', String(upd['pushSubscriptions.' + _pushDeviceId()].updatedAt)); } catch (e) {}   // para la línea de estado de notificaciones
-    if (nueva && typeof pushDeadAviso === 'function') pushDeadAviso(null);
+    if (nueva) _pushAvisoPintar(null, null);
     console.log('[PWA] Push subscription stored');
     return true;
   } catch (e) {
@@ -543,18 +543,56 @@ async function _asegurarPushDispositivo() {
   } catch (e) { console.warn('[PWA] asegurar push:', e); }
 }
 
-// ¿El Worker vio morir (404/410) el endpoint de este dispositivo en una alarma de Pomodoro/descanso? Solo visibilidad: falla en silencio.
-async function _pushWorkerEndpointMuerto(endpoint) {
+// El Worker dispara los avisos cada 5 min con una clave de GitHub; si vence (401/403) lo anota en /push/salud. push-cron-vencido
+let _pushCronVencido = false, _pushCronOculto = false, _pushCronAt = 0, _pushAvisoUltimo = [null, null];
+// Aviso único de avisos caídos (#pushdead-banner): primero lo de los dispositivos (recordatorios.js); si no hay nada de eso, el disparador.
+function _pushAvisoPintar(pd, ph) {
+  _pushAvisoUltimo = [pd, ph];
+  if (typeof pushDeadAviso !== 'function') return;
+  pushDeadAviso(pd, ph);
+  if (!_pushCronVencido || _pushCronOculto || document.getElementById('pushdead-banner')) return;
+  const b = document.createElement('button');
+  b.id = 'pushdead-banner'; b.type = 'button';
+  b.textContent = '🔕 Los avisos al celular pueden llegar muy tarde: venció la clave que los dispara y hay que cargar una nueva. Tocá para ocultar este aviso.';
+  b.onclick = () => { _pushCronOculto = true; b.remove(); };
+  document.body.appendChild(b);
+}
+// Solo 401/403 lo prende y solo un envío aceptado (204) lo apaga: una falla pasajera o no poder leer no cambian nada.
+function _pushCronEstado(cron) {
+  const st = cron && cron.status, vencido = st === 401 || st === 403 ? true : st === 204 ? false : _pushCronVencido;
+  if (vencido === _pushCronVencido) return;
+  _pushCronVencido = vencido;
+  if (!vencido) _pushCronOculto = false;
+  _pushAvisoPintar(..._pushAvisoUltimo);
+}
+// Se mira en cualquier equipo con la sesión iniciada (tenga o no permiso de avisos), como mucho cada 5 min.
+function _pushCronRevisar() {
+  if (document.hidden || typeof _auth === 'undefined' || !_auth || !_auth.currentUser || Date.now() - _pushCronAt < 300000) return;
+  _pushCronAt = Date.now();
+  _pushWorkerSalud();
+}
+document.addEventListener('visibilitychange', _pushCronRevisar);
+setInterval(_pushCronRevisar, 600000);
+
+// Lo que anotó el Worker (endpoints muertos y último disparo). Solo visibilidad: falla en silencio.
+async function _pushWorkerSalud() {
   try {
     const token = await _pushWorkerToken();
-    if (!token || !endpoint) return false;
+    if (!token) return null;
     const ac = new AbortController(), t = setTimeout(() => ac.abort(), 4000);
     const r = await fetch(`${_PUSH_WORKER_URL}/push/salud`, { headers: { authorization: `Bearer ${token}` }, signal: ac.signal });
     clearTimeout(t);
-    if (!r || !r.ok || typeof r.json !== 'function') return false;
+    if (!r || !r.ok || typeof r.json !== 'function') return null;
     const j = await r.json();
-    return !!(j && Array.isArray(j.muertos) && j.muertos.some(m => m && m.endpoint === endpoint));
-  } catch (e) { return false; }
+    if (j) _pushCronEstado(j.cron);
+    return j;
+  } catch (e) { return null; }
+}
+// ¿El Worker vio morir (404/410) el endpoint de este dispositivo en una alarma de Pomodoro/descanso?
+async function _pushWorkerEndpointMuerto(endpoint) {
+  if (!endpoint) return false;
+  const j = await _pushWorkerSalud();
+  return !!(j && Array.isArray(j.muertos) && j.muertos.some(m => m && m.endpoint === endpoint));
 }
 async function _pushWorkerSaludAck(endpoints) {
   try {
@@ -3166,7 +3204,8 @@ function _startFirestoreSync() {
     if (window._ventanaEspera) return;   // ventana en espera (ventana-unica.js): no aplica nada de la nube
     if (snap.exists) _registrarEscritura(snap.data()._dev, snap.data()._savedAt);  // solo informativo
     if (snap.exists) _vigiaCorte(snap.data());
-    if (typeof pushDeadAviso === 'function') pushDeadAviso(snap.exists ? snap.data().pushDead : null, snap.exists ? snap.data().pushHealth : null);  // solo visibilidad: aviso de avisos caídos
+    _pushAvisoPintar(snap.exists ? snap.data().pushDead : null, snap.exists ? snap.data().pushHealth : null);  // solo visibilidad: aviso de avisos caídos
+    _pushCronRevisar();
     if (typeof avisosNubeSet === 'function' && snap.exists) avisosNubeSet(snap.data().notifiedReminders);  // solo lectura: lo que el push ya avisó no se repite en la app
     if (_fbSaveTid || _fbSaveInProgress) { window._snapDrops = (window._snapDrops || 0) + 1; _dgSnapDrop(snap); return; }  // save en vuelo — descarta update remoto
     if (!snap.exists || !_docTieneEstado(snap.data())) return;

@@ -82,3 +82,50 @@ test('unir categorías con la ventana abierta no cuenta como haber tocado las de
   await page.locator('#rg-guardar').click();
   expect((await resp(page))[0]).toMatchObject({ categorias: ['Lectura'], energia: 4 });
 });
+
+// El disparador de avisos anota 401/403 cuando vence su clave; la app lo lee en GET /push/salud.
+async function salud(page, status) {
+  await page.evaluate(async (st) => {
+    window._pushWorkerToken = async () => 'falso';
+    window.fetch = async () => ({ ok: true, json: async () => ({ muertos: [], fallos: [], cron: { at: 1, status: st } }) });
+    await _pushWorkerEndpointMuerto('https://push.invalido/x');
+  }, status);
+}
+
+test('clave vencida del disparador: aparece el aviso, se queda con lo que llegue de la nube y se va cuando se arregla', async ({ cmPage: page }) => {
+  const b = page.locator('#pushdead-banner');
+  await salud(page, 204);
+  await expect(b).toHaveCount(0);
+  for (const status of [401, 403]) {
+    await salud(page, status);
+    await expect(b).toContainText('venció la clave');
+    await salud(page, 500);                 // una falla pasajera no dice que se haya arreglado
+    await expect(b).toContainText('venció la clave');
+    await salud(page, 204);
+    await expect(b).toHaveCount(0);
+  }
+});
+
+test('clave vencida: no tapa el aviso de un dispositivo caído, vuelve al resolverse, y se puede ocultar', async ({ cmPage: page }) => {
+  const b = page.locator('#pushdead-banner');
+  await salud(page, 401);
+  await page.evaluate(() => _pushAvisoPintar({ at: 'x', code: 410 }, null));
+  await expect(b).toContainText('dejaron de llegar');
+  await page.evaluate(() => _pushAvisoPintar(null, null));
+  await expect(b).toHaveCount(1);
+  await expect(b).toContainText('venció la clave');
+  await b.click();
+  await expect(b).toHaveCount(0);
+  await salud(page, 401);
+  await expect(b).toHaveCount(0);           // ocultado en esta sesión
+});
+
+test('al volver a la app se vuelve a mirar el disparador, sin depender de los permisos de este equipo', async ({ cmPage: page }) => {
+  await page.evaluate(() => {
+    window._pushWorkerToken = async () => 'falso';
+    window.fetch = async () => ({ ok: true, json: async () => ({ muertos: [], fallos: [], cron: { at: 1, status: 401 } }) });
+    if (typeof _pushCronAt !== 'undefined') _pushCronAt = 0;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('#pushdead-banner')).toContainText('venció la clave');
+});
