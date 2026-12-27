@@ -2824,6 +2824,13 @@
       "marker": "function _autoPagar("
     },
     {
+      "id": "debito-hecho-se-conserva",
+      "fecha": "2026-12-27",
+      "desc": "Con la tarjeta o su cuenta de pago borrada en un equipo, el debito que ya se hizo queda registrado y no se cobra otra vez",
+      "file": "app.js",
+      "marker": "pago-hecho-se-conserva"
+    },
+    {
       "id": "gasto-del-mes-por-origen",
       "fecha": "2026-12-26",
       "desc": "El gasto del mes de una compra o reparto con un 👎 o categoria se rehace con lo combinado y conserva la anotacion; si se borro el origen no queda huerfano",

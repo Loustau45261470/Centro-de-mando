@@ -142,14 +142,22 @@ test('tarjeta o cuenta de pago borrada, cambiada o sacada: el débito del atrasa
       otra_cuenta: O.caso(base, '2026-12-08', otra('b'), '2026-12-10', b),
       otra_cuenta_despues_del_debito: O.caso(base, '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); otra('b')(); }),
       sin_cuenta: O.caso(base, '2026-12-08', otra(''), '2026-12-10', b),
+      // Los dos debitaron y uno sacó después la cuenta o la tarjeta: el pago se hizo, tiene que quedar.
+      cuenta_borrada_despues: O.caso(base, '2026-12-10', O.abrir, '2026-12-12', () => { O.abrir(); S.accounts = S.accounts.filter(x => x.id !== 'a'); }),
+      tarjeta_borrada_despues: O.caso(base, '2026-12-10', O.abrir, '2026-12-12', () => { O.abrir(); deleteCard('v'); }),
+      tarjeta_borrada_sin_abrir: O.caso(base, '2026-12-10', O.abrir, '2026-12-12', () => { S.cards = []; }),
       cuenta_borrada: O.caso(base, '2026-12-08', () => { otra('b')(); S.moves.push({ id: 'm1', date: '2026-12-08', from: 'a', to: 'b', amount: 1000 }); S.accounts[0].balance = 0; S.accounts[1].balance = 1500; deleteAccount('a'); }, '2026-12-10', b),
     };
   });
-  espera(r.tarjeta_borrada, { saldos: { a: 880, b: 500 }, pagos: ['manual 100 a', 'manual 20 a'] });
+  // Pagada a mano y borrada en uno, debitada en el otro: no se sabe si se borró antes o después del débito, así que no se quita nada.
+  espera(r.tarjeta_borrada, { saldos: { a: 780, b: 500 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 20 a'] });
   espera(r.tarjeta_borrada_en_el_atrasado, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'] });
   espera(r.otra_cuenta, { saldos: { a: 1000, b: 400 }, pagos: ['auto 100 b'], pendiente: 30 });
   espera(r.otra_cuenta_despues_del_debito, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'] });
-  espera(r.sin_cuenta, { saldos: { a: 1000, b: 500 }, pagos: [], pendiente: 130 });
+  espera(r.sin_cuenta, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'], pendiente: 30 });   // el débito ya hecho queda
+  espera(r.cuenta_borrada_despues, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'], pendiente: 0 });
+  espera(r.tarjeta_borrada_despues, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'] });
+  espera(r.tarjeta_borrada_sin_abrir, { saldos: { a: 900, b: 500 }, pagos: ['auto 100 a'] });
   espera(r.cuenta_borrada, { saldos: { b: 1400 }, pagos: ['auto 100 b'], pendiente: 30 });
 });
 

@@ -2011,13 +2011,17 @@ function _autoLecturaNueva(base, lados, id) {
 }
 // Movimiento sin lo que la persona puede anotarle sin mover plata.
 const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict'].forEach(k => delete o[k]); return o; };
-// Los automáticos que `x` tiene y el ancestro no.
-function _autoCandidatos(base, x) {
+// Los automáticos que `x` tiene y el ancestro no. `otro`: cómo está el otro equipo.
+function _autoCandidatos(base, x, otro) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
   const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
-  // Sin la tarjeta en ese lado (la borró después de pagar) el pago no se puede recalcular: queda como está.
-  const hoy = getActiveDate(), tarjetas = new Set(_autoLista(x.cards).map(k => k.id));
-  out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado && tarjetas.has(p.cardId));
+  // Sin la tarjeta o sin su cuenta de pago en alguno de los dos no se sabe si se sacaron antes o después del débito: el pago ya hecho
+  // queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
+  const hoy = getActiveDate(), paga = [x, otro].map(s => {
+    const cuentas = new Set(_autoLista(s.accounts).map(a => a.id));
+    return new Set(_autoLista(s.cards).filter(k => cuentas.has(k.payAccountId)).map(k => k.id));
+  });
+  out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado && paga.every(s => s.has(p.cardId)));
   const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
   out.programados = tx.filter(t => t.pending === false && txBase.has(t.id) && txBase.get(t.id).pending === true
     && t.date <= hoy && _autoMismo(_autoSinNotas(t), _autoSinNotas(txBase.get(t.id))));
@@ -2064,8 +2068,8 @@ function _autoSacar(base, x, c) {
 }
 // De los candidatos, los que se rehacen. Pagos, gastos del mes y programados ya vienen elegidos por su origen; lo de fondos y presupuesto
 // se compara con lo que arma la app con los datos de ese lado. `notas`: lo que anotó la persona, para volver a ponerlo.
-function _autoSinTocar(base, x) {
-  const c = _autoCandidatos(base, x), notas = [];
+function _autoSinTocar(base, x, otro) {
+  const c = _autoCandidatos(base, x, otro), notas = [];
   const origen = new Map(_autoLista(x.cardCharges).concat(_autoLista(x.repartos)).map(o => [o.id, o])), calculado = ['id', 'date', 'name', 'type', 'amount', 'currency', 'accountId', 'cardChargeId', 'repartoId'];
   c.meses.forEach(t => {
     const o = origen.get(t.cardChargeId || t.repartoId), n = Object.assign({}, t);
@@ -2100,7 +2104,7 @@ function _autoDeuda(s, cardId, due) {
 }
 // Rehace en `out` los pagos de resumen apartados. Cada uno = lo que hace falta con lo combinado, menos lo que en ese equipo pasó DESPUÉS del
 // débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
-// Si no queda nada por pagar, o la tarjeta o su cuenta ya no están, no vuelve: la plata queda en la cuenta y el resumen, pendiente.
+// Si no queda nada por pagar, no vuelve: la plata queda en la cuenta. Si la cuenta ya no está, el pago vuelve igual (se hizo).
 // Si en el otro equipo ese resumen lo pagó la persona desde Cuotas, vale ese pago; solo baja si acá se borró una compra que incluía.
 // `equipos`: los dos tal como estaban; se les descuentan solo sus débitos (sin sacar lo repetido en los dos: eso ya estaba al debitar).
 // pago-automatico-por-origen
@@ -2112,7 +2116,6 @@ function _autoPagar(out, equipos, pagos) {
   porId.forEach((lados, id) => {
     const p = lados[0].p, card = _autoLista(out.cards).find(c => c.id === p.cardId);
     const ya = _autoLista(out.cardPayments).find(q => q.id === id || q.key === id), cuenta = v => _autoLista(out.accounts).find(a => a.id === v);
-    if (!card) return;
     if (ya) {   // en el otro equipo lo pagó o lo deshizo la persona
       const total = s => { const d = CMTarjetas.dueTotals(card, _autoLista(s.cardCharges), p.date, p.date, _autoLista(s.cardDues))[0]; return d ? Math.round(d.amount * 100) : 0; };
       const baja = ya.via === 'cuotas' && !ya.anulado ? Math.min(cv(ya), total(lados[0].otro) - total(out)) : 0, a = cuenta(ya.accountId);
@@ -2125,11 +2128,10 @@ function _autoPagar(out, equipos, pagos) {
     if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);
-    const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId);
-    if (!acc) return;
+    const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId) || cuenta(p.accountId);
     if (!Array.isArray(out.cardPayments)) out.cardPayments = [];
-    out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc.id }));
-    acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
+    out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc ? acc.id : p.accountId }));
+    if (acc) acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
   });
 }
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
@@ -2163,7 +2165,7 @@ function _autoDobles(base, local, cloud) {
 function _autoCombinar(base, local, cloud) {
   if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
   const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
-  const hay = lados.map(x => _autoCandidatos(base, x)).concat(dobles).some(c => Object.values(c).some(l => l.length));
+  const hay = lados.map((x, i) => _autoCandidatos(base, x, lados[1 - i])).concat(dobles).some(c => Object.values(c).some(l => l.length));
   if (!hay) return null;
   if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar (compara el estado entero: va después de lo liviano)
   if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
@@ -2171,7 +2173,7 @@ function _autoCombinar(base, local, cloud) {
   const notas = [], pagos = [];
   let rehacer = false, hasta = '';
   const copias = lados.map((x, i) => {
-    const { c, notas: suyas } = _autoSinTocar(base, x), d = dobles[i];
+    const { c, notas: suyas } = _autoSinTocar(base, x, lados[1 - i]), d = dobles[i];
     notas.push(...suyas); pagos.push(c.pagos);
     if (Object.entries(c).some(([k, l]) => k !== 'presu' && l.length)) rehacer = true;
     if (c.presu.length) { c.presu.forEach(mk => meses.add(mk)); const h = _autoHasta(x, c.presu); if (h > hasta) hasta = h; }
