@@ -146,7 +146,6 @@ function _repError(cfg) {
 function _repCreate(cfg) {
   if (!Array.isArray(S.repartos)) S.repartos = [];
   const r = { id: cfg.id || uid(), date: cfg.date, name: cfg.name, amount: cfg.amount, currency: 'ARS', accountId: cfg.accountId, category: cfg.category || '', desde: cfg.desde, meses: cfg.meses };
-  if (cfg.vieneDe) r.vieneDe = cfg.vieneDe;
   S.repartos.push(r);
   const acc = _repAccount(r.accountId);
   if (acc) acc.balance = _ccRound(acc.balance - r.amount);   // sin cuenta no se debita nada
@@ -328,7 +327,6 @@ function repConvertTxn(txn, ed) {
   const cfg = {
     date: txn.date, name: ed.name || txn.name, amount: ed.amount || txn.amount, accountId: ed.accountId,
     category: ed.category, desde: r.desde, meses: r.meses,
-    vieneDe: [txn.id].concat(txn.vieneDe || []),   // de qué gasto salió: si el otro equipo lo editó, al combinar no se descuenta dos veces (_origenCombinar). repartir-anota-su-origen
   };
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
@@ -374,7 +372,7 @@ function saveReparto() {
   const old = (S.repartos || []).find(x => x && x.id === _repEditId);
   if (!old) { showToast('Este reparto se borró en el otro equipo', 5000); return; }   // ventana-reparto-solo-lo-cambiado
   // Solo lo cambiado en la ventana; lo demás, como está ahora.
-  const cfg = { id: old.id, date: old.date, vieneDe: old.vieneDe, ..._combinarEdicion(_repEd.orig, _repDeS(old), _repEd.base, _repLeer()) };
+  const cfg = { id: old.id, date: old.date, ..._combinarEdicion(_repEd.orig, _repDeS(old), _repEd.base, _repLeer()) };
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
   _repRemove(old.id);

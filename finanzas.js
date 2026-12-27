@@ -2780,11 +2780,9 @@ function _cardChargeToTxn() {
   if (!document.getElementById('txnName').value.trim()) { showToast('Escribe la descripción'); return; }   // antes del aviso
   if (!confirm(`¿Sacar "${ch.name || 'Compra con tarjeta'}" de la tarjeta? Se quitan sus cuotas y queda como un gasto común, sin tarjeta.`)) return;
   _ceRefrescar(ch);
-  const nuevo = uid();
-  addTransaction(ch.date, nuevo);
-  const gasto = S.transactions.find(t => t.id === nuevo);
-  if (!gasto) return;   // no se guardó (falta la descripción, etc.): la compra queda como estaba
-  gasto.vieneDe = [id];   // de qué compra salió: si el otro equipo la editó, al combinar no se cobra dos veces (_origenCombinar). sacar-anota-su-origen
+  const first = S.transactions[0];
+  addTransaction(ch.date);
+  if (S.transactions[0] === first) return;   // no se guardó (falta la descripción, etc.): la compra queda como estaba
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   S.cardCharges = S.cardCharges.filter(c => c.id !== id);
   S.transactions = S.transactions.filter(t => t.cardChargeId !== id);

@@ -103,7 +103,6 @@ window.CMSyncDiag = (() => {
       }
       case 'red-bajas-error': return 'La protección contra borrados falló (' + (e.donde || '?') + '): ' + (e.msg || '?');
       case 'caja-negra-error': return 'La copia de seguridad local falló (' + (e.donde || '?') + '): ' + (e.msg || '?');
-      case 'dato-descartado': return 'Un gasto se sacó de la tarjeta o se repartió en un equipo y se cambió en el otro: quedó uno solo y se avisó qué no quedó (' + [].concat(e.campos || []).join(', ') + ')';
       default: return e.tipo || '?';
     }
   }
