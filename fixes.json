@@ -3242,6 +3242,13 @@
       "desc": "El aviso de un dato descartado al combinar se perdía si se combinaba al cerrar la app: queda guardado y sale al abrir, una vez",
       "file": "app.js",
       "marker": "aviso-de-la-combinacion"
+    },
+    {
+      "id": "conversion-solo-lo-atado-a-esa-compra",
+      "fecha": "2026-12-27",
+      "desc": "Al sacar una compra de la tarjeta en un equipo y editarla en el otro, el reintegro de OTRA compra o un pago a cuenta de la tarjeta contaba como pagado sobre ella: la conversión se deshacía y el aviso daba un motivo falso. Solo frena lo atado por id a esa compra.",
+      "file": "app.js",
+      "marker": "c.ajuste === 'compra' && c.ref === id) && !_autoLista(lado.cardPayments).some(p => p.kind !== 'refund' && p.compra === id)"
     }
   ]
 }

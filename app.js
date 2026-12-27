@@ -1876,10 +1876,10 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
     const n = mL.has(id) ? 0 : 1, lado = [local, cloud][n], o1 = (n ? mC : mL).get(id), o0 = mB.get(id), compra = _autoLista(lado.cardCharges).includes(o1);
     const cambio = o0 ? [...new Set([...Object.keys(o0), ...Object.keys(o1)])].filter(c => !_autoMismo(o0[c], o1[c])) : [], cambioAlgo = (...cs) => cs.some(c => cambio.includes(c));
     // ¿Todo lo del otro equipo se puede pasar?
-    const reint = o => (o.refund ? [o.refund.pct, o.refund.accountId || '', o.refund.cardId || ''] : null), antes = S;
+    const reint = o => (o.refund ? [o.refund.pct, o.refund.accountId || '', o.refund.cardId || ''] : null);
     let simple = !!o0 && cambio.every(c => _CONV_DATOS.concat(compra ? ['refund', 'mode', 'installments', 'consumeMonths', 'consumeFrom', 'z', 'cardId', 'toAccountId'] : ['accountId', 'pending', 'verdict']).includes(c)) && _autoMismo(reint(o0), reint(o1));
     if (simple && _autoLista(lado.coverCollections).some(c => _autoLista(c.applied).some(a => a.chargeId === id))) simple = false;
-    if (simple && compra) try { S = Object.assign({}, lado, { cardPayments: _autoLista(lado.cardPayments).filter(p => p.refundOf !== id) }); simple = !_ccAjustesDe(id).length && !_ccPaidInstallments(o1).length && !(_ccPlataLiberada(o1).total > 0); } finally { S = antes; }   // misma cuenta que en pantalla, sobre ese equipo (su propio reintegro no es un pago)
+    if (simple && compra) simple = !_autoLista(lado.cardCharges).some(c => c.ajuste === 'compra' && c.ref === id) && !_autoLista(lado.cardPayments).some(p => p.kind !== 'refund' && p.compra === id);   // solo lo atado por id a ESTA compra: lo pagado a la tarjeta y los reintegros de otras no son de ella
     if (!simple) {
       if (!mO.has(id)) return;   // el original no quedó: no hay nada repetido
       fuera.add(x.id);

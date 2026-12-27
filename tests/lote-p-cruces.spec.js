@@ -161,9 +161,30 @@ test('R1: si en el otro equipo se le cambió el reintegro, queda la compra y avi
   expect(x.r).toMatchObject({ saldo: 1000, usado: 300, conv: [] }); expect(x.iguales).toBe(true);
   expect(x.avisos).toEqual([expect.stringMatching(/^«Tele»: quedó en la tarjeta por \$400, porque .* No quedó como gasto sin tarjeta por \$400 \(Banco\)\.$/)]);
 });
-test('R1: si en el otro equipo ya se pagó y se editó la compra, queda la compra', async ({ cmPage: p }) => {
-  const x = await cruce(p, () => ({ base: P.compra(''), a: P.sacar, b: () => { P.editar({ name: 'Tele living' })(); H.pagarResumen(400)(); } }));
-  expect(x.r).toMatchObject({ saldo: 600, usado: 0, conv: [] }); expect(x.iguales).toBe(true); expect(x.avisos).toHaveLength(1);
+// Lo pagado a la tarjeta y los reintegros de otras compras no son de esta compra: no frenan la conversión. solo-lo-atado-a-esa-compra
+const otra = "(id => { const ch = { id, cardId: 'v', date: '2026-11-16', amount: 1200, mode: 'nowInst', installments: 6, category: 'super', name: 'Heladera', refund: P.refund('card', 300) }; S.cardCharges.push(ch); _addRefund(ch, ch.name, ch.date); materializeCardExpenses(); })";
+const conOtra = async (p, armar) => {   // P.todos ya combina en los dos órdenes y otra vez; acá, además, una tercera
+  const x = await p.evaluate(([o, armar]) => { window.otra = (0, eval)(o); const f = (0, eval)('(' + armar + ')')(), clon = v => JSON.parse(JSON.stringify(v));
+    const r = P.cruce(f.base, f.A, f.B), tres = P.todos(f.base, f.A, f.B).flatMap(m => [_mergeStates(clon(f.base), clon(m), clon(f.A)), _mergeStates(clon(f.base), clon(f.B), clon(m))]).map(P.conv);
+    return { ...r, tres: tres.every(t => JSON.stringify(t) === JSON.stringify(r.r)) }; }, [otra, armar.toString()]);
+  expect(x).toMatchObject({ iguales: true, tres: true, avisos: [] });
+  return x.r;
+};
+test('R1: el otro equipo carga otra compra con reintegro a la tarjeta y le cambia el nombre a esta: queda el gasto sacado', async ({ cmPage: p }) => {
+  const r = await conOtra(p, () => { const base = P.compra(''); return { base, A: H.equipo(base, P.F, P.sacar), B: H.equipo(base, P.F, () => { otra('c9'); P.editar({ name: 'NN' })(); }) }; });
+  expect(r).toMatchObject({ saldo: 600, usado: 900, originales: 0, conv: ['NN|400|super||2026-11-15'] });
+});
+test('R1: este equipo borra otra compra con reintegro a la tarjeta y después saca esta: queda el gasto sacado', async ({ cmPage: p }) => {
+  const r = await conOtra(p, () => { const base = H.equipo(P.compra(''), P.F, () => otra('c2')); return { base, A: H.equipo(H.equipo(base, P.F, () => deleteCardCharge('c2')), P.F, P.sacar), B: H.equipo(base, P.F, P.editar({ name: 'NN' })) }; });
+  expect(r).toMatchObject({ saldo: 600, usado: 0, originales: 0, conv: ['NN|400|super||2026-11-15'] });
+});
+test('R1: un pago a cuenta de la tarjeta en el otro equipo no frena la conversión: queda a favor en la tarjeta', async ({ cmPage: p }) => {
+  const r = await conOtra(p, () => { const base = P.compra(''); return { base, A: H.equipo(base, P.F, P.sacar), B: H.equipo(base, P.F, () => { P.editar({ name: 'NN' })(); H.pagarResumen(400)(); }) }; });
+  expect(r).toMatchObject({ saldo: 200, usado: -400, originales: 0, conv: ['NN|400|super||2026-11-15'] });
+});
+test('R1: si en el otro equipo se le hizo un ajuste a esa misma compra, queda la compra y avisa', async ({ cmPage: p }) => {
+  const x = await cruce(p, () => ({ base: P.compra(''), a: P.sacar, b: () => { S.cardCharges.push({ id: 'aj', cardId: 'v', date: P.F, amount: 50, mode: 'now1', category: 'super', name: 'Ajuste: Tele', ajuste: 'compra', ref: 'c1' }); _ccRecalcCorregido('c1'); materializeCardExpenses(); } }));
+  expect(x.r).toMatchObject({ saldo: 1000, usado: 450, conv: [] }); expect(x.iguales).toBe(true); expect(x.avisos).toHaveLength(1);
 });
 test('R2 con nombre nuevo al repartir contra categoría en el otro: quedan los dos cambios', async ({ cmPage: p }) => {
   await uno(p, () => ({ base: P.gasto(''), a: () => P.repartir({ editTxnName: 'Seguro anual' }), b: P.categoria }), 'Seguro anual|400|comida|a|3', 600, []);
