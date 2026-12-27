@@ -171,17 +171,21 @@
   }
   const combinar = (base, mio, otro) => _merge3(base, mio, otro, 'preguntas.texto');
 
-  // Campos de texto: qué parte del ítem lee y escribe cada uno. `una` = una sola línea (gana lo propio, no se combina por renglones).
+  // Un campo de un solo renglón no puede mostrar las dos versiones en líneas: se ven juntas con « · », sin el separador. Lo guardado
+  // queda en líneas hasta que se vuelva a editar, así lo que se siga tecleando se combina sin repetir nada.
+  const unRenglon = t => (String(t).includes('\n') ? String(t).split('\n').map(x => x.trim()).filter(x => x && x !== RN_OTRA_VERSION).join(' · ') : String(t));
+
+  // Campos de texto: qué parte del ítem lee y escribe cada uno. `crudo` = lo guardado, cuando el campo lo muestra distinto.
   function campo(el) {
     const w = el.dataset.w, id = el.dataset.id, k = el.dataset.k, sec = el.dataset.sec;
     if (w === 'est' || w === 'det') { const c = w === 'est' ? 'estancamientos' : 'deterioro'; return { leer: it => (it && it[c] && it[c][sec]) || '', poner: (it, v) => { it[c][sec] = v; } }; }
     if (w === 'agr') return { leer: it => (it && it.agradecimientos) || '', poner: (it, v) => { it.agradecimientos = v; } };
     if (w === 'man') return { leer: it => (it && it.veredicto && it.veredicto.manual && it.veredicto.manual.texto) || '', poner: (it, v) => { it.veredicto.manual = v.trim() ? { texto: v, el: new Date().toISOString() } : null; } };
-    if (w === 'lmi') return { una: 1, leer: it => (it && it.lmi) || '', poner: (it, v) => { it.lmi = v; } };
-    if (w === 'apr') return { leer: it => { const f = lista(it, 'aprendizajes').find(x => x.id === id); return f ? f[k] || '' : ''; }, poner: (it, v) => { const f = it.aprendizajes.find(x => x.id === id); if (f) f[k] = v; } };
+    if (w === 'lmi') return { leer: it => unRenglon((it && it.lmi) || ''), crudo: it => (it && it.lmi) || '', poner: (it, v) => { it.lmi = v; } };
+    if (w === 'apr') return { leer: it => { const f = lista(it, 'aprendizajes').find(x => x.id === id); return f ? f[k] || '' : ''; }, poner: (it, v) => { let f = it.aprendizajes.find(x => x.id === id); if (!f) { if (!v.trim()) return; it.aprendizajes.push(f = { id, seccion: sec, error: '', aprendizaje: '', propuesta: '', convertidoA: null }); } f[k] = v; } };
     if (w === 'qr') return { leer: it => { const r = it && it.respuestas && it.respuestas[id]; return (r && r.texto) || ''; }, poner: (it, v) => { const q = (config().preguntas || []).find(x => x && x.id === id); R().repResponder(it, id, q ? q.texto : el.dataset.p, '', v, null); } };   // si el otro equipo la sacó mientras se contestaba, queda con el texto que se veía
-    if (w === 'ed') return { una: 1, leer: it => { const x = lista(it, CAMPO[k]).find(z => z.id === id) || sugerida(k, id); return x ? x.text : ''; },
-      poner: (it, v) => { const x = asegurar(it, k, id); if (!x) return; const antes = x.text; x.text = v;
+    if (w === 'ed') return { leer: it => { const x = lista(it, CAMPO[k]).find(z => z.id === id) || sugerida(k, id); return x ? x.text : ''; },
+      poner: (it, v) => { let x = asegurar(it, k, id); if (!x) { if (!v.trim()) return; it[CAMPO[k]].push(x = { id, text: '', why: '', from: '' }); } const antes = x.text; x.text = v;
         const s = leer(V.periodo, sigClave()), p = lista(s, 'promesas').find(z => z.id === id && z.text === antes); if (p) tocar(V.periodo, sigClave(), t => { t.promesas.find(z => z.id === id).text = v; }); } };
     return null;
   }
@@ -196,12 +200,12 @@
       if (q.v === base) return;
       if (el.dataset.w === 'qt') {   // texto de una pregunta: «previa» es como estaba al empezar a editarla
         const previa = el._previa; if (!previa || !q.v.trim()) return;
-        if (R().repPreguntaEditar(preguntasS(), previa, q.v, null)) { el._previa = Object.assign({}, previa, { texto: q.v.trim() }); el._base = q.v; hubo = true; }
+        if (R().repPreguntaEditar(preguntasS(), previa, q.v, combinar)) { el._previa = Object.assign({}, previa, { texto: q.v.trim() }); el._base = q.v; hubo = true; }
         return;
       }
       const c = campo(el); if (!c) return;
       if (!leer(q.p, q.c) && !q.v.trim() && el.dataset.w !== 'ed') return;   // borrar lo que nunca se guardó no crea nada
-      if (tocar(q.p, q.c, it => { const hay = c.leer(it); c.poner(it, hay === base || hay === q.v || c.una ? q.v : combinar(base, q.v, hay)); })) { el._base = q.v; hubo = true; }
+      if (tocar(q.p, q.c, it => { const hay = c.leer(it); c.poner(it, hay === base || hay === q.v ? q.v : combinar(base, q.v, c.crudo ? c.crudo(it) : hay)); })) { el._base = q.v; hubo = true; }
     });
     if (hubo) guardar();
   }
@@ -218,7 +222,7 @@
     const f = firma(); if (f === V.firma && !V.ajeno) return;
     V.firma = f; V.ajeno = false;
     if ((V.toque || pend.size) && typeof _syncEv === 'function') _syncEv('reporte-conflicto', { item: V.periodo + ':' + V.clave, actual: (leer() || {}).editadoEn || null });
-    const av = V.body.querySelector('[data-otro]'); if (av) av.hidden = false;
+    const av = V.body.querySelector('[data-otro]'); if (av && (V.toque || pend.size)) av.hidden = false;   // «ya se juntó lo de los dos» solo si acá también se escribió
     Object.keys(HOSTS).forEach(n => { if (V.body.querySelector('[data-h="' + n + '"]')) escribiendoEn(n) ? V.sucio.add(n) : repinta(n); });
     V.body.querySelectorAll('.rvp [data-w]').forEach(alDia);
   }
@@ -599,7 +603,7 @@
   function aprHtml() {
     const it = leer(), k = clavePares(V.periodo, V.clave), S5 = R().REP_SECCIONES;
     return lista(it, 'aprendizajes').map(f => {
-      const cv = f.convertidoA && R().repBuscarConversion(_prData(), k, f.id), ta = (n, t, c, ph) => '<label style="--c:' + c + '">' + t + '<textarea class="ta" rows="3" data-w="apr" data-k="' + n + '" data-id="' + esc(f.id) + '" placeholder="' + ph + '">' + esc(f[n]) + '</textarea></label>';
+      const cv = f.convertidoA && R().repBuscarConversion(_prData(), k, f.id), ta = (n, t, c, ph) => '<label style="--c:' + c + '">' + t + '<textarea class="ta" rows="3" data-w="apr" data-k="' + n + '" data-id="' + esc(f.id) + '" data-sec="' + esc(f.seccion) + '" placeholder="' + ph + '">' + esc(f[n]) + '</textarea></label>';
       return '<div class="fch" data-f="' + esc(f.id) + '"><div class="f3">' + ta('error', 'Qué salió mal', '#FF8FA3', '') + ta('aprendizaje', 'Qué aprendí', '#7CEBFF', '') + ta('propuesta', 'Qué voy a hacer distinto', '#9EF0C4', '') + '</div><div class="fb"><select aria-label="Área" data-w="aprs" data-id="' + esc(f.id) + '">' + S5.map(s => '<option value="' + s + '"' + (s === f.seccion ? ' selected' : '') + '>' + (s === 'Economía' ? 'Finanzas' : s) + '</option>').join('') + '</select>'
         + (cv ? '<span class="conf">Ya es un ' + (cv.tipo === 'objetivo' ? 'objetivo' : 'principio') + '</span>' : '<button type="button" class="rsm-gb v" data-x="conv" data-id="' + esc(f.id) + '" data-k="principio">Hacerlo principio</button><button type="button" class="rsm-gb v" data-x="conv" data-id="' + esc(f.id) + '" data-k="objetivo">Hacerlo objetivo</button>') + '<span class="sp2"></span><button type="button" class="rsm-gb" data-x="aprx" data-id="' + esc(f.id) + '">Borrar</button></div></div>';
     }).join('') + '<button type="button" class="rsm-gb v" data-x="apr+">+ Agregar un aprendizaje</button>';
@@ -646,7 +650,7 @@
   function mcpHtml() {
     const it = leer(), pr = new Set(promesasSig().map(p => p.id)), an = V.periodo === 'anual', sig = an ? +V.clave + 1 : 0, mt = (it && it.metas) || {};
     return ['man', 'cam', 'pro'].map((k, i) => '<div class="hx in ' + KC[k] + '" style="--ac:' + KA[k] + ';--k:' + i + '"><h4>' + KT[k] + ' <small class="rvp-sm">' + KD[k] + '</small></h4>' + (listaK(k).map(t => { const p = pr.has(t.id), l = an ? !!mt[t.id] : lunesOk(t.id);
-      return '<div class="rsm-mi' + (p ? ' prom' : '') + '">' + (t.from ? '<div class="from">En vez de: <s>' + esc(t.from) + '</s></div>' : '') + '<textarea class="rsm-ed" rows="2" maxlength="140" data-w="ed" data-k="' + k + '" data-id="' + esc(t.id) + '" aria-label="' + KT[k] + '">' + esc(t.text) + '</textarea>' + (t.why ? '<p class="why">' + esc(t.why) + '</p>' : '')
+      return '<div class="rsm-mi' + (p ? ' prom' : '') + '">' + (t.from ? '<div class="from">En vez de: <s>' + esc(t.from) + '</s></div>' : '') + '<textarea class="rsm-ed" rows="' + Math.max(2, t.text.split('\n').length) + '" maxlength="140" data-w="ed" data-k="' + k + '" data-id="' + esc(t.id) + '" aria-label="' + KT[k] + '">' + esc(t.text) + '</textarea>' + (t.why ? '<p class="why">' + esc(t.why) + '</p>' : '')
         + '<div class="ma"><button type="button" class="rsm-gb l" data-x="prom" data-id="' + esc(t.id) + '" aria-pressed="' + p + '">' + (p ? 'Es promesa ✓' : 'Hacer promesa') + '</button>' + (an ? '<button type="button" class="rsm-gb v" data-x="meta" data-id="' + esc(t.id) + '" aria-pressed="' + l + '">' + (l ? 'Para ' + sig + ' ✓' : 'Llevar a ' + sig) + '</button>' : '<button type="button" class="rsm-gb v" data-x="lun" data-id="' + esc(t.id) + '"' + (l ? ' disabled' : '') + '>' + (l ? 'En el lunes' : 'Meta del lunes') + '</button>') + '</div><button type="button" class="rsm-x" data-x="mx" data-id="' + esc(t.id) + '" aria-label="Sacar">×</button></div>'; }).join('') || '<p class="rsm-vacio">Vacío.</p>')
       + '<form class="rsm-add" data-k="' + k + '"><input class="rsm-in" maxlength="140" placeholder="Algo para ' + KT[k].toLowerCase() + '" aria-label="Agregar a ' + KT[k] + '"><button class="rsm-addb" aria-label="Agregar a ' + KT[k] + '">+</button></form></div>').join('');
   }
@@ -671,15 +675,15 @@
     V.qi = Math.max(0, Math.min(l.length - 1, V.qi));
     const cab = '<div class="pqh"><h4>Tus preguntas<small>' + (pt === 'anual' ? 'Las que querés contestarte todos los años' : 'Las mismas en cada revisión ' + (pt === 'semanal' ? 'de la semana' : 'del ' + NOMBRE[pt][0]) + ', para poder compararte') + '</small></h4>' + (l.length || V.edit ? '<button type="button" class="rsm-gb v" data-x="edit" aria-pressed="' + V.edit + '">' + (V.edit ? 'Listo' : 'Editar la lista') + '</button>' : '') + '</div>';
     let c;
-    if (V.edit) c = '<div class="pqe">' + propias.map((q, i) => '<div class="f"><b>' + (i + 1) + '</b><input class="inp" data-w="qt" data-id="' + esc(q.id) + '" value="' + esc(q.texto) + '" maxlength="160" aria-label="Pregunta ' + (i + 1) + '"><span class="bt"><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="1" aria-label="Bajar"' + (i < propias.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="ib x" data-x="qx" data-id="' + esc(q.id) + '" aria-label="Quitar">×</button></span></div>').join('') + '</div>' + form + (sg.length ? sugs(9) : '') + '<p class="nt">Editar o quitar una pregunta no borra lo que ya contestaste: queda guardado con la pregunta como estaba ese día.</p>';
+    if (V.edit) c = '<div class="pqe">' + propias.map((q, i) => '<div class="f"><b>' + (i + 1) + '</b><input class="inp" data-w="qt" data-id="' + esc(q.id) + '" value="' + esc(unRenglon(q.texto)) + '" maxlength="160" aria-label="Pregunta ' + (i + 1) + '"><span class="bt"><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="1" aria-label="Bajar"' + (i < propias.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="ib x" data-x="qx" data-id="' + esc(q.id) + '" aria-label="Quitar">×</button></span></div>').join('') + '</div>' + form + (sg.length ? sugs(9) : '') + '<p class="nt">Editar o quitar una pregunta no borra lo que ya contestaste: queda guardado con la pregunta como estaba ese día.</p>';
     else if (!l.length) c = '<p class="rsm-vacio">Todavía no tenés preguntas para esta revisión. Sumá una de estas o escribí la tuya.</p>' + sugs(9) + form;
     else {
       const q = l[V.qi], ac = R().repAnterior(pt, V.clave), an = leer(pt, ac), r = an && an.respuestas && an.respuestas[q.id];
-      c = '<div class="pq1">' + anillo(l) + '<div><div class="eb">Pregunta ' + (V.qi + 1) + ' de ' + l.length + '</div><div class="pqg' + (dir ? ' e' : '') + '"><span>' + esc(q.ahora || q.pregunta) + '</span></div><textarea class="ta" rows="4" data-w="qr" data-id="' + esc(q.id) + '" data-p="' + esc(q.ahora || q.pregunta) + '" placeholder="Lo que te salga. No hace falta ordenarlo." aria-label="' + esc(q.ahora || q.pregunta) + '">' + esc(q.texto) + '</textarea>'
-        + (q.ahora ? '<p class="antes">La contestaste cuando decía: «' + esc(q.pregunta) + '»</p>' : '') + (r && String(r.texto || '').trim() ? '<div class="ayer"><b>En ' + esc(pt === 'semanal' ? 'la semana ' + +ac.slice(-2) : P().rpEtiqueta(pt, ac).toLowerCase()) + ' pusiste</b>' + esc(r.texto) + '</div>' : '')
+      c = '<div class="pq1">' + anillo(l) + '<div><div class="eb">Pregunta ' + (V.qi + 1) + ' de ' + l.length + '</div><div class="pqg' + (dir ? ' e' : '') + '"><span>' + esc(unRenglon(q.ahora || q.pregunta)) + '</span></div><textarea class="ta" rows="4" data-w="qr" data-id="' + esc(q.id) + '" data-p="' + esc(unRenglon(q.ahora || q.pregunta)) + '" placeholder="Lo que te salga. No hace falta ordenarlo." aria-label="' + esc(unRenglon(q.ahora || q.pregunta)) + '">' + esc(q.texto) + '</textarea>'
+        + (q.ahora ? '<p class="antes">La contestaste cuando decía: «' + esc(unRenglon(q.pregunta)) + '»</p>' : '') + (r && String(r.texto || '').trim() ? '<div class="ayer"><b>En ' + esc(pt === 'semanal' ? 'la semana ' + +ac.slice(-2) : P().rpEtiqueta(pt, ac).toLowerCase()) + ' pusiste</b>' + esc(r.texto) + '</div>' : '')
         + '<div class="pqn"><button type="button" class="ib" data-x="qi" data-i="' + (V.qi - 1) + '" aria-label="Pregunta anterior"' + (V.qi ? '' : ' disabled') + '>‹</button><button type="button" class="ib" data-x="qi" data-i="' + (V.qi + 1) + '" aria-label="Pregunta siguiente"' + (V.qi < l.length - 1 ? '' : ' disabled') + '>›</button><span>Se guarda solo. Podés saltear la que quieras.</span></div></div></div>' + (sg.length ? sugs(2) : '');
     }
-    if (viejas.length) c += '<details class="pl"><summary>' + plural(viejas.length, 'respuesta', 'respuestas') + ' de preguntas que ya no hacés</summary>' + viejas.map(q => '<p class="nt"><b>' + esc(q.pregunta) + '</b><br>' + esc(q.texto) + '</p>').join('') + '</details>';
+    if (viejas.length) c += '<details class="pl"><summary>' + plural(viejas.length, 'respuesta', 'respuestas') + ' de preguntas que ya no hacés</summary>' + viejas.map(q => '<p class="nt"><b>' + esc(unRenglon(q.pregunta)) + '</b><br>' + esc(q.texto) + '</p>').join('') + '</details>';
     return cab + c;
   }
   const cardPreg = () => '<div class="hx rv pq' + (V.periodo === 'anual' ? ' an' : '') + '" data-h="preg">' + pregHtml() + '</div>';
@@ -693,7 +697,7 @@
   const cardMan = () => hx('#0FB9D6', 'Mi veredicto', 'Cómo te fue, en tus palabras', '<textarea class="ta" rows="4" data-w="man" aria-label="Mi veredicto" placeholder="Escribilo aunque coincidas con el de al lado">' + esc((((leer() || {}).veredicto || {}).manual || {}).texto || '') + '</textarea>', { k: 1 });
   const cardAgr = () => hx('#F5A623', 'De qué estás agradecido', '', '<textarea class="ta" rows="4" data-w="agr" aria-label="De qué estás agradecido">' + esc((leer() || {}).agradecimientos || '') + '</textarea>', { k: 2 });
   function cierreHtml() {
-    const it = leer() || {}, np = promesasSig().length, na = lista(it, 'aprendizajes').length, v = it.veredicto || {}, nq = activas().length, q = hechasQ(), lmi = String(it.lmi || '').trim();
+    const it = leer() || {}, np = promesasSig().length, na = lista(it, 'aprendizajes').length, v = it.veredicto || {}, nq = activas().length, q = hechasQ(), lmi = unRenglon(it.lmi || '').trim();
     const nl = [q > 0, np > 0, na > 0, !!lmi, !!(v.conformidad || (v.manual && String(v.manual.texto || '').trim()))].filter(Boolean).length, f = [['Preguntas contestadas', q + ' de ' + nq], ['Promesas para ' + sigNombre(), np + ' de 3'], ['Mantener · cambiar · probar', ['man', 'cam', 'pro'].map(k => listaK(k).length).join(' · ')], ['Aprendizajes', na], ['Lo más importante', esc(lmi) || '—']];
     return '<h4>Tu revisión tiene ' + nl + ' de 5 partes hechas</h4><div style="--ac:#00D4FF;margin:10px 0 0">' + leds(nl * 20, 25) + '</div><div class="rsm-closebar"><div class="rsm-sum">' + f.map(z => '<span>' + z[0] + '</span><b>' + z[1] + '</b>').join('') + '</div><div><button type="button" class="rsm-go" data-x="cerrar">' + (it.cerradaEl ? 'Guardar de nuevo' : V.periodo === 'anual' ? 'Cerrar la revisión de ' + V.clave : 'Cerrar el ' + NOMBRE[V.periodo][0]) + '</button><div class="rsm-done' + (it.cerradaEl ? ' show' : '') + '" aria-live="polite"><div class="t">' + (it.cerradaEl ? 'Revisión cerrada · ' + dm(it.cerradaEl) + (it.cerradaHora ? ' · ' + esc(it.cerradaHora) : '') : '') + '</div><p>Las promesas te esperan en la revisión siguiente.</p></div></div></div>';
   }
@@ -703,7 +707,7 @@
   }
   const puertaAnual = () => V.periodo === 'anual' && typeof cierreAnualVentana === 'function' && cierreAnualVentana(hoyF()) === V.clave;
   function s8(M) {
-    const an = M.periodo === 'anual', ag = M.cierre.yaTieneFecha || [], fin = ag.find(a => a.tipo === 'final'), lmi = (leer() || {}).lmi || '', tr = M.resumen.tramos, sig = +M.clave + 1;
+    const an = M.periodo === 'anual', ag = M.cierre.yaTieneFecha || [], fin = ag.find(a => a.tipo === 'final'), lmi = unRenglon((leer() || {}).lmi || ''), tr = M.resumen.tramos, sig = +M.clave + 1;
     return cardPreg() + '<div class="g2">' + cardIa() + '<div>' + cardMan() + cardAgr() + '</div></div><div style="margin-top:14px">'
       + hx('#0FB9D6', 'Lo más importante del ' + NOMBRE[M.periodo][1], '', '<input class="inp" data-w="lmi" maxlength="120" placeholder="Una sola cosa" aria-label="Lo más importante del ' + NOMBRE[M.periodo][1] + '" value="' + esc(lmi) + '">' + (fin ? '<div class="sug"><button type="button" class="rsm-chip" data-x="lmi" data-t="Rendir bien: ' + esc(fin.titulo) + '">' + esc(fin.titulo) + ' · ' + dm(fin.fecha) + '</button></div>' : '') + '<div class="rsm-sublbl">Ya tiene fecha</div>' + (ag.map(a => '<div class="rsm-ag"><b>' + dm(a.fecha) + '</b><span>' + esc(a.titulo) + '</span></div>').join('') || '<p class="rsm-vacio">No hay nada con fecha cargado para entonces.</p>'))
       + (puertaAnual() ? '<div class="hx rv por"><div><h4>Cerrar el año y armar el siguiente</h4><div data-h="metassig">' + metasSigHtml() + '</div><button type="button" class="rsm-gb l" style="font-size:15px;padding:11px 18px" data-x="anual">Cerrar ' + M.clave + ' y armar ' + sig + '</button></div><div class="n"><span>' + M.clave + '</span><span class="fl">' + [0, 1, 2, 3].map(i => '<i style="--i:' + i + '"></i>').join('') + '</span><b>' + sig + '</b></div></div>' : '')
@@ -917,7 +921,7 @@
     if (body.dataset.rvpEv) return; body.dataset.rvpEv = '1';
     const mio = t => t && t.closest && t.closest('.rvp') && body === V.body;
     body.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-x]'); if (b && mio(b) && !b.disabled) accion(b); });
-    body.addEventListener('focusin', e => { const t = e.target; if (mio(t) && t.dataset.w === 'qt' && !t._previa) { const p = (config().preguntas || []).find(q => q && q.id === t.dataset.id); if (p) t._previa = Object.assign({}, p); } });
+    body.addEventListener('focusin', e => { const t = e.target; if (mio(t) && t.dataset.w === 'qt' && !t._previa) { const p = (config().preguntas || []).find(q => q && q.id === t.dataset.id); if (p) { const visto = t._base != null ? t._base : t.defaultValue; t._previa = Object.assign({}, p, { texto: unRenglon(p.texto) === visto ? p.texto : visto }); } } });
     body.addEventListener('input', e => {
       const t = e.target; if (!mio(t) || !t.dataset.w || t.tagName === 'SELECT') return; encolar(t);
       const w = t.dataset.w;
