@@ -243,7 +243,8 @@ window.CMHistorial = (() => {
     };
     await esperar();
     // Solo si la nube tiene otra versión: volver a aplicar la que ya está no suma nada y pisaría lo que todavía esté solo en memoria.
-    const d = await conTope(_leerServidor()).catch(() => { throw avisar(SIN_SENAL); }), v = d.exists && d.data();
+    // Lectura directa y no por transacción (las transacciones son las de escribir). Si no se puede leer, sigue: la copia dice si hay señal.
+    const d = await conTope(_DOC().get({ source: 'server' })).catch(() => null), v = d && d.exists && d.data();
     if (v && v._savedAt !== _lastSyncedSavedAt && !(v._wid && v._wid === _widActual)) await conTope(_syncOnFocus());
     await esperar();
   }
@@ -282,8 +283,9 @@ window.CMHistorial = (() => {
     const wid = _lastWriteId !== widAntes ? _lastWriteId : null;
     let subio = !!wid && _widActual === wid;
     // Confirmación perdida (la escritura llegó, la respuesta no): lo dice la nube. No se deshace; el guardado que sigue la reconoce como propia.
-    if (!subio && wid) {
+    if (!subio && wid && _preForzado) {   // si el guardado ya lo deshizo, seguro no se escribió: nada que preguntar
       try { const d = await conTope(_leerServidor()); subio = _lecturaDelServidor && d.exists && _linaje(d.data()).includes(wid); } catch (e) {}
+      if (!subio) subio = _widActual === wid;   // la confirmación llegó mientras se preguntaba
       if (subio) _fbSave();
     }
     if (subio) { _preForzado = null; return; }
