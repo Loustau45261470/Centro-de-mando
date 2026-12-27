@@ -3207,6 +3207,13 @@
       "desc": "Tarjeta sin arranque: resumen pagado desde Cuotas y compra borrada, sacada o achicada en el otro equipo. Lo pagado de más no se descontaba nunca; ahora baja el resumen siguiente. Un automático repetido sigue con su aviso",
       "file": "tarjetas-motor.js",
       "marker": "cuotas-sobrante-a-favor"
+    },
+    {
+      "id": "devolver-sin-cuenta-queda-a-favor",
+      "fecha": "2026-12-27",
+      "desc": "Borrar con devolución una compra pagada desde dos cuentas, una ya eliminada (tarjeta sin arranque): la app decía que el resto quedaba a favor, pero el resumen siguiente se cobraba entero",
+      "file": "finanzas.js",
+      "marker": "devolver-sin-cuenta-queda-a-favor"
     }
   ]
 }
