@@ -1,0 +1,200 @@
+'use strict';
+// Núcleo de las Revisiones unificadas (revision-periodo-calc.js). Puro, sin navegador. Todos los datos son inventados.
+const { test, expect } = require('@playwright/test');
+const P = require('../revision-periodo-calc.js');
+const R = require('../reportes.js');
+const C = require('../revision-semanal-calc.js');
+const SU = require('../sueno-stats.js');
+
+// ── Datos inventados con semilla fija ──
+function armar(desde, hasta, k = 1) {
+  let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const hm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+  const S = { habitTrackers: {}, goals: {}, sleepLog: {}, workoutLog: {}, comidas: { alimentos: [{ id: 'a', sana: true }, { id: 'b', sana: false }], registro: {} },
+    pomodoroHistory: [], foco: { dias: {}, pantalla: {}, chequeos: [] }, transactions: [], accounts: [{ id: 'c1', type: 'bank', balance: 900000, name: 'Banco' }, { id: 'i1', type: 'invest', balance: 500000, name: 'Bonos' }],
+    accountHistory: [], nwHistory: [], budgets: {}, carteraTx: [], cardCharges: [], cards: [], aprendizajes: [], monthlyGoals: {}, revisionSemanal: {}, txnCategories: {},
+    quarterlyObjectives: { activePeriod: 't4-2026', periods: [{ id: 't4-2026', objectives: [{ id: 1, text: 'Estudiar 100 h', done: false, link: { type: 'estudio', target: 100 } }, { id: 2, text: 'A mano', done: true }] }] },
+    principios: { categorias: [{ id: 'k1', nombre: 'Carrera', seccion: 'Conocimiento' }], objetivos: [] },
+    sgc: { finales: [] }, lawProgress: { years: [{ subjects: [{ done: true, grade: 8, doneAt: desde }, { done: false }] }] },
+    reportes: { items: {}, config: {} } };
+  ['vida', 'salud', 'conocimiento', 'finanzas', 'ia'].forEach(sec => { S.habitTrackers[sec] = []; for (let i = 0; i < 2 * k; i++) S.habitTrackers[sec].push({ id: sec + i, name: 'Hábito ' + sec + ' ' + i, days: {} }); });
+  let n = 0;
+  for (let f = desde; f <= hasta; f = R.repSumarDias(f, 1)) {
+    Object.values(S.habitTrackers).forEach(l => l.forEach(h => { const u = rnd(); h.days[f] = u < 0.6 ? 'done' : u < 0.7 ? 'partial' : u < 0.8 ? 'rest' : 'missed'; }));
+    S.goals[f] = []; for (let i = 0; i < 4 * k; i++) S.goals[f].push({ id: 'g' + (n++), text: i === 0 ? 'Llamar al contador' : 'Meta ' + i, done: i === 0 ? false : rnd() < 0.6, debo: i < 2, time: i === 1 ? '10:00' : null });
+    const bed = 1440 + Math.floor(rnd() * 120) - 30, dur = 340 + Math.floor(rnd() * 160);
+    S.sleepLog[f] = { bedtime: hm(bed), waketime: hm(bed + dur), hours: dur / 60 };
+    if (rnd() < 0.5) S.workoutLog[f] = { sentadilla: [{ reps: 5, weight: 80 }] };
+    S.comidas.registro[f] = { almuerzo: { a: { ok: true }, b: { ok: rnd() < 0.5 } } };
+    for (let i = 0; i < 3 * k; i++) if (rnd() < 0.6) S.pomodoroHistory.push({ id: 'p' + (n++), date: f, minutes: 25 });
+    S.foco.dias[f] = { atencion: 1 + Math.floor(rnd() * 5), energia: 1 + Math.floor(rnd() * 5), repetir: rnd() < 0.3 ? ['Estudiar sin celular'] : [], noRepetir: rnd() < 0.3 ? ['Celular en la cama'] : [] };
+    for (let i = 0; i < 5 * k; i++) S.transactions.push({ id: 't' + (n++), type: 'expense', amount: 1000 + Math.floor(rnd() * 9000), date: f, category: rnd() < 0.5 ? 'food' : 'transport', verdict: rnd() < 0.4 ? (rnd() < 0.3 ? 'bad' : 'good') : undefined, currency: 'ARS' });
+    if (f.endsWith('-05')) S.transactions.push({ id: 't' + (n++), type: 'income', amount: 900000 * k, date: f, category: 'salary' });
+    if (f.endsWith('-01')) { S.budgets[f.slice(0, 7)] = { fixed: [{ v1: 1, v2: 1, v3: 200000, category: 'food' }], reserved: [{ amount: 300000, category: 'transport' }] }; }
+    S.accountHistory.push({ date: f, accountId: 'c1', balance: 800000 + n % 1000 }, { date: f, accountId: 'i1', balance: 500000 });
+    S.nwHistory.push({ date: f, value: 1300000 + n, c: 1 });
+  }
+  return S;
+}
+const congelar = o => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(congelar); } return o; };
+const fila = (x, id) => x.indicadores.find(f => f.id === id);
+const datos = (S, hoy) => ({ hoy, cuentas: S.accounts, nwHistory: S.nwHistory, accountHistory: S.accountHistory, transactions: S.transactions, carteraTx: S.carteraTx, budgets: S.budgets, fondosMes: {}, creditoUsado: null,
+  config: S.reportes.config, cardCharges: S.cardCharges, cards: [], lawProgress: S.lawProgress, finales: S.sgc.finales, pomodoroHistory: S.pomodoroHistory, studyDays: {}, foco: S.foco, sleepLog: S.sleepLog, workoutLog: S.workoutLog });
+
+const BASE = congelar(armar('2025-07-01', '2026-12-26'));
+const HOY = '2027-01-03';
+
+for (const [periodo, clave, dias] of [['mensual', '2026-11', 30], ['trimestral', '2026-T4', 92], ['semestral', '2026-S2', 184], ['anual', '2026', 365]]) {
+  test(periodo + ': devuelve las 8 secciones sin tocar el estado', () => {
+    const x = P.rpRevision(BASE, periodo, clave, HOY);
+    expect(x.diasTotales).toBe(dias);
+    for (const k of ['resumen', 'indicadores', 'lecturaPorArea', 'plata', 'evolucion', 'compromisos', 'energiaFoco', 'aprendizajes', 'sugerencias', 'preguntas', 'cierre']) expect(x[k], k).toBeTruthy();
+    expect(x.resumen.serie.length).toBe(dias);
+    expect(x.resumen.indice.valor).toBeGreaterThan(0);
+    expect(x.resumen.tramos.dias).toBe({ mensual: 7, trimestral: 14, semestral: 28, anual: 28 }[periodo]);
+    expect(fila(x, 'gasto').serie12.length).toBe(12);
+    expect(x.evolucion.habitos.length).toBe(10);
+    expect(x.compromisos.arrastradas[0].texto).toBe('Llamar al contador');
+    expect(x.energiaFoco.cruceSueno.aviso).toBe('Coincide, no causa');
+  });
+
+  test(periodo + ': igual que Reportes y que la semanal', () => {
+    const x = P.rpRevision(BASE, periodo, clave, HOY), rg = R.repRango(periodo, clave), ant = R.repRango(periodo, R.repAnterior(periodo, clave)), D = datos(BASE, HOY);
+    const e = R.repKpiEconomia(D, rg, ant), con = R.repKpiConocimiento(D, rg, ant), su = R.repKpiSueno(D, rg, ant), fo = R.repFoco(D, rg, ant, {});
+    expect(x.plata.gasto).toBe(e.gastos.valor);
+    // 2025 arranca en julio: el año anterior está a medias y no se compara.
+    expect(x.plata.gastoAnterior).toBe(periodo === 'anual' ? null : e.gastos.anterior);
+    expect(fila(x, 'gasto').actual).toBe(e.gastos.valor);
+    expect(fila(x, 'ahorro').actual).toBe(e.tasaAhorro.valor);
+    expect(fila(x, 'inutil').actual).toBe(e.utilidad.valor);
+    expect(fila(x, 'cobertura').actual).toBe(e.cobertura.valor);
+    expect(fila(x, 'patrimonio').actual).toBe(e.patrimonio.valor);
+    expect(fila(x, 'presupuesto').actual).toBe(e.presupuesto.valor);
+    for (const ex of e.presupuesto.excedidas || []) expect(x.plata.presupuesto.porCategoria.find(c => c.id === ex.categoria).tope).toBe(ex.presupuesto);
+    expect(fila(x, 'estudio').actual).toBe(con.horasEstudio.valor);
+    expect(fila(x, 'estudio').actual).toBe(C.rsEstudio(BASE.pomodoroHistory, rg).horas);
+    expect(con.rachaEstudio.valor).toBe(0);   // sin hábito de estudio: la fila no sale
+    expect(fila(x, 'racha')).toBeUndefined();
+    expect(fila(x, 'wake').actual).toBe(su.levantarse.valor);
+    expect(fila(x, 'regularidad').actual).toBe(su.regularidad.valor);
+    expect(fila(x, 'sueno').actual).toBe(Math.round(su.horas.valor * 60));
+    expect(fila(x, 'sueno').actual).toBe(C.rsSueno(BASE.sleepLog, rg).minutos);
+    expect(fila(x, 'bed').actual).toBe(su.acostarse.valor);
+    expect(fila(x, 'atencion').actual).toBe(fo.atencion.valor);
+    expect(fila(x, 'energia').actual).toBe(fo.energia.valor);
+    expect(fila(x, 'habitos').actual).toBeCloseTo(C.rsHabitos(BASE.habitTrackers, rg).pct, 9);
+    expect(fila(x, 'metas').actual).toBeCloseTo(C.rsMetas(BASE.goals, rg).pct, 9);
+    expect(fila(x, 'debo').actual).toBeCloseTo(C.rsDeboSemana(BASE.goals, rg).pct, 9);
+    expect(fila(x, 'entrenos').actual).toBe(C.rsEntreno(BASE.workoutLog, rg).sesiones);
+    expect(fila(x, 'comida').actual).toBeCloseTo(C.rsComidaSana(BASE.comidas, rg).pct, 9);
+    const rep = R.repHabitos(BASE.habitTrackers, rg);
+    for (const h of x.evolucion.habitos) expect(h.puntos).toBe(rep.find(r => r.id === h.id).puntos);
+    const m = C.rsMetas(BASE.goals, rg), comps = [C.rsHabitos(BASE.habitTrackers, rg).pct, m.sinDebo.pct, m.debo.pct];
+    expect(x.resumen.indice.valor).toBe(C.rsIndice(comps));
+    // El índice de cada día es el mismo de la semanal.
+    const sem = C.rsSemana(R.repSumarDias(rg.desde, 20));
+    for (const d of C.rsDias({ habitTrackers: BASE.habitTrackers, goals: BASE.goals }, sem, {})) {
+      const mio = x.resumen.serie.find(y => y.fecha === d.fecha); if (mio) expect(mio.idx, d.fecha).toBe(d.idx);
+    }
+  });
+
+  test(periodo + ': sin datos no inventa nada', () => {
+    const x = P.rpRevision({}, periodo, clave, HOY);
+    expect(x.resumen.indice.valor).toBeNull();
+    expect(x.resumen.hallazgo).toBeNull();
+    expect(x.resumen.queCambio).toBeNull();
+    expect(x.resumen.tramos).toBeNull();
+    expect(x.indicadores.filter(f => f.actual != null && f.id !== 'finales').map(f => f.id)).toEqual([]);
+    expect(x.sugerencias).toEqual({ man: [], cam: [], pro: [] });
+    expect(x.cierre.hechas).toBe(0);
+  });
+}
+
+test('en curso: las tasas no cuentan hoy, las sumas sí, y el anterior se recorta', () => {
+  const S = armar('2026-09-01', '2026-11-10');
+  const x = P.rpRevision(S, 'mensual', '2026-11', '2026-11-10');
+  expect(x.enCurso).toBe(true);
+  expect(x.diasPasados).toBe(10);
+  expect(x.comparaCon.rango).toEqual({ desde: '2026-10-01', hasta: '2026-10-10' });
+  const cerr = { desde: '2026-11-01', hasta: '2026-11-09' };
+  expect(fila(x, 'habitos').actual).toBeCloseTo(C.rsHabitos(S.habitTrackers, cerr).pct, 9);
+  expect(fila(x, 'metas').actual).toBeCloseTo(C.rsMetas(S.goals, cerr).pct, 9);
+  expect(fila(x, 'estudio').actual).toBe(C.rsEstudio(S.pomodoroHistory, { desde: '2026-11-01', hasta: '2026-11-10' }).horas);
+  expect(fila(x, 'habitos').vsAnterior.valor).toBeCloseTo(C.rsHabitos(S.habitTrackers, { desde: '2026-10-01', hasta: '2026-10-09' }).pct, 9);
+  expect(x.resumen.serie.filter(d => d.fecha >= '2026-11-10' && d.idx != null)).toEqual([]);
+});
+
+test('a medias: si el dato empezó a mitad del período anterior no se compara', () => {
+  const S = armar('2026-10-15', '2026-11-30');
+  const x = P.rpRevision(S, 'mensual', '2026-11', HOY);
+  for (const id of ['habitos', 'gasto', 'sueno', 'estudio']) {
+    expect(fila(x, id).vsAnterior.tono, id).toBe('na');
+    expect(fila(x, id).vsAnterior.valor, id).toBeNull();
+    expect(fila(x, id).vsAnterior.motivo, id).toContain('a medias');
+    expect(fila(x, id).vsPrevios, id).toBeNull();
+  }
+  expect(x.plata.gastoAnterior).toBeNull();
+  expect(x.resumen.indice.anterior).toBeNull();
+});
+
+test('año bisiesto: febrero de 2028 tiene 29 días y el año 366', () => {
+  const S = armar('2028-01-01', '2028-03-05');
+  const f = P.rpRevision(S, 'mensual', '2028-02', '2028-03-05');
+  expect(f.diasTotales).toBe(29);
+  expect(f.resumen.serie.at(-1).fecha).toBe('2028-02-29');
+  expect(f.evolucion.habitos[0].dias.length).toBe(29);
+  expect(P.rpRevision(S, 'anual', '2028', '2029-01-02').diasTotales).toBe(366);
+});
+
+test('quiebre y hallazgo: solo si los datos lo sostienen', () => {
+  const S = armar('2026-10-01', '2026-11-30');
+  Object.keys(S.goals).forEach(f => { if (f >= '2026-11-01') S.goals[f].forEach(g => { g.done = f < '2026-11-16'; }); });
+  Object.values(S.habitTrackers).forEach(l => l.forEach(h => Object.keys(h.days).forEach(f => { if (f >= '2026-11-01') h.days[f] = f < '2026-11-16' ? 'done' : 'missed'; })));
+  const x = P.rpRevision(S, 'mensual', '2026-11', HOY);
+  expect(x.resumen.quiebre).toEqual({ fecha: '2026-11-16', antes: 100, despues: 0 });
+  expect(x.resumen.hallazgo.texto).toContain('se partió en dos el 16/11');
+  expect(x.resumen.queCambio.entre).toBe('quiebre');
+});
+
+test('un año archivado y sin cargar se dice, no da cero', () => {
+  const S = armar('2026-01-01', '2026-03-31');
+  const x = P.rpRevision(S, 'anual', '2025', HOY, { aniosFaltantes: [2025] });
+  expect(x.sinCargar.anios).toEqual([2025]);
+  expect(x.resumen).toBeUndefined();
+  const y = P.rpRevision(S, 'mensual', '2026-01', HOY, { aniosFaltantes: [2025] });
+  expect(fila(y, 'gasto').vsAnterior.motivo).toContain('2025');
+  expect(fila(y, 'gasto').serie12[0].v).toBeNull();
+});
+
+test('plata: sin reintegros, sin ventas de cartera como gasto, sin dólares', () => {
+  const S = armar('2026-10-01', '2026-11-30');
+  const antes = P.rpRevision(S, 'mensual', '2026-11', HOY).plata.gasto;
+  S.transactions.push({ id: 'x1', type: 'expense', amount: 5000, date: '2026-11-10', category: 'invest' },
+    { id: 'x2', type: 'expense', amount: 70, date: '2026-11-10', category: 'food', currency: 'USD' },
+    { id: 'x3', type: 'expense', amount: 3000, date: '2026-11-10', category: 'food' }, { id: 'x4', type: 'income', amount: 3000, date: '2026-11-12', refundOf: 'x3' });
+  expect(P.rpRevision(S, 'mensual', '2026-11', HOY).plata.gasto).toBe(antes);
+});
+
+test('preguntas, promesas y cierre leen S.reportes sin completarlo', () => {
+  const S = armar('2026-10-01', '2026-11-30');
+  S.reportes.config.preguntas = [{ id: 'q1', periodo: 'mensual', texto: '¿Qué prometí?', orden: 1 }];
+  S.reportes.items['mensual:2026-10'] = { respuestas: { q1: { pregunta: '¿Qué prometí?', texto: 'Dormir' } } };
+  S.reportes.items['mensual:2026-11'] = { respuestas: { q1: { pregunta: '¿Qué prometí?', texto: 'Entrenar' } }, promesas: [{ id: 'a', text: 'Uno', done: true }, { id: 'b', text: 'Dos' }], lmi: 'Rendir', cerradaEl: '2026-12-01' };
+  congelar(S);
+  const x = P.rpRevision(S, 'mensual', '2026-11', HOY);
+  expect(x.preguntas.lista[0]).toMatchObject({ texto: 'Entrenar', anterior: { texto: 'Dormir' } });
+  expect(x.compromisos.promesas.propias).toMatchObject({ hechas: 1, total: 2 });
+  expect(x.resumen.indice.comps.map(c => c.nombre)).toEqual(['Hábitos', 'Metas sin DEBO', 'DEBO', 'Promesas']);
+  expect(x.cierre.cerradaEl).toBe('2026-12-01');
+  expect(P.rpPeriodos(S, 'mensual', '2026-11-30').map(p => [p.clave, p.cerrada])).toEqual([['2026-10', false], ['2026-11', true]]);
+});
+
+test('un año entero con datos ×3 se calcula en menos de 150 ms', () => {
+  const S = armar('2026-01-01', '2026-12-31', 3);   // un año con el triple de registros por día
+  P.rpRevision(S, 'anual', '2026', HOY);   // calentamiento
+  const t = [];
+  for (let i = 0; i < 5; i++) { const a = performance.now(); P.rpRevision(S, 'anual', '2026', HOY); t.push(performance.now() - a); }
+  const med = t.sort((a, b) => a - b)[2];
+  console.log('anual, un año ×3: ' + Math.round(med) + ' ms (' + S.transactions.length + ' movimientos)');
+  expect(med).toBeLessThan(150);
+});
