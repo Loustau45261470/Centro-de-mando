@@ -2976,6 +2976,13 @@
       "desc": "La app del equipo que no recibio el push muestra el aviso (no lo da por visto)",
       "file": "recordatorios.js",
       "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "vigia-bajas-30-dias",
+      "fecha": "2026-12-27",
+      "desc": "El vigilante de la nube ignoraba el vencimiento de 30 dias de las bajas: una baja vieja seguia explicando un faltante",
+      "file": "vigia-nube.js",
+      "marker": "vigia-bajas-30-dias"
     }
   ]
 }

@@ -248,3 +248,34 @@ test.describe('N3: el envío falla a un equipo y sale al otro', () => {
     expect(appDe('dcel', m.doc.notifiedReminders).has(K)).toBe(true);
   });
 });
+
+test.describe('N5: las bajas del vigilante vencen a los 30 días, como en la app', () => {
+  soloEscritorio();
+  const { vigilar } = require(path.join(ROOT, 'vigia-nube.js'));
+  const R = require(path.join(ROOT, 'red-bajas.js'));
+  const DIAS = 864e5;
+  const AHORA = ms('2027-01-05', '12:00');
+
+  // Lo que falta con una baja anotada hace `edad` ms: ¿avisa?
+  async function avisa(edad) {
+    const docs = new Map(), avisos = [];
+    const ref = (id) => ({ get: async () => ({ data: () => (docs.has(id) ? copia(docs.get(id)) : undefined) }), set: async (d) => { docs.set(id, copia(d)); } });
+    const col = { doc: ref, where: (_c, _o, desde) => ({ where: (_c2, _o2, hasta) => ({ get: async () => ({ docs: [...docs.keys()]
+      .filter((k) => k >= desde && k < hasta).map((k) => ({ id: k, data: () => copia(docs.get(k)) })) }) }) }) };
+    const db = { collection: () => col, runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d) => r.set(d) }) };
+    const tx = (i) => ({ id: 'mov' + i, desc: 'Inventado ' + i, date: '2026-12-31', amount: 100 });
+    const corre = (lista, ver, now) => vigilar({ data: { state: JSON.stringify({ transactions: lista }), _wid: 'w' + ver, _savedAt: ver }, db, now, enviar: async (_t, b) => { avisos.push(b); return true; } });
+    await corre([tx(1), tx(2)], 1, AHORA - 600000);
+    docs.set('vigia_bajas_dpc', { b: { 'transactions|mov2': AHORA - edad } });
+    await corre([tx(1)], 2, AHORA - 300000);
+    await corre([tx(1)], 2, AHORA);
+    return avisos.length === 1;
+  }
+
+  test('una baja vieja ya no explica; una vigente sí (también de antes de fin de año)', async () => {
+    expect(await avisa(90 * DIAS)).toBe(true);
+    expect(await avisa(R.DIAS_LIBRO * DIAS + 3600000)).toBe(true);
+    expect(await avisa(R.DIAS_LIBRO * DIAS - 3600000)).toBe(false);
+    expect(await avisa(6 * DIAS)).toBe(false);   // anotada el 30/12, faltante visto el 5/1
+  });
+});
