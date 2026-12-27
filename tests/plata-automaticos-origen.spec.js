@@ -193,7 +193,7 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
     return {
       favor: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', otra),
       favor_en_los_dos: O.caso(base, '2026-12-12', favor(nada), '2026-12-12', () => { otra(); O.borrar('c1', 'favor'); }),
-      // El otro además lo había adelantado a mano: no queda débito, y lo que quedó a favor sale de la cuenta nueva.
+      // El otro además lo había adelantado a mano: no queda débito, y lo que quedó a favor sigue en la cuenta de la que salió.
       adelantado: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', () => { O.pagar(200); otra(); }),
       misma_cuenta: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', O.abrir),
       // La plata a favor salió de dos pagos distintos, o la anotó una versión anterior: no se sabe a cuál sigue. Igual que la combinación de siempre.
@@ -204,10 +204,49 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
   });
   espera(r.favor, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
   espera(r.favor_en_los_dos, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
-  espera(r.adelantado, { saldos: { a: 800, b: 900 }, pagos: ['manual 200 a', 'manual favor 100 b'], pendiente: 0 });
+  espera(r.adelantado, { saldos: { a: 700, b: 1000 }, pagos: ['manual 200 a', 'manual favor 100 a'], pendiente: 0 });
   espera(r.misma_cuenta, { saldos: { a: 700, b: 1000 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 });
   expect(r.sinOrigen).toEqual([[{ a: 900, b: 700 }, ['auto 300 b', 'manual favor 100 a']], [{ a: 700, b: 1000 }, ['auto 200 a', 'manual favor 100 a']]]);
   espera(r.mismo_dia, { saldos: { a: 600, b: 1000 }, pagos: ['auto 300 a', 'manual favor 100 a'], pendiente: 0 });
+});
+
+test('compra pagada, borrada «a favor» en un equipo y corregida en el otro: vuelve la compra y no se paga dos veces', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ cardCharges: [O.c1, O.c2] }), favor = () => { O.abrir(); O.borrar('c1', 'favor'); };
+    const ajuste = monto => { _txnEditChargeId = 'c1'; document.getElementById('txnAjusteMonto').value = String(monto); saveCcAjusteCompra(); _txnEditChargeId = null; };
+    const nombre = () => { S.cardCharges.find(c => c.id === 'c1').name = 'Otro nombre'; };
+    return {
+      nombre: O.caso(base, '2026-12-12', () => { O.abrir(); nombre(); }, '2026-12-12', favor),
+      nombre_sin_abrir: O.caso(base, '2026-12-01', nombre, '2026-12-12', favor),
+      mismo_dia: O.caso(base, '2026-12-12', () => { O.abrir(); nombre(); }, '2026-12-10', favor),
+      ajuste_antes: O.caso(base, '2026-12-01', () => ajuste(80), '2026-12-12', favor),
+      ajuste_despues: O.caso(base, '2026-12-12', () => { O.abrir(); ajuste(130); }, '2026-12-12', favor),
+      sin_tocar: O.caso(base, '2026-12-12', () => { O.abrir(); O.nota(); }, '2026-12-12', favor),
+    };
+  });
+  const pagada = { saldos: { a: 700 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 };
+  ['nombre', 'nombre_sin_abrir', 'mismo_dia', 'sin_tocar'].forEach(k => espera(r[k], pagada));
+  espera(r.ajuste_antes, pagada);   // el ajuste entra el mes que viene: los 20 quedan a favor
+  espera(r.ajuste_despues, { saldos: { a: 700 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 30 });
+});
+
+test('resumen adelantado desde otra cuenta y cuenta de pago cambiada: lo que quedó «a favor» no pasa a una cuenta que no pagó, tampoco al combinar de nuevo', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const cuentas = ['a', 'b', 'd'].map(id => ({ id, name: id, type: 'bank', balance: 1000, currency: 'ARS' }));
+    const base = H.base({ accounts: cuentas, cardCharges: [O.c1, O.c2] });
+    const adelanta = () => { S.cardPayments.push({ id: 'm1', key: 'manual:m1', cardId: 'v', date: '2026-12-01', amount: 200, accountId: 'b', kind: 'manual' }); S.accounts[1].balance -= 200; O.abrir(); S.cards[0].payAccountId = 'd'; };
+    return O.caso(base, '2026-12-12', adelanta, '2026-12-12', () => { O.abrir(); O.borrar('c1', 'favor'); });
+  });
+  espera(r, { saldos: { a: 900, b: 800, d: 1000 }, pagos: ['manual 200 b', 'manual favor 100 a'], pendiente: 0 });
+});
+
+test('compra en cuotas pagada y borrada en un equipo; en el otro, un ajuste a la baja que entra recién el mes que viene: el débito ya hecho no se achica', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ cardCharges: [O.cuotas, O.c2] });
+    const ajuste = () => { _txnEditChargeId = 'c2'; document.getElementById('txnAjusteMonto').value = '130'; saveCcAjusteCompra(); _txnEditChargeId = null; };
+    return O.caso(base, '2026-12-12', () => { O.abrir(); O.borrar('c1', 'cuenta'); }, '2026-11-28', ajuste);
+  });
+  r.forEach(x => { expect(x.saldos).toEqual({ a: 800 }); expect(x.pagos).toEqual(['auto 200 a']); expect(x.segundoGuardadoIgual).toEqual([true, true, true, true, true]); });
 });
 
 test('los dos debitaron y cada uno hizo después otro pago del mismo monto: quedan el débito y los dos pagos', async ({ cmPage: p }) => {

@@ -2838,6 +2838,20 @@
       "marker": "favor-sigue-al-pago"
     },
     {
+      "id": "favor-ya-salio-del-pago",
+      "fecha": "2026-12-27",
+      "desc": "Compra pagada, borrada «a favor» en un equipo y corregida en el otro: el debito se rehacia entero y se pagaba dos veces",
+      "file": "app.js",
+      "marker": "favor-ya-salio-del-pago"
+    },
+    {
+      "id": "favor-sin-pago-no-se-mueve",
+      "fecha": "2026-12-27",
+      "desc": "Si el debito no vuelve, la plata a favor queda en la cuenta de la que salio; combinar de nuevo la pasaba a una cuenta que no pago",
+      "file": "app.js",
+      "marker": "favor-sin-pago-no-se-mueve"
+    },
+    {
       "id": "baja-prevista-que-vuelve",
       "fecha": "2026-12-27",
       "desc": "Una baja anotada por la combinacion deja de contar apenas el registro reaparece: no tapa una perdida posterior",
