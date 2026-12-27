@@ -3221,6 +3221,13 @@
       "desc": "Vencida la clave con la que el Worker dispara los avisos (401/403), la app no lo mostraba",
       "file": "app.js",
       "marker": "push-cron-vencido"
+    },
+    {
+      "id": "juego-casilla-del-dia-mostrado",
+      "fecha": "2026-12-27",
+      "desc": "Modo juego abierto pasada la medianoche: la casilla de «ayer» escribía en «hoy»",
+      "file": "gamemode-ui.js",
+      "marker": "juego-casilla-del-dia-mostrado"
     }
   ]
 }

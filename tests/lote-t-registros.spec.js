@@ -129,3 +129,16 @@ test('al volver a la app se vuelve a mirar el disparador, sin depender de los pe
   });
   await expect(page.locator('#pushdead-banner')).toContainText('venció la clave');
 });
+
+test('modo juego: pasada la medianoche, la casilla marca el día que la pantalla está mostrando', async ({ cmPage: page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 27, 23, 59));
+  await page.evaluate(() => openGameMode());
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('_gmPending')), { timeout: 10000 }).toBeNull();
+  const casilla = page.locator('#tab-game input[onchange*="\'mision\'"]');
+  await expect(casilla).not.toBeChecked();
+  await page.clock.setFixedTime(new Date(2026, 11, 28, 0, 1));
+  await casilla.click();
+  const log = await page.evaluate(() => GM.espiritu_vinculos_log);
+  expect((log['2026-12-27'] || {}).mision).toBe(true);
+  expect((log['2026-12-28'] || {}).mision).toBeUndefined();
+});
