@@ -114,7 +114,13 @@ function podarNotificados(items, notified, marcadas, migradas, now) {
   for (const it of items) {
     for (const a of (it.alerts || [])) {
       const m = a.marca || a.key;
-      if (a.at > now - 7 * 24 * 3600000 && notified[m] && !out[m]) out[m] = notified[m];
+      if (a.at <= now - 7 * 24 * 3600000) continue;
+      if (notified[m] && !out[m]) out[m] = notified[m];
+      // La `key` sola que mira la app sin actualizar (ver deadlines.js): se conserva la primera marca enviada.
+      if (a.marca) {
+        const previo = typeof notified[a.key] === 'string' ? notified[a.key] : out[m] ? m : null;
+        if (previo) out[a.key] = previo;
+      }
     }
   }
   return out;
@@ -173,7 +179,7 @@ async function recordatorios(deps, data) {
   // GitHub Actions suele atrasarlo.
   // Lo que quedó pendiente para algún equipo vuelve a salir como alerta (mientras siga en su ventana).
   const vistos = {};
-  Object.keys(notified).forEach(k => { if (!pendiente(notified[k])) vistos[k] = notified[k]; });
+  Object.keys(notified).forEach(k => { const v = notified[k]; if (!pendiente(v) && !(typeof v === 'string' && pendiente(notified[v]))) vistos[k] = v; });
   const alertas = CMDeadlines.dueAlerts(state, { now, tz: TZ, seen: vistos, windowMs: WINDOW_TIMED, windowLeadMs: WINDOW_LEAD });
   let okCount = 0, muerta = null;
   const muertos = new Set();   // endpoints que respondieron 404/410 (se borran del mapa)
@@ -185,8 +191,8 @@ async function recordatorios(deps, data) {
     const rs = await Promise.all(lote.map(async a => {
       const marca = a.marca || a.key, previo = notified[marca], falta = pendiente(previo) ? previo.falta : null;
       const destinos = falta ? targets.filter(t => idsDe(t).some(id => falta.includes(id))) : targets;
-      const r = await sendTodas(wp, destinos, a.title, a.body, a.tag || a.key, a.lead, a.url, a.lead);
-      return Object.assign(r, { marca, reintento: !!falta, destinos });
+      const r = await sendTodas(wp, destinos, a.title, a.body, CMDeadlines.tagAviso(a, notified[a.key]), a.lead, a.url, a.lead);
+      return Object.assign(r, { a, marca, reintento: !!falta, destinos });
     }));
     rs.forEach(r => {
       r.dead.forEach(e => muertos.add(e));
@@ -194,8 +200,10 @@ async function recordatorios(deps, data) {
       // Se marca como avisado si llegó a algún dispositivo. Si no llegó a ninguno y hubo 404/410: suscripción muerta, se reintenta si se reactiva.
       // En un reintento otro equipo ya lo recibió: queda marcado igual y nunca declara caídos los avisos.
       if (r.ok) okCount++;
-      if (r.ok || r.reintento) marcadas[r.marca] = quedan.length ? { falta: quedan } : true;
-      else if (r.code === 404 || r.code === 410) muerta = r.code;
+      if (r.ok || r.reintento) {
+        marcadas[r.marca] = quedan.length ? { falta: quedan } : true;
+        if (r.a.marca) marcadas[r.a.key] = typeof notified[r.a.key] === 'string' ? notified[r.a.key] : r.marca;
+      } else if (r.code === 404 || r.code === 410) muerta = r.code;
       r.porTarget.forEach((x, j) => {
         const ti = targets.indexOf(r.destinos[j]);
         intentos[ti].probado = true;

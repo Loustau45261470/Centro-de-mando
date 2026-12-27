@@ -73,8 +73,9 @@ const CMDeadlines = (() => {
   const KEY_CON_FECHA = { rec: 1, proy: 1, final: 1, cursada: 1, hito: 1, proyeccion: 1, pedido: 1, registro: 1 };
 
   // aviso-clave-con-hora: metas, actividades y principios conservan `key` (la fecha ya va en el id) y suman `marca`, la clave de
-  // "ya avisado" con la hora: cambiar la hora avisa de nuevo. La `key` sola que ya esté anotada (formato anterior) se sigue
-  // respetando vía `legacyKey`. Quien anota o consulta avisos usa `marca || key`.
+  // "ya avisado" con la hora: cambiar la hora avisa de nuevo. Quien anota o consulta avisos usa `marca || key`.
+  // En la nube el cron anota además la `key` sola con la PRIMERA marca enviada (texto): una app sin actualizar solo mira si
+  // es verdadero y así no repite. Acá esa `key` cuenta como avisada si vale `true` (formato anterior) o es esta misma marca.
   const MARCA_CON_HORA = { meta: 1, actividad: 1 };
 
   function buildAlerts(it, opts) {
@@ -85,7 +86,7 @@ const CMDeadlines = (() => {
       const a = { key: base + suffix, at, title, body: it.notifBody, lead: !!lead };
       if (conFecha) a.legacyKey = it.id + suffix;
       else if (MARCA_CON_HORA[it.kind]) {
-        a.marca = a.tag = it.id + '@' + it.datetime + suffix;   // tag propio: el de la hora nueva no reemplaza en silencio al anterior
+        a.marca = it.id + '@' + it.datetime + suffix;
         a.legacyKey = a.key;
       }
       return a;
@@ -149,6 +150,17 @@ const CMDeadlines = (() => {
       if (it.kind !== 'actividad') push('_due', it.at, `${it.icon} ${it.ahoraTxt || 'Ahora'}: ${it.title}`, false);
     }
     return out;
+  }
+
+  // Tag de la notificación: la `key` de siempre; si de esa `key` ya salió un aviso a otra hora (`previo` = lo anotado en la
+  // nube), tag propio para que el nuevo no reemplace en silencio al anterior. Lo usan igual el cron y la app.
+  const tagAviso = (a, previo) => (a.marca && typeof previo === 'string' && previo !== a.marca ? a.marca : a.key);
+
+  // ¿La clave del formato anterior cuenta como «ya avisado» para este aviso? `seen` puede ser un objeto, un Map o un Set.
+  function vistoViejo(seen, a) {
+    if (!a.legacyKey || !seen) return false;
+    const k = a.legacyKey, v = typeof seen.get === 'function' ? seen.get(k) : typeof seen.has === 'function' ? seen.has(k) : seen[k];
+    return !!v && (typeof v !== 'string' || v === a.marca);
   }
 
   function make(it, opts) {
@@ -683,7 +695,7 @@ const CMDeadlines = (() => {
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
       const win = a.winMs || (a.lead ? winLead : winTimed);   // winMs propio del aviso gana sobre la regla por lead
-      if (a.at <= now && now - a.at < win && !has(a.marca || a.key) && !(a.legacyKey && has(a.legacyKey))) out.push({ ...a, item: it });
+      if (a.at <= now && now - a.at < win && !has(a.marca || a.key) && !vistoViejo(seen, a)) out.push({ ...a, item: it });
     }));
     return out;
   }
@@ -709,12 +721,12 @@ const CMDeadlines = (() => {
     const out = [];
     collect(state, opts).forEach(it => (it.alerts || []).forEach(a => {
       const m = a.marca || a.key;
-      if (a.legacyKey && a.at <= now && has(a.legacyKey) && !has(m)) out.push(m);
+      if (a.at <= now && vistoViejo(seen, a) && !has(m)) out.push(m);
     }));
     return out;
   }
 
-  return { tareaEnProceso, tareaCuenta, tareasConteo, collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
+  return { tagAviso, tareaEnProceso, tareaCuenta, tareasConteo, collect, cumplesDeHoy, CUMPLE_URL, finalHora, finalesConHora, dueAlerts, focoHoras, migrarClaves, repValidar, repOcurrencias, REP_MIN_MIN, regFrecValidar, regSlotsDia, regOcurrencias, REG_URL };
 })();
 
 if (typeof window !== 'undefined') window.CMDeadlines = CMDeadlines;

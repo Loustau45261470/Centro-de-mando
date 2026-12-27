@@ -279,3 +279,44 @@ test.describe('N5: las bajas del vigilante vencen a los 30 días, como en la app
     expect(await avisa(6 * DIAS)).toBe(false);   // anotada el 30/12, faltante visto el 5/1
   });
 });
+
+test.describe('cruce de versiones: la app sin actualizar solo mira si la clave sin hora es verdadera', () => {
+  soloEscritorio();
+  const DIA = '2026-12-31';
+  const st = (h) => estado({ goals: { [DIA]: [{ id: 'g1', text: 'Turno', done: false, time: h }] },
+    principios: { principios: [{ id: 'p1', enunciado: 'e', disparo: { tipo: 'horario', hora: h } }] } });
+  const K = [`meta_g1_${DIA}_due`, `prin_${DIA}_p1`];
+
+  test('tras enviar, las claves sin hora quedan verdaderas; al cambiar la hora, tag propio y sin repetir al volver', async () => {
+    const m = mundo(st('10:00'));
+    const primero = await m.correr(ms(DIA, '10:00'));
+    K.forEach((k) => { expect(!!m.doc.notifiedReminders[k]).toBe(true); expect(primero).toContain('pc ' + k); });
+    m.nube(st('15:00'));
+    const segundo = await m.correr(ms(DIA, '15:00'));
+    expect(segundo).toContain(`pc meta_g1_${DIA}@${DIA}T15:00_due`);
+    expect(segundo).toContain(`pc prin_${DIA}_p1@${DIA}T15:00`);
+    K.forEach((k) => expect(!!m.doc.notifiedReminders[k]).toBe(true));
+    expect(await m.correr(ms(DIA, '15:05'))).toEqual([]);
+    m.nube(st('10:00'));
+    expect(await m.correr(ms(DIA, '10:10'))).toEqual([]);
+  });
+
+  test('pendiente de un equipo: el reintento repite el tag del primer envío, también tras cambiar la hora', async () => {
+    const m = mundo(st('10:00'));
+    await m.correr(ms(DIA, '10:00'));
+    m.nube(st('15:00'));
+    m.fallo = (s) => (s.endpoint.includes('.cel.') ? 503 : 0);
+    const bueno = await m.correr(ms(DIA, '15:00'));
+    m.fallo = () => 0;
+    const reintento = await m.correr(ms(DIA, '15:05'));
+    expect(reintento.sort()).toEqual(bueno.map((x) => x.replace('pc ', 'cel ')).sort());
+  });
+
+  test('seen como objeto, Map o Set: la clave sin hora en texto solo cuenta para su marca', () => {
+    const marca = `prin_${DIA}_p1@${DIA}T10:00`, k = `prin_${DIA}_p1`;
+    const due = (h, seen) => D.dueAlerts(st(h), { now: ms(DIA, h), tz: TZ, seen }).filter((a) => a.key === k).length;
+    for (const seen of [{ [k]: true }, new Map([[k, true]]), new Set([k])]) expect(due('15:00', seen)).toBe(0);
+    for (const seen of [{ [k]: marca }, new Map([[k, marca]])]) { expect(due('10:00', seen)).toBe(0); expect(due('15:00', seen)).toBe(1); }
+    expect(appDe('dpc', { [k]: marca }).has(k)).toBe(false);
+  });
+});

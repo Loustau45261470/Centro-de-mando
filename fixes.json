@@ -392,7 +392,7 @@
       "fecha": "2026-11-04",
       "desc": "push-reminders.js marcaba el aviso como enviado ANTES de enviar y tragaba el error, asi que un fallo del servicio push perdia el aviso para siempre y una suscripcion muerta (404/410) fallaba en silencio. Ahora send() devuelve true o el statusCode, solo se marca lo que salio bien, y ante 404/410 se escribe pushDead {at,code} en el documento (una vez; esa corrida sale con exit 1 para que llegue UN mail de Actions) y la app muestra un aviso para reactivar. Errores fatales de main salen con exit 1. NO volver a marcar newNotif antes del envio ni a taparlo con exit(0).",
       "file": "push-reminders.js",
-      "marker": "if (r.ok) { okCount++; marcadas[lote[j].key] = true; }"
+      "marker": "if (r.ok || r.reintento) {"
     },
     {
       "id": "onsnapshot-error-visible",
@@ -490,7 +490,7 @@
       "fecha": "2026-11-12",
       "desc": "Los avisos push llegan a TODOS los dispositivos: cada uno guarda su suscripcion en pushSubscriptions.<deviceId> (campo puntual, no pisa a los otros), el cron manda a todas (dedupe por endpoint, borra la entrada 404/410) y los timers del Worker (Pomodoro/gym) van por dispositivo con subscriptions[]",
       "file": "push-reminders.js",
-      "marker": "sendTodas(wp, targets, a.title"
+      "marker": "sendTodas(wp, destinos, a.title"
     },
     {
       "id": "reportes-textos-sin-duplicar-conversion",
@@ -2983,6 +2983,13 @@
       "desc": "El vigilante de la nube ignoraba el vencimiento de 30 dias de las bajas: una baja vieja seguia explicando un faltante",
       "file": "vigia-nube.js",
       "marker": "vigia-bajas-30-dias"
+    },
+    {
+      "id": "aviso-clave-vieja-en-espejo",
+      "fecha": "2026-12-27",
+      "desc": "Una app sin actualizar volvia a mostrar metas, actividades y principios ya enviados: el cron anota tambien la key sin hora con la primera marca enviada",
+      "file": "push-reminders.js",
+      "marker": "La `key` sola que mira la app sin actualizar"
     }
   ]
 }
