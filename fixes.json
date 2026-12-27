@@ -3207,6 +3207,13 @@
       "desc": "Tarjeta sin arranque: resumen pagado desde Cuotas y compra borrada, sacada o achicada en el otro equipo. Lo pagado de más no se descontaba nunca; ahora baja el resumen siguiente. Un automático repetido sigue con su aviso",
       "file": "tarjetas-motor.js",
       "marker": "cuotas-sobrante-a-favor"
+    },
+    {
+      "id": "respuesta-solo-lo-tocado",
+      "fecha": "2026-12-27",
+      "desc": "Ventana «Corregir respuesta» (o aviso pendiente ya contestado en el otro equipo): al guardar pisaba entera la respuesta, con el pensamiento, el pulgar y el «qué hago» del otro equipo",
+      "file": "registros.js",
+      "marker": "respuesta-solo-lo-tocado"
     }
   ]
 }

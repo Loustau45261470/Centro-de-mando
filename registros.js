@@ -324,6 +324,14 @@ function _rgVaciosBtn() {
 
 // ── Formulario de respuesta ────────────────────────────────────────────────
 let _rgF = null;   // borrador de la respuesta abierta
+// Lo que la ventana puede cambiar, para guardar solo lo tocado (respuesta-solo-lo-tocado). Categorías y minutos son una sola pieza.
+function _rgRespForma(f) {
+  const min = {}; Object.keys(f.min).sort().forEach(k => { min[k] = f.min[k]; });
+  const extras = {}; Object.keys(f.extras).forEach(k => { if (String(f.extras[k] == null ? '' : f.extras[k]).trim() !== '') extras[k] = f.extras[k]; });
+  const apr = s => ({ queHago: String(f.apr[s].queHago || '').trim(), etiq: rgEtiquetas(f.apr[s].etiq).join(', ') });
+  return { actividad: f.actividad.trim(), tiempo: JSON.stringify([f.cats, min]), pensamiento: f.pensamiento.trim(), energia: f.energia, valAct: f.valAct, valPen: f.valPen, extras,
+    apr: { actividad: apr('actividad'), pensamiento: apr('pensamiento') } };
+}
 function _rgBorrador(reg, slot, resp) {
   const aprs = resp ? _rgAprs().filter(a => a.respuestaId === resp.id) : [];
   const lado = s => { const a = aprs.find(x => x.sobre === s); return { id: a ? a.id : '', queHago: a ? a.queHago : '', etiq: a ? (a.etiquetas || []).join(', ') : '', principioId: a ? a.principioId || '' : '' }; };
@@ -554,6 +562,7 @@ function _rgAbrirOv(id, eyebrow, titulo, hostId) {
 function _rgAbrirForm(reg, slot, resp) {
   _rgF = _rgBorrador(reg, slot, resp);
   _rgF.fichas = (!resp && reg.principal) ? rgFichasVentana(reg, slot) : []; _rgF.fOn = {};
+  _rgF.base = _rgRespForma(_rgF);   // lo que mostró la ventana al abrirse
   const ov = _rgAbrirOv('ov-registro-resp', 'Vida · Registros', _rgEsc(reg.nombre), 'rg-form-host'); if (!ov) return;
   _rgFormRender(); CMOverlay.open(ov);
 }
@@ -774,7 +783,7 @@ const Registros = {
     const e = _rgUnirEstado(); if (!e || !e.ok) return;
     const f = _rgF, final = e.final, { orig, fk, tocadas } = e.plan, reg = _rgReg(RG_PRINCIPAL_ID);
     const undo = { resps: tocadas.map(r => ({ id: r.id, hc: 'categoria' in r, categoria: r.categoria, hcs: 'categorias' in r, categorias: r.categorias, hm: 'minutos' in r, minutos: r.minutos })),
-      hoc: !!reg && 'catOcultas' in reg, oc: reg ? reg.catOcultas : undefined, cats: f.cats, min: f.min, f };
+      hoc: !!reg && 'catOcultas' in reg, oc: reg ? reg.catOcultas : undefined, cats: f.cats, min: f.min, base: f.base, f };
     tocadas.forEach(r => {
       const nuevas = rgUnirCats(rgCats(r), orig, final), pes = rgPesosResp(r), tot = pes.reduce((t, x) => t + x.min, 0), iv = r.intervalo > 0 ? r.intervalo : 60, nc = _rgColapsan(r, orig, fk);
       r.categorias = nuevas; r.categoria = nuevas[0] || '';
@@ -786,6 +795,10 @@ const Registros = {
     }
     const ivF = reg ? rgIntervaloMin(reg) : 60, borr = { categorias: f.cats, minutos: f.min, intervalo: ivF }, pesF = rgPesosResp(borr), totF = pesF.reduce((t, x) => t + x.min, 0);
     f.cats = rgUnirCats(f.cats, orig, final); f.min = rgUnirMin(f.min, orig, fk, f.cats.length, totF, ivF, pesF);
+    if (f.base) {   // unir no es «haber tocado» las categorías de esta respuesta: lo que mostraba la ventana se une igual
+      const [bc, bm] = JSON.parse(f.base.tiempo), nc = rgUnirCats(bc, orig, final), pes = rgPesosResp({ categorias: bc, minutos: bm, intervalo: ivF });
+      f.base = Object.assign({}, f.base, { tiempo: _rgRespForma(Object.assign({}, f, { cats: nc, min: rgUnirMin(bm, orig, fk, nc.length, pes.reduce((t, x) => t + x.min, 0), ivF, pes) })).tiempo });
+    }
     f.unir = null; _rgUnirUndo = undo;
     _rgSave(); _rgFormRender(); try { rgRenderCard(); _rgHResultados(); } catch (x) {}
     _rgToastDeshacer('Unidas en «' + rgCategoriaNombre(final) + '» (' + tocadas.length + (tocadas.length === 1 ? ' respuesta' : ' respuestas') + ')');
@@ -800,7 +813,7 @@ const Registros = {
       if (s.hm) r.minutos = s.minutos; else delete r.minutos;
     });
     const reg = _rgReg(RG_PRINCIPAL_ID); if (reg) { if (u.hoc) reg.catOcultas = u.oc; else delete reg.catOcultas; }
-    if (_rgF && _rgF === u.f) { _rgF.cats = u.cats; _rgF.min = u.min; }
+    if (_rgF && _rgF === u.f) { _rgF.cats = u.cats; _rgF.min = u.min; _rgF.base = u.base; }
     _rgSave(); if (_rgF) _rgFormRender(); try { rgRenderCard(); _rgHResultados(); } catch (x) {}
     _rgToast('Unión deshecha');
   },
@@ -837,22 +850,38 @@ const Registros = {
     const ahora = new Date(), resps = _rgResps();
     let r = f.editId ? resps.find(x => x.id === f.editId) : null;
     if (!r && f.slot) r = resps.find(x => x.registroId === reg.id && x.slot === f.slot) || null;   // un solo registro por aviso
-    if (!r) { r = { id: _rgUid(), registroId: reg.id, fecha: rgFechaDe(ahora), hora: _rgP2(ahora.getHours()) + ':' + _rgP2(ahora.getMinutes()), slot: f.slot || '' }; resps.push(r); }
     if (reg.principal) Registros.agregarOtra(true);   // lo escrito y no confirmado con + también entra
-    const cats = f.cats.slice(0, RG_CATS_MAX);
-    const minutos = {}; if (cats.length >= 2) cats.forEach(c => { const k = rgCatClave(c); if (f.min[k] !== undefined) minutos[k] = f.min[k]; });
-    if (reg.principal) Object.assign(r, { actividad: f.actividad.trim(), categoria: cats[0] || '', categorias: cats.slice(), minutos, pensamiento: f.pensamiento.trim(), energia: f.energia, valAct: f.valAct, valPen: f.valPen });
-    r.extras = (reg.preguntas || []).filter(p => f.extras[p.id] !== undefined && String(f.extras[p.id]).trim() !== '').map(p => ({ pid: p.id, texto: p.texto, valor: f.extras[p.id] }));
+    // Si la respuesta ya existe (la corrigieron o llegó del otro equipo) se combina: lo que mostraba la ventana / lo propio / lo de ahora.
+    const base = f.base, mio = _rgRespForma(f), actual = r ? _rgRespForma(_rgBorrador(reg, r.slot, r)) : null;
+    const v = actual ? _combinarEdicion(base, actual, base, mio) : mio;
+    const cambia = k => !actual || JSON.stringify(v[k]) !== JSON.stringify(actual[k]);
+    if (!r) { r = { id: _rgUid(), registroId: reg.id, fecha: rgFechaDe(ahora), hora: _rgP2(ahora.getHours()) + ':' + _rgP2(ahora.getMinutes()), slot: f.slot || '' }; resps.push(r); }
+    if (reg.principal) {
+      if (cambia('actividad')) r.actividad = v.actividad;
+      if (cambia('tiempo')) {
+        const [todas, min] = JSON.parse(v.tiempo), cats = todas.slice(0, RG_CATS_MAX), minutos = {};
+        if (cats.length >= 2) cats.forEach(c => { const k = rgCatClave(c); if (min[k] !== undefined) minutos[k] = min[k]; });
+        Object.assign(r, { categoria: cats[0] || '', categorias: cats, minutos });
+      }
+      ['pensamiento', 'energia', 'valAct', 'valPen'].forEach(k => { if (cambia(k)) r[k] = v[k]; });
+    }
+    if (cambia('extras')) {
+      const preg = reg.preguntas || [];
+      r.extras = preg.filter(p => v.extras[p.id] !== undefined).map(p => ({ pid: p.id, texto: p.texto, valor: v.extras[p.id] }))
+        .concat((r.extras || []).filter(x => !preg.some(p => p.id === x.pid) && v.extras[x.pid] !== undefined));
+    }
     // Aprendizajes de los 👎: uno por lado. Si ya no aplica (pulgar cambiado o vacío) se borra, salvo que ya sea un principio.
     const aprs = _rgAprs();
     ['actividad', 'pensamiento'].forEach(lado => {
-      const val = lado === 'actividad' ? f.valAct : f.valPen, a = f.apr[lado], et = rgEtiquetas(a.etiq), que = String(a.queHago || '').trim();
+      const k = lado === 'actividad' ? 'valAct' : 'valPen', val = v[k], a = v.apr[lado], et = rgEtiquetas(a.etiq), que = a.queHago;
       const i = aprs.findIndex(x => x.respuestaId === r.id && x.sobre === lado);
-      if (val === -1 && (que || et.length)) {
+      const tocoNota = !actual || JSON.stringify(mio.apr[lado]) !== JSON.stringify(base.apr[lado]), tocoVal = !actual || mio[k] !== base[k];
+      // Una nota escrita acá bajo un 👎 no se pierde porque el otro equipo haya cambiado el pulgar mientras tanto.
+      if ((val === -1 || (tocoNota && !tocoVal && mio[k] === -1)) && (que || et.length)) {
         const contexto = (lado === 'actividad' ? [r.actividad, rgCatsNombres(r).join(', ')].filter(Boolean).join(' · ') : r.pensamiento).slice(0, 200);
         const nuevo = { id: i >= 0 ? aprs[i].id : _rgUid(), fecha: (rgCuando(r)).slice(0, 10), registroId: reg.id, respuestaId: r.id, sobre: lado, contexto, etiquetas: et, queHago: que, principioId: i >= 0 ? aprs[i].principioId || '' : '' };
         if (i >= 0) aprs[i] = nuevo; else aprs.push(nuevo);
-      } else if (i >= 0 && !aprs[i].principioId) aprs.splice(i, 1);
+      } else if ((tocoNota || tocoVal) && i >= 0 && !aprs[i].principioId) aprs.splice(i, 1);
     });
     _rgSave(); Registros.cerrarForm(); rgRenderCard(); _rgHResultados(); if (typeof Foco !== 'undefined' && typeof prRender === 'function') { try { prRender(); } catch (e) {} }
     _rgToast('Registro guardado');
