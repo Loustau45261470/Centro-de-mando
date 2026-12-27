@@ -2955,6 +2955,13 @@
       "desc": "Con la app abierta al pasar de mes, Movimientos pasa solo al mes nuevo y lo que se carga no va al dia 1 del mes anterior; tras «Marcar los que faltan» del cierre, lo que se carga va a hoy",
       "file": "finanzas.js",
       "marker": "movimientos-mes-nuevo"
+    },
+    {
+      "id": "N-A2-fondo-objetivo",
+      "fecha": "2026-12-27",
+      "desc": "Un fondo atado a un objetivo se evalua despues de cerrar el objetivo vencido: mismo resultado sin importar que seccion se abre primero",
+      "file": "finanzas.js",
+      "marker": "fondo-despues-del-objetivo"
     }
   ]
 }
