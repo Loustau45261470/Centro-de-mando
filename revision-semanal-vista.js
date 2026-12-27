@@ -788,16 +788,28 @@
   // El selector de períodos va arriba y, al final, lo que se escribió en el viejo reporte de esa semana (revision-periodo-vista.js).
   const conSelector = (clave, html) => RevisionPeriodo.cabecera('semanal', clave) + html + RevisionPeriodo.semanalTextos(clave);
 
+  // Semana elegida que todavía no terminó (desde «Hechas»): no hay números que revisar, pero lo escrito en Reportes para ella se ve y se edita.
+  function enCursoConTexto(hoy, clave) {
+    const rg = clave ? R().repRango('semanal', clave) : null, it = S.reportes && S.reportes.items && S.reportes.items['semanal:' + clave];
+    return rg && rg.desde <= hoy && rg.hasta > C().rsSemana(hoy).hasta && R().repItemTieneContenido(it) ? rg : null;
+  }
+  function renderEnCurso(hoy, clave, rg) {
+    const dm = f => +f.slice(8) + '/' + +f.slice(5, 7), van = R().repDiasEntre(rg.desde, hoy) + 1;
+    return '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Semana ' + +clave.slice(-2) + ' · lunes ' + dm(rg.desde) + ' al domingo ' + dm(rg.hasta) + '</div></div>'
+      + '<div class="rvp"><div class="hx rv" style="--ac:#F5A623"><h4>Esta semana todavía no terminó</h4><p class="ctx">Los números se ven desde el domingo ' + dm(rg.hasta) + '. Lo que escribiste en ella está acá abajo.</p><div class="leds" role="img" aria-label="Van ' + van + ' de 7 días">'
+      + [0, 1, 2, 3, 4, 5, 6].map(i => '<i class="' + (i < van ? 'on' : '') + '" style="--i:' + i + '"></i>').join('') + '</div></div></div>';
+  }
+
   let _ov = null;
   function abrir(clave) {
     if (typeof CMOverlay === 'undefined' || !window.CMRevSem || !window.CMReportes) { if (typeof showToast === 'function') showToast('La revisión semanal no está disponible'); return; }
     const hoy = typeof getActiveDate === 'function' ? getActiveDate() : R().repFecha(new Date());
     if (_tmr) guardar();   // al pasar a otra semana, lo que se estaba escribiendo se guarda en la suya
-    X = null; clave = semanaDe(hoy, typeof clave === 'string' ? clave : '').clave;
+    X = null; const pedida = typeof clave === 'string' ? clave : '', abierta = enCursoConTexto(hoy, pedida); clave = abierta ? pedida : semanaDe(hoy, pedida).clave;
     const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: ov => { if (_tmr) guardar(); RevisionPeriodo.alCerrar(ov); } });
     _ov = overlay; _ovBody = body;
     let html;
-    try { html = render(modelo(hoy, clave)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
+    try { html = abierta ? renderEnCurso(hoy, clave, abierta) : render(modelo(hoy, clave)); } catch (e) { console.error('[revision-semanal-vista]', e); X = null; html = '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisión semanal</div><div class="cm-ov-title">Revisión semanal</div></div><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p>'; }
     body.innerHTML = conSelector(clave, html);
     if (!body.dataset.rsmEv) { body.dataset.rsmEv = '1'; eventos(body); }
     enlazar(); RevisionPeriodo.semanalMonta(overlay, body, clave);
