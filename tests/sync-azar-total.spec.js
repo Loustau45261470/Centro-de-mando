@@ -262,7 +262,10 @@ for (const semilla of lista(process.env.SEMB, [71])) test('B guardado real ' + s
   }, ET.clon(verdad));
   const difsSola = [[n, 'nube'], [v, 'pantalla']].flatMap(([st, donde]) => ET.comparar(sinDerivadas(sola), sinDerivadas(st), inicio).map(d => Object.assign(d, { donde })));
   const dentro = (a, b) => a === b || a.startsWith(b + '/');
-  const anotaSola = d => (d.tipo === 'sobra' ? /^(transactions\/#cc:[^/]+|purchaseFundLog\/.+)$/ : d.tipo === 'distinto' ? /^transactions\/#cc:[^/]+\/amount$/ : /^$/).test(d.ruta)
+  // El monto se controla además sin funciones de la app: las compras de esta prueba son en un pago, así que el gasto vale lo mismo que la compra.
+  const montoDeLaCompra = d => { const m = d.ruta.match(/^transactions\/#cc:([^:/]+):/); if (!m) return true;
+    const c = (verdad.cardCharges || []).find(x => x.id === m[1]); return !!c && c.amount === (d.tipo === 'sobra' ? d.hay && d.hay.amount : d.hay); };
+  const anotaSola = d => (d.tipo === 'sobra' ? /^(transactions\/#cc:[^/]+|purchaseFundLog\/.+)$/ : d.tipo === 'distinto' ? /^transactions\/#cc:[^/]+\/amount$/ : /^$/).test(d.ruta) && montoDeLaCompra(d)
     && !difsSola.some(x => x.donde === d.donde && (dentro(x.ruta, d.ruta) || dentro(d.ruta, x.ruta)));
   const nuevas = difs.filter(d => !conocidas.includes(d) && !cantidad(d) && !empate(d) && !edicionGana(d) && !deLaRepeticion(d) && !anotaSola(d));
   console.log(`[B${semilla}] ${nuevas.length ? 'MAL' : 'OK'} · conocidas(T7) ${conocidas.length} · acciones ${JSON.stringify(usadas)} · errores de consola ${consoleErrors.length}\n  ${tr.join(' ')}`);
