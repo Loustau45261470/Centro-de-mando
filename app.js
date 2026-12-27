@@ -2015,22 +2015,29 @@ const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name',
 function _autoCandidatos(base, x, otro) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
   const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
-  // Sin la tarjeta o sin su cuenta de pago en alguno de los dos no se sabe si se sacaron antes o después del débito: el pago ya hecho
-  // queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
-  // Tampoco si los dos lo sacaron de cuentas distintas y uno dejó plata «a favor» que no dice de qué pago salió.
-  const hoy = getActiveDate(), paga = [[x, otro], [otro, x]].map(([s, t]) => {
-    const cuentas = new Set(_autoLista(s.accounts).map(a => a.id)), cuentaDe = new Map(_autoLista(t.cards).map(k => [k.id, k.payAccountId]));
-    const suelta = new Set(_autoLista(s.cardPayments).filter(p => p.favor && !p.de && !pagosBase.has(p.id) && p.accountId !== cuentaDe.get(p.cardId)).map(p => p.cardId));
-    return new Set(_autoLista(s.cards).filter(k => cuentas.has(k.payAccountId) && !suelta.has(k.id)).map(k => k.id));
-  });
-  out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado && paga.every(s => s.has(p.cardId)));
+  const hoy = getActiveDate(), equipos = [x, otro], nuevos = s => _autoLista(s.cardPayments).filter(p => !pagosBase.has(p.id));
+  const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.via && !p.anulado), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
+  // Si en alguno de los dos falta la tarjeta o la cuenta de pago que va a quedar, o el que debitó sacó después la cuenta, no se puede
+  // recalcular: el pago ya hecho queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
+  // Tampoco si pagan de cuentas distintas y uno dejó plata «a favor» que no dice de qué pago salió.
+  const rehacible = cardId => {
+    const cards = equipos.map(s => _autoLista(s.cards).find(k => k.id === cardId));
+    if (!cards.every(Boolean)) return false;
+    const antes = (_autoLista(base.cards).find(k => k.id === cardId) || {}).payAccountId, elegidas = cards.map(k => k.payAccountId), cambiadas = elegidas.filter(id => id !== antes);
+    if (!(cambiadas.length ? cambiadas : elegidas).every(id => cuentas.every(c => c.has(id)))) return false;
+    if (!equipos.every((s, i) => suyos(s).every(p => p.cardId !== cardId || cuentas[i].has(p.accountId)))) return false;
+    return !equipos.some((s, i) => nuevos(s).some(p => p.favor && !p.de && p.cardId === cardId && p.accountId !== cards[1 - i].payAccountId));
+  };
+  out.pagos = suyos(x).filter(p => rehacible(p.cardId));
+  // Movimiento de una cuenta que en alguno de los dos ya no está: tampoco se rehace.
+  const conCuenta = t => !t.accountId || cuentas.every(c => c.has(t.accountId));
   const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
   out.programados = tx.filter(t => t.pending === false && txBase.has(t.id) && txBase.get(t.id).pending === true
-    && t.date <= hoy && _autoMismo(_autoSinNotas(t), _autoSinNotas(txBase.get(t.id))));
+    && t.date <= hoy && conCuenta(t) && _autoMismo(_autoSinNotas(t), _autoSinNotas(txBase.get(t.id))));
   out.meses = tx.filter(t => !txBase.has(t.id) && String(t.id).slice(-7) <= hoy.slice(0, 7) && ((t.cardChargeId && String(t.id).startsWith('cc:')) || (t.repartoId && String(t.id).startsWith('rp:'))));
   Object.entries(x.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.entries(meses || {}).forEach(([mes, r]) => {
     const t = r && r.manual === false && r.txnId && !txBase.has(r.txnId) && porId.get(r.txnId);
-    if (t) out.fondos.push({ t, fondo, mes });
+    if (t && conCuenta(t)) out.fondos.push({ t, fondo, mes });
     // «No cumplido» que anotó la app sola (sin gasto). El que se marca a mano lleva `manual`.
     else if (r && r.met === false && !r.credited && !r.txnId && !r.manual && !((base.purchaseFundLog || {})[fondo] || {})[mes]) out.noCumplidos.push({ fondo, mes });
   }));
@@ -2106,11 +2113,11 @@ function _autoDeuda(s, cardId, due) {
 }
 // Rehace en `out` los pagos de resumen apartados. Cada uno = lo que hace falta con lo combinado, menos lo que en ese equipo pasó DESPUÉS del
 // débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
-// Si no queda nada por pagar, no vuelve: la plata queda en la cuenta. Si la cuenta ya no está, el pago vuelve igual (se hizo).
+// Si no queda nada por pagar, no vuelve: la plata queda en la cuenta. Tarjeta y cuentas están en los dos (_autoCandidatos).
 // Si en el otro equipo ese resumen lo pagó la persona desde Cuotas, vale ese pago; solo baja si acá se borró una compra que incluía.
 // `equipos`: los dos tal como estaban; se les descuentan solo sus débitos (sin sacar lo repetido en los dos: eso ya estaba al debitar).
 // pago-automatico-por-origen
-function _autoPagar(out, equipos, pagos) {
+function _autoPagar(base, out, equipos, pagos) {
   const copias = equipos.map((x, i) => Object.assign({}, x, { cardPayments: _autoLista(x.cardPayments).filter(p => !pagos[i].includes(p)) }));
   const porId = new Map(), cv = p => Math.round(p.amount * 100);
   pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i], otro: copias[1 - i] }))));
@@ -2131,15 +2138,18 @@ function _autoPagar(out, equipos, pagos) {
       return;
     }
     let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p) }; }).filter(q => q.d);
-    const iguales = l.filter(q => q.f === debe.get(id)); if (iguales.length === 1) l = iguales;   // el otro ya está incluido en este
-    const d = !l.length ? 0 : l.length === 1 || l[0].d === l[1].d ? l[0].d : l[0].d + l[1].d, monto = Math.max(0, debe.get(id) - d);
+    const iguales = l.filter(q => q.f === debe.get(id)).sort((a, b) => a.d - b.d); if (iguales.length) l = iguales.slice(0, 1);   // el otro ya está incluido en este
+    // Los dos hicieron algo después: se suman, sin contar dos veces lo que hicieron igual (borrar la misma compra).
+    const comun = l.length === 2 ? l[0].f + l[1].f - debe.get(id) - _autoDeuda(base, p.cardId, p.date) : 0;
+    const d = l.reduce((n, q) => n + q.d, 0) - comun, monto = Math.max(0, debe.get(id) - d);
     if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);
-    const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId) || cuenta(p.accountId);
+    const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId);
     if (!Array.isArray(out.cardPayments)) out.cardPayments = [];
-    out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc ? acc.id : p.accountId }));
-    if (acc) { acc.balance = (Math.round(acc.balance * 100) - monto) / 100; seguir(id, acc); }
+    out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc.id }));
+    acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
+    seguir(id, acc);
   });
 }
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
@@ -2208,7 +2218,7 @@ function _autoCombinar(base, local, cloud) {
   if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
   if (rehacer) {
     const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);
-    _autoPagar(out, lados, pagos);
+    _autoPagar(base, out, lados, pagos);
     autoRehacer(out);
     notas.forEach(({ id, fondo, mes, n }) => {   // si los dos anotaron lo mismo distinto, queda lo de la nube (va segunda)
       const r = fondo && ((out.purchaseFundLog || {})[fondo] || {})[mes], t = out.transactions.find(q => q && q.id === (fondo ? r && r.txnId : id));
