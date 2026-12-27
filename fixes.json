@@ -3228,6 +3228,13 @@
       "desc": "Modo juego abierto pasada la medianoche: la casilla de «ayer» escribía en «hoy»",
       "file": "gamemode-ui.js",
       "marker": "juego-casilla-del-dia-mostrado"
+    },
+    {
+      "id": "deshacer-union-sin-pisar",
+      "fecha": "2026-12-27",
+      "desc": "«Deshacer» de unir categorías reponía valores viejos sobre lo corregido después en el otro equipo",
+      "file": "registros.js",
+      "marker": "deshacer-union-sin-pisar"
     }
   ]
 }

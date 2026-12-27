@@ -415,6 +415,8 @@ function rgUnirMin(m, orig, fk, nCats, tot, iv, pes) {
 }
 const _rgColapsan = (e, orig, fk) => rgPesosResp(e).filter(x => { const k = rgCatClave(x.cn); return orig.has(k) || k === fk; }).length;
 let _rgUnirUndo = null;
+// Cómo quedaron las categorías de una respuesta: «Deshacer» solo repone las que siguen así (deshacer-union-sin-pisar).
+const _rgSelloCats = r => JSON.stringify([r.categoria, r.categorias, r.minutos && Object.keys(r.minutos).sort().map(k => [k, r.minutos[k]])]);
 function _rgUnirItems() {
   const cnt = {}; _rgResps().forEach(r => rgCats(r).forEach(c => { const k = rgCatClave(c); cnt[k] = (cnt[k] || 0) + 1; }));
   return _rgFijasVisibles().map(c => ({ k: rgCatClave(c[0]), nombre: c[1], n: cnt[rgCatClave(c[0])] || 0, fija: c[0] }))
@@ -783,15 +785,19 @@ const Registros = {
     const e = _rgUnirEstado(); if (!e || !e.ok) return;
     const f = _rgF, final = e.final, { orig, fk, tocadas } = e.plan, reg = _rgReg(RG_PRINCIPAL_ID);
     const undo = { resps: tocadas.map(r => ({ id: r.id, hc: 'categoria' in r, categoria: r.categoria, hcs: 'categorias' in r, categorias: r.categorias, hm: 'minutos' in r, minutos: r.minutos })),
-      hoc: !!reg && 'catOcultas' in reg, oc: reg ? reg.catOcultas : undefined, cats: f.cats, min: f.min, base: f.base, f };
+      hoc: !!reg && 'catOcultas' in reg, oc: reg ? reg.catOcultas : undefined, cats: f.cats, min: f.min, base: f.base, f, puesto: {}, ocultadas: [], mostradas: [], puestoOc: '' };
     tocadas.forEach(r => {
       const nuevas = rgUnirCats(rgCats(r), orig, final), pes = rgPesosResp(r), tot = pes.reduce((t, x) => t + x.min, 0), iv = r.intervalo > 0 ? r.intervalo : 60, nc = _rgColapsan(r, orig, fk);
       r.categorias = nuevas; r.categoria = nuevas[0] || '';
       if ('minutos' in r || (nc >= 2 && nuevas.length >= 2)) r.minutos = rgUnirMin(r.minutos, orig, fk, nuevas.length, tot, iv, pes);
+      undo.puesto[r.id] = _rgSelloCats(r);
     });
     if (reg) {   // las fijas que eran origen se ocultan; si el final es una fija, vuelve a verse
       const fijas = RG_CATEGORIAS.filter(c => orig.has(rgCatClave(c[0]))).map(c => c[0]);
-      reg.catOcultas = _rgOcultas().concat(fijas).filter((id, i, a) => a.indexOf(id) === i && id !== final);
+      const antes = _rgOcultas();
+      reg.catOcultas = antes.concat(fijas).filter((id, i, a) => a.indexOf(id) === i && id !== final);
+      undo.ocultadas = reg.catOcultas.filter(id => !antes.includes(id)); undo.mostradas = antes.filter(id => !reg.catOcultas.includes(id));
+      undo.puestoOc = JSON.stringify(reg.catOcultas);
     }
     const ivF = reg ? rgIntervaloMin(reg) : 60, borr = { categorias: f.cats, minutos: f.min, intervalo: ivF }, pesF = rgPesosResp(borr), totF = pesF.reduce((t, x) => t + x.min, 0);
     f.cats = rgUnirCats(f.cats, orig, final); f.min = rgUnirMin(f.min, orig, fk, f.cats.length, totF, ivF, pesF);
@@ -805,17 +811,26 @@ const Registros = {
   },
   unirDeshacer() {
     const u = _rgUnirUndo; if (!u) return; _rgUnirUndo = null;
-    const resps = _rgResps();
+    const resps = _rgResps(); let cambiadas = 0;
     u.resps.forEach(s => {
       const r = resps.find(x => x && x.id === s.id); if (!r) return;
+      if (_rgSelloCats(r) !== u.puesto[s.id]) { cambiadas++; return; }   // se corrigió después (acá o en el otro equipo): queda como está
       if (s.hc) r.categoria = s.categoria; else delete r.categoria;
       if (s.hcs) r.categorias = s.categorias; else delete r.categorias;
       if (s.hm) r.minutos = s.minutos; else delete r.minutos;
     });
-    const reg = _rgReg(RG_PRINCIPAL_ID); if (reg) { if (u.hoc) reg.catOcultas = u.oc; else delete reg.catOcultas; }
+    const reg = _rgReg(RG_PRINCIPAL_ID);
+    if (reg) {
+      if (JSON.stringify(reg.catOcultas) === u.puestoOc) { if (u.hoc) reg.catOcultas = u.oc; else delete reg.catOcultas; }
+      else {   // cambiaron después: solo se revierte lo que hizo esta unión
+        const oc = (reg.catOcultas || []).filter(id => !u.ocultadas.includes(id));
+        const todas = oc.concat(u.mostradas.filter(id => !oc.includes(id)));
+        if (todas.length || u.hoc) reg.catOcultas = todas; else delete reg.catOcultas;
+      }
+    }
     if (_rgF && _rgF === u.f) { _rgF.cats = u.cats; _rgF.min = u.min; _rgF.base = u.base; }
     _rgSave(); if (_rgF) _rgFormRender(); try { rgRenderCard(); _rgHResultados(); } catch (x) {}
-    _rgToast('Unión deshecha');
+    _rgToast(cambiadas ? 'Unión deshecha. Lo que se corrigió después quedó como está (' + cambiadas + ')' : 'Unión deshecha');
   },
   unirMostrar() {
     const reg = _rgReg(RG_PRINCIPAL_ID); if (!reg || !_rgOcultas().length) return;

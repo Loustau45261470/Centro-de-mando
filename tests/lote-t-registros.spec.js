@@ -130,6 +130,21 @@ test('al volver a la app se vuelve a mirar el disparador, sin depender de los pe
   await expect(page.locator('#pushdead-banner')).toContainText('venció la clave');
 });
 
+test('deshacer la unión de categorías no pisa lo que el otro equipo cambió después', async ({ cmPage: page }) => {
+  await sembrar(page, [R1, Object.assign({}, R1, { id: 'r2', slot: '2026-12-26T11:00', fecha: '2026-12-26', categoria: 'trabajo', categorias: ['trabajo'] })]);
+  await page.evaluate(() => { Registros.abrirOcurrencia('reg_principal', '2026-12-27T11:00'); Registros.unirAbrir(); Registros.unirSel('estudio'); Registros.unirSel('trabajo'); Registros.unirNombre('Foco'); Registros.unirPedir(); Registros.unirConfirmar(); });
+  const ocultasAcá = await page.evaluate(() => S.registros[0].catOcultas.slice());
+  expect(ocultasAcá.sort()).toEqual(['estudio', 'trabajo']);
+  // El otro equipo corrige la primera respuesta y oculta otra categoría más.
+  await llega(page, (o) => {
+    Object.assign(o.registroRespuestas[0], { categoria: 'Lectura', categorias: ['Lectura'] });
+    o.registros[0].catOcultas = o.registros[0].catOcultas.concat('social');
+  });
+  await page.evaluate(() => Registros.unirDeshacer());
+  expect((await resp(page)).map((r) => r.categorias)).toEqual([['Lectura'], ['trabajo']]);
+  expect(await page.evaluate(() => S.registros[0].catOcultas)).toEqual(['social']);
+});
+
 test('modo juego: pasada la medianoche, la casilla marca el día que la pantalla está mostrando', async ({ cmPage: page }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 27, 23, 59));
   await page.evaluate(() => openGameMode());
