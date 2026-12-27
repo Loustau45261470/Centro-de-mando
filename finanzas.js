@@ -2870,7 +2870,7 @@ function confirmDeleteCardCharge(destino) {
     if (!String(p.key || '').startsWith('auto:') || !resto.get(p.date)) S.cardPayments = S.cardPayments.filter(x => x !== p);
   };
   let vuelto = 0;
-  const favor = new Map();
+  const favor = new Map(), deDonde = new Map();   // cuenta → plata a favor, y los pagos de los que sale
   plan.forEach(x => {
     if (destino === 'cuenta') {
       if (!x.acc) return;
@@ -2881,13 +2881,14 @@ function confirmDeleteCardCharge(destino) {
       // Sin arranque el motor no arrastra lo pagado de más: pasa a un pago "a favor", que sí se arrastra a lo próximo.
       const k = x.p.accountId || '';
       favor.set(k, (favor.get(k) || 0) + x.cents);
+      deDonde.set(k, [...new Set([...(deDonde.get(k) || []), x.p.key])]);
       bajar(x.p, x.cents);
     }
   });
   const today = getActiveDate();
   favor.forEach((cents, accountId) => {
-    const pid = uid();
-    S.cardPayments.push({ id: pid, key: `manual:${pid}`, cardId: ch.cardId, date: today, amount: cents / 100, accountId, kind: 'manual', favor: true, compra: ch.id, note: `A favor: ${ch.name || 'compra'} borrada` });
+    const pid = uid(), de = deDonde.get(accountId);   // `de`: ese pago, si salió todo de uno solo (al combinar dos equipos lo sigue a su cuenta)
+    S.cardPayments.push({ id: pid, key: `manual:${pid}`, cardId: ch.cardId, date: today, amount: cents / 100, accountId, kind: 'manual', favor: true, compra: ch.id, ...(de.length === 1 && de[0] ? { de: de[0] } : {}), note: `A favor: ${ch.name || 'compra'} borrada` });
   });
   const acc = ch.mode === 'advance' ? S.accounts.find(a => a.id === ch.toAccountId) : null;
   _ccRemoveCharge(ch, acc);

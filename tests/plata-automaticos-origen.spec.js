@@ -184,6 +184,29 @@ test('débito automático achicado al borrar una compra pagada: se conserva, y s
   espera(r.en_cero, { saldos: { a: 1000 }, pagos: ['auto 0 a'], pendiente: 30 });   // ese vencimiento ya se cobró: lo cargado tarde no se debita solo
 });
 
+test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada en el otro: el pago y lo que quedó a favor salen de la misma cuenta', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const cuentas = [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }, { id: 'b', name: 'Otro', type: 'bank', balance: 1000, currency: 'ARS' }];
+    const base = H.base({ accounts: cuentas, cardCharges: [O.c1, O.c2] }), otra = () => { S.cards[0].payAccountId = 'b'; O.abrir(); };
+    const favor = antes => () => { antes(); O.abrir(); O.borrar('c1', 'favor'); }, nada = () => {};
+    const sinOrigen = () => { favor(nada)(); S.cardPayments.forEach(x => { delete x.de; }); };
+    return {
+      favor: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', otra),
+      favor_en_los_dos: O.caso(base, '2026-12-12', favor(nada), '2026-12-12', () => { otra(); O.borrar('c1', 'favor'); }),
+      misma_cuenta: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', O.abrir),
+      // La plata a favor salió de dos pagos distintos, o la anotó una versión anterior: no se sabe a cuál sigue. Igual que la combinación de siempre.
+      sinOrigen: O.caso(base, '2026-12-12', sinOrigen, '2026-12-10', otra).map(x => [x.saldos, x.pagos]),
+      // El mismo día del vencimiento, con una compra que solo cargó el otro.
+      mismo_dia: O.caso(base, '2026-12-10', favor(nada), '2026-12-12', () => { S.cardCharges.push({ id: 'n', cardId: 'v', date: '2026-11-16', amount: 100, mode: 'now1', name: 'Nueva' }); materializeCardExpenses(); O.abrir(); }),
+    };
+  });
+  espera(r.favor, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
+  espera(r.favor_en_los_dos, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
+  espera(r.misma_cuenta, { saldos: { a: 700, b: 1000 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 });
+  expect(r.sinOrigen).toEqual([[{ a: 900, b: 700 }, ['auto 300 b', 'manual favor 100 a']], [{ a: 700, b: 1000 }, ['auto 200 a', 'manual favor 100 a']]]);
+  espera(r.mismo_dia, { saldos: { a: 600, b: 1000 }, pagos: ['auto 300 a', 'manual favor 100 a'], pendiente: 0 });
+});
+
 test('sin nada del otro equipo que lo toque, el débito y lo que vino después quedan como estaban', async ({ cmPage: p }) => {
   const r = await correr(p, () => {
     const base = H.base({ cardCharges: [O.c1] }), f = B => O.caso(base, '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); B(); });

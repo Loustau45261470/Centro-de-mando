@@ -2017,9 +2017,11 @@ function _autoCandidatos(base, x, otro) {
   const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
   // Sin la tarjeta o sin su cuenta de pago en alguno de los dos no se sabe si se sacaron antes o después del débito: el pago ya hecho
   // queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
-  const hoy = getActiveDate(), paga = [x, otro].map(s => {
-    const cuentas = new Set(_autoLista(s.accounts).map(a => a.id));
-    return new Set(_autoLista(s.cards).filter(k => cuentas.has(k.payAccountId)).map(k => k.id));
+  // Tampoco si los dos lo sacaron de cuentas distintas y uno dejó plata «a favor» que no dice de qué pago salió.
+  const hoy = getActiveDate(), paga = [[x, otro], [otro, x]].map(([s, t]) => {
+    const cuentas = new Set(_autoLista(s.accounts).map(a => a.id)), cuentaDe = new Map(_autoLista(t.cards).map(k => [k.id, k.payAccountId]));
+    const suelta = new Set(_autoLista(s.cardPayments).filter(p => p.favor && !p.de && !pagosBase.has(p.id) && p.accountId !== cuentaDe.get(p.cardId)).map(p => p.cardId));
+    return new Set(_autoLista(s.cards).filter(k => cuentas.has(k.payAccountId) && !suelta.has(k.id)).map(k => k.id));
   });
   out.pagos = _autoLista(x.cardPayments).filter(p => !pagosBase.has(p.id) && p.kind === 'auto' && !p.via && !p.anulado && paga.every(s => s.has(p.cardId)));
   const tx = _autoLista(x.transactions), porId = new Map(tx.map(t => [t.id, t]));
@@ -2112,6 +2114,12 @@ function _autoPagar(out, equipos, pagos) {
   const copias = equipos.map((x, i) => Object.assign({}, x, { cardPayments: _autoLista(x.cardPayments).filter(p => !pagos[i].includes(p)) }));
   const porId = new Map(), cv = p => Math.round(p.amount * 100);
   pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i], otro: copias[1 - i] }))));
+  // La plata «a favor» que salió de ese pago (compra pagada y borrada) sale de la misma cuenta que el pago que quedó. favor-sigue-al-pago
+  const seguir = (id, acc) => _autoLista(out.cardPayments).filter(f => f.favor && f.de === id && !f.anulado && f.accountId !== acc.id).forEach(f => {
+    const antes = _autoLista(out.accounts).find(a => a.id === f.accountId);
+    if (antes) antes.balance = (Math.round(antes.balance * 100) + cv(f)) / 100;
+    acc.balance = (Math.round(acc.balance * 100) - cv(f)) / 100; f.accountId = acc.id;
+  });
   const debe = new Map([...porId].map(([id, l]) => [id, _autoDeuda(out, l[0].p.cardId, l[0].p.date)]));   // todos antes de volver a poner ninguno
   porId.forEach((lados, id) => {
     const p = lados[0].p, card = _autoLista(out.cards).find(c => c.id === p.cardId);
@@ -2119,19 +2127,19 @@ function _autoPagar(out, equipos, pagos) {
     if (ya) {   // en el otro equipo lo pagó o lo deshizo la persona
       const total = s => { const d = CMTarjetas.dueTotals(card, _autoLista(s.cardCharges), p.date, p.date, _autoLista(s.cardDues))[0]; return d ? Math.round(d.amount * 100) : 0; };
       const baja = ya.via === 'cuotas' && !ya.anulado ? Math.min(cv(ya), total(lados[0].otro) - total(out)) : 0, a = cuenta(ya.accountId);
-      if (a && baja > 0) { ya.amount = (cv(ya) - baja) / 100; a.balance = (Math.round(a.balance * 100) + baja) / 100; }
+      if (a && baja > 0) { ya.amount = (cv(ya) - baja) / 100; a.balance = (Math.round(a.balance * 100) + baja) / 100; seguir(id, a); }
       return;
     }
-    let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p) }; });
-    const iguales = l.filter(q => q.f === debe.get(id)); if (iguales.length === 1) l = iguales;   // el otro no aporta nada a ese resumen (o ya está incluido en este)
-    const d = l.length === 1 || l[0].d === l[1].d || !l[1].d ? l[0].d : l[0].d ? l[0].d + l[1].d : l[1].d, monto = Math.max(0, debe.get(id) - d);
+    let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p) }; }).filter(q => q.d);
+    const iguales = l.filter(q => q.f === debe.get(id)); if (iguales.length === 1) l = iguales;   // el otro ya está incluido en este
+    const d = !l.length ? 0 : l.length === 1 || l[0].d === l[1].d ? l[0].d : l[0].d + l[1].d, monto = Math.max(0, debe.get(id) - d);
     if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);
     const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId) || cuenta(p.accountId);
     if (!Array.isArray(out.cardPayments)) out.cardPayments = [];
     out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc ? acc.id : p.accountId }));
-    if (acc) acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
+    if (acc) { acc.balance = (Math.round(acc.balance * 100) - monto) / 100; seguir(id, acc); }
   });
 }
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
@@ -2159,7 +2167,7 @@ function _autoDobles(base, local, cloud) {
     });
   };
   const cv = x => Math.round(x.amount * 100);
-  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.accountId, cv(p)])
+  buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.de || p.accountId, cv(p)])
     : p.kind === 'refund' && p.refundOf && p.key === 'refund:' + p.refundOf ? p.key : ''), 'pagos');
   buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, cv(c)])
     : c.ajuste === 'resumen' && c.resumen ? JSON.stringify(['resumen', c.cardId, c.resumen, cv(c)]) : ''), 'cargos');

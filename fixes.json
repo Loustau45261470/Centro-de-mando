@@ -2831,6 +2831,13 @@
       "marker": "pago-hecho-se-conserva"
     },
     {
+      "id": "a-favor-sigue-a-su-pago",
+      "fecha": "2026-12-27",
+      "desc": "Compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada en el otro: el debito y lo que quedo a favor salen de la misma cuenta",
+      "file": "app.js",
+      "marker": "favor-sigue-al-pago"
+    },
+    {
       "id": "gasto-del-mes-por-origen",
       "fecha": "2026-12-26",
       "desc": "El gasto del mes de una compra o reparto con un 👎 o categoria se rehace con lo combinado y conserva la anotacion; si se borro el origen no queda huerfano",
