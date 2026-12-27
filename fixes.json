@@ -503,8 +503,8 @@
       "id": "reportes-flush-al-ocultar",
       "fecha": "2026-11-13",
       "desc": "Al ocultar la app o cerrar la pestaña, el reporte vuelca lo pendiente y fuerza la subida a la nube con _fbFlush (sin esto se perdia lo escrito en los ultimos 450 ms al cambiar de app en iPhone)",
-      "file": "reportes-vista.js",
-      "marker": "_fbFlush"
+      "file": "revision-periodo-vista.js",
+      "marker": "const salir = () => { if (!V.body) return; volcar(); if (typeof _fbFlush"
     },
     {
       "id": "principios-recordatorios-por-datos",
