@@ -595,10 +595,12 @@ function repItemCompletar(item, periodo, clave) {
 const _repTxt = s => typeof s === 'string' && s.trim() !== '';
 function _repTextos(it) { return REP_SECCIONES.some(s => _repTxt(it.estancamientos && it.estancamientos[s]) || _repTxt(it.deterioro && it.deterioro[s])) || _repTxt(it.agradecimientos); }
 function _repVeredicto(it) { const v = it.veredicto || {}; return !!(v.conformidad || (v.manual && _repTxt(v.manual.texto)) || (v.ia && _repTxt(v.ia.texto))); }
-function repItemTieneContenido(it) { return !!it && typeof it === 'object' && (_repTextos(it) || (Array.isArray(it.aprendizajes) && it.aprendizajes.length > 0) || _repVeredicto(it)); }
-function repResumenItem(it) {   // ['textos', 'aprendizajes 3', 'veredicto'] según lo que tenga escrito
+function _repRespuestas(it) { const r = it.respuestas; return r && typeof r === 'object' ? Object.keys(r).filter(k => r[k] && _repTxt(r[k].texto)).length : 0; }
+function repItemTieneContenido(it) { return !!it && typeof it === 'object' && (_repTextos(it) || _repRespuestas(it) > 0 || (Array.isArray(it.aprendizajes) && it.aprendizajes.length > 0) || _repVeredicto(it)); }
+function repResumenItem(it) {   // ['textos', 'respuestas 2', 'aprendizajes 3', 'veredicto'] según lo que tenga escrito
   const r = [];
   if (_repTextos(it)) r.push('textos');
+  if (_repRespuestas(it)) r.push('respuestas ' + _repRespuestas(it));
   if (Array.isArray(it.aprendizajes) && it.aprendizajes.length) r.push('aprendizajes ' + it.aprendizajes.length);
   if (_repVeredicto(it)) r.push('veredicto');
   return r;
@@ -610,6 +612,70 @@ function repHistorial(items) {
 }
 // Dos dispositivos: si lo guardado ya no es lo que había al abrir el reporte, otra versión llegó por sync → no pisar.
 const repHayConflicto = (editadoEnAlAbrir, itemActual) => (editadoEnAlAbrir || null) !== ((itemActual && itemActual.editadoEn) || null);
+
+// ── Preguntas propias ──
+// S.reportes.config.preguntas = [{ id, periodo, texto, orden }] · respuestas en el item: item.respuestas = { [id de pregunta]: { pregunta, texto } }.
+// «pregunta» es el texto de la pregunta cuando se contestó: cambiarla o quitarla después no toca lo ya contestado.
+// Vaciar una respuesta deja texto '' (no se borra la entrada): si el otro equipo la editó sin verlo, al combinar queda lo editado.
+const REP_PREGUNTAS_SUGERIDAS = {
+  semanal: ['¿Qué fue lo mejor de la semana?', '¿Qué dejé para después y por qué?', '¿En qué se me fue el tiempo sin darme cuenta?', '¿Con quién me gustaría haber estado más?', '¿Cuál es la prioridad número uno de la semana que viene?'],
+  mensual: ['¿Qué avance de este mes me dejó más conforme?', '¿Qué costumbre me ayudó y cuál me frenó?', '¿En qué gasté plata que no volvería a gastar?', '¿Qué tema vengo pateando hace semanas?', '¿Qué tres cosas tienen que quedar hechas el mes que viene?'],
+  trimestral: ['¿Estoy más cerca de mis metas del año que hace tres meses?', '¿Qué proyecto merece más tiempo y cuál debería soltar?', '¿Qué decisión de este trimestre volvería a tomar?', '¿Qué me costó más de lo que esperaba?', '¿En qué me voy a concentrar los próximos tres meses?'],
+  semestral: ['¿Qué cambió en mi vida en estos seis meses?', '¿Qué meta del año ya no tiene sentido?', '¿Cómo están mis relaciones más importantes?', '¿Qué aprendí que ya estoy usando?', '¿Qué tiene que pasar para que el segundo tramo sea mejor?'],
+  anual: ['¿Cuál fue el momento más importante del año?', '¿De qué estoy más orgulloso?', '¿Qué error no quiero repetir?', '¿Quiénes hicieron mejor mi año?', '¿Qué dejo atrás y qué me llevo al año que viene?', '¿Qué me gustaría poder contar dentro de un año?'],
+};
+const _repPregOk = p => !!p && typeof p === 'object' && p.id != null && _repTxt(p.texto);
+function repPreguntas(config, periodo) {   // las del período, en orden (a igual orden, por id: los dos equipos ven lo mismo)
+  const l = config && Array.isArray(config.preguntas) ? config.preguntas : [];
+  return l.filter(p => _repPregOk(p) && p.periodo === periodo).sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0) || String(a.id).localeCompare(String(b.id)));
+}
+const _repPregNorm = s => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
+// Las cuatro trabajan sobre la lista guardada (S.reportes.config.preguntas), en el lugar. id: lo genera quien llama, al azar y solo cuando la persona agrega.
+function repPreguntaAgregar(lista, periodo, texto, id) {   // null: sin texto o ya está en ese período
+  const l = repPreguntas({ preguntas: lista }, periodo), ult = l[l.length - 1];
+  if (!_repTxt(texto) || l.some(p => _repPregNorm(p.texto) === _repPregNorm(texto))) return null;
+  const p = { id, periodo, texto: String(texto).trim(), orden: ult ? (Number(ult.orden) || 0) + 1 : 1 };
+  lista.push(p); return p;
+}
+// Guarda una edición. previa = copia de la pregunta como estaba al abrir la edición: si lo guardado ya es otra cosa (llegó del otro equipo) se combina
+// en vez de pisarlo, y si la quitaron allá mientras se editaba acá, vuelve con lo editado (la edición gana, como en el sync). Devuelve la pregunta, o null si no hubo cambio.
+function repPreguntaEditar(lista, previa, texto, combinar) {
+  const v = String(texto == null ? '' : texto).trim(); if (!v || v === previa.texto) return null;
+  let p = lista.find(x => x && x.id === previa.id);
+  if (!p) { p = Object.assign({}, previa, { texto: v }); lista.push(p); return p; }
+  p.texto = p.texto !== previa.texto && p.texto !== v && combinar ? combinar(previa.texto, v, p.texto) : v;
+  return p;
+}
+function repPreguntaQuitar(lista, id) { const i = lista.findIndex(p => p && p.id === id); if (i < 0) return false; lista.splice(i, 1); return true; }   // las respuestas no se tocan
+// Sube (-1) o baja (+1). Cambia solo el «orden» de la que se mueve (queda en el medio de sus vecinas), así dos equipos que mueven
+// preguntas distintas no se pisan y una quitada allá no vuelve porque acá se renumeró. Renumera solo si ya no hay lugar en el medio.
+function repPreguntaMover(lista, periodo, id, dir) {
+  const l = repPreguntas({ preguntas: lista }, periodo), i = l.findIndex(p => p.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= l.length) return false;
+  const o = p => Number(p.orden) || 0, vec = l[j], otra = l[j + dir];
+  const n = otra ? (o(vec) + o(otra)) / 2 : o(vec) + dir;
+  if (otra && (n === o(vec) || n === o(otra))) { const p = l.splice(i, 1)[0]; l.splice(j, 0, p); l.forEach((x, k) => { x.orden = k + 1; }); }
+  else l[i].orden = n;
+  return true;
+}
+// Lo que muestra un reporte: las preguntas de hoy de ese período + las ya contestadas que se quitaron. Una contestada se muestra como estaba.
+function repPreguntasDelReporte(config, item, periodo) {
+  const rs = (item && item.respuestas && typeof item.respuestas === 'object') ? item.respuestas : {}, act = repPreguntas(config, periodo);
+  const una = (id, p) => { const r = rs[id], hecha = !!r && _repTxt(r.texto), dice = hecha && _repTxt(r.pregunta) ? r.pregunta : p ? p.texto : 'Pregunta quitada';
+    return { id, pregunta: dice, texto: hecha ? r.texto : '', quitada: !p, ahora: p && p.texto !== dice ? p.texto : '' }; };
+  const ids = new Set(act.map(p => String(p.id)));
+  return act.map(p => una(p.id, p)).concat(Object.keys(rs).filter(id => !ids.has(id) && rs[id] && _repTxt(rs[id].texto)).map(id => una(id, null)));
+}
+// Escribe una respuesta en el item. vista = lo que mostraba el campo: si lo guardado ya es otra cosa (llegó del otro equipo) se combina en vez de pisarlo.
+// combinar(vista, mio, guardado): en el navegador, (v, m, g) => _merge3(v, m, g, 'preguntas.texto') de app.js. false: no había nada que guardar.
+function repResponder(item, id, pregunta, vista, texto, combinar) {
+  if (!item.respuestas || typeof item.respuestas !== 'object') item.respuestas = {};
+  const r = item.respuestas[id], hay = r && typeof r.texto === 'string' ? r.texto : '';
+  if (!r && !_repTxt(texto)) return false;
+  item.respuestas[id] = Object.assign({}, r, { pregunta: _repTxt(hay) && _repTxt(r.pregunta) ? r.pregunta : pregunta, texto: hay !== vista && hay !== texto && combinar ? combinar(vista, texto, hay) : texto });
+  return true;
+}
+
 const repHorizonteDe = periodo => periodo === 'trimestral' ? 'trimestral' : (periodo === 'semestral' || periodo === 'anual') ? 'anual' : 'mensual';
 function repPrincipioDeFila(fila, itemKey, fuente) {
   return { tipo: 'principio', enunciado: String(fila.propuesta || '').trim(), porque: String(fila.aprendizaje || '').trim(), seccion: fila.seccion, haz: '', noHagas: '', fuente, habitosIds: [], origen: { reporte: itemKey, filaId: fila.id } };
@@ -637,6 +703,6 @@ function repConvertirFila(data, item, fila, tipo, fuente, nuevoId) {
   return { creado: true, tipo, id };
 }
 
-const CMReportes = { repNotasValidas, repPromedioNotas, repFecha, repParse, repSumarDias, repDiasEntre, repRango, repClaveDe, repAnterior, repMeses, repParcial, repRangoComparable, repComparar, repHabitos, repHabitosComparados, repObjetivosPorCategoria, repMetasMensuales, repExamenesPorMes, repKpiEconomia, repGastos: _repGastos, repPresupuesto: _repPresupuesto, repKpiConocimiento, repFoco, repKpiSueno, REP_SECCIONES, repItemKey, repItemNuevo, repItemCompletar, repItemTieneContenido, repResumenItem, repHistorial, repHayConflicto, repHorizonteDe, repPrincipioDeFila, repObjetivoDeFila, repBuscarConversion, repConvertirFila };
+const CMReportes = { repNotasValidas, repPromedioNotas, repFecha, repParse, repSumarDias, repDiasEntre, repRango, repClaveDe, repAnterior, repMeses, repParcial, repRangoComparable, repComparar, repHabitos, repHabitosComparados, repObjetivosPorCategoria, repMetasMensuales, repExamenesPorMes, repKpiEconomia, repGastos: _repGastos, repPresupuesto: _repPresupuesto, repKpiConocimiento, repFoco, repKpiSueno, REP_SECCIONES, repItemKey, repItemNuevo, repItemCompletar, repItemTieneContenido, repResumenItem, repHistorial, repHayConflicto, REP_PREGUNTAS_SUGERIDAS, repPreguntas, repPreguntaAgregar, repPreguntaEditar, repPreguntaQuitar, repPreguntaMover, repPreguntasDelReporte, repResponder, repHorizonteDe, repPrincipioDeFila, repObjetivoDeFila, repBuscarConversion, repConvertirFila };
 if (typeof window !== 'undefined') window.CMReportes = CMReportes;
 if (typeof module !== 'undefined' && module.exports) module.exports = CMReportes;
