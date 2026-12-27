@@ -327,7 +327,7 @@ const CMTarjetas = (() => {
       const due = key.slice(key.lastIndexOf(':') + 1), p = parseISO(due);
       if (!p || (!reset && !(deCuotas.has(key) && due === dueDateOf(card, p.y, p.m)))) return;
       const x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
-      if (over > 0) manuals.push({ date: due, id: key, cents: over, favor: !reset });
+      if (over > 0) manuals.push({ date: due, id: key, cents: over, favor: !reset, sobra: true });
     });
     // Ajuste negativo (el banco cobra menos): corre como un pago fechado el día de su vencimiento. Así baja lo pendiente de ese
     // vencimiento y, si no le alcanza (ya se pagó, o tiene menos), lo que sobra sigue como cualquier pago (arrastre).
@@ -354,6 +354,10 @@ const CMTarjetas = (() => {
     const pagarSinFecha = m => { const t = Math.min(m.rem, sinFecha); sinFecha -= t; m.rem -= t; };
     manuals.forEach(m => {
       m.rem = m.cents;
+      // Sin arranque, lo que sobró de un resumen cubre primero la deuda sin fecha: ahí queda lo que la persona corrigió en «Lo que debés hoy»
+      // (openingUsed), y un sobrante ya corregido así no se descuenta otra vez. Lo que se pague de más después sigue a favor.
+      // Con arranque, como siempre (sinFecha es 0). sobrante-ya-corregido
+      if (m.sobra) pagarSinFecha(m);
       // 1) lo que quedó pendiente de un resumen ya pagado (o anulado) y vencido antes del pago: no se cobra solo, se cubre primero
       for (const x of rows) if (m.rem > 0 && x.auto !== undefined && x.r.dueDate < m.date) take(x, m);
       const sinArrastre = !reset && !m.favor;

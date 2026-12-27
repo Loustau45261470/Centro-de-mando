@@ -72,3 +72,22 @@ test('pagado desde Cuotas en uno y débito automático del mismo resumen en el o
   });
   r.forEach(x => expect(x).toMatchObject({ cobra: 600, usado: 0, aviso: '', saldo: -100 }));
 });
+
+// [cobra enero, usado] sin corregir; corregido a lo que debía; corregido y después sobran 100 más; corregido a 50 más de lo que debía.
+// Con arranque, lo de siempre (control): el cambio es solo para tarjetas sin arranque.
+for (const [arranque, esperado] of [[false, [[400, 0], [700, 0], [600, 0], [700, 50]]], [true, [[400, 0], [400, 300], [300, 300], [400, 350]]]]) {
+  test(arranque ? 'con arranque, corregir «Lo que debés hoy» sigue dando lo mismo que antes' : 'sin arranque, lo corregido en «Lo que debés hoy» manda: el sobrante anterior no se descuenta otra vez y el posterior sí', async ({ cmPage: p }) => {
+    const r = await p.evaluate(arranque => {
+      const card = Object.assign(H.base().cards[0], arranque ? { resetAt: Date.UTC(2026, 10, 1), resetDay: '2026-11-01' } : {});
+      const corregir = (s, a) => H.equipo(s, '2026-12-11', () => { openCardModal('v'); document.getElementById('cardOpeningUsed').value = String(a); saveCard(); });
+      // Diciembre se pagó 500 desde Cuotas y vale 200: sobran 300.
+      const viejo = H.base({ cards: [card], cardCharges: [Object.assign({}, R.c0, { amount: 400 })], cardPayments: [R.auto('2026-12-10', 500, { via: 'cuotas' })] });
+      const fin = s => { const v = R.ver(R.enero(R.nueva(s))); return [[v.cobra, v.usado], v.aviso]; };
+      const mas = s => H.equipo(s, '2026-12-11', () => { S.cardPayments[0].amount += 100; });   // después de corregir sobran 100 más
+      return [viejo, corregir(viejo, 200), mas(corregir(viejo, 200)), corregir(viejo, 250)].map(fin);
+    }, arranque);
+    // Enero: 200 de la cuota y 500 de la compra nueva.
+    expect(r.map(x => x[0])).toEqual(esperado);
+    if (!arranque) r.forEach(x => expect(x[1]).toBe(''));
+  });
+}
