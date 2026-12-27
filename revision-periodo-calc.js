@@ -266,6 +266,7 @@
     const a = nGastos(X, actual), b = nGastos(X, base);
     return pocos(a, b) ? 'Pocos registros en el período: no se compara' : pocos(b, a) ? 'Pocos registros en el período anterior: no se compara' : null;
   };
+  const mediana = l => { const s = l.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const sinNada = (X, fuente, rango) => { const h = huecos(X, fuente, rango); return !!(h && h.todo); };
 
   // Primer día con registro de cada dato.
@@ -476,8 +477,12 @@
   // El día que mejor parte el mes en dos: mínimo 7 días de cada lado y 12 puntos de diferencia. Antes y después se calculan solo
   // con las partes presentes en los dos tramos (5 días o más en cada uno): al menos 2, o la única que hay en ambos.
   const PARTES_DIA = { hab: 'Hábitos', sinDebo: 'Metas sin DEBO', debo: 'DEBO' }, MIN_DIAS_PARTE = 5;
-  function quiebre(serie) {
+  // Si alguna parte empieza a registrarse dentro del mes no se afirma nada: el salto puede ser del registro y no de la conducta.
+  function quiebre(X, serie, rango) {
     const v = serie.filter(d => d.idx != null); if (v.length < 20) return null;
+    const sinDebo = Object.keys(X.estado.goals || {}).filter(f => (X.estado.goals[f] || []).some(g => g && !g.archived && !g.debo)).sort()[0];
+    const desde = { hab: X.desde.habitos, sinDebo, debo: X.desde.debo };
+    if (Object.keys(PARTES_DIA).some(k => v.some(d => d[k]) && desde[k] > rango.desde)) return null;
     const medias = l => Object.fromEntries(Object.keys(PARTES_DIA).map(k => [k, l.filter(d => d[k])])
       .filter(x => x[1].length >= MIN_DIAS_PARTE).map(([k, ds]) => [k, prom(ds.map(d => d[k][0] / d[k][1] * 100))]));
     let best = null;
@@ -539,20 +544,25 @@
     const partes = Object.keys(por).map(m => juntar(por[m]) + ': ' + m);
     return partes.length ? 'Sin contar ' + partes.join('; ') : null;
   }
+  // Qué le falta a un mes sin valor.
+  const faltaEn = (X, id, mk, rg) => (id === 'gasto' ? 'sin gastos' : id === 'inutil' ? 'sin gastos valorados'
+    : id === 'presupuesto' ? (nGastos(X, rg) ? 'sin presupuesto' : 'sin gastos')
+    : id === 'ahorro' ? (X.conRegistro.ingreso.has(mk) && !nGastos(X, rg) ? 'sin gastos' : 'sin ingresos') : 'sin registros');
   // Por qué un mes de la serie no compite como el mejor. null = compite.
   function motivoFuera(X, f, x, serie) {
     const rg = X.r.repRango('mensual', x.mes), abierto = rg.hasta >= X.hoy;
-    if (x.v == null) return abierto ? 'sin terminar' : 'sin registros';
+    if (x.v == null) return abierto ? 'sin terminar' : faltaEn(X, f.id, x.mes, corta(rg, X.hoy));
     if (esSuma(f)) { if (abierto) return 'sin terminar'; }
     else {
       const cerrado = corta(rg, X.ayer); if (!cerrado || dias(cerrado).length < MIN_DIAS_MES) return 'sin terminar';
       const n = valores(X, corta(rg, X.hoy))[f.id].n;
       if (n != null && ['sueno', 'foco'].includes(f.fuente) && n < MIN_DIAS_MES) return 'pocos registros';
     }
-    if (DEL_GASTO.includes(f.id)) {   // contra los demás meses, en la misma cantidad de días
-      const propio = corta(rg, X.hoy), largo = dias(propio).length, n = nGastos(X, propio);
-      const otro = y => { const r = X.r.repRango('mensual', y.mes), tope = abierto ? X.r.repSumarDias(r.desde, largo - 1) : X.hoy; return nGastos(X, corta(r, tope < r.hasta ? tope : r.hasta)); };
-      if (serie.some(y => y !== x && y.v != null && pocos(n, otro(y)))) return 'pocos registros';
+    if (DEL_GASTO.includes(f.id)) {   // contra la mediana de los meses terminados con gastos, en la misma cantidad de días
+      const propio = corta(rg, X.hoy), largo = dias(propio).length;
+      const cuentas = serie.map(y => X.r.repRango('mensual', y.mes)).filter(r => r.hasta < X.hoy && nGastos(X, r))
+        .map(r => { const tope = X.r.repSumarDias(r.desde, largo - 1); return nGastos(X, corta(r, abierto && tope < r.hasta ? tope : r.hasta)); });
+      if (cuentas.length && pocos(nGastos(X, propio), mediana(cuentas))) return 'pocos registros';
     }
     return null;
   }
@@ -962,7 +972,7 @@
     if (f.length) return Object.assign(base, { sinCargar: { anios: f, motivo: 'El año ' + f.join(', ') + ' está archivado y todavía no se cargó' } });
 
     const serie = diaADia(X, rango), idx = rpIndice(X, rs), antes = indiceAnterior(X, idx, rango, comp);
-    const q = periodo === 'mensual' ? quiebre(serie) : null;
+    const q = periodo === 'mensual' ? quiebre(X, serie, rango) : null;
     const porMes = { lista: periodo === 'mensual' ? [] : r.repMeses(rs).map(mk => { const m = corta(r.repRango('mensual', mk), hoy); const i = rpIndice(X, m); return { mes: mk, indice: i.valor, partes: i.comps.map(c => c.nombre), dias: serie.filter(d => d.fecha.startsWith(mk) && d.idx != null).length }; }), mejor: null, peor: null };
     porMes.excluidos = porMes.lista.filter(m => m.indice != null && m.dias < MIN_DIAS_MES).map(m => m.mes);
     const validos = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES), grupo = mismasPartes(validos);

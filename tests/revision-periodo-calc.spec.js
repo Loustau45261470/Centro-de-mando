@@ -528,7 +528,7 @@ test('N1: cada mes excluido del mejor mes lleva su motivo real', () => {
   for (const id of ['gasto', 'ahorro', 'inutil']) {
     const f = fila(x, id);
     expect(f.mejorMesMotivos['2026-11'], id).toBe('pocos registros');
-    expect(f.mejorMesMotivos['2026-09'], id).toBe('sin registros');
+    expect(f.mejorMesMotivos['2026-09'], id).toBe({ gasto: 'sin gastos', ahorro: 'sin ingresos', inutil: 'sin gastos valorados' }[id]);
     expect(f.mejorMesNota, id).toMatch(/noviembre: pocos registros/);
     expect(f.mejorMesNota, id).not.toMatch(/7 días|noviembre[^;]*sin terminar/);
   }
@@ -574,4 +574,47 @@ test('N4: el quiebre no sale de que cambien las partes del índice', () => {
   // Con las mismas partes de los dos lados sí se afirma, y se dice con cuáles.
   const y = P.rpRevision({ habitTrackers: habitos(d => d <= 15), goals: metas('2026-11-01') }, 'mensual', '2026-11', '2027-01-02');
   expect(y.resumen.quiebre).toMatchObject({ fecha: '2026-11-16', partes: ['Hábitos', 'Metas sin DEBO', 'DEBO'], afuera: [] });
+});
+
+// ── Cuarta verificación ciega ──
+const DOCE = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(m => '2026-' + m);
+const anio = S => P.rpRevision(S, 'mensual', '2026-12', '2027-01-02');
+
+test('V4-1: en el mejor mes, «pocos registros» es contra la mediana de los meses terminados', () => {
+  // Julio con 60 gastos y once meses con 14: compiten los doce.
+  const x = anio({ transactions: conIngresos(mesesDeGasto(...DOCE.map(m => [m, m === '2026-07' ? 30 : 14]), ['2026-07', 30])) });
+  for (const id of ['gasto', 'ahorro', 'inutil']) expect(fila(x, id).mejorMesMotivos, id).toEqual({});
+  // Control: once meses con 30 y uno con 2: solo ese queda afuera.
+  const y = anio({ transactions: conIngresos(mesesDeGasto(...DOCE.map(m => [m, m === '2026-05' ? 2 : 30]))) });
+  for (const id of ['gasto', 'ahorro', 'inutil']) expect(fila(y, id).mejorMesMotivos, id).toEqual({ '2026-05': 'pocos registros' });
+  // El mes en curso se mide contra la mediana de los mismos días.
+  const S = { transactions: mesesDeGasto(['2026-09', 30], ['2026-10', 30], ['2026-11', 30], ['2026-12', 10]) };
+  expect(fila(P.rpRevision(S, 'mensual', '2026-12', '2026-12-11'), 'inutil').mejorMesMotivos['2026-12']).toBeUndefined();
+});
+
+test('V4-2: el mes sin dato dice qué falta según la medida', () => {
+  const tope = { fixed: [{ v1: 1, v2: 1, v3: 50000, category: 'food' }] };
+  const tx = mesesDeGasto(['2026-09', 30], ['2026-10', 30], ['2026-12', 30]);
+  const S = { transactions: conIngresos(tx).concat({ id: 'i11', type: 'income', amount: 100000, date: '2026-11-01' }),
+    budgets: { '2026-09': tope, '2026-11': tope, '2026-12': tope } };
+  const x = anio(S), m = (id, mk) => fila(x, id).mejorMesMotivos[mk];
+  expect([m('gasto', '2026-11'), m('ahorro', '2026-11'), m('presupuesto', '2026-11'), m('inutil', '2026-11')]).toEqual(['sin gastos', 'sin gastos', 'sin gastos', 'sin gastos valorados']);
+  expect(m('presupuesto', '2026-10')).toBe('sin presupuesto');
+  expect(fila(x, 'presupuesto').mejorMesNota).toBe('Sin contar octubre: sin presupuesto; noviembre: sin gastos');
+  const T = { transactions: conIngresos(mesesDeGasto(['2026-09', 30], ['2026-11', 30])).concat(mesesDeGasto(['2026-10', 30])) };
+  expect(fila(P.rpRevision(T, 'mensual', '2026-11', '2027-01-02'), 'ahorro').mejorMesMotivos['2026-10']).toBe('sin ingresos');
+});
+
+test('V4-3: si una parte empieza a registrarse dentro del mes, no hay quiebre', () => {
+  const habitos = (desde, fn) => ({ vida: [habito('a', fechas(desde, '2026-11-30', f => (f < '2026-11' || fn(+f.slice(8)) ? 'done' : 'missed')))] });
+  const metas = (desde, debo, sin = debo) => fechas(debo < sin ? debo : sin, '2026-11-30', f => [].concat(f >= debo ? { id: f, text: 'a', debo: true, done: +f.slice(8) % 2 === 0 } : [],
+    f >= sin ? { id: f + 'b', text: 'b', done: +f.slice(8) % 3 === 0 } : []));
+  const q = (h, g) => P.rpRevision({ habitTrackers: h, goals: g }, 'mensual', '2026-11', '2027-01-02').resumen.quiebre;
+  const cae = d => d <= 15;
+  expect(q(habitos('2026-11-01', cae), metas('2026-11-15', '2026-11-15'))).toBeNull();
+  expect(q(habitos('2026-11-01', cae), metas('', '2026-10-01', '2026-11-15'))).toBeNull();
+  expect(q(habitos('2026-11-10', cae), metas('', '2026-10-01'))).toBeNull();
+  // Todas desde el principio (aunque el día 1 del mes esté vacío): se afirma como antes.
+  const g = metas('', '2026-10-01'); delete g['2026-11-01'];
+  expect(q(habitos('2026-10-01', cae), g)).toMatchObject({ fecha: '2026-11-16', partes: ['Hábitos', 'Metas sin DEBO', 'DEBO'], afuera: [] });
 });
