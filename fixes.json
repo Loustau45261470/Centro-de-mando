@@ -3200,6 +3200,90 @@
       "desc": "Borrar una compra cuyo reintegro a la tarjeta había quedado sin su ingreso dejaba el pago suelto: plata a favor sin compra",
       "file": "finanzas.js",
       "marker": "reintegro-pago-suelto"
+    },
+    {
+      "id": "cuotas-sobrante-a-favor",
+      "fecha": "2026-12-27",
+      "desc": "Tarjeta sin arranque: resumen pagado desde Cuotas y compra borrada, sacada o achicada en el otro equipo. Lo pagado de más no se descontaba nunca; ahora baja el resumen siguiente. Un automático repetido sigue con su aviso",
+      "file": "tarjetas-motor.js",
+      "marker": "cuotas-sobrante-a-favor"
+    },
+    {
+      "id": "objetivo-no-se-revisa",
+      "fecha": "2026-12-27",
+      "desc": "Objetivo de mes o trimestre cerrado como no cumplido: no se volvía a evaluar al cargar después lo del último día, y al combinar dos equipos quedaba según el orden",
+      "file": "objetivos.js",
+      "marker": "objetivo-no-se-revisa"
+    },
+    {
+      "id": "fondo-ultimo-dia-cargado-despues",
+      "fecha": "2026-12-27",
+      "desc": "Fondo cerrado sin contar lo cargado después del último día: el no cumplido de la app se revisa y el fondo por día suma lo que faltaba, una sola vez y sin pisar lo hecho a mano",
+      "file": "finanzas.js",
+      "marker": "fondo-ultimo-dia-cargado-despues"
+    },
+    {
+      "id": "fondo-despues-del-objetivo",
+      "fecha": "2026-12-27",
+      "desc": "Fondo atado a un objetivo evaluado antes que el objetivo vencido: quedaba no cumplido según qué sección se abría primero",
+      "file": "finanzas.js",
+      "marker": "fondo-despues-del-objetivo"
+    },
+    {
+      "id": "nube-acreditado-no-baja",
+      "fecha": "2026-12-27",
+      "desc": "Lo que la app ya había acreditado y subido (monto del fondo u objetivo hecho) bajaba al combinar si después se desmarcaba un día; solo sube, salvo decisión a mano",
+      "file": "app.js",
+      "marker": "nube-acreditado-no-baja"
+    },
+    {
+      "id": "devolver-sin-cuenta-queda-a-favor",
+      "fecha": "2026-12-27",
+      "desc": "Borrar con devolución una compra pagada desde dos cuentas, una ya eliminada (tarjeta sin arranque): la app decía que el resto quedaba a favor, pero el resumen siguiente se cobraba entero",
+      "file": "finanzas.js",
+      "marker": "devolver-sin-cuenta-queda-a-favor"
+    },
+    {
+      "id": "sobrante-ya-corregido",
+      "fecha": "2026-12-27",
+      "desc": "Tarjeta sin arranque: un sobrante que la persona ya había corregido en «Lo que debés hoy» se descontaba otra vez del resumen siguiente. Ahora cubre primero la deuda sin fecha",
+      "file": "tarjetas-motor.js",
+      "marker": "sobrante-ya-corregido"
+    },
+    {
+      "id": "sobrante-sin-via",
+      "fecha": "2026-12-27",
+      "desc": "Tarjeta sin arranque: resumen ya debitado, compra que entra tarde y se completa desde Cuotas, y el otro equipo la borra. El pago no lleva via y lo pagado de más no se descontaba nunca. También los pagos guardados de antes",
+      "file": "tarjetas-motor.js",
+      "marker": "sobrante-sin-via"
+    },
+    {
+      "id": "respuesta-solo-lo-tocado",
+      "fecha": "2026-12-27",
+      "desc": "Ventana «Corregir respuesta» (o aviso pendiente ya contestado en el otro equipo): al guardar pisaba entera la respuesta, con el pensamiento, el pulgar y el «qué hago» del otro equipo",
+      "file": "registros.js",
+      "marker": "respuesta-solo-lo-tocado"
+    },
+    {
+      "id": "push-cron-vencido",
+      "fecha": "2026-12-27",
+      "desc": "Vencida la clave con la que el Worker dispara los avisos (401/403), la app no lo mostraba",
+      "file": "app.js",
+      "marker": "push-cron-vencido"
+    },
+    {
+      "id": "juego-casilla-del-dia-mostrado",
+      "fecha": "2026-12-27",
+      "desc": "Modo juego abierto pasada la medianoche: la casilla de «ayer» escribía en «hoy»",
+      "file": "gamemode-ui.js",
+      "marker": "juego-casilla-del-dia-mostrado"
+    },
+    {
+      "id": "deshacer-union-sin-pisar",
+      "fecha": "2026-12-27",
+      "desc": "«Deshacer» de unir categorías reponía valores viejos sobre lo corregido después en el otro equipo",
+      "file": "registros.js",
+      "marker": "deshacer-union-sin-pisar"
     }
   ]
 }

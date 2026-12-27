@@ -638,7 +638,7 @@ function cardsCatchUp() {
 
 // Corre los automáticos de plata sobre `estado` sin guardar, redibujar ni avisar: lo usa la combinación de dos equipos (app.js).
 // Devuelve el mismo objeto, ya modificado. S vuelve siempre a lo que era.
-function autoRehacer(estado) {
+function autoRehacer(estado, tambien) {
   const antes = [S, saveState, snapshotNW, showToast];
   try {
     S = estado; saveState = snapshotNW = showToast = () => {};
@@ -646,7 +646,8 @@ function autoRehacer(estado) {
     materializeCardExpenses();
     if (typeof materializeRepartos === 'function') materializeRepartos();
     applyCardAutoPayments();
-    pfCatchUp();
+    qobjAutoCerrar();
+    pfCatchUp(tambien);
     return S;
   } finally { [S, saveState, snapshotNW, showToast] = antes; }
 }
@@ -2870,13 +2871,13 @@ function confirmDeleteCardCharge(destino) {
   let vuelto = 0;
   const favor = new Map(), deDonde = new Map();   // cuenta → plata a favor, y los pagos de los que sale
   plan.forEach(x => {
-    if (destino === 'cuenta') {
-      if (!x.acc) return;
+    if (destino === 'cuenta' && x.acc) {
       x.acc.balance = _ccRound(x.acc.balance + x.cents / 100);
       vuelto += x.cents;
       bajar(x.p, x.cents);
     } else if (!reset) {
       // Sin arranque el motor no arrastra lo pagado de más: pasa a un pago "a favor", que sí se arrastra a lo próximo.
+      // También al devolver, lo que salió de una cuenta que ya no existe. devolver-sin-cuenta-queda-a-favor
       const k = x.p.accountId || '';
       favor.set(k, (favor.get(k) || 0) + x.cents);
       deDonde.set(k, [...new Set([...(deDonde.get(k) || []), x.p.key])]);
@@ -3663,7 +3664,7 @@ function deleteWish(id) {
 // FONDOS DE COMPRA — gasto fijo mensual acumulable sujeto a condición
 // Ver specs/fondos-de-compra.md
 //   S.purchaseFunds       [{ id, name, emoji, monthlyAmount, accountId, condition, createdMonth }]
-//   S.purchaseFundLog     { [fundId]: { 'YYYY-MM': { credited, met, txnId?, manual? } } }
+//   S.purchaseFundLog     { [fundId]: { 'YYYY-MM': { credited, met, txnId?, manual?, fijo? } } }   fijo: se cambió la regla del fondo con el mes ya cerrado, no se revisa más
 //   S.purchaseFundSpends  [{ id, fundId, date, desc, amount }]
 // La presencia de la clave del mes en el log = "mes ya evaluado" (idempotencia entre dispositivos).
 // ════════════════════════════════════════════════════════
@@ -3893,25 +3894,41 @@ function _pfCredit(fund, mk, manual, amountOverride) {
 }
 function _pfMarkNotMet(fund, mk) { _pfLog(fund.id)[mk] = { credited:0, met:false }; }
 
+// Fondo «por día» ya acreditado por la app: si después se cargaron días del mes, suma lo que falta al mismo gasto. Nunca baja, y no toca un
+// monto cambiado o un gasto borrado por la persona (ya no coincide con el registro).
+function _pfCompletar(fund, mk, e) {
+  const t = e.manual === false && S.transactions.find(x => x && x.id === e.txnId);
+  if (!t || t.type !== 'expense' || t.pending || t.amount !== e.credited || pfConditionBroken(fund)) return false;
+  const { earned } = pfDailyEarned(fund, mk, false), falta = Math.round((earned - t.amount) * 100) / 100;
+  if (!(falta > 0)) return false;
+  const acc = t.accountId && S.accounts.find(a => a.id === t.accountId);
+  if (acc) acc.balance = Math.round((acc.balance - falta) * 100) / 100;
+  t.amount = e.credited = earned;
+  if (acc) snapshotNW();
+  return true;
+}
 // Catch-up: evalúa y acredita todos los meses YA CERRADOS que no tengan registro.
-// Un mes con registro nunca se vuelve a evaluar (no hay doble acreditación).
-function pfCatchUp() {
+// El último mes cerrado se vuelve a mirar hasta que cierra el siguiente (lo del último día se suele cargar después): un «no cumplido» de la app
+// puede pasar a cumplido y un fondo «por día» suma lo que faltaba. Lo que decidió la persona (`manual`) y lo acreditado no se rehacen. fondo-ultimo-dia-cargado-despues
+// `tambien`: meses a mirar aunque ya haya cerrado el siguiente ('fondo|mes'); lo usa la combinación con lo que apartó.
+function pfCatchUp(tambien) {
   _pfEnsure();
   if (!Array.isArray(S.transactions)) return;
+  if (S.purchaseFunds.some(f => f.condition && f.condition.type === 'objetivo')) qobjAutoCerrar();   // primero se cierra el objetivo que venció (objetivos.js). fondo-despues-del-objetivo
   const curMK = _pfMonthKey(new Date());
   let changed = false;
   S.purchaseFunds.forEach(fund => {
     const log = _pfLog(fund.id);
     let mk = fund.createdMonth || curMK, guard = 0;
     while (mk < curMK && guard++ < 600) {
-      if (log[mk] === undefined && _pfAppliesToMonth(fund, mk)) {
+      const e = log[mk], isDaily = fund.condition && fund.condition.type === 'diario', revisa = !!e && !e.manual && !e.fijo && (_mesEnRevision(mk) || (tambien && tambien.has(fund.id + '|' + mk)));
+      if ((e === undefined || (revisa && !(+e.credited > 0))) && _pfAppliesToMonth(fund, mk)) {
         const r = pfEvalMonth(fund, mk, false);
-        if (!r.broken) {                      // condición rota → no acredita ni marca el mes
-          const isDaily = fund.condition && fund.condition.type === 'diario';
+        if (!r.broken && (r.met || !e)) {     // condición rota → no acredita ni marca el mes
           if (r.met) _pfCredit(fund, mk, false, isDaily ? r.earned : undefined); else _pfMarkNotMet(fund, mk);
           changed = true;
         }
-      }
+      } else if (revisa && isDaily && _pfCompletar(fund, mk, e)) changed = true;
       mk = _pfNextMonth(mk);
     }
   });
@@ -4293,6 +4310,10 @@ function saveFund() {
     const f = _pfFund(_pfEditId);
     if (!f) { showToast('Este fondo se borró en el otro equipo', 5000); return; }   // ventana-fondo-solo-lo-cambiado
     const { cond, ...ed } = _combinarEdicion(_pfEdit.orig, _pfForma(f), _pfEdit.base, _pfForma(mio));   // solo lo cambiado en la ventana
+    if (cond !== _pfForma(f).cond || ed.monthlyAmount !== _pfForma(f).monthlyAmount) {   // la regla nueva vale de acá en más, no para el mes que ya cerró
+      pfCatchUp();
+      Object.entries(_pfLog(f.id)).forEach(([mk, e]) => { if (e && !e.manual && _mesEnRevision(mk)) e.fijo = true; });
+    }
     Object.assign(f, ed, { condition: JSON.parse(cond) });
     if (f.condition && f.condition.type === 'diario') f.monthlyAmount = 0;   // como en _pfLeer, aunque la condición y el monto vengan de equipos distintos. fondo-diario-sin-monto-mensual
     else if (!(f.monthlyAmount > 0)) f.monthlyAmount = mio.monthlyAmount;   // al revés: la condición es la de acá y el 0 venía del «por día» del otro equipo. fondo-mensual-nunca-en-cero

@@ -524,14 +524,15 @@ function gmRenderManual() {
   const rows = GM_EV_FIELDS.map(f => `<label class="gm-ev ${log[f.key] ? 'on' : ''}">
       <span class="gm-ev-ico">${GM_CAT_META[f.cat].icon}</span>
       <span class="gm-ev-txt">${_gmEsc(f.label)}</span><span class="gm-ev-xp">+${f.xp}</span>
-      <input type="checkbox" ${log[f.key] ? 'checked' : ''} onchange="gmToggleEV('${f.key}', this)">
+      <input type="checkbox" ${log[f.key] ? 'checked' : ''} onchange="gmToggleEV('${f.key}', this, '${today}')">
     </label>`).join('');
   return `<div class="gm-card card"><div class="gm-card-h"><span>Espíritu &amp; Vínculos · hoy</span></div><div class="gm-ev-list">${rows}</div></div>`;
 }
-function gmToggleEV(key, el) {
-  const today = getActiveDate();
-  const log = GM.espiritu_vinculos_log[today] = GM.espiritu_vinculos_log[today] || {};
-  log[key] = !log[key]; _gmTocar(today + '|' + key);
+// `dia` = el día que mostraba la pantalla: pasada la medianoche la casilla sigue siendo la de ese día (juego-casilla-del-dia-mostrado).
+function gmToggleEV(key, el, dia) {
+  const d = dia || getActiveDate();
+  const log = GM.espiritu_vinculos_log[d] = GM.espiritu_vinculos_log[d] || {};
+  log[key] = el ? el.checked : !log[key]; _gmTocar(d + '|' + key);
   if (log[key] && el) { const f = GM_EV_FIELDS.find(x => x.key === key); if (f) gmFloatXp(el, f.xp); }
   gmRunEngine(); gmRenderAll(); gmFlushFeedback();
 }

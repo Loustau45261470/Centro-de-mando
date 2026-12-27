@@ -278,7 +278,9 @@ const CMTarjetas = (() => {
   //   · lo que el automático no cubrió (compra cargada tarde en un resumen ya pagado, pago a mano deshecho) queda pendiente:
   //     se ve, pero no se cobra solo (su key ya existe). Un pago manual posterior lo cubre antes que nada.
   //   · con arranque, lo que el automático pagó de más (la compra se borró o achicó) sigue como un pago fechado ese día: saldo a
-  //     favor (sin arranque no: un automático repetido queda a la vista en el aviso de la pantalla).
+  //     favor. Sin arranque también, si es el único pago de ese resumen y cae en un vencimiento de la tarjeta (es plata de una compra que el otro
+  //     equipo borró, sacó o achicó); uno repetido no: queda a la vista en el aviso. cuotas-sobrante-a-favor
+  //     No se mira `via`: al completar desde Cuotas un resumen ya debitado el pago sigue sin ella, y los ya guardados tampoco la tienen. sobrante-sin-via
   //   · un pago que no encuentra lugar más adelante cubre lo más viejo que falte.
   // Un automático anulado (anulado:true, amount 0: se deshizo y la plata volvió a la cuenta) deja su vencimiento pendiente,
   // con o sin arranque, y tampoco se vuelve a cobrar solo.
@@ -304,12 +306,13 @@ const CMTarjetas = (() => {
   }
   function imputar(card, charges, dues, payments) {
     const all = dueTotals(card, charges, '1900-01-01', '2999-12-31', dues);
-    const autoBy = new Map(), manuals = [];
+    const autoBy = new Map(), dobles = new Set(), manuals = [];
     (Array.isArray(payments) ? payments : []).forEach(p => {
       if (!p || !paymentCounts(card, p)) return;
       const c = Math.round((+p.amount || 0) * 100);
       // El automático se reconoce por la key (ya trae la tarjeta), igual que antes; el manual, por cardId.
       if (typeof p.key === 'string' && p.key.startsWith(`auto:${card.id}:`)) {
+        if (autoBy.has(p.key)) dobles.add(p.key);   // dos con la misma clave: repetido, no se arrastra
         autoBy.set(p.key, (autoBy.get(p.key) || 0) + (p.anulado === true ? 0 : c));
       } else if (p.cardId === card.id && !(typeof p.key === 'string' && p.key.startsWith('auto:')) && parseISO(p.date) && c > 0) {
         manuals.push({ date: p.date, id: String(p.id || ''), cents: c, favor: p.favor === true });
@@ -321,9 +324,11 @@ const CMTarjetas = (() => {
       // Cuánto pueden cubrir los pagos manuales: lo que el automático no cerró.
       return { r, total, auto, room: auto === undefined ? total : Math.max(0, total - auto), applied: 0 };
     });
-    if (reset) autoBy.forEach((c, key) => {   // con arranque, lo pagado de más por el automático corre como un pago de ese día
-      const due = key.slice(key.lastIndexOf(':') + 1), x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
-      if (over > 0 && parseISO(due)) manuals.push({ date: due, id: key, cents: over, favor: false });
+    autoBy.forEach((c, key) => {   // con arranque, lo pagado de más por el automático corre como un pago de ese día; sin arranque, si es uno solo y de un vencimiento de la tarjeta
+      const due = key.slice(key.lastIndexOf(':') + 1), p = parseISO(due);
+      if (!p || (!reset && (dobles.has(key) || due !== dueDateOf(card, p.y, p.m)))) return;
+      const x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
+      if (over > 0) manuals.push({ date: due, id: key, cents: over, favor: !reset, sobra: true });
     });
     // Ajuste negativo (el banco cobra menos): corre como un pago fechado el día de su vencimiento. Así baja lo pendiente de ese
     // vencimiento y, si no le alcanza (ya se pagó, o tiene menos), lo que sobra sigue como cualquier pago (arrastre).
@@ -350,6 +355,10 @@ const CMTarjetas = (() => {
     const pagarSinFecha = m => { const t = Math.min(m.rem, sinFecha); sinFecha -= t; m.rem -= t; };
     manuals.forEach(m => {
       m.rem = m.cents;
+      // Sin arranque, lo que sobró de un resumen cubre primero la deuda sin fecha: ahí queda lo que la persona corrigió en «Lo que debés hoy»
+      // (openingUsed), y un sobrante ya corregido así no se descuenta otra vez. Lo que se pague de más después sigue a favor.
+      // Con arranque, como siempre (sinFecha es 0). sobrante-ya-corregido
+      if (m.sobra) pagarSinFecha(m);
       // 1) lo que quedó pendiente de un resumen ya pagado (o anulado) y vencido antes del pago: no se cobra solo, se cubre primero
       for (const x of rows) if (m.rem > 0 && x.auto !== undefined && x.r.dueDate < m.date) take(x, m);
       const sinArrastre = !reset && !m.favor;
