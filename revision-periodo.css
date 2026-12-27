@@ -169,6 +169,8 @@
 .rvp .cat:first-of-type{border-top:0}
 .rvp .cat .m{font-weight:700;text-align:right}
 .rvp .cat .d{text-align:right;font-weight:700}
+.rvp .cat.rep{grid-template-columns:minmax(90px,.9fr) minmax(0,1.4fr) 48px 74px}
+.rvp .cat.rep>span:first-child{min-width:0;overflow-wrap:anywhere}
 .rvp .dv{position:relative;height:12px}
 .rvp .dv::before{content:"";position:absolute;left:50%;top:-5px;bottom:-5px;width:1px;background:rgba(237,244,255,.35)}
 .rvp .dv i{position:absolute;top:2px;height:8px;border-radius:3px;width:var(--w);--c:var(--danger);background:var(--c);box-shadow:0 0 8px color-mix(in oklab,var(--c) 60%,transparent)}
@@ -404,6 +406,8 @@
   .rvp .cat{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
   .rvp .cat .dv{grid-column:1;grid-row:2}
   .rvp .cat .d{grid-column:2}
+  .rvp .cat.rep{grid-template-columns:minmax(0,1.6fr) minmax(36px,1fr) 34px 50px;gap:8px}
+  .rvp .cat.rep .d{grid-column:auto;font-weight:700}
   .rvp .f3{grid-template-columns:minmax(0,1fr);gap:10px}
   .rvp .f3 label+label::before{display:none}
   .rvp .ta,.rvp .fb select{font-size:16px}
