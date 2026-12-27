@@ -278,7 +278,8 @@ const CMTarjetas = (() => {
   //   · lo que el automático no cubrió (compra cargada tarde en un resumen ya pagado, pago a mano deshecho) queda pendiente:
   //     se ve, pero no se cobra solo (su key ya existe). Un pago manual posterior lo cubre antes que nada.
   //   · con arranque, lo que el automático pagó de más (la compra se borró o achicó) sigue como un pago fechado ese día: saldo a
-  //     favor (sin arranque no: un automático repetido queda a la vista en el aviso de la pantalla).
+  //     favor. Sin arranque, solo lo pagado desde Cuotas (via:'cuotas', uno por resumen y en un vencimiento de la tarjeta): es plata a favor de
+  //     una compra que el otro equipo borró, sacó o achicó. El débito automático no: uno repetido queda a la vista en el aviso. cuotas-sobrante-a-favor
   //   · un pago que no encuentra lugar más adelante cubre lo más viejo que falte.
   // Un automático anulado (anulado:true, amount 0: se deshizo y la plata volvió a la cuenta) deja su vencimiento pendiente,
   // con o sin arranque, y tampoco se vuelve a cobrar solo.
@@ -304,12 +305,13 @@ const CMTarjetas = (() => {
   }
   function imputar(card, charges, dues, payments) {
     const all = dueTotals(card, charges, '1900-01-01', '2999-12-31', dues);
-    const autoBy = new Map(), manuals = [];
+    const autoBy = new Map(), deCuotas = new Set(), manuals = [];
     (Array.isArray(payments) ? payments : []).forEach(p => {
       if (!p || !paymentCounts(card, p)) return;
       const c = Math.round((+p.amount || 0) * 100);
       // El automático se reconoce por la key (ya trae la tarjeta), igual que antes; el manual, por cardId.
       if (typeof p.key === 'string' && p.key.startsWith(`auto:${card.id}:`)) {
+        if (p.via === 'cuotas' && !autoBy.has(p.key)) deCuotas.add(p.key); else deCuotas.delete(p.key);   // dos con la misma clave: repetido, no se arrastra
         autoBy.set(p.key, (autoBy.get(p.key) || 0) + (p.anulado === true ? 0 : c));
       } else if (p.cardId === card.id && !(typeof p.key === 'string' && p.key.startsWith('auto:')) && parseISO(p.date) && c > 0) {
         manuals.push({ date: p.date, id: String(p.id || ''), cents: c, favor: p.favor === true });
@@ -321,9 +323,11 @@ const CMTarjetas = (() => {
       // Cuánto pueden cubrir los pagos manuales: lo que el automático no cerró.
       return { r, total, auto, room: auto === undefined ? total : Math.max(0, total - auto), applied: 0 };
     });
-    if (reset) autoBy.forEach((c, key) => {   // con arranque, lo pagado de más por el automático corre como un pago de ese día
-      const due = key.slice(key.lastIndexOf(':') + 1), x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
-      if (over > 0 && parseISO(due)) manuals.push({ date: due, id: key, cents: over, favor: false });
+    autoBy.forEach((c, key) => {   // con arranque, lo pagado de más por el automático corre como un pago de ese día; sin arranque, solo lo pagado desde Cuotas
+      const due = key.slice(key.lastIndexOf(':') + 1), p = parseISO(due);
+      if (!p || (!reset && !(deCuotas.has(key) && due === dueDateOf(card, p.y, p.m)))) return;
+      const x = rows.find(y => y.r.dueDate === due), over = c - (x ? x.total : 0);
+      if (over > 0) manuals.push({ date: due, id: key, cents: over, favor: !reset });
     });
     // Ajuste negativo (el banco cobra menos): corre como un pago fechado el día de su vencimiento. Así baja lo pendiente de ese
     // vencimiento y, si no le alcanza (ya se pagó, o tiene menos), lo que sobra sigue como cualquier pago (arrastre).

@@ -3200,6 +3200,13 @@
       "desc": "Borrar una compra cuyo reintegro a la tarjeta había quedado sin su ingreso dejaba el pago suelto: plata a favor sin compra",
       "file": "finanzas.js",
       "marker": "reintegro-pago-suelto"
+    },
+    {
+      "id": "cuotas-sobrante-a-favor",
+      "fecha": "2026-12-27",
+      "desc": "Tarjeta sin arranque: resumen pagado desde Cuotas y compra borrada, sacada o achicada en el otro equipo. Lo pagado de más no se descontaba nunca; ahora baja el resumen siguiente. Un automático repetido sigue con su aviso",
+      "file": "tarjetas-motor.js",
+      "marker": "cuotas-sobrante-a-favor"
     }
   ]
 }
