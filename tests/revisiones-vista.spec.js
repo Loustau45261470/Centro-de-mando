@@ -64,7 +64,7 @@ const sinDesborde = page => page.evaluate(() => {
   return { doc: document.documentElement.scrollWidth <= W, malos: malos.slice(0, 5) };
 });
 const textoRaro = async (page, sel) => expect(await page.locator(sel + ' .cm-ov-body').innerText()).not.toMatch(/\bNaN\b|\bnull\b|undefined|Infinity|\[object/);
-test.beforeEach(async ({ cmPage }) => { await cmPage.clock.setFixedTime(HOY); await cmPage.evaluate(semilla, '2025-08-01'); });
+test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); await cmPage.clock.setFixedTime(HOY); await cmPage.evaluate(semilla, '2025-08-01'); });
 
 test.describe('Revisiones: mirar', () => {
   for (const ancho of [1280, 390]) test('abrir cada período no guarda nada, sin desborde ni errores a ' + ancho, async ({ cmPage, consoleErrors }) => {
@@ -521,6 +521,15 @@ test.describe('Revisiones: semana en curso, año guardado aparte y celular', () 
     expect(filas).toHaveLength(3);
     for (const f of filas) expect(f).toEqual({ pisa: false, juntos: true });
     if (CAP) { const h = cmPage.locator(OV + ' [data-s="5"] .hx', { hasText: 'de tu tiempo' }).first(); await h.scrollIntoViewIfNeeded(); await cmPage.waitForTimeout(2200); await h.screenshot({ path: CAP + '/tiempo-390.png' }); }
+  });
+
+  test('4b: a 390 la semana tiene las pestañas y «Cerrar el año» de 44 px de alto', async ({ cmPage }) => {
+    await cmPage.setViewportSize({ width: 390, height: 844 });
+    await cmPage.evaluate(() => RevisionPeriodo.abrir('semanal')); await expect(cmPage.locator(SEM + '.show')).toBeVisible();
+    const b = cmPage.locator(SEM + ' .rsm-tabs button:visible, ' + SEM + ' [data-a="cierre-anual"]:visible');
+    await expect(cmPage.locator(SEM + ' [data-a="cierre-anual"]')).toBeVisible();
+    const altos = await b.evaluateAll(l => l.map(e => e.offsetHeight));
+    expect(altos.length).toBeGreaterThanOrEqual(4); expect(Math.min(...altos)).toBeGreaterThanOrEqual(44);
   });
 
   test('4: a 390 cada botón tiene 44×44 de toque propio, sin superponerse', async ({ cmPage }) => {

@@ -8950,6 +8950,7 @@ tr.rsm-ar td { padding: 14px 10px 6px; font-weight: 800; font-size: var(--fs-12-
 .rsm-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; }
 .rsm-tabs button { font: inherit; font-size: var(--fs-13); font-weight: 600; padding: 9px 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--ts); cursor: pointer; }
 .rsm-tabs button.on { color: var(--tp); border-color: var(--hud); background: color-mix(in oklab, var(--hud) 14%, transparent); }
+@media (max-width: 600px) { .rsm-tabs button, .rsm-sub .rsm-gb { min-height: 44px; } }
 .rsm-kp { display: grid; gap: 2px; }
 .rsm-kp .rsm-ar { margin: 12px 0 4px; font-weight: 800; font-size: var(--fs-12-5); letter-spacing: .02em; color: var(--ac); }
 .rsm-kr { display: grid; grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1fr) 64px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(120,160,255,.07); font-size: var(--fs-13); }
