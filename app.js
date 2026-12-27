@@ -1322,10 +1322,15 @@ async function _maybeBackup(cloudStateRaw) {
   if (localStorage.getItem('_lastBackupDay') === today) return;
   try {
     const _zBak = await _estadoZ(cloudStateRaw);
-    await _db.collection('appdata').doc('bak_' + today).set(Object.assign(_camposEstado(cloudStateRaw, _zBak, false), { savedAt: Date.now() }));
+    // copia-del-dia-no-se-pisa: queda la primera del día (otro equipo pudo hacerla antes, con el estado todavía sano). Se crea por transacción
+    // solo si no existe; sin señal la transacción falla, no se escribe nada y se intenta en el próximo guardado.
+    const ref = _db.collection('appdata').doc('bak_' + today);
+    const datos = Object.assign(_camposEstado(cloudStateRaw, _zBak, false), { savedAt: Date.now() });
+    let creada = false;
+    await _db.runTransaction(async tx => { const d = await tx.get(ref); creada = !d.exists; if (creada) tx.set(ref, datos); });
     localStorage.setItem('_lastBackupDay', today);
-    // Índice liviano (appdata/snapidx) para listar versiones sin bajar los documentos: ver historial-versiones.js
-    try {
+    // Índice liviano (appdata/snapidx) para listar versiones sin bajar los documentos: ver historial-versiones.js. La entrada la anota quien creó la copia.
+    if (creada) try {
       let n = 0; try { n = _dataMetric(JSON.parse(cloudStateRaw)); } catch (e) {}
       await _db.collection('appdata').doc('snapidx').set({ items: firebase.firestore.FieldValue.arrayUnion({ id: 'bak_' + today, t: Date.now(), dev: _devInfo(), n }) }, { merge: true });
     } catch (e) { console.warn('[backup-idx]', e.code || e.message); }
@@ -2281,6 +2286,65 @@ function _sleepHorasCombinadas(local, cloud, out) {
   });
 }
 
+// ancestro-de-fabrica: lo que la app crea con id fijo (meta del cierre 'ac-…', meta de una tarea de Proyectos 'prj:…') puede estar en los dos equipos sin
+// estar en el ancestro. Sin él ganaba la nube en todo y lo que la persona había cargado en el otro se perdía. Se arma uno con la versión de fábrica, solo para
+// combinar: campo por campo gana lo que cambió respecto de cómo lo creó la app; si cambiaron los dos, la nube. No toca las entradas. Devuelve solo las claves rearmadas.
+const _tareaEnArbol = (nodes, id) => { for (const n of nodes || []) { if (!n) continue; if (n.id === id) return n; const h = _tareaEnArbol(n.children, id); if (h) return h; } return null; };
+const _tareaDeProyecto = (s, id) => Object.values((s && s.proyectos) || {}).reduce((r, lista) => r || _tareaEnArbol(lista, id), null);
+function _ancestroDeFabrica(base, local, cloud) {
+  const res = {};
+  if (!base || !Object.keys(base).length) return res;   // copia sin ancestro (rescate): no se sabe quién cambió qué, como siempre
+  const porId = (bosque, pref) => new Map(Object.keys(bosque || {}).flatMap(k => (Array.isArray(bosque[k]) ? bosque[k] : [])
+    .filter(x => x && String(x.id).startsWith(pref)).map(x => [String(x.id), { k, x }])));
+  const nuevos = (clave, pref) => {
+    const b = porId(base[clave], pref), c = porId(cloud && cloud[clave], pref);
+    return [...porId(local && local[clave], pref)].filter(([id]) => c.has(id) && !b.has(id)).map(([id, l]) => ({ id, l, c: c.get(id) }));
+  };
+  const poner = (clave, k, obj) => {
+    const de = res[clave] || Object.assign({}, base[clave]);
+    de[k] = (Array.isArray(de[k]) ? de[k] : []).concat([obj]);
+    res[clave] = de;
+  };
+  // ancestro-de-fabrica-proyecto
+  // Tarea de Proyectos: la fábrica sale de la tarea (la del ancestro: un cambio de nombre posterior cuenta como cambio).
+  nuevos('goals', 'prj:').forEach(({ id, l }) => {
+    const m = /^prj:(.+):(\d{4}-\d\d-\d\d)$/.exec(id);
+    if (!m || _aniosFuera.has(m[2].slice(0, 4))) return;
+    const n = [base, cloud, local].map(s => _tareaDeProyecto(s, m[1])).find(Boolean);
+    if (n) poner('goals', m[2], Object.assign({ id }, _metaDeProyecto(n, l.x.fromTab)));
+  });
+  // ancestro-de-fabrica-cierre
+  // Meta del cierre: cada una guarda cómo la creó la app en ese equipo (g.fab).
+  const SIN_CARGAR = { done: false, milestones: [] };
+  nuevos('annualGoals', 'ac-').forEach(({ l, c }) => {
+    const lg = l.x, cg = c.x;
+    if (l.k !== c.k || !_esObj(lg.fab) || !_esObj(cg.fab)) return;
+    const fabrica = (g, k) => (Object.prototype.hasOwnProperty.call(SIN_CARGAR, k) ? SIN_CARGAR[k] : g.fab[k]);
+    const anc = {};
+    new Set([...Object.keys(lg), ...Object.keys(cg)]).forEach(k => {
+      // Lo que coincide con su fábrica no lo cambió la persona: en el ancestro va ese valor y gana el otro lado.
+      const v = k === 'id' || k === 'fab' ? lg[k] : _eq(lg[k], fabrica(lg, k)) ? lg[k] : _eq(cg[k], fabrica(cg, k)) ? cg[k] : fabrica(cg, k);
+      if (v !== undefined) anc[k] = v;
+    });
+    poner('annualGoals', l.k, anc);
+  });
+  return res;
+}
+
+// prj-hecha-en-su-fecha: creada en los dos sin verse, pasada a otro día en uno y tildada en el otro: quedaba hecha en el día viejo y el volcado la sacaba de
+// ahí (la tarea vence otro día), así que no se veía en ningún lado. Va, hecha, al día al que se pasó. No toca las entradas.
+function _prjHechaEnSuFecha(base, local, cloud, out) {
+  if (!base || !Object.keys(base).length || !_esObj(out.goals)) return;
+  const dia = (s, id) => Object.keys((s && s.goals) || {}).find(d => Array.isArray(s.goals[d]) && s.goals[d].some(g => g && g.id === id));
+  Object.keys(out.goals).forEach(d => (Array.isArray(out.goals[d]) ? out.goals[d] : []).forEach(g => {
+    const m = g && g.done && /^prj:(.+):\d{4}-\d\d-\d\d$/.exec(String(g.id));
+    if (!m || dia(base, g.id) || !dia(local, g.id) || !dia(cloud, g.id)) return;
+    const va = (_tareaDeProyecto(out, m[1]) || {}).dueDate;
+    if (!va || va === d || ![local, cloud].some(s => dia(s, g.id) === va)) return;
+    out.goals = Object.assign({}, out.goals, { [d]: out.goals[d].filter(x => x !== g), [va]: (out.goals[va] || []).concat([g]) });
+  }));
+}
+
 function _mergeStatesIn(base, local, cloud) {
   try {
     const out = _autoCombinar(base, local, cloud);
@@ -2295,18 +2359,22 @@ function _mergeStatesNucleo(base, local, cloud) {
   if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
   const out = { ...(cloud || {}) };
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
+  let fabrica = {};
+  try { fabrica = _ancestroDeFabrica(base, local, cloud); } catch (e) { console.warn('[sync] fabrica:', e && e.message); }
   keys.forEach(k => {
     if (k === '_savedAt' || k === '_wid') return;
-    const localChanged = !_eq(local?.[k], base[k]);
-    const cloudChanged = !_eq(cloud?.[k], base[k]);
+    const anc = k in fabrica ? fabrica[k] : base[k];
+    const localChanged = !_eq(local?.[k], anc);
+    const cloudChanged = !_eq(cloud?.[k], anc);
     if (localChanged && !cloudChanged) out[k] = local[k];
     // La sesión de gym en curso: mezclar series sin id como conjunto generaba series fantasma (14/12/2026).
     // Va por _mergeSesion: por id, o por posición si la sesión empezó antes de que las series tuvieran id.
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
-    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(base[k], local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+    else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(anc, local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
   });
   _sleepHorasCombinadas(local, cloud, out);
+  try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
@@ -4065,6 +4133,11 @@ const PLANNER_PRIO = {
   3: { label: 'Alta',  color: '#FF3358' },   // --danger (llamativo)
 };
 
+// Cómo crea la app la meta de una tarea de Proyectos (sin el id). La usan el volcado y el ancestro de fábrica al combinar.
+function _metaDeProyecto(n, tab) {
+  return { text: n.label || '(sin título)', done: !!n.done, priority: { '1': 'high', '2': 'mid', '3': 'low' }[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab };
+}
+
 // Vuelca a "Metas de hoy" las tareas de Proyectos (todas las secciones) cuyo vencimiento es hoy.
 // Vínculo por g.fromTask: si la tarea se completa/borra/cambia de fecha, la meta se actualiza o se retira.
 function syncDueProjectsToGoals() {
@@ -4072,7 +4145,6 @@ function syncDueProjectsToGoals() {
   const today = getActiveDate();
   if (!S.goals[today]) S.goals[today] = [];
   const todayGoals = S.goals[today];
-  const PRIO_MAP = { '1': 'high', '2': 'mid', '3': 'low' };
   const dismissed = (S.goalsDismissed && S.goalsDismissed[today]) || [];
   const seenTaskIds = new Set();
   let changed = false;
@@ -4083,8 +4155,10 @@ function syncDueProjectsToGoals() {
         seenTaskIds.add(n.id);
         const existing = todayGoals.find(g => g.fromTask === n.id);
         if (!existing) {
-          todayGoals.push({ id: uid(), text: n.label || '(sin título)', done: !!n.done,
-            priority: PRIO_MAP[n.priority] || 'mid', time: '', period: '', fromTask: n.id, fromTab: tab });
+          // tarea-de-proyecto-id-fijo: el mismo id en los dos equipos, como las repetidas (rep:…): si cada uno la crea antes de ver al otro, al
+          // combinar queda una. Si ese id ya está en otro día (se empujó a mañana), va uno nuevo: dos días no comparten id.
+          const fijo = `prj:${n.id}:${today}`, usado = Object.values(S.goals).some(d => Array.isArray(d) && d.some(g => g && g.id === fijo));
+          todayGoals.push(Object.assign({ id: usado ? uid() : fijo }, _metaDeProyecto(n, tab)));
           changed = true;
         } else if (n.done && !existing.done) {
           // Solo empuja completada tarea→meta; no desmarca una meta que el usuario ya tildó a mano.
@@ -7036,10 +7110,20 @@ function _sleepCalcHours(bedtime, waketime) {
   return h > 0 ? h : null;
 }
 
+// sueno-dia-que-se-ve: con la app abierta al cambiar el día, los campos siguen mostrando el anterior hasta que se repinta. Lo escrito ahí va al
+// día que se está viendo (data-dia), no al nuevo.
+const _sleepDia = el => (el && el.dataset.dia) || getActiveDate();
+function _sleepCambioDia() {
+  const el = document.getElementById('sleepNotesText');
+  if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
+  comCambioDia();   // comidas.js
+  repCambioDia();   // reparto-gastos.js
+}
+
 function saveSleepTimes() {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  const entry = S.sleepLog[today];
+  const dia = _sleepDia(document.getElementById('sleepBedtime'));
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  const entry = S.sleepLog[dia];
   // Solo el campo que se tocó: guardar el otro vacío borraba la hora cargada en el otro equipo. sueno-solo-hora-tocada
   [['bedtime', 'sleepBedtime'], ['waketime', 'sleepWaketime']].forEach(([k, id]) => {
     const el = document.getElementById(id);
@@ -7047,25 +7131,25 @@ function saveSleepTimes() {
   });
   const h = _sleepCalcHours(entry.bedtime, entry.waketime);
   if (h !== null) entry.hours = h;
-  if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, 1)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
+  if (typeof _habitSleepSyncAll === 'function' && _habitSleepSyncAll(null, dia === getActiveDate() ? 1 : 2)) ['vida', 'salud', 'conocimiento'].forEach(sec => { if (typeof renderHabitsCard === 'function') renderHabitsCard(sec); });
   saveState();
   renderSleepTracker();
 }
 
 function setWellnessMetric(metricId, val) {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  if (!S.sleepLog[today].wellness) S.sleepLog[today].wellness = {};
-  const cur = S.sleepLog[today].wellness[metricId] || 0;
-  S.sleepLog[today].wellness[metricId] = cur === val ? 0 : val;
+  const dia = _sleepDia(document.getElementById('wellnessGrid'));   // bienestar-dia-que-se-ve
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  if (!S.sleepLog[dia].wellness) S.sleepLog[dia].wellness = {};
+  const cur = S.sleepLog[dia].wellness[metricId] || 0;
+  S.sleepLog[dia].wellness[metricId] = cur === val ? 0 : val;
   saveState();
   renderSleepTracker();
 }
 
 function saveSleepNotes() {
-  const today = getActiveDate();
-  if (!S.sleepLog[today]) S.sleepLog[today] = {};
-  S.sleepLog[today].notes = document.getElementById('sleepNotesText').value;
+  const el = document.getElementById('sleepNotesText'), dia = _sleepDia(el);
+  if (!S.sleepLog[dia]) S.sleepLog[dia] = {};
+  S.sleepLog[dia].notes = el.value;
   saveState();
 }
 
@@ -7084,6 +7168,7 @@ function renderSleepTracker() {
   // Wellness grid
   const grid = document.getElementById('wellnessGrid');
   if (grid) {
+    grid.dataset.dia = today;
     grid.innerHTML = WELLNESS_METRICS.map(m => {
       const sel  = wellness[m.id] || 0;
       const desc = WELLNESS_LABELS[sel];
@@ -7114,6 +7199,7 @@ function renderSleepTracker() {
   // Notes
   const notesEl = document.getElementById('sleepNotesText');
   if (notesEl) notesEl.value = entry.notes || '';
+  [bedEl, wakeEl, notesEl].forEach(el => { if (el) el.dataset.dia = today; });
 
   _renderWellnessStrips();
 
@@ -7965,6 +8051,7 @@ let _lastGoalSyncDay = getActiveDate();
 setInterval(() => {
   const d = getActiveDate();
   if (d !== _lastGoalSyncDay) { _lastGoalSyncDay = d; renderGoals(); }
+  _sleepCambioDia();
 }, 60000);
 setInterval(() => {
   const p = document.querySelector('.tab-panel.active');
@@ -7985,7 +8072,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => _syncEv('pagehide', { timer: !!_fbSaveTid, vuelo: _fbSaveInProgress }));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
+  if (!document.hidden) { _sleepCambioDia(); cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
   else { _fbFlush(); }   // al ocultar: subir cambios pendientes sin esperar el debounce de 2s
 });
 window.addEventListener('pagehide', _fbFlush);

@@ -70,6 +70,13 @@ function juntarTargets(data) {
   return out;
 }
 
+// aviso-reintento-por-equipo: si un aviso llegó a algún equipo pero a otro falló con un error pasajero, en notifiedReminders
+// no queda `true` sino { falta: [equipos] }: se reintenta solo a esos mientras el aviso siga en su ventana (20 o 60 min) y
+// la app de ese equipo lo puede mostrar (recordatorios.js). 404/410 y errores de configuración no se reintentan.
+const pasajero = c => !c || c === 429 || c >= 500;   // 0 = sin respuesta (red o tiempo agotado)
+const idsDe = t => (t.ids.length ? t.ids : ['legado']);
+const pendiente = v => !!(v && Array.isArray(v.falta) && v.falta.length);
+
 // Clave del dispositivo en pushHealth.fallos: su id (alfanumérico, sirve de clave de campo) o 'legado'.
 const claveTarget = t => t.ids[0] || 'legado';
 
@@ -102,11 +109,18 @@ function evaluarSalud(prev, targets, intentos, now) {
 // (puede volver a corresponder en los próximos 7 días). Todo lo demás se poda.
 function podarNotificados(items, notified, marcadas, migradas, now) {
   const out = {};
-  Object.keys(marcadas).forEach(k => { out[k] = true; });
+  Object.keys(marcadas).forEach(k => { out[k] = marcadas[k]; });
   migradas.forEach(k => { out[k] = true; });
   for (const it of items) {
     for (const a of (it.alerts || [])) {
-      if (a.at > now - 7 * 24 * 3600000 && notified[a.key]) out[a.key] = true;
+      const m = a.marca || a.key;
+      if (a.at <= now - 7 * 24 * 3600000) continue;
+      if (notified[m] && !out[m]) out[m] = notified[m];
+      // La `key` sola que mira la app sin actualizar (ver deadlines.js): se conserva la primera marca enviada.
+      if (a.marca) {
+        const previo = typeof notified[a.key] === 'string' ? notified[a.key] : out[m] ? m : null;
+        if (previo) out[a.key] = previo;
+      }
     }
   }
   return out;
@@ -163,7 +177,10 @@ async function recordatorios(deps, data) {
   // Qué disparar: lo decide deadlines.js, igual que en el navegador. Acá solo se
   // pasan ventanas de rescate más anchas, porque el cron corre cada 5 minutos y
   // GitHub Actions suele atrasarlo.
-  const alertas = CMDeadlines.dueAlerts(state, { now, tz: TZ, seen: notified, windowMs: WINDOW_TIMED, windowLeadMs: WINDOW_LEAD });
+  // Lo que quedó pendiente para algún equipo vuelve a salir como alerta (mientras siga en su ventana).
+  const vistos = {};
+  Object.keys(notified).forEach(k => { const v = notified[k]; if (!pendiente(v) && !(typeof v === 'string' && pendiente(notified[v]))) vistos[k] = v; });
+  const alertas = CMDeadlines.dueAlerts(state, { now, tz: TZ, seen: vistos, windowMs: WINDOW_TIMED, windowLeadMs: WINDOW_LEAD });
   let okCount = 0, muerta = null;
   const muertos = new Set();   // endpoints que respondieron 404/410 (se borran del mapa)
   const intentos = targets.map(() => ({ probado: false, ok: false, code: 0 }));
@@ -171,13 +188,24 @@ async function recordatorios(deps, data) {
   // Se manda por lotes y tras cada lote se persiste lo ya enviado: si el job muere a mitad, no se reenvía todo.
   for (let i = 0; i < alertas.length; i += LOTE) {
     const lote = alertas.slice(i, i + LOTE);
-    const rs = await Promise.all(lote.map(a => sendTodas(wp, targets, a.title, a.body, a.key, a.lead, a.url, a.lead)));
-    rs.forEach((r, j) => {
+    const rs = await Promise.all(lote.map(async a => {
+      const marca = a.marca || a.key, previo = notified[marca], falta = pendiente(previo) ? previo.falta : null;
+      const destinos = falta ? targets.filter(t => idsDe(t).some(id => falta.includes(id))) : targets;
+      const r = await sendTodas(wp, destinos, a.title, a.body, CMDeadlines.tagAviso(a, notified[a.key]), a.lead, a.url, a.lead);
+      return Object.assign(r, { a, marca, reintento: !!falta, destinos });
+    }));
+    rs.forEach(r => {
       r.dead.forEach(e => muertos.add(e));
+      const quedan = [].concat(...r.destinos.filter((t, j) => r.porTarget[j] !== true && pasajero(r.porTarget[j])).map(idsDe));
       // Se marca como avisado si llegó a algún dispositivo. Si no llegó a ninguno y hubo 404/410: suscripción muerta, se reintenta si se reactiva.
-      if (r.ok) { okCount++; marcadas[lote[j].key] = true; }
-      else if (r.code === 404 || r.code === 410) muerta = r.code;
-      r.porTarget.forEach((x, ti) => {
+      // En un reintento otro equipo ya lo recibió: queda marcado igual y nunca declara caídos los avisos.
+      if (r.ok) okCount++;
+      if (r.ok || r.reintento) {
+        marcadas[r.marca] = quedan.length ? { falta: quedan } : true;
+        if (r.a.marca) marcadas[r.a.key] = typeof notified[r.a.key] === 'string' ? notified[r.a.key] : r.marca;
+      } else if (r.code === 404 || r.code === 410) muerta = r.code;
+      r.porTarget.forEach((x, j) => {
+        const ti = targets.indexOf(r.destinos[j]);
         intentos[ti].probado = true;
         if (x === true) intentos[ti].ok = true; else intentos[ti].code = x;
       });

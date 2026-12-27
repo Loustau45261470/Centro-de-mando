@@ -1746,10 +1746,10 @@ function _cieSugerencias(year, excluidas, sec) {
 }
 
 function _annSinId(l) { const { id, ...resto } = l; return resto; }
-function _annArrastrarLinks(g, nuevoObjetivo) {
+function _annArrastrarLinks(g, nuevoObjetivo, idMeta) {
   const years = (S.lawProgress && S.lawProgress.years) || [], out = [];
-  _annLinks(g).forEach(l => {
-    let c = { ..._annSinId(l), id: _annNewId('m') };
+  _annLinks(g).forEach((l, i) => {
+    let c = { ..._annSinId(l), id: idMeta + '-m' + i };
     if (l.type === 'law' && l.modo === 'elegidas') {
       const falta = (l.subjects || []).filter(s => { const y = years.find(y => y.id === s.yearId), sb = y && (y.subjects || []).find(x => x.id === s.subId); return sb && !sb.done; });
       if (!falta.length) return;
@@ -1766,18 +1766,26 @@ function _cieTextoNuevo(text, viejo, nuevo) {
   return String(text).replace(re, (m, pre) => pre + _annNum(nuevo));
 }
 
+// cierre-meta-id-fijo: el id de lo que crea el cierre sale del año nuevo y de su origen (id de la meta que se arrastra o clave de la sugerencia), no del azar:
+// si dos equipos confirman sin verse, al combinar queda una sola.
+const _cieIdNuevo = (y1, origen) => 'ac-' + y1 + '-' + String(origen).replace(/[^A-Za-z0-9_-]/g, '-');
+
 // Arma (o completa) el borrador de la sección y devuelve { y1, fase, bal, drags, sugs, ya, n, step }.
 function _cieModelo(year, sec) {
   const y1 = String(+year + 1), bal = _cieBalance(year, sec), dr = _cieBorrador(year, sec), drags = [];
   const fase = _cieFase(year), noOk = bal.filter(r => !r.ok);
+  // cierre-no-duplica: no se arrastra lo que ya tiene su meta en el año nuevo (con cualquier id), ni lo que ya se creó y la persona borró (llevadas).
+  const llevadas = _cieSecEst(year, sec).llevadas || {}, delY1 = getAnnualGoals(y1);
   bal.forEach(r => {
     if (r.ok || (fase === 'dic' && r.curso)) return;   // en diciembre no se propone arrastrar lo que todavía puede llegar
+    if (llevadas[r.g.id] || delY1.some(g => g && g.fromId === r.g.id)) return;
     const aj = _cieAjuste(r);
     if (!dr.drag[r.g.id]) dr.drag[r.g.id] = { on: true, val: aj ? _cieDefecto(aj.v, aj.t, aj.pct, aj.money) : null };
     drags.push({ r, aj, d: dr.drag[r.g.id] });
   });
   const excl = new Set(noOk.map(r => _cieKey(r.g.link)).filter(Boolean));
   getAnnualGoals(y1).forEach(g => { if (g && (g.sugKey || g.link)) excl.add(g.sugKey || _cieKey(g.link)); });
+  Object.keys(llevadas).forEach(k => excl.add(k));
   const sugs = _cieSugerencias(year, excl, sec), ya = getAnnualGoals(y1).length;
   if (!dr.init) { sugs.forEach(s => { dr.sug[s.key] = true; }); dr.init = true; if (!bal.length) dr.step = 3; }
   sugs.forEach(s => { s.on = !!dr.sug[s.key]; });
@@ -1926,7 +1934,7 @@ function _caxPaneles(M, year, sec) {
       + (noOk.map(r => `<div class="prev"><span>${escHtml(r.g.text)}</span><span>${r.a.pct}% · en curso</span></div>`).join('') || (bal.length ? '<p class="pnote">Por ahora vas camino a lograrlas todas.</p>' : ''));
   } else {
     b2 = M.drags.map((x, i) => _caxFilaArrastre(x, sec, M.y1, i === 0)).join('')
-      || (bal.length ? '<p class="pnote">Lograste todas: no queda nada por arrastrar.</p>' : `<p class="pnote">No cargaste metas para ${year}: no hay nada por arrastrar.</p>`);
+      || (bal.length ? `<p class="pnote">${noOk.length ? 'Las que faltaban ya están en ' + M.y1 + ' (o las sacaste)' : 'Lograste todas'}: no queda nada por arrastrar.</p>` : `<p class="pnote">No cargaste metas para ${year}: no hay nada por arrastrar.</p>`);
     if (hayOk && noOk.length) b2 += `<p class="pnote">Las lograste (${bal.length - noOk.length}): quedan en el historial del año.</p>`;
   }
   const p2 = `<div class="pan${act(2)}" style="--k:1"><div class="ph"><h4><b>02</b>Arrastrar a ${M.y1}</h4><small>${ene ? 'casilla + objetivo' : 'bloqueado'}</small></div>${b2}</div>`;
@@ -2145,29 +2153,43 @@ function cierreAnualConfirmar(sec) {
     return;
   }
   const M = _cieModelo(year, sec), y1 = M.y1, nuevas = [];
+  // ancestro-de-fabrica: cómo la crea la app sin tocar nada del panel. Al combinar dos equipos, lo que difiere de esto es lo que cargó la persona (app.js).
+  const fab = ({ text, why, area, link, links }) => JSON.parse(JSON.stringify({ text, why, area, link, links }));
   for (const { r, aj, d } of M.drags) {
     if (!d.on) continue;
-    const g = r.g;
+    const g = r.g, id = _cieIdNuevo(y1, g.id), def = aj ? _cieDefecto(aj.v, aj.t, aj.pct, aj.money) : null;
     if (d.malo) { showToast('No entiendo el monto «' + d.malo + '» de «' + g.text + '». Escribilo así: 1234,5 o 1.234,5', 4500, 'error'); return; }
     if (r.a && r.a.multi) {   // varias mediciones: se copian con ids nuevos; de las materias elegidas pasan solo las que faltan; una sola acumulada puede cambiar de objetivo
       let v = null;
       if (aj) { v = d.val; if (!(v > 0)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; } }
-      const links = _annArrastrarLinks(g, v);
-      nuevas.push({ id: _annNewId('a'), text: aj ? _cieTextoNuevo(g.text, Math.round(aj.t * 100) / 100 / (aj.money && aj.esc > 1 ? aj.esc : 1), v / (aj.money && aj.esc > 1 ? aj.esc : 1)) : g.text, area: g.area, why: g.why || '', link: links[0] ? _annSinId(links[0]) : null, links, done: false, milestones: [], fromId: g.id });
+      const armar = v => {
+        const links = _annArrastrarLinks(g, v, id);
+        return { text: aj ? _cieTextoNuevo(g.text, Math.round(aj.t * 100) / 100 / (aj.money && aj.esc > 1 ? aj.esc : 1), v / (aj.money && aj.esc > 1 ? aj.esc : 1)) : g.text, area: g.area, why: g.why || '', link: links[0] ? _annSinId(links[0]) : null, links };
+      };
+      nuevas.push({ id, ...armar(v), done: false, milestones: [], fromId: g.id, fab: fab(armar(def)) });
     } else if (aj) {
       const v = d.val;
       if (!(v > 0) || (aj.pct && v > 100)) { showToast(`Revisá el número de «${g.text}».`, 3000); return; }
       const t = Math.round(aj.t * 100) / 100, sc = aj.money && aj.esc > 1 ? aj.esc : 1;
-      nuevas.push({ id: _annNewId('a'), text: _cieTextoNuevo(g.text, t / sc, v / sc), area: g.area, why: g.why || '', link: { ...g.link, target: v }, done: false, milestones: [], fromId: g.id });
-    } else nuevas.push({ id: _annNewId('a'), text: g.text, area: g.area, why: g.why || '', link: g.link ? { ...g.link } : null, done: false, milestones: [], fromId: g.id });
+      const armar = v => ({ text: _cieTextoNuevo(g.text, t / sc, v / sc), area: g.area, why: g.why || '', link: { ...g.link, target: v } });
+      nuevas.push({ id, ...armar(v), done: false, milestones: [], fromId: g.id, fab: fab(armar(def)) });
+    } else {
+      const n = { id, text: g.text, area: g.area, why: g.why || '', link: g.link ? { ...g.link } : null, done: false, milestones: [], fromId: g.id };
+      nuevas.push({ ...n, fab: fab(n) });
+    }
   }
-  M.sugs.forEach(s => { if (s.on) nuevas.push({ id: _annNewId('a'), text: s.title, area: s.area, why: '', link: s.link ? { ...s.link } : null, done: false, milestones: [], sugKey: s.key }); });
-  if (!nuevas.length) return;
+  M.sugs.forEach(s => {
+    if (!s.on) return;
+    const n = { id: _cieIdNuevo(y1, 's-' + s.key), text: s.title, area: s.area, why: '', link: s.link ? { ...s.link } : null, done: false, milestones: [], sugKey: s.key };
+    nuevas.push({ ...n, fab: fab(n) });
+  });
+  if (!nuevas.length) return renderCierreAnual(sec, true);   // ya estaba todo creado (botón de una pantalla vieja): se repinta
   const lista = _annList(y1);
-  nuevas.forEach(g => lista.push(g));
+  nuevas.forEach(g => { g.creado = getActiveDate(); lista.push(g); });   // creado: desde ahí cuenta (ALTA-1); antes salía del id
   const fase = _cieFase(year), y = _cieEstado(year, true), previo = y.secciones && y.secciones[sec] ? _cieCopia(y.secciones[sec]) : null;
   const e = _cieSecEst(year, sec, true);
   const base = e.confirmadoAt && e.fase === 'dic' ? (e.creadas || 0) : 0;   // lo ya creado en diciembre cuenta en el «Listo» de enero
+  e.llevadas = { ...(e.llevadas || {}) }; nuevas.forEach(g => { e.llevadas[g.fromId || g.sugKey] = 1; });   // si la borra, volver a confirmar no la revive
   e.paso = fase === 'dic' ? 1 : 3; e.confirmadoAt = new Date().toISOString(); e.creadas = base + nuevas.length; e.fase = fase; e.descartado = false;   // paso 1 tras diciembre: enero vuelve a empezar desde el balance
   delete _cieDraft[sec];
   saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
@@ -2177,7 +2199,19 @@ function cierreAnualConfirmar(sec) {
     deshacer: () => {
       const l = _annList(y1), ids = new Set(nuevas.map(g => g.id)), habia = l.length;
       for (let i = l.length - 1; i >= 0; i--) if (ids.has(l[i].id)) l.splice(i, 1);
-      const sacadas = l.length < habia, vuelta = _cieDeshacerSec(year, sec, previo, puesto);
+      const sacadas = l.length < habia;
+      // cierre-deshacer-marcas-ajenas: se liberan todas las que creó este cierre, aunque la meta ya no esté: desde acá no se sabe si la borró la persona o la sacó
+      // el «Deshacer» del otro equipo, y ofrecerla de más es mejor que perderla. Las del otro equipo (lo que este no tildó) se quedan.
+      const marcas = { ...(_cieSecEst(year, sec).llevadas || {}) };
+      nuevas.forEach(g => { delete marcas[g.fromId || g.sugKey]; });
+      let vuelta = _cieDeshacerSec(year, sec, previo, puesto);
+      // cierre-deshacer-reconfirma: tras juntar con el otro equipo la marca puede ser la suya (mismas metas). Si al sacarlas no queda ninguna del cierre,
+      // esa marca ya no apunta a nada: vuelve a como estaba. Lo que se saca acá se puede volver a crear.
+      const cur = _cieSecEst(year, sec);
+      if (!vuelta && sacadas && cur.confirmadoAt && !cur.descartado && (cur.creadas || 0) <= (puesto.creadas || 0) && !getAnnualGoals(y1).some(g => g && (g.fromId || g.sugKey) && _cieSecDe(g) === sec)) vuelta = _cieDeshacerSec(year, sec, previo, cur);
+      // cierre-deshacer-marcas-campo-a-campo: la sección queda aunque antes no existiera y con sus marcas aunque sean ninguna. Borrada entera, al combinar con lo
+      // que el otro equipo sumó ganaba una de las dos completa: se perdían sus marcas (lo borrado a mano revivía) o volvían las liberadas.
+      _cieSecEst(year, sec, true).llevadas = marcas;
       delete _cieDraft[sec];
       saveState(); renderQuarterlyObjectives(); _annRefrescarAvisos();
       return sacadas || vuelta;

@@ -279,7 +279,7 @@ test.describe('cierre del año por sección', () => {
     await confirmar(cmPage, 'conocimiento').click();
     expect(await cmPage.evaluate(() => S.annualGoals['2027'].length)).toBe(2);
     await cmPage.evaluate(() => CMUndo.deshacerUltimo());
-    expect(await cmPage.evaluate(() => ({ n: S.annualGoals['2027'].length, c: (S.annualClosings['2026'].secciones || {}).conocimiento }))).toEqual({ n: 0, c: { paso: 3 } });   // vuelve a como estaba antes de confirmar (solo el paso al que llegaste)
+    expect(await cmPage.evaluate(() => ({ n: S.annualGoals['2027'].length, c: (S.annualClosings['2026'].secciones || {}).conocimiento }))).toEqual({ n: 0, c: { paso: 3, llevadas: {} } });   // vuelve a como estaba antes de confirmar (solo el paso al que llegaste)
     await expect(card(cmPage, 'conocimiento').locator('.cax-pan.cax-act')).toBeVisible();
     await paso(cmPage, 'conocimiento', 3);
     await expect(confirmar(cmPage, 'conocimiento')).toHaveText('Confirmar 2 metas');

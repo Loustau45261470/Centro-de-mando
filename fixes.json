@@ -392,7 +392,7 @@
       "fecha": "2026-11-04",
       "desc": "push-reminders.js marcaba el aviso como enviado ANTES de enviar y tragaba el error, asi que un fallo del servicio push perdia el aviso para siempre y una suscripcion muerta (404/410) fallaba en silencio. Ahora send() devuelve true o el statusCode, solo se marca lo que salio bien, y ante 404/410 se escribe pushDead {at,code} en el documento (una vez; esa corrida sale con exit 1 para que llegue UN mail de Actions) y la app muestra un aviso para reactivar. Errores fatales de main salen con exit 1. NO volver a marcar newNotif antes del envio ni a taparlo con exit(0).",
       "file": "push-reminders.js",
-      "marker": "if (r.ok) { okCount++; marcadas[lote[j].key] = true; }"
+      "marker": "if (r.ok || r.reintento) {"
     },
     {
       "id": "onsnapshot-error-visible",
@@ -490,7 +490,7 @@
       "fecha": "2026-11-12",
       "desc": "Los avisos push llegan a TODOS los dispositivos: cada uno guarda su suscripcion en pushSubscriptions.<deviceId> (campo puntual, no pisa a los otros), el cron manda a todas (dedupe por endpoint, borra la entrada 404/410) y los timers del Worker (Pomodoro/gym) van por dispositivo con subscriptions[]",
       "file": "push-reminders.js",
-      "marker": "sendTodas(wp, targets, a.title"
+      "marker": "sendTodas(wp, destinos, a.title"
     },
     {
       "id": "reportes-textos-sin-duplicar-conversion",
@@ -2955,6 +2955,153 @@
       "desc": "Si cada equipo cambiaba una hora de sueno sin verse, las horas se juntaban pero la duracion quedaba vieja o sin calcular. Ahora se recalcula en los dias cuya pareja de horas no era la de ningun equipo.",
       "file": "app.js",
       "marker": "sueno-duracion-al-combinar"
+    },
+    {
+      "id": "copia-del-dia-no-se-pisa",
+      "fecha": "2026-12-26",
+      "desc": "T115: la copia diaria bak_<fecha> la pisaba el primer guardado del dia de cada equipo, con el estado ya cambiado. Ahora se crea por transaccion solo si no existe.",
+      "file": "app.js",
+      "marker": "copia-del-dia-no-se-pisa"
+    },
+    {
+      "id": "cierre-meta-id-fijo",
+      "fecha": "2026-12-26",
+      "desc": "T95: el cierre del anio creaba cada meta con id al azar: dos equipos que confirmaban sin verse dejaban dos. Ahora el id sale del anio nuevo y del origen, tambien el de sus mediciones.",
+      "file": "objetivos.js",
+      "marker": "cierre-meta-id-fijo"
+    },
+    {
+      "id": "cierre-no-duplica",
+      "fecha": "2026-12-26",
+      "desc": "T114: confirmar en diciembre y otra vez en enero creaba la misma meta dos veces. No se arrastra lo que ya tiene meta en el anio nuevo ni lo ya creado y borrado.",
+      "file": "objetivos.js",
+      "marker": "cierre-no-duplica"
+    },
+    {
+      "id": "tarea-de-proyecto-id-fijo",
+      "fecha": "2026-12-26",
+      "desc": "T113: la tarea del dia salida de Proyectos tenia id al azar: dos equipos que la creaban sin verse dejaban dos. El id sale de la tarea y la fecha, como las repetidas.",
+      "file": "app.js",
+      "marker": "tarea-de-proyecto-id-fijo"
+    },
+    {
+      "id": "sueno-dia-que-se-ve",
+      "fecha": "2026-12-26",
+      "desc": "T118: con la app abierta pasada la medianoche, notas y horas de sueno seguian mostrando ayer y lo tipeado caia en hoy con el texto de ayer. Se repinta al cambiar el dia y lo escrito va al dia que se ve.",
+      "file": "app.js",
+      "marker": "sueno-dia-que-se-ve"
+    },
+    {
+      "id": "T113-fabrica",
+      "fecha": "2026-12-26",
+      "desc": "Meta de una tarea de Proyectos creada en los dos equipos sin verse: campo por campo gana lo que la persona cargo, no la version de fabrica; pasada a manana sigue alla",
+      "file": "app.js",
+      "marker": "ancestro-de-fabrica-proyecto"
+    },
+    {
+      "id": "T95-fabrica",
+      "fecha": "2026-12-26",
+      "desc": "Meta del cierre creada en los dos equipos sin verse: la edicion (texto, objetivo, hecha) no se pierde aunque guarde segundo",
+      "file": "app.js",
+      "marker": "ancestro-de-fabrica-cierre"
+    },
+    {
+      "id": "T95-deshacer",
+      "fecha": "2026-12-26",
+      "desc": "Cierre del anio: tras juntar dos equipos, Deshacer y volver a confirmar crea todas las metas de ese cierre, aunque alguna ya no estuviera (pudo sacarla el Deshacer del otro equipo)",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-reconfirma"
+    },
+    {
+      "id": "T118-bienestar",
+      "fecha": "2026-12-26",
+      "desc": "Bienestar tocado con la pantalla en el dia anterior se guarda en el dia que se ve",
+      "file": "app.js",
+      "marker": "bienestar-dia-que-se-ve"
+    },
+    {
+      "id": "T95-marcas-ajenas",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer el cierre no libera las marcas de lo que creo solo el otro equipo: borrado a mano no revive al volver a confirmar",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-marcas-ajenas"
+    },
+    {
+      "id": "T113-hecha-reprogramada",
+      "fecha": "2026-12-26",
+      "desc": "Tarea de Proyectos creada en los dos sin verse, pasada a otro dia en uno y tildada en el otro: queda hecha en el dia nuevo con lo cargado, no desaparece",
+      "file": "app.js",
+      "marker": "prj-hecha-en-su-fecha"
+    },
+    {
+      "id": "T95-marcas-campo",
+      "fecha": "2026-12-26",
+      "desc": "Deshacer el cierre conserva la seccion y sus marcas para combinar campo por campo; y no saca la marca del otro equipo si el creo mas metas",
+      "file": "objetivos.js",
+      "marker": "cierre-deshacer-marcas-campo-a-campo"
+    },
+    {
+      "id": "N-A1-mes-nuevo",
+      "fecha": "2026-12-27",
+      "desc": "Con la app abierta al pasar de mes, Movimientos pasa solo al mes nuevo y lo que se carga no va al dia 1 del mes anterior; tras «Marcar los que faltan» del cierre, lo que se carga va a hoy",
+      "file": "finanzas.js",
+      "marker": "movimientos-mes-nuevo"
+    },
+    {
+      "id": "N-A5-comida-dia",
+      "fecha": "2026-12-27",
+      "desc": "Lo que se tilda o escribe en Comidas con la pantalla en el dia anterior va al dia que se ve; la vista pasa sola al dia nuevo",
+      "file": "comidas.js",
+      "marker": "comida-dia-que-se-ve"
+    },
+    {
+      "id": "N-reparto-este-mes",
+      "fecha": "2026-12-27",
+      "desc": "Gasto repartido con la ventana abierta al cambiar de mes: «Este mes» es el de hoy y se guarda; antes no guardaba ni al reintentar",
+      "file": "reparto-gastos.js",
+      "marker": "reparto-este-mes-es-hoy"
+    },
+    {
+      "id": "aviso-clave-con-hora",
+      "fecha": "2026-12-27",
+      "desc": "Cambiar la hora de una meta, actividad o principio ya avisado perdia el aviso de la hora nueva: la clave de ya avisado (marca) ahora lleva la hora; las claves del formato anterior se respetan y no se reenvian",
+      "file": "deadlines.js",
+      "marker": "aviso-clave-con-hora"
+    },
+    {
+      "id": "aviso-repetida-sin-instancia",
+      "fecha": "2026-12-27",
+      "desc": "Una tarea repetida no avisaba si la app no se abria en dos dias (la instancia solo la crea la app): deadlines.js la calcula desde la regla, con el mismo id, sin doble aviso",
+      "file": "deadlines.js",
+      "marker": "aviso-repetida-sin-instancia"
+    },
+    {
+      "id": "aviso-reintento-por-equipo",
+      "fecha": "2026-12-27",
+      "desc": "Un envio con error pasajero a un equipo, con el otro recibiendo, no se reintentaba: queda {falta:[equipos]} y se reintenta solo a ese mientras el aviso siga en su ventana",
+      "file": "push-reminders.js",
+      "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "aviso-reintento-por-equipo-app",
+      "fecha": "2026-12-27",
+      "desc": "La app del equipo que no recibio el push muestra el aviso (no lo da por visto)",
+      "file": "recordatorios.js",
+      "marker": "aviso-reintento-por-equipo"
+    },
+    {
+      "id": "vigia-bajas-30-dias",
+      "fecha": "2026-12-27",
+      "desc": "El vigilante de la nube ignoraba el vencimiento de 30 dias de las bajas: una baja vieja seguia explicando un faltante",
+      "file": "vigia-nube.js",
+      "marker": "vigia-bajas-30-dias"
+    },
+    {
+      "id": "aviso-clave-vieja-en-espejo",
+      "fecha": "2026-12-27",
+      "desc": "Una app sin actualizar volvia a mostrar metas, actividades y principios ya enviados: el cron anota tambien la key sin hora con la primera marca enviada",
+      "file": "push-reminders.js",
+      "marker": "La `key` sola que mira la app sin actualizar"
     }
   ]
 }
