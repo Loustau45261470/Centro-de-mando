@@ -1852,32 +1852,147 @@ function _cobrosCombinar(base, local, cloud, out) {
   });
   return out;
 }
-// Un gasto o una compra que un equipo borró, sacó de la tarjeta o repartió, y el otro editó sin haberlo visto: gana lo editado y vuelve. Las
-// listas se combinan por separado, así que volvía a medias o repetido. Todo se reconoce por id, nunca por parecido. Dos reglas:
-//  · Vuelve entero: lo que cuelga de él (reintegro, su pago a la tarjeta, gasto del mes) sale del equipo que lo tenía. vuelve-con-su-reintegro
-//  · Lo que lo había reemplazado (`vieneDe`: gasto sacado de la tarjeta, reparto) es la misma plata: se va, con lo suyo, y avisa. Si algún
-//    equipo tenía los dos a la vez (la persona recuperó el original), no se toca. reemplazo-una-sola-vez
-// Va antes de _saldosCombinar, que calcula los saldos con estos registros. No muta las entradas.
-function _origenCombinar(base, local, cloud, out) {
+// ── Convertido en un equipo y editado en el otro ──
+// Sacar una compra de la tarjeta o repartir un gasto lo reemplaza por otro registro, que anota de cuál salió (`vieneDe`). Si el otro equipo editó el
+// original sin haberlo visto, al combinar quedaban los dos y se cobraba dos veces. Es la misma plata: queda lo convertido, con lo que el otro editó.
+//  · Cada dato editado pasa a lo convertido si la conversión no lo había cambiado. Si lo cambiaron los dos, o ahí no existe (cuotas, el monto de
+//    un reparto ya armado), queda lo convertido y se avisa qué se descartó. conversion-suma-lo-editado
+//  · Si el original tiene en el otro equipo un cobro, un pago, un ajuste, otro reintegro u otra cosa que no se puede pasar: queda el original y
+//    se va lo convertido, con aviso. reemplazo-una-sola-vez
+//  · Si algún equipo tenía los dos a la vez (la persona recuperó el original), no se toca.
+// Todo se reconoce por id. Devuelve los ids que se van.
+const _CONV_DATOS = ['name', 'category', 'amount', 'discountPct', 'amountOriginal', 'date'];
+function _convertidoCombinar(base, local, cloud, out, enteros) {
+  const fuera = new Set(), conv = ['transactions', 'repartos'].flatMap(k => _autoLista(out[k]).filter(x => Array.isArray(x.vieneDe) && !_aniosFuera.has(String(x.date).slice(0, 4))).map(x => ({ k, x })));
+  if (!conv.length) return fuera;
+  const LISTAS = ['cardCharges', 'transactions', 'repartos'], [mB, mL, mC, mO] = [base, local, cloud, out].map(s => new Map(LISTAS.flatMap(k => _autoLista(s[k]).map(x => [x.id, x]))));
+  const nada = v => (v == null ? '' : v), nom = (k, id) => (_autoLista(out[k]).find(a => a.id === id) || {}).name;
+  const cuenta = id => (id ? nom('accounts', id) || 'una cuenta borrada' : 'ninguna'), cat = id => (id ? ((out.txnCategories || {})[id] || {}).label || id : 'ninguna'), marca = v => (v === 'bad' ? '👎' : v === 'good' ? '👍' : 'sin marcar');
+  const comoQuedo = (k, x) => (k === 'repartos' ? `repartido en ${x.meses} ${x.meses === 1 ? 'mes' : 'meses'} por ${_ccPesos(x.amount)}` : `como gasto sin tarjeta por ${x.currency === 'ARS' ? '' : x.currency + ' '}${_ccPesos(x.amount)}${x.accountId ? ` (${cuenta(x.accountId)})` : ''}`);
+  const avisar = (id, campos, txt) => { _syncEv('dato-descartado', { id, campos }); _avisoGuardar(txt); };
+  conv.forEach(({ k, x }) => {
+    const id = x.vieneDe.find(o => mL.has(o) !== mC.has(o) && !(mL.has(o) ? mL : mC).has(x.id) && (mL.has(o) ? mC : mL).has(x.id) && !(mB.has(o) && mB.has(x.id)));
+    if (id === undefined || fuera.has(id)) return;
+    const n = mL.has(id) ? 0 : 1, lado = [local, cloud][n], o1 = (n ? mC : mL).get(id), o0 = mB.get(id), compra = _autoLista(lado.cardCharges).includes(o1);
+    const cambio = o0 ? [...new Set([...Object.keys(o0), ...Object.keys(o1)])].filter(c => !_autoMismo(o0[c], o1[c])) : [], cambioAlgo = (...cs) => cs.some(c => cambio.includes(c));
+    // ¿Todo lo del otro equipo se puede pasar?
+    const reint = o => (o.refund ? [o.refund.pct, o.refund.accountId || '', o.refund.cardId || ''] : null), antes = S;
+    let simple = !!o0 && cambio.every(c => _CONV_DATOS.concat(compra ? ['refund', 'mode', 'installments', 'consumeMonths', 'consumeFrom', 'z', 'cardId', 'toAccountId'] : ['accountId', 'pending', 'verdict']).includes(c)) && _autoMismo(reint(o0), reint(o1));
+    if (simple && _autoLista(lado.coverCollections).some(c => _autoLista(c.applied).some(a => a.chargeId === id))) simple = false;
+    if (simple && compra) try { S = Object.assign({}, lado, { cardPayments: _autoLista(lado.cardPayments).filter(p => p.refundOf !== id) }); simple = !_ccAjustesDe(id).length && !_ccPaidInstallments(o1).length && !(_ccPlataLiberada(o1).total > 0); } finally { S = antes; }   // misma cuenta que en pantalla, sobre ese equipo (su propio reintegro no es un pago)
+    if (!simple) {
+      if (!mO.has(id)) return;   // el original no quedó: no hay nada repetido
+      fuera.add(x.id);
+      const mas = [nada(x.name) !== nada(o1.name) ? `nombre «${x.name}»` : '', nada(x.category) !== nada(o1.category) ? `categoría ${cat(x.category)}` : ''].filter(Boolean).join(', ');
+      avisar(x.id, ['conversion'], `«${o1.name || 'Compra con tarjeta'}»: quedó ${compra ? 'en la tarjeta' : 'sin repartir'} por ${_ccPesos(o1.amount)}, porque en el otro equipo le cambiaste algo que no se puede pasar (un cobro, un pago, un ajuste, el reintegro o el tipo). No quedó ${comoQuedo(k, x)}${mas ? `, ${mas}` : ''}.`);
+      return;
+    }
+    fuera.add(id);
+    const y = Object.assign({}, x), perdio = [], poner = c => { if (o1[c] === undefined) delete y[c]; else y[c] = o1[c]; };
+    const pasar = (c, frase) => { if (!cambio.includes(c) || nada(o1[c]) === nada(x[c])) return; if (nada(x[c]) === nada(o0[c])) poner(c); else perdio.push([c, frase()]); };
+    pasar('name', () => `le habías puesto el nombre «${o1.name || ''}»`);
+    pasar('category', () => `le habías puesto la categoría ${cat(o1.category)} (quedó ${cat(x.category)})`);
+    const frMonto = () => ['amount', `le habías puesto ${_ccPesos(o1.amount)}`], frFecha = () => ['date', `le habías puesto la fecha ${_ccDate(o1.date)}`];
+    if (k === 'repartos') {   // el reparto ya está armado: sus partes no se recalculan
+      if (!compra) { if (_autoLista(out.accounts).some(a => a.id === o1.accountId && (a.currency || 'ARS') === 'ARS') || !o1.accountId) pasar('accountId', () => `habías elegido la cuenta ${cuenta(o1.accountId)} (quedó ${cuenta(x.accountId)})`); else if (cambioAlgo('accountId')) perdio.push(['accountId', `habías elegido la cuenta ${cuenta(o1.accountId)}`]); }
+      if (cambioAlgo('amount') && o1.amount !== x.amount) perdio.push(frMonto());
+      if (cambioAlgo('date')) perdio.push(frFecha());
+    } else {
+      const monto = q => [q.amount, q.discountPct || 0, q.amountOriginal || 0];
+      if (!_autoMismo(monto(o0), monto(o1)) && !_autoMismo(monto(o1), monto(x))) { if (x.currency === 'ARS' && _autoMismo(monto(o0), monto(x))) ['amount', 'discountPct', 'amountOriginal'].forEach(poner); else if (o1.amount !== x.amount) perdio.push(frMonto()); }
+      pasar('date', () => frFecha()[1]);
+    }
+    if (compra) {   // lo que es solo de la tarjeta no tiene lugar en un gasto común
+      const cuotas = q => (q.mode === 'now1' ? 1 : q.installments || 1), meses = q => CMTarjetas.expenseSchedule(q).map(e => e.month);
+      if (cuotas(o0) !== cuotas(o1)) perdio.push(['installments', `la habías pasado a ${cuotas(o1)} ${cuotas(o1) === 1 ? 'pago' : 'cuotas'}`]);
+      else if (cambioAlgo('mode', 'consumeMonths', 'consumeFrom') && !cambioAlgo('date') && !_autoMismo(meses(o0), meses(o1))) perdio.push(['consumeMonths', `habías cambiado en qué meses cuenta (${meses(o1).map(_repMonthLong).join(', ')})`]);
+      if (cambioAlgo('cardId')) perdio.push(['cardId', `la habías pasado a la tarjeta ${nom('cards', o1.cardId) || 'borrada'}`]);
+      if (!!o0.z !== !!o1.z) perdio.push(['z', o1.z ? 'la habías marcado como Plan Z' : 'le habías sacado el Plan Z']);
+      if (cambioAlgo('toAccountId')) perdio.push(['toAccountId', `habías elegido que la plata entrara en ${cuenta(o1.toAccountId)}`]);
+    }
+    // 👍/👎: en una compra está en sus gastos del mes; en un reparto, en cada parte.
+    const partes = s => new Map(_autoLista(s && s.transactions).filter(t => t.cardChargeId === id).map(t => [t.id, nada(t.verdict)])), pb = partes(base);
+    const marcas = compra ? [...new Set([...partes(enteros[n])].filter(([pid, v]) => v !== (pb.get(pid) || '')).map(([, v]) => v))] : cambioAlgo('verdict') ? [nada(o1.verdict)] : [];
+    marcas.forEach((v, i) => {
+      if (v === nada(y.verdict)) return;
+      if (k === 'transactions' && !i && !x.verdict) y.verdict = v;
+      else if (v || x.verdict) perdio.push(['verdict', `lo habías ${v ? 'marcado ' + marca(v) : 'dejado sin marcar'}`]);
+    });
+    if (!_autoMismo(x, y)) {
+      if (y.refund && (y.amount !== x.amount || y.date !== x.date)) {   // su reintegro sigue al monto y a la fecha
+        const suyo = { amount: _ccRound(y.amount - _discountFinal(y.amount, y.refund.pct)), date: y.date };
+        y.refund = Object.assign({}, x.refund, { amount: suyo.amount });
+        ['transactions', 'cardPayments'].forEach(q => { if (Array.isArray(out[q])) out[q] = out[q].map(t => (t && t.refundOf === x.id ? Object.assign({}, t, suyo) : t)); });
+      }
+      out[k] = out[k].map(z => (z === x ? y : z));
+      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7)) ? t : Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}))); }
+    }
+    if (perdio.length) {
+      const LE = 'le habías puesto ', f = perdio.map((p, i) => (i && p[1].startsWith(LE) && perdio[i - 1][1].startsWith(LE) ? p[1].slice(LE.length) : p[1]));
+      avisar(x.id, perdio.map(p => p[0]), `«${y.name || 'Gasto'}»: quedó ${comoQuedo(k, y)}. En el otro equipo ${f.length > 1 ? f.slice(0, -1).join(', ') + ' y ' + f[f.length - 1] : f[0]}.`);
+    }
+  });
+  return fuera;
+}
+// Lo convertido que está en los dos equipos y no en la versión en común (combinar de nuevo con una copia vieja): su ancestro es el original del que
+// salió, así lo que ya se le había pasado no se pierde. Agrega a `fabrica` (solo para combinar) y no toca las entradas. conversion-ancestro
+function _ancestroConvertido(base, local, cloud, fabrica) {
+  const hay = s => new Map(['cardCharges', 'transactions', 'repartos'].flatMap(k => _autoLista(s && s[k]).map(x => [x.id, x])));
+  if (![local, cloud].every(s => ['transactions', 'repartos'].some(k => _autoLista(s && s[k]).some(x => x.vieneDe)))) return;
+  const mB = hay(base), mL = hay(local), sumar = (k, x) => { fabrica[k] = (fabrica[k] || _autoLista(base[k])).concat([x]); };
+  ['transactions', 'repartos'].forEach(k => _autoLista(cloud[k]).forEach(x => {
+    const o = Array.isArray(x.vieneDe) && !mB.has(x.id) && mL.has(x.id) && !_eq(x, mL.get(x.id)) && mB.get(x.vieneDe.find(id => mB.has(id)));
+    if (!o) return;
+    const anc = { id: x.id };
+    _CONV_DATOS.concat(k === 'repartos' ? 'accountId' : []).forEach(c => { if (o[c] !== undefined) anc[c] = o[c]; });
+    const suyo = x.refund && { amount: _ccRound(o.amount - _discountFinal(o.amount, x.refund.pct)), date: o.date };
+    if (suyo) { anc.refund = { amount: suyo.amount }; ['transactions', 'cardPayments'].forEach(q => _autoLista(cloud[q]).filter(t => t.refundOf === x.id && _autoLista(local[q]).some(z => z.id === t.id)).forEach(t => sumar(q, Object.assign({ id: t.id }, suyo)))); }
+    sumar(k, anc);
+  }));
+}
+// Avisos de la combinación que la persona tiene que ver aunque se haya combinado al cerrar la app: quedan en este equipo hasta que se muestran
+// con la app a la vista, una sola vez cada uno. aviso-de-la-combinacion
+const _AVISOS_K = '_avisosCombinar';
+let _avisoTid = null;
+function _avisoGuardar(txt) {
+  const l = _dgLogRead(_AVISOS_K).filter(a => !a.visto || Date.now() - a.ts < 36e5);   // los ya vistos, una hora: reintentar el guardado no los repite
+  if (!l.some(a => a.txt === txt)) {
+    l.push({ ts: Date.now(), txt });
+    try { localStorage.setItem(_AVISOS_K, JSON.stringify(l.slice(-20))); } catch (e) { showToast(txt, 12000); return; }
+  }
+  _avisosMostrar();
+}
+function _avisosMostrar() {
+  if (_avisoTid || document.hidden) return;
+  const a = _dgLogRead(_AVISOS_K).find(q => !q.visto);
+  if (!a) return;
+  showToast(a.txt, 12000);
+  _avisoTid = setTimeout(() => {   // visto = estuvo un rato en pantalla; si la app se cerró antes, vuelve a salir al abrir
+    _avisoTid = null;
+    if (document.hidden) return;
+    try { localStorage.setItem(_AVISOS_K, JSON.stringify(_dgLogRead(_AVISOS_K).map(q => (q.txt === a.txt ? Object.assign(q, { visto: 1 }) : q)))); } catch (e) { return; }
+    _avisosMostrar();
+  }, 2500);
+}
+// Un gasto o una compra que un equipo borró y el otro editó sin haberlo visto: gana lo editado y vuelve entero. Las listas se combinan por separado,
+// así que volvía sin lo que cuelga de él (reintegro, su pago a la tarjeta, gasto del mes): sale del equipo que lo tenía. vuelve-con-su-reintegro
+// Antes, lo convertido (arriba). Va antes de _saldosCombinar, que calcula los saldos con estos registros. No muta las entradas.
+function _origenCombinar(base, local, cloud, out, enteros) {
   if (!base || !Array.isArray(base.accounts) || !local || !cloud) return out;   // sin ancestro no se sabe qué hizo cada uno
-  const ids = s => new Set(['cardCharges', 'transactions', 'repartos'].flatMap(k => _autoLista(s[k]).map(x => x.id)));
-  const [enB, enL, enC, enOut] = [base, local, cloud, out].map(ids), archivado = x => _aniosFuera.has(String(x.date).slice(0, 4));
-  const fuera = new Set(['transactions', 'repartos'].flatMap(k => _autoLista(out[k])).filter(x => Array.isArray(x.vieneDe) && !archivado(x)
-    && x.vieneDe.some(id => enOut.has(id) && ![enB, enL, enC].some(s => s.has(id) && s.has(x.id)))).map(x => x.id));
+  const fuera = _convertidoCombinar(base, local, cloud, out, enteros);
   if (fuera.size) {
     const claves = [];
-    ['transactions', 'repartos', 'cardPayments'].forEach(k => {
-      const sobra = x => !!x && ((k !== 'cardPayments' && fuera.has(x.id)) || fuera.has(x.repartoId) || fuera.has(x.refundOf));
+    ['cardCharges', 'transactions', 'repartos', 'cardPayments'].forEach(k => {
+      const sobra = x => !!x && ((k !== 'cardPayments' && fuera.has(x.id)) || fuera.has(x.cardChargeId) || fuera.has(x.repartoId) || fuera.has(x.refundOf));
       if (!_autoLista(out[k]).some(sobra)) return;
       out[k].filter(sobra).forEach(x => claves.push(k + '|' + x.id));
       out[k] = out[k].filter(x => !sobra(x));
     });
     _bajasPrevistas(claves);
-    showToast('En un equipo sacaste de la tarjeta o repartiste un gasto que en el otro editaste: quedó el editado, una sola vez. Si querés, volvé a sacarlo o repartirlo.', 9000);
   }
-  // Los que un equipo borró y quedaron por lo que hizo el otro → el equipo que los tenía.
+  const [enB, enL, enC] = [base, local, cloud].map(s => new Set(['cardCharges', 'transactions'].flatMap(k => _autoLista(s[k]).map(x => x.id))));
   const vuelve = new Map(['cardCharges', 'transactions'].flatMap(k => _autoLista(out[k]))
-    .filter(x => enB.has(x.id) && enL.has(x.id) !== enC.has(x.id) && !archivado(x)).map(x => [x.id, enL.has(x.id) ? local : cloud]));
+    .filter(x => enB.has(x.id) && enL.has(x.id) !== enC.has(x.id) && !_aniosFuera.has(String(x.date).slice(0, 4))).map(x => [x.id, enL.has(x.id) ? local : cloud]));
   if (vuelve.size) ['transactions', 'cardPayments'].forEach(k => {
     const hay = new Set(_autoLista(out[k]).map(x => x.id));
     const faltan = [local, cloud].flatMap(s => _autoLista(s[k]).filter(x => !hay.has(x.id) && [x.refundOf, k === 'transactions' ? x.cardChargeId : ''].some(id => id && vuelve.get(id) === s)));
@@ -2267,7 +2382,7 @@ function _autoCombinar(base, local, cloud) {
     if (d.cargos.length) { const ids = new Set(d.cargos.map(q => q.id)); s.cardCharges = s.cardCharges.filter(q => !(q && ids.has(q.id))); }
     return s;
   });
-  const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1]));
+  const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1], lados));
   _autoReintegros(out, dobles[0].reintegros);   // antes de los débitos: baja lo que hay que pagar
   if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
   if (rehacer) {
@@ -2392,7 +2507,7 @@ function _mergeStatesIn(base, local, cloud) {
   return _mergeStatesNucleo(base, local, cloud);
 }
 
-function _mergeStatesNucleo(base, local, cloud) {
+function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   // enteros: los dos equipos con sus automáticos, si se los apartó
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
   if (!_eq(local?.dayPlan, base.dayPlan) && !_eq(cloud?.dayPlan, base.dayPlan)) [base, local, cloud] = _planAlinearMovidas(base, local, cloud);
@@ -2400,6 +2515,7 @@ function _mergeStatesNucleo(base, local, cloud) {
   const keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
   let fabrica = {};
   try { fabrica = _ancestroDeFabrica(base, local, cloud); } catch (e) { console.warn('[sync] fabrica:', e && e.message); }
+  if (Array.isArray(base.accounts)) _ancestroConvertido(base, local, cloud, fabrica);
   keys.forEach(k => {
     if (k === '_savedAt' || k === '_wid') return;
     const anc = k in fabrica ? fabrica[k] : base[k];
@@ -2416,7 +2532,7 @@ function _mergeStatesNucleo(base, local, cloud) {
   try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
-  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out))));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
+  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out), enteros)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en
@@ -8085,6 +8201,7 @@ if (window.CMMotion) CMMotion.quiet(2500);   // el primer render de la app no an
 // Una sola ventana activa por dispositivo (ventana-unica.js): si otra ya tiene el Centro, esta no carga ni guarda nada y muestra el aviso.
 if (window.CMVentana && !(await CMVentana.iniciar())) return;
 await loadState();
+_avisosMostrar();   // lo que quedó por avisar de una combinación hecha al cerrar
 _anualCargar();   // archivo por año: sin await (con años archivados, lo que falte se suma a S al llegar y se redibuja)
 _startFirestoreSync();
 if (typeof window._reloadProyectosFromState === 'function') window._reloadProyectosFromState();
@@ -8120,7 +8237,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => _syncEv('pagehide', { timer: !!_fbSaveTid, vuelo: _fbSaveInProgress }));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { _sleepCambioDia(); cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
+  if (!document.hidden) { _sleepCambioDia(); cmRegistrarInicioDia(); updateDayProgress(); avisosAlVolver(); _avisosMostrar(); _reanudarListener(); _syncOnFocus(); _msHub.showReminders(); }
   else { _fbFlush(); }   // al ocultar: subir cambios pendientes sin esperar el debounce de 2s
 });
 window.addEventListener('pagehide', _fbFlush);

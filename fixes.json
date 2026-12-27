@@ -3221,6 +3221,27 @@
       "desc": "Borrar una compra cuyo reintegro a la tarjeta había quedado sin su ingreso dejaba el pago suelto: plata a favor sin compra",
       "file": "finanzas.js",
       "marker": "reintegro-pago-suelto"
+    },
+    {
+      "id": "conversion-suma-lo-editado",
+      "fecha": "2026-12-27",
+      "desc": "Sacar una compra de la tarjeta o repartir un gasto, con el original editado en el otro equipo: queda lo convertido con lo que el otro editó, y avisa solo lo que no se pudo pasar",
+      "file": "app.js",
+      "marker": "conversion-suma-lo-editado"
+    },
+    {
+      "id": "conversion-ancestro",
+      "fecha": "2026-12-27",
+      "desc": "Combinar de nuevo con una copia vieja del gasto sacado o del reparto deshacía lo que ya se le había pasado del otro equipo",
+      "file": "app.js",
+      "marker": "conversion-ancestro"
+    },
+    {
+      "id": "aviso-de-la-combinacion",
+      "fecha": "2026-12-27",
+      "desc": "El aviso de un dato descartado al combinar se perdía si se combinaba al cerrar la app: queda guardado y sale al abrir, una vez",
+      "file": "app.js",
+      "marker": "aviso-de-la-combinacion"
     }
   ]
 }
