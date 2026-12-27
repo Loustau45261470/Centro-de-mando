@@ -64,9 +64,10 @@
     d.habitInicio = d.habitInicio || (typeof habitInicio === 'function' ? habitInicio : null);
     if (!d.vista) {
       const P = estado.principios || {};
-      d.vista = typeof root._prVista === 'function' && estado === root.S ? root._prVista()
+      d.vista = typeof root._prVista === 'function' && typeof S !== 'undefined' && estado === S ? root._prVista()   // S es un `let` global: no cuelga de window
         : (isNode ? require('./principios.js').prVistaObjetivos : root.prVistaObjetivos)(P, estado.quarterlyObjectives);
     }
+    d.categoriasGasto = d.categoriasGasto || (typeof TXN_CATEGORIES !== 'undefined' ? TXN_CATEGORIES : estado.txnCategories) || {};
     d.categorias = d.categorias || (estado.principios && estado.principios.categorias) || [];
     if (!d.tiposCash && typeof root.acctTypes === 'function') d.tiposCash = root.acctTypes().filter(t => t.cash).map(t => t.id);
     if (d.creditoUsado === undefined) d.creditoUsado = typeof root.calcCreditUsed === 'function' ? root.calcCreditUsed() : null;
@@ -434,7 +435,7 @@
     if (faltan(X, rs).length) return null;
     const conAnt = !incompleto(X, 'gasto', comp);
     const e = economia(X, rs, conAnt ? comp : null), sinC = gastos(X, rs, true);
-    const cats = S.txnCategories || {}, nombre = c => (cats[c] && cats[c].label) || (c === 'other' ? 'Otros' : cap(c));
+    const cats = X.deps.categoriasGasto, nombre = c => (cats[c] && cats[c].label) || (c === 'other' ? 'Otros' : cap(c));
     const categorias = e.gastos.porCategoria.map(c => ({ id: c.categoria, nombre: nombre(c.categoria), actual: c.valor, anterior: conAnt ? c.anterior : null, delta: conAnt ? red(c.valor - c.anterior, 2) : null }))
       .sort((a, b) => Math.abs(b.delta != null ? b.delta : b.actual) - Math.abs(a.delta != null ? a.delta : a.actual));
     const meses = r.repMeses(rs).map(mk => {
