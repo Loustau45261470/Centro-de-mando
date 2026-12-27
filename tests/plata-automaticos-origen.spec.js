@@ -207,6 +207,15 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
   espera(r.mismo_dia, { saldos: { a: 600, b: 1000 }, pagos: ['auto 300 a', 'manual favor 100 a'], pendiente: 0 });
 });
 
+test('los dos debitaron y cada uno hizo después otro pago del mismo monto: quedan el débito y los dos pagos', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ cardCharges: [O.c1] }), b = monto => () => { O.abrir(); O.pagar(monto); };
+    return { iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
+  });
+  espera(r.iguales, { saldos: { a: 700 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 100 a'] });
+  espera(r.distintos, { saldos: { a: 770 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 30 a'] });
+});
+
 test('sin nada del otro equipo que lo toque, el débito y lo que vino después quedan como estaban', async ({ cmPage: p }) => {
   const r = await correr(p, () => {
     const base = H.base({ cardCharges: [O.c1] }), f = B => O.caso(base, '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); B(); });
