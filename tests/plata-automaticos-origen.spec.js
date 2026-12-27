@@ -220,6 +220,16 @@ test('los dos debitaron y cada uno hizo después otro pago del mismo monto: qued
   espera(r.distintos, { saldos: { a: 770 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 30 a'] });
 });
 
+test('día de vencimiento cambiado en un equipo: el débito del atrasado no se paga dos veces, y si de él salió plata a favor queda como está', async ({ cmPage: p }) => {
+  const r = await correr(p, () => {
+    const base = H.base({ cardCharges: [O.c1, O.c2] }), venc = () => { S.cards[0].dueDay = 15; };
+    const luego = B => { const b = H.equipo(base, '2026-12-10', B), a = H.equipo(base, '2026-11-25', venc); H.fecha('2026-12-12'); return H.dos(base, a, b).map(m => [H.saldo(m), H.saldo(H.equipo(m, '2026-12-16', O.abrir))]); };
+    return { solo: luego(O.abrir), favor: luego(() => { O.abrir(); O.borrar('c1', 'favor'); }) };
+  });
+  expect(r.solo).toEqual([[1000, 700], [1000, 700]]);
+  expect(r.favor.map(x => x[0])).toEqual([700, 700]);
+});
+
 test('sin nada del otro equipo que lo toque, el débito y lo que vino después quedan como estaban', async ({ cmPage: p }) => {
   const r = await correr(p, () => {
     const base = H.base({ cardCharges: [O.c1] }), f = B => O.caso(base, '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); B(); });
