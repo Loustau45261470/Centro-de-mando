@@ -1149,10 +1149,11 @@ function _ccResumenCerrado(card, today) {
   return st && st.key === key ? { key, closeDate: st.closeDate, dueDate: st.dueDate, dia } : null;
 }
 // El resumen que falta conciliar (o null): el último cerrado, con algo para pagar, sin "Coincide" ni ajuste.
-function _ccConcilDatos(card, today) {
+// Con `marcado`, al revés: el último cerrado que la persona ya dio por bueno con "Coincide" (para poder deshacerlo).
+function _ccConcilDatos(card, today, marcado) {
   if (!window.CMTarjetas || !CMTarjetas.validateCard(card).ok) return null;
   const r = _ccResumenCerrado(card, today);
-  if (!r || (Array.isArray(card.conciliados) && card.conciliados.includes(r.key))) return null;
+  if (!r || !!marcado !== (Array.isArray(card.conciliados) && card.conciliados.includes(r.key))) return null;
   const reset = CMTarjetas.resetDayOf(card);
   if (reset && r.dueDate < reset) return null;   // anterior al arranque: ya está en la foto
   if ((S.cardCharges || []).some(c => c && c.cardId === card.id && c.ajuste === 'resumen' && c.resumen === r.key)) return null;
@@ -1171,7 +1172,11 @@ function _ccMontoAR(raw) { return parseMonto(raw); }   // el parseador de todos 
 const _ccConcilEdit = new Set();   // tarjetas con el campo "el del banco" abierto (se redibuja todo el panel en cada cambio)
 function _ccConcilHtml(card, today) {
   const d = _ccConcilDatos(card, today);
-  if (!d) return '';
+  if (!d) {
+    const c = _ccConcilDatos(card, today, true);
+    return c ? `<div class="cc-due cc-concil" data-card-id="${escHtml(card.id)}" data-resumen="${c.key}">Resumen de ${_ccMesDe(c.key)}: marcaste que coincide con el del banco (<b>${_ccPesos(c.total)}</b> para pagar).
+    <div class="cc-pays-bar"><button type="button" class="btn btn-ghost btn-sm" onclick="ccConcilDeshacer('${escHtml(card.id)}','${c.key}')">Deshacer</button></div></div>` : '';
+  }
   const id = escHtml(card.id), mes = _ccMesDe(d.key);
   const acciones = _ccConcilEdit.has(card.id)
     ? `<input class="inp" type="text" inputmode="decimal" autocomplete="off" id="ccConcilIn-${id}" placeholder="Ej.: 101.310,50" aria-label="Total del resumen de ${mes} según el banco" onkeydown="if(event.key==='Enter')ccConciliar('${id}',true)">
@@ -1188,6 +1193,14 @@ function ccConcilEditar(cardId, on) {
   if (on) _ccConcilEdit.add(cardId); else _ccConcilEdit.delete(cardId);
   renderCardsOverlay();
   if (on) { const el = document.getElementById('ccConcilIn-' + cardId); if (el) el.focus(); }
+}
+// Saca la marca de "Coincide" de ese resumen: vuelve la pregunta. No mueve plata (la marca tampoco la movió).
+function ccConcilDeshacer(cardId, key) {
+  const card = (S.cards || []).find(c => c.id === cardId);
+  if (!card || !Array.isArray(card.conciliados) || !card.conciliados.includes(key)) { renderCardsOverlay(); return; }
+  card.conciliados = card.conciliados.filter(k => k !== key);
+  saveState(); renderFinanzasTab();
+  showToast(`Listo: el resumen de ${_ccMesDe(key)} vuelve a estar sin revisar`, 3500);
 }
 // Categoría de gasto de los ajustes positivos del resumen (intereses, cargos, una compra olvidada). Se crea la primera vez.
 function _ccCategoriaCargos() {
