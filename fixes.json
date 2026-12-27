@@ -3214,6 +3214,13 @@
       "desc": "Objetivo de mes o trimestre cerrado como no cumplido: no se volvía a evaluar al cargar después lo del último día, y al combinar dos equipos quedaba según el orden",
       "file": "objetivos.js",
       "marker": "objetivo-no-se-revisa"
+    },
+    {
+      "id": "fondo-ultimo-dia-cargado-despues",
+      "fecha": "2026-12-27",
+      "desc": "Fondo cerrado sin contar lo cargado después del último día: el no cumplido de la app se revisa y el fondo por día suma lo que faltaba, una sola vez y sin pisar lo hecho a mano",
+      "file": "finanzas.js",
+      "marker": "fondo-ultimo-dia-cargado-despues"
     }
   ]
 }
