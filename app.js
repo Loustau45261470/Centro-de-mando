@@ -2148,8 +2148,9 @@ function _autoPagar(base, out, equipos, pagos) {
     let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p), s: q.s }; });
     const iguales = l.filter(q => anotado(q.s, p.cardId) === debe.get(id).anotado).sort((a, b) => a.d - b.d); if (iguales.length) l = iguales.slice(0, 1);
     l = l.filter(q => q.d);
-    // Los dos hicieron algo después: se suman, sin contar dos veces lo que hicieron igual (borrar la misma compra).
-    const comun = l.length === 2 ? l[0].f + l[1].f - total - _autoDeuda(base, p.cardId, p.date) : 0;
+    // Los dos hicieron algo después: se suman, sin contar dos veces una compra que borraron los dos.
+    const quedan = _autoLista(base.cardCharges).filter(c => l.some(q => _autoLista(q.s.cardCharges).some(x => x.id === c.id)));
+    const comun = l.length === 2 ? _autoDeuda(Object.assign({}, base, { cardCharges: quedan }), p.cardId, p.date) - _autoDeuda(base, p.cardId, p.date) : 0;
     const d = l.reduce((n, q) => n + q.d, 0) - comun, monto = Math.max(0, total - d);
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);

@@ -216,10 +216,14 @@ test('los dos debitaron y cada uno hizo después otro pago del mismo monto: qued
     // Montos que se compensan justo: lo combinado debe lo mismo que ve un equipo, pero los dos aportaron algo distinto.
     const dos = H.base({ cardCharges: [O.c1, O.c2] }), nueva = { id: 'n', cardId: 'v', date: '2026-11-16', amount: 200, mode: 'now1', name: 'Nueva' };
     const compensa = O.caso(dos, '2026-12-10', () => { S.cardCharges.push(nueva); materializeCardExpenses(); O.abrir(); O.borrar('c1', 'favor'); }, '2026-12-10', () => { O.abrir(); O.tarde(); });
-    return { compensa, iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
+    // La misma compra corregida con otro monto en cada uno antes de vencer, y después cada uno hizo algo.
+    const corrige = (m, luego) => () => { O.monto('c1', m); O.abrir(); luego(); };
+    const conflicto = O.caso(dos, '2026-12-10', corrige(400, () => O.pagar(100)), '2026-12-10', corrige(300, O.tarde));
+    return { compensa, conflicto, iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
   });
   espera(r.iguales, { saldos: { a: 700 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 100 a'] });
   espera(r.compensa, { saldos: { a: 500 }, pagos: ['auto 400 a', 'manual favor 100 a'], pendiente: 0 });   // los 30 los cubre lo que quedó a favor
+  expect(r.conflicto.map(x => [x.saldos.a, x.pagos, x.cierra])).toEqual([[400, ['auto 500 a', 'manual 100 a'], true], [300, ['auto 600 a', 'manual 100 a'], true]]);
   espera(r.distintos, { saldos: { a: 770 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 30 a'] });
 });
 
