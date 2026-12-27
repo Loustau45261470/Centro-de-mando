@@ -2871,13 +2871,13 @@ function confirmDeleteCardCharge(destino) {
   let vuelto = 0;
   const favor = new Map(), deDonde = new Map();   // cuenta → plata a favor, y los pagos de los que sale
   plan.forEach(x => {
-    if (destino === 'cuenta') {
-      if (!x.acc) return;
+    if (destino === 'cuenta' && x.acc) {
       x.acc.balance = _ccRound(x.acc.balance + x.cents / 100);
       vuelto += x.cents;
       bajar(x.p, x.cents);
     } else if (!reset) {
       // Sin arranque el motor no arrastra lo pagado de más: pasa a un pago "a favor", que sí se arrastra a lo próximo.
+      // También al devolver, lo que salió de una cuenta que ya no existe. devolver-sin-cuenta-queda-a-favor
       const k = x.p.accountId || '';
       favor.set(k, (favor.get(k) || 0) + x.cents);
       deDonde.set(k, [...new Set([...(deDonde.get(k) || []), x.p.key])]);
