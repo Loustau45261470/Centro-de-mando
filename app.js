@@ -888,7 +888,12 @@ function _bajasLeer() {
 }
 // Tras cada reemplazo de S que no hace el usuario: nueva foto SIN anotar nada.
 function _bajasRetomar() {
-  try { _idsPrev = CMRedBajas.ids(S); } catch (e) { _idsPrev = null; _redError('retomar', e); }
+  try {
+    _idsPrev = CMRedBajas.ids(S);
+    // Una baja que decidió la combinación y volvió a aparecer ya no es baja: si después falta, la red la repone. baja-prevista-que-vuelve
+    const vuelven = [..._previstas].filter(k => _idsPrev.has(k));
+    if (vuelven.length) _bajasPoner(b => vuelven.forEach(k => { delete b[k]; _previstas.delete(k); }));
+  } catch (e) { _idsPrev = null; _redError('retomar', e); }
 }
 // saveState: lo que estaba y ya no está = baja hecha acá. Síncrono, así sobrevive a un cierre antes del guardado.
 function _bajasAnotar() {
@@ -902,14 +907,17 @@ function _bajasAnotar() {
   } catch (e) { _redError('anotar', e); }
 }
 // Bajas que decide la combinación (automáticos que ya no corresponden, ver _autoCombinar): solo esos ids exactos.
+// Se anotan antes de guardar: la red compara contra la nube en ese mismo guardado, y la copia local ya va sin ellos aunque no llegue.
+const _previstas = new Set();
 function _bajasPrevistas(claves) {
   if (!claves.length) return;
-  try {
-    const libro = Object.assign({}, _bajasLeer()), ahora = Date.now();
-    claves.forEach(k => { libro[k] = ahora; });
-    try { localStorage.setItem(_BAJAS_K, JSON.stringify(libro)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = libro; }
-    window.CMVigiaBajas && CMVigiaBajas.subir();
-  } catch (e) { _redError('previstas', e); }
+  try { _bajasPoner(b => claves.forEach(k => { b[k] = Date.now(); _previstas.add(k); })); } catch (e) { _redError('previstas', e); }
+}
+function _bajasPoner(cambiar) {
+  const libro = Object.assign({}, _bajasLeer());
+  cambiar(libro);
+  try { localStorage.setItem(_BAJAS_K, JSON.stringify(libro)); _bajasSinDisco = null; } catch (e) { _bajasSinDisco = libro; }
+  window.CMVigiaBajas && CMVigiaBajas.subir();
 }
 // null = no hay nada que reponer (o la red falló: queda registrado y el guardado sigue como siempre).
 // Se compara con conArchivo(aGuardar): lo que pasó al archivo por año no cuenta como baja.

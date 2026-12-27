@@ -87,6 +87,25 @@ test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
   cada(r.unSolo, ['c1 100']);
 });
 
+// La combinación anota en el libro de bajas lo que decidió no rehacer. Si eso vuelve a aparecer (guardado que no llegó, otro equipo que
+// lo sube después), la anotación se saca en el momento: no puede tapar una pérdida posterior.
+test('libro de bajas: una baja decidida al combinar deja de contar si el registro reaparece', async ({ cmPage: p }) => {
+  await preparar(p);
+  const r = await p.evaluate(() => {
+    const base = H.base({ cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 100, mode: 'now1', name: 'Compra' }] });
+    const A = H.equipo(base, '2026-12-08', H.pagarResumen(100)), B = H.equipo(base, '2026-12-10', applyCardAutoPayments);
+    const id = 'auto:v:2026-12-10', repone = (nube, mio) => ((_redDeBajas(nube, mio, 'prueba') || {}).faltan || []).map(f => f.k);
+    localStorage.setItem('_bajasManuales', '{}');
+    const m = H.dos(base, A, B)[0];
+    S = m; _bajasRetomar();
+    const trasCombinar = repone(B, m), reintento = repone(B, m);   // el guardado no llegó y se reintenta: sigue sin reponerse
+    const conPago = JSON.parse(JSON.stringify(m)); conPago.cardPayments.push(B.cardPayments[0]);
+    S = conPago; _bajasRetomar();   // reaparece por la nube, sin ningún cambio de la persona
+    return { trasCombinar, reintento, seFue: !m.cardPayments.some(x => x.id === id), trasReaparecer: repone(conPago, m) };
+  });
+  expect(r).toEqual({ trasCombinar: [], reintento: [], seFue: true, trasReaparecer: ['cardPayments|auto:v:2026-12-10'] });
+});
+
 // ── Por el camino real de guardado ──
 const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 30000 });
 function casos() {

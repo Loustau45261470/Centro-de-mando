@@ -2838,6 +2838,13 @@
       "marker": "favor-sigue-al-pago"
     },
     {
+      "id": "baja-prevista-que-vuelve",
+      "fecha": "2026-12-27",
+      "desc": "Una baja anotada por la combinacion deja de contar apenas el registro reaparece: no tapa una perdida posterior",
+      "file": "app.js",
+      "marker": "baja-prevista-que-vuelve"
+    },
+    {
       "id": "gasto-del-mes-por-origen",
       "fecha": "2026-12-26",
       "desc": "El gasto del mes de una compra o reparto con un 👎 o categoria se rehace con lo combinado y conserva la anotacion; si se borro el origen no queda huerfano",
