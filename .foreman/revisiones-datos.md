@@ -14,7 +14,9 @@ Orden de carga: después de reportes.js, revision-semanal-calc.js, sueno-stats.j
 Cabecera: `periodo, clave, etiqueta, rango, comparaCon{clave,etiqueta,rango}, enCurso, futuro, diasTotales, diasPasados, sinCargar`.
 Si `sinCargar` no es null, o el período es futuro, no vienen las secciones.
 
-Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo}, vsPrevios{promedio,delta,pct,tono}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v}|null}`.
+Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo,baseMinima?}, vsPrevios{promedio,delta,pct,tono,baseMinima?}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v,excluidos,nota,empatados}|null, mejorMesExcluidos[], mejorMesNota}`.
+Además: `resumen.indice.motivoAnterior`, `resumen.porMes.excluidos[]`.
+**Pueden venir en null** (la pantalla tiene que tolerarlo): `plata.gasto, sinCuotas, porMes[].gasto/cuotas`, `evolucion.puntos[].gasto/estudio/entrenos`, `evolucion.mejorTramo/peorTramo`; y `plata.ahorro, presupuesto, utilidad` como `{valor:null,motivo}`.
 Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `plata` pesos; `pct` 0 a 100.
 
 ## Tarjeta de la maqueta → campo → función de origen
@@ -62,6 +64,35 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 | 08 Estado del cierre | `cierre.hechas, de, partes, cerradaEl` | propio |
 | Botón «Hechas» | `rpPeriodos` + repResumenItem | reportes.js |
 
+## Cuándo no se afirma nada
+
+**Período en curso.** `vsAnterior` y `vsPrevios` usan la misma cantidad de días en cada período (`repRangoComparable`; las tasas, sin el último día). Si algún previo no se puede recortar así (no se registraba, mes en blanco), `vsPrevios` es null.
+
+**Mejor mes.** Sumas (plata, horas, sesiones, entrenos, racha): el mes sin terminar no compite. Promedios y %: hacen falta 7 días cerrados (sueño y foco: 7 noches o cierres). Lo excluido va en `excluidos`/`nota`; si todos dan igual, no hay mejor. En el índice por mes, un mes con menos de 7 días no compite y el hallazgo lo dice; con empate en la punta se nombran todos.
+
+**Base mínima** del período con el que se compara. Por debajo: `pct` null, `baseMinima: true`, se muestra `delta` y no puede ser el hallazgo.
+
+| Medida | Mínimo |
+|---|---|
+| gasto, patrimonio, ventas, disponible, deudaNeta | 10.000 pesos |
+| estudio, horasExamen, pantalla (por semana) | 5 horas |
+| entrenos | 4 |
+| sesiones | 10 |
+| finales, objetivosIA | 3 |
+| racha | 5 días |
+| atencion, energia, nota, promedioCarrera | 1 punto |
+| cobertura | 1 mes |
+
+Tasas y promedios (sin `pct`): con menos de 5 casos (hábitos posibles, metas, noches, cierres) en cualquiera de los dos períodos, tampoco son hallazgo. Con dos medidas empatadas en el primer lugar no hay «la que más».
+
+**Índice.** Se compara solo si el anterior tiene las mismas partes (hábitos, metas sin DEBO, DEBO, promesas) y cada una ya se registraba entonces; si no, `anterior` y `delta` null con `motivoAnterior`.
+
+**Promesas en la tasa.** Solo meses que el rango cubre enteros (o el mes en curso). Un mes cortado del período anterior no cuenta. En un mes abierto solo cuentan las marcadas como hechas (sin `cerradaEl` y sin terminar): **mientras esté abierto la tasa es 100 % o no existe**; las pendientes se ven en `det` y en `compromisos.promesas`.
+
+**Meses en blanco.** Gasto, ingresos, pulgares, estudio, entrenos y hábitos (también IA): un mes sin ni un registro es «sin dato», no 0. Si todo el rango está en blanco, `actual` null (ahorro y presupuesto también dependen del gasto). Si es un mes dentro de un rango más largo, el total se muestra con la aclaración en `det` y no se compara. En hábitos, ese mes queda fuera del porcentaje.
+
+**Datos mal formados.** El módulo calcula sobre una copia saneada (listas de objetos, mapas objeto); no toca S.
+
 ## No se puede calcular con los datos reales (no está)
 
 - Texto del veredicto de la IA: lo sigue generando Consejero.
@@ -80,6 +111,7 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 5. Reportes compara aunque el período anterior esté a medias; acá da null (se tolera hasta 4 días de atraso en el primer registro).
 6. Hábitos archivados (`habitosArchivados`) no cuentan en Reportes ni en la semanal: un período viejo los pierde. Se mantuvo igual.
 7. Las promesas semanales no entran al índice del mes: solo las de la revisión mensual.
+8. Mes sin ningún registro: Reportes y la semanal muestran 0; acá es «sin dato» (ver arriba).
 
 ## Propuesta para guardar (NO implementada)
 
