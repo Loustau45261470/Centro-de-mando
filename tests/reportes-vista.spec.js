@@ -57,8 +57,6 @@ test.describe('Reportes: ahora viven en la pantalla de revisiones', () => {
     await cmPage.keyboard.press('Control+k');
     await cmPage.fill('#cmdk-input', 'reportes');
     await cmPage.locator('.cmdk-item').filter({ has: cmPage.locator('.ci-lbl', { hasText: /^Reportes$/ }) }).click();
-    await expect(cmPage.locator('#ov-principios.show .pr-sub.on')).toContainText('Revisiones');
-    await cmPage.locator('#ov-principios .rv-ver').click();
     await expect(cmPage.locator(OV + ' .cm-ov-title')).toHaveText('Noviembre 2026');
     await expect(cmPage.locator(OV + ' [data-x="tipo"]')).toHaveCount(5);
     // no se puede ir al futuro; sí al anterior

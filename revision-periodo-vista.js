@@ -274,7 +274,7 @@
   const sinPartes = t => String(t).replace('con el índice armado con otras partes', 'porque no registrabas lo mismo').replace(/otras partes/g, 'no registrabas lo mismo').replace('No hay dos meses con las mismas partes en el índice: no se comparan', 'En cada mes registraste cosas distintas, así que no se comparan');
   function hallazgo(M) {
     const h = M.resumen.hallazgo, an = M.periodo === 'anual';
-    const nada = () => (M.resumen.indice.valor == null ? 'No hay hábitos ni metas registrados en este período.' : M.indicadores.some(f => f.vsAnterior.tono !== 'na') ? 'Contra ' + antC(M) + ' no hay un cambio que se destaque del resto.' : 'Todavía no hay un período anterior con datos para comparar.');
+    const nada = () => (M.resumen.indice.valor == null ? 'No hay hábitos ni metas registrados en este período.' : M.resumen.indice.delta != null || M.indicadores.some(f => ['bien', 'mal'].includes(f.vsAnterior.tono)) ? 'Contra ' + antC(M) + ' no hay un cambio que se destaque del resto.' : 'Todavía no hay un período anterior con datos para comparar.');
     if (!h) return M.periodo !== 'mensual' && M.resumen.indice.valor != null && M.resumen.porMes.motivo ? 'No hay un mes que se destaque. ' + sinPartes(M.resumen.porMes.motivo) + '.' : nada();
     if (h.tipo === 'quiebre') {
       const q = h.datos, baja = q.despues < q.antes, e = M.resumen.finales.filter(f => f.rendido && f.fecha >= mas(q.fecha, -2) && f.fecha <= q.fecha).pop(), d = e && R().repDiasEntre(e.fecha, q.fecha);
@@ -282,11 +282,11 @@
     }
     if (h.tipo === 'meses') { const a = h.datos.mejor, b = h.datos.peor, solo = x => M.resumen.porMes.lista.filter(m => m.indice === x.indice).length === 1;
       return an && solo(a) && solo(b) && !/\(/.test(h.texto) ? 'Tu año fue de <b class="m">' + b.indice + '</b> en ' + mesDe(b.mes) + ' a <b>' + a.indice + '</b> en ' + mesDe(a.mes) + '.'
-        : esc(sinPartes(h.texto)).replace(', con ' + a.indice + '.', ', con <b>' + a.indice + '</b>.').replace(', con ' + b.indice + '.', ', con <b class="m">' + b.indice + '</b>.'); }   // el texto del cálculo ya nombra empates y meses que no cuentan
+        : esc(sinPartes(h.texto)).replace(', con ' + a.indice + '.', ', con <b>' + a.indice + '</b>.').replace(', con ' + b.indice + '.', ', con <b class="m">' + b.indice + '</b>.').replace(/ \((Sin contar .*)\)$/, '<small>$1</small>'); }   // el texto del cálculo ya nombra empates y meses que no cuentan
     const e = extremos(M.indicadores.filter(f => f.principal)); if (!e.bn || !e.ml) return nada();
     return 'Lo que más mejoró: ' + esc(frase(e.bn)) + '. Lo que más empeoró: ' + esc(frase(e.ml)) + '.';
   }
-  const frase = f => minus(f.nombre) + ' (' + cambioTxt(f, f.vsAnterior, f.vsAnterior.pct == null) + ')';
+  const frase = f => minus(f.nombre) + ' (' + cambioTxt(f, f.vsAnterior, true) + ')';
   function extremos(filas) {
     // Misma regla que el cálculo (ESCALA en revision-periodo-calc.js); se repite acá porque el gasto se compara sin cuotas.
     const enPuntos = { pct: 100, min: 180, bed: 240, dur: 240 }, peso = f => (enPuntos[f.tipo] ? Math.abs(f.vsAnterior.delta) / enPuntos[f.tipo] : Math.abs(f.vsAnterior.pct) / 300);
@@ -354,8 +354,8 @@
   // Cada mes que no compite por «mejor mes», con su motivo. Si pasa en pocos indicadores, dice en cuáles.
   function noCompiten(M) {
     const por = {};
-    M.indicadores.filter(f => f.actual != null).forEach(f => Object.entries(f.mejorMesMotivos || {}).forEach(([m, mot]) => { const x = por[mot] = por[mot] || {}; (x[m] = x[m] || []).push(minus(f.nombre)); }));
-    const l = ['sin terminar', 'pocos registros', 'sin registros'].filter(k => por[k]).map(k => {
+    M.indicadores.filter(f => f.principal && f.actual != null).forEach(f => Object.entries(f.mejorMesMotivos || {}).forEach(([m, mot]) => { const x = por[mot] = por[mot] || {}; (x[m] = x[m] || []).push(minus(f.nombre)); }));
+    const l = Object.keys(por).map(k => {
       const g = {}; Object.keys(por[k]).sort().forEach(m => { const q = k === 'sin terminar' ? '' : por[k][m].length > 3 ? 'varios indicadores' : yLista(por[k][m]); (g[q] = g[q] || []).push(mesDe(m)); });
       return Object.entries(g).map(([q, ms]) => yLista(ms) + ' (' + (k === 'pocos registros' ? 'con ' : '') + k + (q ? ' en ' + q : '') + ')').join(', ');
     });
@@ -403,7 +403,7 @@
       const cols = v.map((c, i) => { let a = lo, b = c[0]; if (i === 1 || i === 2) { a = ac; b = ac + c[0]; ac = b; } const y0 = Y(Math.max(a, b)), alto = Math.max(3, Math.abs(Y(a) - Y(b))), X = 14 + i * 120;
         return '<rect class="sube" style="--i:' + i * 3 + '" x="' + X + '" y="' + y0 + '" width="78" height="' + alto + '" rx="5" fill="' + (i === 1 ? (c[0] >= 0 ? '#10E07C' : '#FF3358') : i === 2 ? 'rgba(237,244,255,.35)' : '#16B364') + '" ' + (i === 2 ? 'stroke="rgba(237,244,255,.8)" stroke-dasharray="4 3"' : '') + '/><text class="s" x="' + (X + 39) + '" y="' + (y0 - 7) + '" text-anchor="middle">' + (i === 1 || i === 2 ? (c[0] >= 0 ? '+' : '−') + $k(Math.abs(c[0])) : $k(c[0])) + '</text><text x="' + (X + 39) + '" y="185" text-anchor="middle">' + c[1] + '</text>'; }).join('');
       const pc = pa.valor > 0 && pa.explicado > 0 ? Math.min(100, pa.explicado / pa.valor * 100) : null;
-      o += hx(G, pa.valor === 0 ? 'Tu patrimonio terminó igual que empezó' : 'Tu patrimonio ' + (pa.valor > 0 ? 'subió ' : 'bajó ') + $k(Math.abs(pa.valor)) + (pc != null ? '; ' + nf(pc) + '% es ahorro tuyo' : pa.explicado <= 0 && pa.valor > 0 ? '; nada de eso es ahorro' : ''), 'De dónde salió el cambio', svg(480, 192, 'Patrimonio: del inicio al cierre', cols), { k: 1, nt: '«Sin atribuir» mezcla precios y dólar: no se puede saber cuánto es de cada uno, así que no se cuenta como mérito ni como pérdida tuya.' });
+      o += hx(G, pa.valor === 0 ? 'Tu patrimonio terminó igual que empezó' : 'Tu patrimonio ' + (pa.valor > 0 ? 'subió ' : 'bajó ') + $k(Math.abs(pa.valor)) + (pc != null ? (pa.explicado > pa.valor ? '; ahorraste ' + $k(pa.explicado) : '; ' + nf(pc) + '% es ahorro tuyo') : pa.explicado <= 0 && pa.valor > 0 ? '; nada de eso es ahorro' : ''), 'De dónde salió el cambio', svg(480, 192, 'Patrimonio: del inicio al cierre', cols), { k: 1, nt: '«Sin atribuir» mezcla precios y dólar: no se puede saber cuánto es de cada uno, así que no se cuenta como mérito ni como pérdida tuya.' });
     }
     const pre = pl.presupuesto;
     if (pre && pre.valor != null) {
@@ -466,8 +466,9 @@
   }
   function tramosTabla(M) {
     const esM = M.periodo === 'mensual', f = M.evolucion.tramos, ik = esM ? 'indiceDias' : 'indice', pm = M.resumen.porMes, fuera = esM ? [] : pm.mejor ? pm.excluidos.concat(pm.otrasPartes) : pm.lista.map(m => m.mes), ok = f.filter(z => z[ik] != null && z.dias > (esM ? 3 : 6) && !fuera.includes(z.desde.slice(0, 7))), s = [...ok].sort((a, b) => b[ik] - a[ik]), n = s.length - 1, bs = n > 0 && s[0][ik] !== s[1][ik] ? s[0] : null, ws = n > 0 && s[n][ik] !== s[n - 1][ik] ? s[n] : null, art = esM ? 'la' : 'el';
+    const no = z => (esM ? '' : sinPartes((pm.motivos || {})[z.desde.slice(0, 7)] || ''));   // por qué ese mes no compite
     const cs = [['Índice', ik, v => nf(v)], ['Sueño', 'sueno', hm], ['Estudio', 'estudio', v => nf(v) + ' h'], ['Entrenos', 'entrenos', v => nf(v)], ['Gasto', 'gasto', $k, 1]].filter(c => f.some(z => z[c[1]] != null)), rg = cs.map(c => { const v = ok.map(z => z[c[1]]).filter(x => x != null); return [Math.min(...v), Math.max(...v)]; });
-    return { bs, h: '<table class="trm"><thead><tr><th>' + (esM ? 'Semana' : 'Mes') + '</th>' + cs.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>' + f.map(z => '<tr class="' + (z === bs ? 'bs' : z === ws ? 'ws' : '') + '"><td>' + z.etiqueta + (z === bs ? '<small>' + art + ' mejor</small>' : z === ws ? '<small>' + art + ' peor</small>' : z.finales ? '<small>' + plural(z.finales, 'final', 'finales') + '</small>' : '') + '</td>'
+    return { bs, h: '<table class="trm"><thead><tr><th>' + (esM ? 'Semana' : 'Mes') + '</th>' + cs.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>' + f.map(z => '<tr class="' + (z === bs ? 'bs' : z === ws ? 'ws' : '') + '"><td>' + z.etiqueta + (z === bs ? '<small>' + art + ' mejor</small>' : z === ws ? '<small>' + art + ' peor</small>' : z.finales ? '<small>' + plural(z.finales, 'final', 'finales') + '</small>' : '') + (no(z) ? '<small>' + no(z) + '</small>' : '') + '</td>'
       + cs.map((c, i) => { const v = z[c[1]]; if (v == null) return '<td style="color:var(--ts)">—</td>'; const t = isFinite(rg[i][0]) ? Math.max(0, Math.min(1, (v - rg[i][0]) / (rg[i][1] - rg[i][0] || 1))) : 0, ix = c[1] === ik; return '<td class="' + (ix ? 'ix' : '') + (ix && v < 50 ? ' bad' : '') + '" style="--a:' + (.04 + .34 * (c[3] ? 0 : t)).toFixed(2) + '">' + c[2](v) + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table>' };
   }
   function s3(M) {
@@ -720,7 +721,7 @@
       h.innerHTML = HOSTS[n](); V.sucio.delete(n);
       const f = sel && h.querySelector(sel); if (f && !f.disabled) f.focus({ preventScroll: true });
     }));
-    const b = V.body.querySelector('[data-x="apreg"]'); if (b) b.textContent = 'Tus preguntas: ' + hechasQ() + ' de ' + activas().length;
+    const b = V.body.querySelector('[data-x="apreg"]'); if (b) b.textContent = txPreg();
   }
 
   // ════ Armado ════
@@ -730,7 +731,8 @@
   function head(M, pil) {
     return '<div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Revisiones</div><div class="cm-ov-title">' + esc(M.etiqueta) + '</div><div class="rsm-sub" style="margin-left:0">Del ' + dm(M.rango.desde) + ' al ' + dm(M.rango.hasta) + ' · se compara con ' + esc(M.comparaCon.etiqueta.toLowerCase()) + (M.enCurso ? ', los mismos días' : '') + '</div></div><div class="pil">' + pil + '</div>' + AVISO;
   }
-  const bPreg = () => '<button type="button" class="rsm-pill q" data-x="apreg">Tus preguntas: ' + hechasQ() + ' de ' + activas().length + '</button>';
+  const txPreg = () => (activas().length ? 'Tus preguntas: ' + hechasQ() + ' de ' + activas().length : 'Sumá tus preguntas');
+  const bPreg = () => '<button type="button" class="rsm-pill q" data-x="apreg">' + txPreg() + '</button>';
   // Lo escrito a mano cuando no va el recorrido completo (sin números, recién empezado o la semanal).
   function textosHtml() {
     const it = leer(); if (!it || !R().repResumenItem(it).some(t => /^(textos|aprendizajes|veredicto)/.test(t))) return '';
@@ -905,7 +907,8 @@
     V.iaBusy = true; V.iaErr = ''; repinta('ia'); let r;
     try { r = await Consejero.generarVeredicto({ resumen: ReportesVista.resumenIA(p, c), textos: ReportesVista.textosParaIA(it0) }); } catch (e) { r = { ok: false, error: 'No se pudo pedir el veredicto. Probá de nuevo.' }; }
     V.iaBusy = false;
-    if (!V.body || V.periodo !== p || V.clave !== c) return;   // mientras tanto se cerró o se abrió otra: no se escribe en la equivocada
+    if (!V.body) return;
+    if (V.periodo !== p || V.clave !== c) return repinta('ia');   // mientras tanto se abrió otra: no se escribe en la equivocada, pero su botón vuelve a servir
     if (r.ok) { if (!cambiar(it => { if (it.veredicto.conformidad || (it.veredicto.ia.texto || '') !== (it0.veredicto.ia.texto || '')) return false; it.veredicto.ia = { estado: 'listo', texto: r.texto, el: new Date().toISOString() }; })) V.iaErr = 'No se guardó: en tu otro equipo ya había quedado otro veredicto.'; } else V.iaErr = r.error;
     repinta('ia', 'cierre');
   }
