@@ -277,17 +277,24 @@ window.CMHistorial = (() => {
   // «Listo» solo con la subida confirmada: lo restaurado se guarda ya mismo (sin la espera de 2 s) y, si no quedó, se deshace. subida-confirmada
   const NO_SUBIO = 'No se pudo guardar en la nube: no se recuperó y tus datos quedan como estaban. Probá de nuevo con señal.';
   const SIN_CONFIRMAR = 'No pude confirmar que se haya guardado en la nube. Acá dejé tus datos como estaban; con señal, fijate cómo quedaron antes de volver a probar.';
-  async function confirmarSubida(widAntes) {
+  // Guarda ya y dice si llegó; preguntar: sin confirmación, mirar en el servidor si igual llegó.
+  async function subirYa(widAntes, preguntar) {
     clearTimeout(_fbSaveTid); _fbSaveTid = null;
     await _fbDoSave();
     const wid = _lastWriteId !== widAntes ? _lastWriteId : null;
     let subio = !!wid && _widActual === wid;
-    // Confirmación perdida (la escritura llegó, la respuesta no): lo dice la nube. No se deshace; el guardado que sigue la reconoce como propia.
-    if (!subio && wid && _preForzado) {   // si el guardado ya lo deshizo, seguro no se escribió: nada que preguntar
+    // Confirmación perdida (la escritura llegó, la respuesta no): lo dice la nube.
+    if (!subio && wid && preguntar) {
       try { const d = await conTope(_leerServidor()); subio = _lecturaDelServidor && d.exists && _linaje(d.data()).includes(wid); } catch (e) {}
       if (!subio) subio = _widActual === wid;   // la confirmación llegó mientras se preguntaba
-      if (subio) _fbSave();
+      if (subio) _fbSave();   // que el guardado normal vea lo escrito y deje la marca de pendiente como corresponde
     }
+    return { wid, subio };
+  }
+  const RECUPERADO_SIN_CONFIRMAR = 'No pude confirmar que se haya guardado en la nube. Lo recuperado quedó en este equipo: con señal, fijate cómo quedó.';
+  async function confirmarSubida(widAntes) {
+    // Volver: confirmada, no se deshace; el guardado que sigue la reconoce como propia. Si el guardado ya lo deshizo, nada que preguntar.
+    const { wid, subio } = await subirYa(widAntes, !!_preForzado);
     if (subio) { _preForzado = null; return; }
     // La escritura salió, nadie la descartó y no se la ve en la nube: puede haber llegado o llegar tarde. No se afirma lo que no se sabe. sin-confirmar-no-es-no
     const dudoso = !!wid && !!_preForzado;
@@ -299,16 +306,23 @@ window.CMHistorial = (() => {
   // «Recuperar lo que falta»: lo que vuelve mueve el saldo solo si el saldo de hoy no lo estaba contando. Se sabe por el «resto» (saldo − movimientos):
   // igual que en la versión vieja → el borrado devolvió la plata y se ajusta; corrido justo en lo que vuelve → se perdió sin devolverla y ya cuenta;
   // otra cosa (saldo corregido a mano, datos que no cierran) → no se toca y se avisa. saldo-de-lo-recuperado
-  // Las cuentas de Cartera (saldo = lectura) y las que vuelven con la versión vieja (ya traen su saldo) no se ajustan.
+  // Las cuentas de Cartera (saldo = lectura) no se ajustan. La cuenta que vuelve trae su saldo viejo menos o más lo que quedó anotado
+  // después (por id); si vuelve con plata se avisa: pudo pasarse a otra cuenta sin dejar registro y no se inventa un saldo. volvio-cuenta-con-plata
   function ajustarSaldos(actual, junto, ver) {
-    const dudosas = [];
-    if (!Array.isArray(actual.accounts) || !Array.isArray(junto.accounts)) return { junto, dudosas };
+    const dudosas = [], vueltas = [];
+    if (!Array.isArray(actual.accounts) || !Array.isArray(junto.accounts)) return { junto, dudosas, vueltas };
     const anios = new Set([actual, junto, ver].flatMap(_anualAnios).map(String));
     const [antes, despues, viejo] = [actual, junto, ver].map(st => _saldosEfectos(st, anios));
     const deHoy = new Set(actual.accounts.filter(Boolean).map(a => a.id)), deAntes = new Map((ver.accounts || []).filter(Boolean).map(a => [a.id, a]));
     const num = n => typeof n === 'number' && isFinite(n), suma = (ef, id) => ef.suma.get(id) || 0;
     junto.accounts = junto.accounts.map(a => {
-      if (!a || !deHoy.has(a.id) || a.carteraGen || /^cartera:/.test(String(a.fuente || ''))) return a;
+      if (!a || a.carteraGen || /^cartera:/.test(String(a.fuente || ''))) return a;
+      if (!deHoy.has(a.id)) {
+        const posterior = num(a.balance) && ![despues, viejo].some(e => e.mal.has(a.id)) ? suma(despues, a.id) - suma(viejo, a.id) : 0;
+        const saldo = posterior ? (Math.round(a.balance * 100) + posterior) / 100 : a.balance;
+        if (saldo) vueltas.push('Volvió la cuenta ' + (a.name || a.id) + ' con ' + plata(saldo, a.currency) + ': revisá que esa plata no esté ya en otra cuenta.');
+        return posterior ? Object.assign({}, a, { balance: saldo }) : a;
+      }
       const d = suma(despues, a.id) - suma(antes, a.id);
       if (!d) return a;
       const v = deAntes.get(a.id);
@@ -320,7 +334,42 @@ window.CMHistorial = (() => {
       dudosas.push(a.name || a.id);
       return a;
     });
-    return { junto, dudosas };
+    return { junto, dudosas, vueltas };
+  }
+  const plata = (n, moneda) => fmtMoney(n, moneda || 'ARS', Math.round(n * 100) % 100 ? 2 : 0);
+
+  // Un pago a mano que vuelve, de un resumen (tarjeta y vencimiento) que en el medio pagó el débito automático, no se repone: contaba dos
+  // veces. Qué resumen cubría lo dice el motor de tarjetas, nunca el parecido de importe. Si no se puede asegurar, se repone y se avisa.
+  // pago-a-mano-ya-debitado
+  function pagosYaDebitados(actual, junto, ver) {
+    const fuera = new Set(), avisos = [], motor = window.CMTarjetas;
+    const lista = x => Array.isArray(x) ? x.filter(Boolean) : [], cents = n => Math.round((+n || 0) * 100);
+    const hoy = new Set(lista(actual.cardPayments).map(p => p.id)), antes = new Set(lista(ver.cardPayments).map(p => p.id));
+    const falta = (card, st, pagos) => new Map(motor.pendingDues(card, lista(st.cardCharges), '1900-01-01', '2999-12-31', lista(st.cardDues), pagos).map(d => [d.dueDate, cents(d.amount)]));
+    const debitado = (st, key) => lista(st.cardPayments).filter(p => p.key === key && !p.anulado).reduce((n, p) => n + cents(p.amount), 0);
+    const usado = new Map(), dm = iso => String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7);
+    lista(junto.cardPayments).forEach(p => {
+      if (!motor || p.kind !== 'manual' || p.favor || p.anulado || hoy.has(p.id) || !antes.has(p.id)) return;
+      const card = lista(junto.cards).find(c => c.id === p.cardId), vieja = lista(ver.cards).find(c => c.id === p.cardId);
+      if (!card || !vieja) return;
+      // Qué resúmenes cubría en la versión vieja: lo que pasa a faltar si se lo saca.
+      const con = falta(vieja, ver, lista(ver.cardPayments)), sin = falta(vieja, ver, lista(ver.cardPayments).filter(x => x.id !== p.id));
+      const cubria = [...sin].map(([due, n]) => [due, n - (con.get(due) || 0)]).filter(x => x[1] > 0);
+      const ahora = falta(card, junto, lista(actual.cardPayments));
+      const pisados = cubria.filter(([due, n]) => (ahora.get(due) || 0) < n);   // otro pago posterior ya cubrió (parte de) ese resumen
+      if (!pisados.length) return;
+      const key = due => 'auto:' + card.id + ':' + due;
+      const seguro = cubria.reduce((s, x) => s + x[1], 0) === cents(p.amount) && cubria.every(([due, n]) => debitado(actual, key(due)) - debitado(ver, key(due)) - (usado.get(key(due)) || 0) >= n);
+      const cuenta = lista(junto.accounts).find(a => a.id === p.accountId);
+      const cual = 'el pago de ' + plata(p.amount, cuenta && cuenta.currency) + ' del ' + dm(p.date) + ' a la tarjeta ' + (card.name || '');
+      const venc = pisados.map(x => dm(x[0])).join(' y ');
+      if (!seguro) { avisos.push('Repuse ' + cual + ', pero el resumen que vence el ' + venc + ' tiene además otro pago: revisá que no esté dos veces.'); return; }
+      cubria.forEach(([due, n]) => usado.set(key(due), (usado.get(key(due)) || 0) + n));
+      fuera.add(p.id);
+      avisos.push('No repuse ' + cual + ': el débito automático ya pagó ese resumen (vence el ' + venc + ') y se habría contado dos veces.' + (cuenta ? ' Revisá el saldo de ' + cuenta.name + '.' : ''));
+    });
+    if (fuera.size) junto.cardPayments = junto.cardPayments.filter(p => !p || !fuera.has(p.id));
+    return avisos;
   }
 
   // Guarda una copia de lo actual y recién después aplica. Si la copia falla, no se toca nada.
@@ -332,11 +381,17 @@ window.CMHistorial = (() => {
   }
 
   async function aplicarYa(modo, ver, raw, cuando) {
+    // Sin el estado cargado no se escribe: S todavía son los valores de fábrica. recuperar-sin-estado-cargado
+    if (!_estadoCargado) throw avisar('Tus datos todavía se están cargando: no se cambió nada. Probá de nuevo en un momento.');
     const actualStr = await copiaAlDia();
-    let nuevo = raw, dudosas = [];
+    let nuevo = raw, avisos = [];
     if (modo === 'falta') {
-      const r = ajustarSaldos(JSON.parse(actualStr), _merge3(undefined, ver, JSON.parse(actualStr)), ver);
-      nuevo = JSON.stringify(r.junto); dudosas = r.dudosas;
+      const actual = JSON.parse(actualStr), junto = _merge3(undefined, ver, JSON.parse(actualStr));
+      const pagos = pagosYaDebitados(actual, junto, ver);   // antes de mirar saldos: lo que no vuelve no los mueve
+      const r = ajustarSaldos(actual, junto, ver);
+      nuevo = JSON.stringify(r.junto);
+      avisos = pagos.concat(r.vueltas);
+      if (r.dudosas.length) avisos.push('Revisá el saldo de ' + r.dudosas.join(', ') + ': no pude saber si ya contaba lo recuperado y no lo toqué.');
     }
     // «Volver a esta versión» pisa a propósito (forzado: saltea merge y red de achique, pero escribe por la transacción).
     // «Recuperar lo que falta» solo suma: guardado normal y SIN reemplazar el ancestro (con savedAt la base pasaba a ser lo recuperado
@@ -345,9 +400,16 @@ window.CMHistorial = (() => {
     if (modo !== 'falta') { _preForzado = null; _forceSaveOnce = true; }   // una foto anterior que haya quedado no vale para esta vez
     _applyRemoteState(nuevo, modo === 'falta' ? null : Date.now());
     saveState();
+    let texto = 'Listo: tus datos quedaron como el ' + cuando + '.';
     if (modo !== 'falta') await confirmarSubida(widAntes);
+    else {
+      // «Listo» solo con la subida confirmada. Sin confirmar no se deshace: solo suma y queda pendiente. recuperar-sin-confirmar
+      const { wid, subio } = await subirYa(widAntes, true);
+      const confirmado = subio || (!wid && !localStorage.getItem('_pendingCloudSave'));   // sin nada que escribir tampoco queda pendiente
+      texto = [confirmado ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' : '⚠️ ' + RECUPERADO_SIN_CONFIRMAR].concat(avisos).join(' ');
+    }
     cerrar();
-    if (typeof showToast === 'function') showToast(modo === 'falta' ? 'Listo: recuperé lo que faltaba de la versión del ' + cuando + '.' + (dudosas.length ? ' Revisá el saldo de ' + dudosas.join(', ') + ': no pude saber si ya contaba lo recuperado y no lo toqué.' : '') : 'Listo: tus datos quedaron como el ' + cuando + '.', dudosas.length ? 20000 : 8000);
+    if (typeof showToast === 'function') showToast(texto, avisos.length || texto.startsWith('⚠️') ? 20000 : 8000);
   }
 
   function construir() {

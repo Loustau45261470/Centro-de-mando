@@ -3137,6 +3137,41 @@
       "desc": "Una app sin actualizar volvia a mostrar metas, actividades y principios ya enviados: el cron anota tambien la key sin hora con la primera marca enviada",
       "file": "push-reminders.js",
       "marker": "La `key` sola que mira la app sin actualizar"
+    },
+    {
+      "id": "recuperar-sin-confirmar",
+      "fecha": "2026-12-26",
+      "desc": "«Recuperar lo que falta» decía «Listo» antes de que subiera: ahora solo con la subida confirmada",
+      "file": "historial-versiones.js",
+      "marker": "recuperar-sin-confirmar"
+    },
+    {
+      "id": "pago-a-mano-ya-debitado",
+      "fecha": "2026-12-26",
+      "desc": "Recuperar reponía un pago de tarjeta a mano de un resumen que ya había pagado el débito automático (contado dos veces)",
+      "file": "historial-versiones.js",
+      "marker": "pago-a-mano-ya-debitado"
+    },
+    {
+      "id": "volvio-cuenta-con-plata",
+      "fecha": "2026-12-26",
+      "desc": "La cuenta borrada volvía con el saldo viejo, sin descontar lo movido después y sin aviso",
+      "file": "historial-versiones.js",
+      "marker": "volvio-cuenta-con-plata"
+    },
+    {
+      "id": "recuperar-sin-estado-cargado",
+      "fecha": "2026-12-26",
+      "desc": "Sin el estado cargado, «Volver a esta versión» escribía en la nube",
+      "file": "historial-versiones.js",
+      "marker": "recuperar-sin-estado-cargado"
+    },
+    {
+      "id": "ventanas-tarea-por-id",
+      "fecha": "2026-12-26",
+      "desc": "Categoría, horario, repetir y menú de la tarea usaban el lugar en la lista y podían actuar sobre otra",
+      "file": "app.js",
+      "marker": "ventanas-tarea-por-id"
     }
   ]
 }

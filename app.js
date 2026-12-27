@@ -4073,7 +4073,7 @@ function goalHoraTxt(g) { return g.time ? fmtGoalTime(g.time) : (GOAL_FRANJAS[g.
 function _goalHoraBtn(g, date, idx, cls, conHora) {
   const txt = goalHoraTxt(g);
   if (!!txt !== conHora) return '';
-  const a = `openGoalHora('${escHtml(date)}',${idx})`;
+  const a = `_goalDe(this,openGoalHora,'${escHtml(date)}',${idx})`;   // ventanas-tarea-por-id
   if (!txt) return `<button class="goal-hora goal-hora-vacio" type="button" onclick="${a}" title="Poner horario" aria-label="Poner horario a la tarea"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>`;
   return `<button class="goal-hora ${cls}" type="button" onclick="${a}" title="Editar horario" aria-label="Editar horario: ${txt}${g.oblig ? ', obligatoria' : ''}">${txt}${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}</button>`;
 }
@@ -4387,7 +4387,7 @@ function _tlFila(x, hoy, ahora, ahoraMin, mostrarFr, full) {
     + `<span class="goal-q-wrap tl-qg q-${q}" title="${TL_QS[q].n} · tocá para cambiar"><i></i><i></i><i></i><i></i><select class="goal-q-sel" aria-label="Categoría de la tarea">${goalQuadOptions(q)}</select></span>`
     + (soloReloj ? `<span class="tl-hr-sp"></span>` : _goalHoraBtn(g, gd, idx, 'mrd-time' + (vencida ? ' late' : ''), true))
     + (ep ? `<span class="mrd-tx">${txt}<small class="ep-tag">en proceso</small></span>` : txt)
-    + (soloReloj ? `<button class="goal-hora goal-hora-vacio tl-hr-fr" type="button" onclick="openGoalHora('${escHtml(gd)}',${idx})" title="${goalHoraTxt(g)} · cambiar horario" aria-label="Editar horario: ${goalHoraTxt(g)}${g.oblig ? ', obligatoria' : ''}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}` : _goalHoraBtn(g, gd, idx, 'mrd-time', false))
+    + (soloReloj ? `<button class="goal-hora goal-hora-vacio tl-hr-fr" type="button" onclick="_goalDe(this,openGoalHora,'${escHtml(gd)}',${idx})" title="${goalHoraTxt(g)} · cambiar horario" aria-label="Editar horario: ${goalHoraTxt(g)}${g.oblig ? ', obligatoria' : ''}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>${g.oblig ? '<span class="goal-oblig" title="Obligatoria a esa hora">🔒</span>' : ''}` : _goalHoraBtn(g, gd, idx, 'mrd-time', false))
     + `${_goalRepBtn(g, gd, idx)}`
     + (full ? `<button class="goal-del" type="button" data-idx="${idx}" data-date="${escHtml(gd)}" title="Eliminar" aria-label="Eliminar tarea">×</button>` : '')
     + (g.done ? (full ? `<button class="goal-more-cel" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>` : '') : `<button class="goal-more" type="button" aria-haspopup="menu" title="Más opciones" aria-label="Más opciones de la tarea"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>`)
@@ -4472,10 +4472,10 @@ function _tlRender(body, full) {
   body.querySelectorAll('.mrd-item').forEach(row => {
     const idx = +row.dataset.idx, rd = row.dataset.from || date;
     row._ref = _goalRef(rd, S.goals[rd][idx]);
-    row.querySelector('.goal-q-sel').addEventListener('change', e => setGoalQuad(rd, idx, e.target.value));
+    row.querySelector('.goal-q-sel').addEventListener('change', e => _goalDe(e.target, (d, i) => setGoalQuad(d, i, e.target.value), rd, idx));
     _goalTextEditable(row.querySelector('.mrd-text'), rd, idx);
     const del = row.querySelector('.goal-del'); if (del) del.addEventListener('click', () => _goalDe(del, deleteGoal, rd, idx));
-    const mas = row.querySelector('.goal-more, .goal-more-cel'); if (mas) mas.addEventListener('click', () => _tlMenuAbrir(mas, rd, idx));
+    const mas = row.querySelector('.goal-more, .goal-more-cel'); if (mas) mas.addEventListener('click', () => _goalDe(mas, (d, i) => _tlMenuAbrir(mas, d, i), rd, idx));
   });
   if (typeof Sortable !== 'undefined') {
     body.querySelectorAll('.tl-q-list, .tl-antes-rows').forEach(sec => Sortable.create(sec, {
@@ -4597,7 +4597,7 @@ function _tlInit(body) {
   // En captura (antes del onclick de la casilla): una tarea que está por tildarse se queda en su lugar, para que se vea el destello.
   body.addEventListener('click', e => {
     const ck = e.target.closest && e.target.closest('.mrd-check'); if (!ck) return;
-    const row = ck.closest('.mrd-item'), g = row && (S.goals[row.dataset.from || getActiveDate()] || [])[+row.dataset.idx];
+    const ref = (ck.closest('.mrd-item') || {})._ref, g = ref && (S.goals[ref.date] || [])[_goalPos(ref)];
     if (g && !g.done) _tl.recien.add(g);
   }, true);
   const redo = () => _tlRender(body, body._tlFull);
@@ -4753,7 +4753,7 @@ function buildGoalItem(g, idx, date, readOnly) {
   // Checkbox click
   li.querySelector('.check-box').addEventListener('click', () => { _goalDe(li, toggleGoal, date, idx); });
   // Cambiar de categoría
-  li.querySelector('.goal-q-sel').addEventListener('change', (e) => { setGoalQuad(date, idx, e.target.value); });
+  li.querySelector('.goal-q-sel').addEventListener('change', (e) => { _goalDe(e.target, (d, i) => setGoalQuad(d, i, e.target.value), date, idx); });
   // Delete
   li.querySelector('.goal-del').addEventListener('click', () => { _goalDe(li, deleteGoal, date, idx); });
   // Inline edit (text)
@@ -5287,7 +5287,7 @@ function _goalIsRep(g) { return !!(g && g.repId && _grFind(g.repId)); }
 function _goalRepBtn(g, date, idx) {
   if (_esPasada(date)) return '';   // una arrastrada no se repite: primero se confirma o se marca hecha
   const on = _goalIsRep(g);
-  return `<button class="goal-rep${on ? ' on' : ''}" type="button" onclick="openGoalRepeat('${escHtml(date)}',${idx})" title="${on ? 'Se repite: ' + _grDaysLabel(_grFind(g.repId).byDays) : 'Repetir en ciertos días'}" aria-label="Repetición de la tarea">↻</button>`;
+  return `<button class="goal-rep${on ? ' on' : ''}" type="button" onclick="_goalDe(this,openGoalRepeat,'${escHtml(date)}',${idx})" title="${on ? 'Se repite: ' + _grDaysLabel(_grFind(g.repId).byDays) : 'Repetir en ciertos días'}" aria-label="Repetición de la tarea">↻</button>`;
 }
 function _grFillDays(id, sel) {
   const box = document.getElementById(id); if (!box) return;
