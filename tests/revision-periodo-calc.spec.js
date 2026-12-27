@@ -151,7 +151,7 @@ test('quiebre y hallazgo: solo si los datos lo sostienen', () => {
   Object.keys(S.goals).forEach(f => { if (f >= '2026-11-01') S.goals[f].forEach(g => { g.done = f < '2026-11-16'; }); });
   Object.values(S.habitTrackers).forEach(l => l.forEach(h => Object.keys(h.days).forEach(f => { if (f >= '2026-11-01') h.days[f] = f < '2026-11-16' ? 'done' : 'missed'; })));
   const x = P.rpRevision(S, 'mensual', '2026-11', HOY);
-  expect(x.resumen.quiebre).toEqual({ fecha: '2026-11-16', antes: 100, despues: 0 });
+  expect(x.resumen.quiebre).toEqual({ fecha: '2026-11-16', antes: 100, despues: 0, partes: ['Hábitos', 'Metas sin DEBO', 'DEBO'], afuera: [] });
   expect(x.resumen.hallazgo.texto).toContain('se partió en dos el 16/11');
   expect(x.resumen.queCambio.entre).toBe('quiebre');
 });
@@ -287,7 +287,8 @@ test('F3: el mes incompleto no compite como mejor mes', () => {
 
 test('F4: con una base insignificante no hay porcentaje ni hallazgo', () => {
   const S = {
-    transactions: [gastoDe('2026-10-02', 1)].concat(cada('2026-11-01', '2026-11-20', f => gastoDe(f, 5000))),
+    // Base de 10 pesos con registros suficientes (10 contra 20): la corta la base mínima, no los «pocos registros».
+    transactions: cada('2026-10-01', '2026-10-10', f => gastoDe(f, 1)).concat(cada('2026-11-01', '2026-11-20', f => gastoDe(f, 5000))),
     pomodoroHistory: [estudioDe('2026-10-02', 6)].concat(cada('2026-11-01', '2026-11-20', f => estudioDe(f, 120))),
     workoutLog: Object.assign({ '2026-10-02': { a: [{ reps: 5 }] } }, fechas('2026-11-01', '2026-11-20', () => ({ a: [{ reps: 5 }] }))),
   };
@@ -383,7 +384,7 @@ test('B2: con el mes abierto y promesas pendientes no hay tasa', () => {
   const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-12-30', () => 'done'))] },
     reportes: { items: { 'mensual:2026-10': promesas(5, 4), 'mensual:2026-11': promesas(5, 4), 'mensual:2026-12': promesas(10, 5) } } };
   const x = P.rpRevision(S, 'mensual', '2026-12', '2026-12-31'), p = fila(x, 'promesas');
-  expect(p).toMatchObject({ actual: null, motivo: 'Mes en curso', hechas: 5, total: 10, mejorMesExcluidos: [] });
+  expect(p).toMatchObject({ actual: null, motivo: 'Mes en curso', hechas: 5, total: 10, mejorMesExcluidos: ['2026-12'], mejorMesMotivos: { '2026-12': 'sin terminar' } });
   expect(p.vsAnterior).toMatchObject({ delta: null, tono: 'na', motivo: 'Mes en curso' });
   expect((p.mejorMes || {}).mes).not.toBe('2026-12');
   expect(x.resumen.indice.comps.map(c => c.nombre)).toEqual(['Hábitos']);
@@ -446,7 +447,7 @@ test('B4: mejor y peor mes del índice solo entre meses con las mismas partes', 
   expect(y.evolucion.mejorTramo).toBeNull();
 });
 
-test('B5: un mes con menos de 3 gastos no se compara contra uno con muchos', () => {
+test('B5: un mes casi sin gastos no se compara contra uno con muchos', () => {
   const S = { transactions: cada('2026-09-01', '2026-10-31', f => gastoDe(f, 1000)).concat([gastoDe('2026-11-01', 500)]) };
   const x = P.rpRevision(S, 'mensual', '2026-11', '2027-01-02'), g = fila(x, 'gasto');
   expect(g.actual).toBe(500);
@@ -513,4 +514,64 @@ test('índice: en curso, el anterior sigue recortado a los mismos días', () => 
     goals: fechas('2026-11-01', '2026-12-04', f => [{ id: f, text: 'm', done: true }]),
     reportes: { items: { 'mensual:2026-11': promesas(5, 0), 'mensual:2026-12': promesas(3, 1) } } };
   expect(indiceDe(S, '2026-12', '2026-12-05')).toMatchObject({ valor: 100, anterior: 100, delta: 0, tono: 'igual' });
+});
+
+// ── Tercera verificación ciega ──
+// n gastos (los primeros n días) de cada mes pedido.
+const mesesDeGasto = (...meses) => meses.reduce((out, [mk, n, monto = 1000]) => out.concat(Array.from({ length: n }, (_, i) =>
+  Object.assign(gastoDe(mk + '-' + String(i + 1).padStart(2, '0'), monto), { verdict: i % 2 ? 'good' : 'bad' }))), []);
+const conIngresos = tx => tx.concat([...new Set(tx.map(t => t.date.slice(0, 7)))].map(m => ({ id: 'i' + m, type: 'income', amount: 100000, date: m + '-01' })));
+
+test('N1: cada mes excluido del mejor mes lleva su motivo real', () => {
+  const S = { transactions: conIngresos(mesesDeGasto(['2026-08', 31], ['2026-10', 31], ['2026-11', 2])) };
+  const x = P.rpRevision(S, 'mensual', '2026-12', '2026-12-20');
+  for (const id of ['gasto', 'ahorro', 'inutil']) {
+    const f = fila(x, id);
+    expect(f.mejorMesMotivos['2026-11'], id).toBe('pocos registros');
+    expect(f.mejorMesMotivos['2026-09'], id).toBe('sin registros');
+    expect(f.mejorMesNota, id).toMatch(/noviembre: pocos registros/);
+    expect(f.mejorMesNota, id).not.toMatch(/7 días|noviembre[^;]*sin terminar/);
+  }
+  expect(fila(x, 'gasto').mejorMesMotivos['2026-12']).toBe('sin terminar');
+  // En el índice por mes, lo mismo.
+  const h = { habitTrackers: { vida: [habito('a', fechas('2026-10-28', '2026-12-31', f => (+f.slice(8) % (f < '2026-12' ? 2 : 3) ? 'done' : 'missed')))] } };
+  const y = P.rpRevision(h, 'trimestral', '2026-T4', '2027-01-02');
+  expect(y.resumen.porMes.motivos).toEqual({ '2026-10': 'pocos registros' });
+  expect(y.resumen.hallazgo.texto).toMatch(/octubre: pocos registros/);
+});
+
+test('N2: si el mes con pocos gastos es el anterior, tampoco se compara', () => {
+  const S = { transactions: mesesDeGasto(['2026-08', 31], ['2026-09', 30], ['2026-10', 31], ['2026-11', 2, 500], ['2026-12', 31]) };
+  const x = P.rpRevision(S, 'mensual', '2026-12', '2027-01-02'), g = fila(x, 'gasto');
+  expect(g.vsAnterior).toMatchObject({ delta: null, pct: null, tono: 'na' });
+  expect(g.vsAnterior.motivo).toMatch(/pocos registros en el período anterior/i);
+  expect(x.plata.gastoAnterior).toBeNull();
+  expect(x.plata.categorias.map(c => c.anterior)).toEqual([null]);
+  expect(x.sugerencias.pro.map(s => s.id).filter(i => i.startsWith('p_pro_cat_'))).toEqual([]);
+  // El promedio de 3 meses saca noviembre; con uno solo que quede, no hay promedio.
+  expect(g.vsPrevios).toMatchObject({ promedio: 30500, mesesUsados: ['2026-10', '2026-09'] });
+  const T = { transactions: mesesDeGasto(['2026-09', 30], ['2026-10', 2], ['2026-11', 2], ['2026-12', 31]) };
+  expect(fila(P.rpRevision(T, 'mensual', '2026-12', '2027-01-02'), 'gasto').vsPrevios).toBeNull();
+});
+
+test('N3: pocos registros = menos de la cuarta parte que el otro, si el otro tiene 10 o más', () => {
+  const tono = (oct, nov) => fila(P.rpRevision({ transactions: mesesDeGasto(['2026-10', oct], ['2026-11', nov]) }, 'mensual', '2026-11', '2027-01-02'), 'gasto').vsAnterior.tono;
+  expect(tono(31, 7)).toBe('na');
+  expect(tono(31, 8)).toBe('bien');
+  expect(tono(7, 30)).toBe('na');
+  expect(tono(9, 2)).toBe('bien');
+  // En curso se cuentan los mismos días de los dos.
+  const S = { transactions: mesesDeGasto(['2026-10', 31], ['2026-11', 5]) };
+  expect(fila(P.rpRevision(S, 'mensual', '2026-11', '2026-11-05'), 'gasto').vsAnterior.tono).toBe('igual');
+});
+
+test('N4: el quiebre no sale de que cambien las partes del índice', () => {
+  const habitos = fn => ({ vida: [habito('a', fechas('2026-11-01', '2026-11-30', f => (fn(+f.slice(8)) ? 'done' : 'missed')))] });
+  const metas = desde => fechas(desde, '2026-11-30', f => [{ id: f, text: 'a', debo: true, done: +f.slice(8) % 2 === 0 }, { id: f + 'b', text: 'b', done: +f.slice(8) % 3 === 0 }]);
+  const x = P.rpRevision({ habitTrackers: habitos(d => d % 10), goals: metas('2026-11-15') }, 'mensual', '2026-11', '2027-01-02');
+  expect(x.resumen.quiebre).toBeNull();
+  expect((x.resumen.hallazgo || {}).tipo).not.toBe('quiebre');
+  // Con las mismas partes de los dos lados sí se afirma, y se dice con cuáles.
+  const y = P.rpRevision({ habitTrackers: habitos(d => d <= 15), goals: metas('2026-11-01') }, 'mensual', '2026-11', '2027-01-02');
+  expect(y.resumen.quiebre).toMatchObject({ fecha: '2026-11-16', partes: ['Hábitos', 'Metas sin DEBO', 'DEBO'], afuera: [] });
 });

@@ -256,10 +256,16 @@
     }
     return null;
   }
-  const POCOS = 3, MUCHOS = 10, DEL_GASTO = ['gasto', 'ahorro', 'presupuesto', 'inutil'];
+  // Única regla de «pocos registros»: un período tiene menos de la cuarta parte de los gastos que el otro, y el otro tiene 10 o más.
+  const MUCHOS = 10, DEL_GASTO = ['gasto', 'ahorro', 'presupuesto', 'inutil'];
+  const pocos = (n, otro) => otro >= MUCHOS && n < otro / 4;
   const nGastos = (X, rg) => memo(X, 'n' + rg.desde + rg.hasta, () => datosDe(X, rg.desde, rg.hasta).transactions
     .filter(t => t.type === 'expense' && (!t.currency || t.currency === 'ARS') && !t.refundOf && t.category !== 'invest' && t.date >= rg.desde && t.date <= rg.hasta).length);
-  const pocosRegistros = (X, actual, base) => (nGastos(X, actual) < POCOS && nGastos(X, base) >= MUCHOS ? 'Pocos registros en el período: no se compara' : null);
+  // Vale en los dos sentidos. Los rangos que llegan ya cubren los mismos días (el anterior, recortado si el actual está en curso).
+  const pocosRegistros = (X, actual, base) => {
+    const a = nGastos(X, actual), b = nGastos(X, base);
+    return pocos(a, b) ? 'Pocos registros en el período: no se compara' : pocos(b, a) ? 'Pocos registros en el período anterior: no se compara' : null;
+  };
   const sinNada = (X, fuente, rango) => { const h = huecos(X, fuente, rango); return !!(h && h.todo); };
 
   // Primer día con registro de cada dato.
@@ -467,15 +473,23 @@
     const mk = z => ({ desde: v[z[1]].fecha, hasta: v[z[1] + n - 1].fecha, indice: Math.round(z[0] / n) });
     return { dias: n, mejor: mk(hi), peor: mk(lo) };
   }
-  // El día que mejor parte el mes en dos: mínimo 7 días de cada lado y 12 puntos de diferencia.
+  // El día que mejor parte el mes en dos: mínimo 7 días de cada lado y 12 puntos de diferencia. Antes y después se calculan solo
+  // con las partes presentes en los dos tramos (5 días o más en cada uno): al menos 2, o la única que hay en ambos.
+  const PARTES_DIA = { hab: 'Hábitos', sinDebo: 'Metas sin DEBO', debo: 'DEBO' }, MIN_DIAS_PARTE = 5;
   function quiebre(serie) {
     const v = serie.filter(d => d.idx != null); if (v.length < 20) return null;
+    const medias = l => Object.fromEntries(Object.keys(PARTES_DIA).map(k => [k, l.filter(d => d[k])])
+      .filter(x => x[1].length >= MIN_DIAS_PARTE).map(([k, ds]) => [k, prom(ds.map(d => d[k][0] / d[k][1] * 100))]));
     let best = null;
     for (let i = 7; i <= v.length - 7; i++) {
-      const a = prom(v.slice(0, i).map(d => d.idx)), b = prom(v.slice(i).map(d => d.idx)), w = Math.abs(a - b) * Math.sqrt(i * (v.length - i));
-      if (!best || w > best.w) best = { w, a, b, fecha: v[i].fecha };
+      const A = medias(v.slice(0, i)), B = medias(v.slice(i)), comunes = Object.keys(A).filter(k => k in B);
+      if (comunes.length < 2 && !(comunes.length === 1 && Object.keys(A).length === 1 && Object.keys(B).length === 1)) continue;
+      const a = prom(comunes.map(k => A[k])), b = prom(comunes.map(k => B[k])), w = Math.abs(a - b) * Math.sqrt(i * (v.length - i));
+      if (!best || w > best.w) best = { w, a, b, comunes, fecha: v[i].fecha };
     }
-    return Math.abs(best.a - best.b) < 12 ? null : { fecha: best.fecha, antes: Math.round(best.a), despues: Math.round(best.b) };
+    if (!best || Math.abs(best.a - best.b) < 12) return null;
+    const afuera = Object.keys(PARTES_DIA).filter(k => !best.comunes.includes(k) && v.some(d => d[k]));
+    return { fecha: best.fecha, antes: Math.round(best.a), despues: Math.round(best.b), partes: best.comunes.map(k => PARTES_DIA[k]), afuera: afuera.map(k => PARTES_DIA[k]) };
   }
 
   // Sueño, estudio y entrenos de un tramo, por día.
@@ -517,21 +531,44 @@
   function valorComparable(X, f, rg, tope) { return incompleto(X, f.fuente, rg) || motivoHueco(X, f, rg) ? null : valores(X, rg, tope)[f.id].v; }
   // Mejor mes: el incompleto no compite en sumas; en promedios y porcentajes hacen falta 7 días (o noches, o cierres).
   const esSuma = f => ['int', 'h', 'plata'].includes(f.tipo) && !['pantalla', 'horasExamen'].includes(f.id);
-  function compiteComoMes(X, f, mk) {
-    const rg = X.r.repRango('mensual', mk);
-    if (esSuma(f)) return rg.hasta < X.hoy;
-    const cerrado = corta(rg, X.ayer); if (!cerrado || dias(cerrado).length < MIN_DIAS_MES) return false;
-    const n = valores(X, corta(rg, X.hoy))[f.id].n;
-    return n == null || !['sueno', 'foco'].includes(f.fuente) || n >= MIN_DIAS_MES;
+  // «Sin contar julio y agosto: sin registros; diciembre: sin terminar». motivos = { 'AAAA-MM': motivo }.
+  function notaExcluidos(motivos) {
+    const por = {};
+    Object.keys(motivos).sort().forEach(mk => (por[motivos[mk]] = por[motivos[mk]] || []).push(mesDe(mk)));
+    const juntar = l => l.slice(0, -1).join(', ') + (l.length > 1 ? ' y ' : '') + l[l.length - 1];
+    const partes = Object.keys(por).map(m => juntar(por[m]) + ': ' + m);
+    return partes.length ? 'Sin contar ' + partes.join('; ') : null;
+  }
+  // Por qué un mes de la serie no compite como el mejor. null = compite.
+  function motivoFuera(X, f, x, serie) {
+    const rg = X.r.repRango('mensual', x.mes), abierto = rg.hasta >= X.hoy;
+    if (x.v == null) return abierto ? 'sin terminar' : 'sin registros';
+    if (esSuma(f)) { if (abierto) return 'sin terminar'; }
+    else {
+      const cerrado = corta(rg, X.ayer); if (!cerrado || dias(cerrado).length < MIN_DIAS_MES) return 'sin terminar';
+      const n = valores(X, corta(rg, X.hoy))[f.id].n;
+      if (n != null && ['sueno', 'foco'].includes(f.fuente) && n < MIN_DIAS_MES) return 'pocos registros';
+    }
+    if (DEL_GASTO.includes(f.id)) {   // contra los demás meses, en la misma cantidad de días
+      const propio = corta(rg, X.hoy), largo = dias(propio).length, n = nGastos(X, propio);
+      const otro = y => { const r = X.r.repRango('mensual', y.mes), tope = abierto ? X.r.repSumarDias(r.desde, largo - 1) : X.hoy; return nGastos(X, corta(r, tope < r.hasta ? tope : r.hasta)); };
+      if (serie.some(y => y !== x && y.v != null && pocos(n, otro(y)))) return 'pocos registros';
+    }
+    return null;
   }
   function mejorMesDe(X, f, serie) {
-    const excluidos = [], muchos = DEL_GASTO.includes(f.id) && serie.some(x => x.v != null && nGastos(X, X.r.repRango('mensual', x.mes)) >= MUCHOS);
-    const l = serie.filter(x => { if (x.v == null) return false; if (compiteComoMes(X, f, x.mes) && !(muchos && nGastos(X, X.r.repRango('mensual', x.mes)) < POCOS)) return true; excluidos.push(x.mes); return false; });
-    const nota = excluidos.length ? 'Sin contar ' + excluidos.map(mesDe).join(', ') + (esSuma(f) ? ': mes sin terminar' : ': menos de 7 días') : null;
-    if (l.length < 2) return { mejor: null, excluidos, nota };
+    const motivos = {}, primero = serie.findIndex(x => x.v != null);
+    const l = serie.filter((x, i) => {
+      if (primero < 0 || i < primero) return false;   // antes de empezar a registrar no hay nada que excluir
+      const m = motivoFuera(X, f, x, serie); if (m) motivos[x.mes] = m;
+      return !m;
+    });
+    const out = { mejor: null, motivos, excluidos: Object.keys(motivos).sort(), nota: notaExcluidos(motivos) };
+    if (l.length < 2) return out;
     const m = l.reduce((x, y) => (f.menos ? y.v < x.v : y.v > x.v) ? y : x);
-    if (l.every(x => x.v === m.v)) return { mejor: null, excluidos, nota };
-    return { mejor: Object.assign({}, m, { excluidos, nota, empatados: l.filter(x => x.v === m.v && x.mes !== m.mes).map(x => x.mes) }), excluidos, nota };
+    if (l.every(x => x.v === m.v)) return out;
+    out.mejor = Object.assign({}, m, { excluidos: out.excluidos, motivos, nota: out.nota, empatados: l.filter(x => x.v === m.v && x.mes !== m.mes).map(x => x.mes) });
+    return out;
   }
 
   function indicadores(X, periodo, rango, rs, comp, clave) {
@@ -549,20 +586,26 @@
       if (semestres && !enCurso && fila.vsAnterior.tono === 'na' && a.v != null && !['int', 'plata', 'h'].includes(f.tipo) && !f.neutro && !SIN_MEJOR.includes(f.id)) {
         const [s1, s2] = semestres;
         const v1 = valorComparable(X, f, s1), v2 = valorComparable(X, f, s2);
-        if (v1 != null && v2 != null) { fila.vsAnterior = Object.assign(comparar(X, f, v2, v1), { modo: 'semestres', motivo: null }); pocosCasos(fila, valores(X, s1)[f.id], valores(X, s2)[f.id]); }
+        if (v1 != null && v2 != null && !(DEL_GASTO.includes(f.id) && pocosRegistros(X, s2, s1))) { fila.vsAnterior = Object.assign(comparar(X, f, v2, v1), { modo: 'semestres', motivo: null }); pocosCasos(fila, valores(X, s1)[f.id], valores(X, s2)[f.id]); }
       }
       fila.serie12 = m12.map(mk => ({ mes: mk, v: valorMes(X, f, mk) }));
-      const mm = !f.neutro && !SIN_MEJOR.includes(f.id) ? mejorMesDe(X, f, fila.serie12) : { mejor: null, excluidos: [], nota: null };
-      fila.mejorMes = mm.mejor; fila.mejorMesExcluidos = mm.excluidos; fila.mejorMesNota = mm.nota;
+      const mm = !f.neutro && !SIN_MEJOR.includes(f.id) ? mejorMesDe(X, f, fila.serie12) : { mejor: null, motivos: {}, excluidos: [], nota: null };
+      fila.mejorMes = mm.mejor; fila.mejorMesExcluidos = mm.excluidos; fila.mejorMesNota = mm.nota; fila.mejorMesMotivos = mm.motivos;
       if (periodo === 'mensual') {
         const previos = []; let mk = clave;
         for (let i = 0; i < 3; i++) {   // cada previo, recortado a los mismos días que el actual (igual que vsAnterior)
           mk = X.r.repAnterior('mensual', mk);
           const c = X.r.repRangoComparable(rango, X.r.repRango('mensual', mk), X.hoy);
-          previos.push(valorComparable(X, f, c, topeComp(X, rango, c)));
+          previos.push({ mes: mk, v: valorComparable(X, f, c, topeComp(X, rango, c)), n: DEL_GASTO.includes(f.id) ? nGastos(X, c) : 0 });
         }
-        const p3 = previos.every(v => v != null) && !motivoHueco(X, f, rs) && !(DEL_GASTO.includes(f.id) && pocosRegistros(X, rs, X.r.repRangoComparable(rango, X.r.repRango('mensual', X.r.repAnterior('mensual', clave)), X.hoy))) && !SIN_MEJOR.includes(f.id) && !['finales', 'nota'].includes(f.id) ? prom(previos) : null;
-        fila.vsPrevios = p3 == null ? null : Object.assign(comparar(X, f, a.v, p3), { promedio: p3 });
+        let usados = previos.every(p => p.v != null) && !motivoHueco(X, f, rs) && !SIN_MEJOR.includes(f.id) && !['finales', 'nota'].includes(f.id) ? previos : [];
+        if (usados.length && DEL_GASTO.includes(f.id)) {   // fuera los meses con pocos registros; si el pobre es el actual, no hay promedio
+          const n = nGastos(X, rs);
+          usados = usados.filter(p => !pocos(p.n, n));
+          if (pocos(n, prom(usados.map(p => p.n)))) usados = [];
+        }
+        const p3 = usados.length >= 2 ? prom(usados.map(p => p.v)) : null;
+        fila.vsPrevios = p3 == null ? null : Object.assign(comparar(X, f, a.v, p3), { promedio: p3, mesesUsados: usados.map(p => p.mes) });
       } else fila.vsPrevios = null;
       return fila;
     }).filter(f => f.actual != null || f.total > 0 || f.serie12.some(x => x.v != null));
@@ -582,13 +625,12 @@
   const cambioTexto = x => x.nombre + ' (' + (x.delta > 0 ? '+' : '−') + nf(Math.abs(x.pct != null ? x.pct : x.delta)) + (x.pct != null ? '%' : x.tipo === 'pct' ? ' pp' : ['min', 'bed', 'dur'].includes(x.tipo) ? ' min' : '') + ')';
 
   function hallazgo(periodo, clave, q, porMes, filas) {
-    if (q) return { tipo: 'quiebre', datos: q, texto: cap(mesDe(clave)) + ' se partió en dos el ' + dm(q.fecha) + ': ' + q.antes + ' de índice antes, ' + q.despues + ' después.' };
+    if (q) return { tipo: 'quiebre', datos: q, texto: cap(mesDe(clave)) + ' se partió en dos el ' + dm(q.fecha) + ': ' + q.antes + ' de índice antes, ' + q.despues + ' después' + (q.afuera.length ? ' (sin contar ' + q.afuera.join(' ni ') + ')' : '') + '.' };
     if (periodo !== 'mensual' && porMes.mejor) {
       const a = porMes.mejor, b = porMes.peor, con = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES && !porMes.otrasPartes.includes(m.mes));
       const juntar = l => l.slice(0, -1).join(', ') + (l.length > 1 ? ' y ' : '') + l[l.length - 1];
       const frase = (x, uno, varios) => { const l = con.filter(m => m.indice === x.indice).map(m => mesDe(m.mes)); return (l.length > 1 ? varios : uno) + juntar(l) + ', con ' + x.indice + '.'; };
-      const sin = (l, por) => (l.length ? ' (Sin contar ' + juntar(l.map(mesDe)) + ', ' + por + '.)' : '');
-      const fuera = sin(porMes.excluidos, 'con menos de 7 días') + sin(porMes.otrasPartes, 'con el índice armado con otras partes');
+      const nota = notaExcluidos(porMes.motivos), fuera = nota ? ' (' + nota + '.)' : '';
       return { tipo: 'meses', datos: { mejor: a, peor: b }, texto: frase(a, 'Tu mejor mes fue ', 'Tus mejores meses fueron ') + ' ' + frase(b, 'El más flojo, ', 'Los más flojos, ') + fuera };
     }
     const e = extremos(filas);
@@ -925,6 +967,13 @@
     porMes.excluidos = porMes.lista.filter(m => m.indice != null && m.dias < MIN_DIAS_MES).map(m => m.mes);
     const validos = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES), grupo = mismasPartes(validos);
     porMes.otrasPartes = grupo.length ? validos.filter(m => !grupo.includes(m)).map(m => m.mes) : [];
+    porMes.motivos = {};
+    porMes.lista.forEach((m, i) => {
+      const abierto = r.repRango('mensual', m.mes).hasta >= hoy;
+      if (m.indice == null) { if (porMes.lista.slice(0, i).some(p => p.indice != null)) porMes.motivos[m.mes] = abierto ? 'sin terminar' : 'sin registros'; }
+      else if (m.dias < MIN_DIAS_MES) porMes.motivos[m.mes] = abierto ? 'sin terminar' : 'pocos registros';
+      else if (porMes.otrasPartes.includes(m.mes)) porMes.motivos[m.mes] = 'otras partes';
+    });
     const cm = grupo.slice().sort((a, b) => b.indice - a.indice);
     if (cm.length && cm[0].indice > cm[cm.length - 1].indice) { porMes.mejor = cm[0]; porMes.peor = cm[cm.length - 1]; }
     porMes.motivo = periodo === 'mensual' || porMes.mejor ? null : cm.length ? 'Los meses comparables dieron el mismo índice'

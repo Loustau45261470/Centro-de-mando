@@ -14,9 +14,9 @@ Orden de carga: después de reportes.js, revision-semanal-calc.js, sueno-stats.j
 Cabecera: `periodo, clave, etiqueta, rango, comparaCon{clave,etiqueta,rango}, enCurso, futuro, diasTotales, diasPasados, sinCargar`.
 Si `sinCargar` no es null, o el período es futuro, no vienen las secciones.
 
-Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo,baseMinima?}, vsPrevios{promedio,delta,pct,tono,baseMinima?}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v,excluidos,nota,empatados}|null, mejorMesExcluidos[], mejorMesNota}`.
+Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo,baseMinima?}, vsPrevios{promedio,delta,pct,tono,mesesUsados,baseMinima?}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v,excluidos,motivos,nota,empatados}|null, mejorMesExcluidos[], mejorMesNota, mejorMesMotivos{}}`.
 La fila `promesas` trae además `hechas` y `total` (todas las del período, tengan o no tasa).
-Además: `resumen.indice.motivoAnterior`, `resumen.porMes.{excluidos[],otrasPartes[],motivo,lista[].partes}`.
+Además: `resumen.indice.motivoAnterior`, `resumen.porMes.{excluidos[],otrasPartes[],motivos{},motivo,lista[].partes}`, `resumen.quiebre.{partes[],afuera[]}`.
 **Pueden venir en null** (la pantalla tiene que tolerarlo): `plata.gasto, sinCuotas, porMes[].gasto/cuotas`, `evolucion.puntos[].gasto/estudio/entrenos`, `evolucion.mejorTramo/peorTramo`; y `plata.ahorro, presupuesto, utilidad` como `{valor:null,motivo}`.
 Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `plata` pesos; `pct` 0 a 100.
 
@@ -67,9 +67,11 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 
 ## Cuándo no se afirma nada
 
-**Período en curso.** `vsAnterior` y `vsPrevios` usan la misma cantidad de días en cada período (`repRangoComparable`; las tasas, sin el último día). Si algún previo no se puede recortar así (no se registraba, mes en blanco), `vsPrevios` es null.
+**Período en curso.** `vsAnterior` y `vsPrevios` usan la misma cantidad de días en cada período (`repRangoComparable`; las tasas, sin el último día). Si algún previo no se puede recortar así (no se registraba, mes en blanco), `vsPrevios` es null. `vsPrevios.mesesUsados` dice qué meses se promediaron.
 
-**Mejor mes.** Sumas (plata, horas, sesiones, entrenos, racha): el mes sin terminar no compite. Promedios y %: hacen falta 7 días cerrados (sueño y foco: 7 noches o cierres). Lo excluido va en `excluidos`/`nota`; si todos dan igual, no hay mejor. En el índice por mes, un mes con menos de 7 días no compite y el hallazgo lo dice; con empate en la punta se nombran todos.
+**Mejor mes.** Sumas (plata, horas, sesiones, entrenos, racha): el mes sin terminar no compite. Promedios y %: hacen falta 7 días cerrados (sueño y foco: 7 noches o cierres). Si todos dan igual, no hay mejor. Cada mes excluido lleva su motivo en `mejorMesMotivos {'AAAA-MM': motivo}` (también en `mejorMes.motivos`): `sin terminar`, `pocos registros` o `sin registros` (mes en blanco posterior al primer dato); `mejorMesNota` es la frase armada con ellos y `mejorMesExcluidos` la lista. En el índice por mes, lo mismo en `porMes.motivos` (suma `otras partes`), y el hallazgo lo dice; con empate en la punta se nombran todos.
+
+**Quiebre del mes.** Antes y después se calculan solo con las partes presentes en los dos tramos (5 días o más en cada uno): al menos 2, o la única que hay en ambos; si no, no se afirma. `quiebre = {fecha, antes, despues, partes[], afuera[]}`; el hallazgo dice lo que quedó afuera. `antes`/`despues` son solo de `partes`.
 
 **Índice por mes (mejor y peor).** Solo compiten meses armados con las mismas partes: el grupo más grande (a igual tamaño, el más reciente). Los demás van en `porMes.otrasPartes` y el hallazgo lo dice. Sin 2 comparables no se nombra ninguno y `porMes.motivo` explica por qué. Igual en la tabla de meses de Evolución (`mejorTramo/peorTramo`).
 
@@ -113,7 +115,7 @@ Si el segundo llega al 90 % del peso del primero, no hay «lo que más».
 
 **Meses en blanco.** Gasto, ingresos, pulgares, estudio y entrenos: un mes sin ni un registro es «sin dato», no 0. Si todo el rango está en blanco, `actual` null (ahorro y presupuesto también dependen del gasto). Si es un mes dentro de un rango más largo, el total se muestra con la aclaración en `det` y no se compara.
 
-**Pocos registros.** Con menos de 3 gastos contra 10 o más en el período de comparación: gasto, ahorro, presupuesto y gasto inútil sin tono ni comparación; ese mes tampoco compite como mejor.
+**Pocos registros.** Una sola regla (`pocos`): un período tiene menos de la cuarta parte de los gastos que el otro, y el otro tiene 10 o más, contando los mismos días. Vale en los dos sentidos, para gasto, ahorro, presupuesto y gasto inútil: sin tono, comparación (`motivo` dice si el pobre es el período o el anterior), `plata.gastoAnterior`, anterior por categoría ni sugerencia. En el promedio de 3 meses el mes con pocos sale; con menos de 2 no hay promedio. Como mejor mes no compite el que queda así contra alguno de los otros.
 
 **Filas que no vienen.** `indicadores[]` no trae la fila (tampoco la de gasto) si no tiene valor en el período ni en ninguno de los 12 meses de su serie (promesas: tampoco ninguna cargada). La pantalla tiene que tratar la fila ausente como «sin dato»: no asumir que `gasto` existe. `plata.gasto` puede venir null.
 
