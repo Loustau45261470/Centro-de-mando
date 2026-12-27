@@ -3221,6 +3221,13 @@
       "desc": "Tarjeta sin arranque: un sobrante que la persona ya había corregido en «Lo que debés hoy» se descontaba otra vez del resumen siguiente. Ahora cubre primero la deuda sin fecha",
       "file": "tarjetas-motor.js",
       "marker": "sobrante-ya-corregido"
+    },
+    {
+      "id": "sobrante-sin-via",
+      "fecha": "2026-12-27",
+      "desc": "Tarjeta sin arranque: resumen ya debitado, compra que entra tarde y se completa desde Cuotas, y el otro equipo la borra. El pago no lleva via y lo pagado de más no se descontaba nunca. También los pagos guardados de antes",
+      "file": "tarjetas-motor.js",
+      "marker": "sobrante-sin-via"
     }
   ]
 }

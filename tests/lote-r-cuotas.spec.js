@@ -49,10 +49,9 @@ test('si era la única compra de ese resumen, lo pagado también queda a favor',
   expect(r.enero).toMatchObject({ cobra: 100, usado: 0, aviso: '' });
 });
 
-test('un débito automático repetido o de más no se vuelve plata a favor: se cobra lo de siempre y queda el aviso', async ({ cmPage: p }) => {
+test('un débito automático repetido no se vuelve plata a favor: se cobra lo de siempre y queda el aviso', async ({ cmPage: p }) => {
   const r = await p.evaluate(() => {
     const D = '2026-12-10', cu = { via: 'cuotas' }, casos = {
-      'de más': [[R.c0], [R.auto(D, 500)]],
       'la misma clave dos veces': [[R.c0, R.c1], [R.auto(D, 500), R.auto(D, 500)]],
       'Cuotas y después el automático': [[R.c0, R.c1], [R.auto(D, 500, cu), R.auto(D, 500)]],
       'automático y después Cuotas': [[R.c0, R.c1], [R.auto(D, 500), R.auto(D, 500, cu)]],
@@ -61,8 +60,13 @@ test('un débito automático repetido o de más no se vuelve plata a favor: se c
     };
     return Object.entries(casos).map(([n, [cardCharges, cardPayments]]) => [n, R.ver(R.enero(R.nueva(H.base({ cardCharges, cardPayments }))))]);
   });
-  expect(r).toHaveLength(6);
+  expect(r).toHaveLength(5);
   r.forEach(([n, x]) => { expect(x.cobra, n).toBe(600); expect(x.aviso, n).toMatch(/no coincide|menos que cero/); });
+});
+
+test('un débito automático único y de más queda a favor, igual que en una tarjeta con arranque', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => [{}, { resetAt: Date.UTC(2026, 10, 1), resetDay: '2026-11-01' }].map(x => R.ver(R.enero(R.nueva(H.base({ cards: [Object.assign(H.base().cards[0], x)], cardCharges: [R.c0], cardPayments: [R.auto('2026-12-10', 500)] }))))));
+  r.forEach(x => expect(x).toMatchObject({ cobra: 200, usado: 0, aviso: '' }));   // 100 de la cuota + 500 nuevos - 400 de más
 });
 
 test('pagado desde Cuotas en uno y débito automático del mismo resumen en el otro: cuenta una sola vez', async ({ cmPage: p }) => {
