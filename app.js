@@ -2034,14 +2034,14 @@ function _autoCandidatos(base, x, otro) {
   const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.anulado && !aMano.has(p.id)), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
   // Si en alguno de los dos falta la tarjeta o la cuenta de pago que va a quedar, o el que debitó sacó después la cuenta, no se puede
   // recalcular: el pago ya hecho queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
-  // Tampoco si uno dejó plata «a favor» y no se sabe a qué pago sigue: pagan de cuentas distintas y no dice de cuál salió, o cierran o vencen otro día.
+  // Tampoco si uno dejó plata «a favor» y no se sabe a qué pago sigue: no dice de cuál salió, o cierran o vencen otro día. favor-sin-origen-como-siempre
   const rehacible = cardId => {
     const cards = equipos.map(s => _autoLista(s.cards).find(k => k.id === cardId));
     if (!cards.every(Boolean)) return false;
     const antes = (_autoLista(base.cards).find(k => k.id === cardId) || {}).payAccountId, elegidas = cards.map(k => k.payAccountId), cambiadas = elegidas.filter(id => id !== antes);
     if (!(cambiadas.length ? cambiadas : elegidas).every(id => cuentas.every(c => c.has(id)))) return false;
     if (!equipos.every((s, i) => suyos(s).every(p => p.cardId !== cardId || cuentas[i].has(p.accountId)))) return false;
-    return !equipos.some((s, i) => nuevos(s).some(p => p.favor && p.cardId === cardId && ((!p.de && p.accountId !== cards[1 - i].payAccountId) || cards[0].dueDay !== cards[1].dueDay || cards[0].closeDay !== cards[1].closeDay)));
+    return !equipos.some(s => nuevos(s).some(p => p.favor && p.cardId === cardId && (!p.de || cards[0].dueDay !== cards[1].dueDay || cards[0].closeDay !== cards[1].closeDay)));
   };
   out.pagos = suyos(x).filter(p => rehacible(p.cardId));
   // Movimiento de una cuenta que en alguno de los dos ya no está: tampoco se rehace.
@@ -2120,11 +2120,17 @@ function _autoSinTocar(base, x, otro) {
 }
 // Lo que un vencimiento necesita que pague su débito automático, en centavos, descontados los pagos hechos hasta ese día. Negativo = ya está
 // pagado de más. Para verlo sin tope se le suma una deuda enorme a ese vencimiento y después se resta.
+// La plata «a favor» que salió de ese mismo débito ya la pagó la persona: si la compra sigue en ese vencimiento (el otro equipo la
+// editó), se descuenta; si no está o se mudó de vencimiento, no cuenta. favor-ya-salio-del-pago
+// Un ajuste a la baja de un vencimiento posterior tampoco cuenta: no achica un débito ya hecho.
 function _autoDeuda(s, cardId, due) {
-  const card = _autoLista(s.cards).find(c => c.id === cardId), K = 1e9;
-  const d = card && CMTarjetas.pendingDues(Object.assign({}, card, { openingUsed: (+card.openingUsed || 0) + K }), _autoLista(s.cardCharges), due, due,
-    _autoLista(s.cardDues).concat({ cardId, due, amount: K }), _autoLista(s.cardPayments).filter(p => !(p.date > due)))[0];
-  return d ? Math.round(d.amount * 100) - K * 100 : 0;
+  const card = _autoLista(s.cards).find(c => c.id === cardId), K = 1e9, deAhi = p => p.favor && !p.anulado && p.de === `auto:${cardId}:${due}`;
+  const vence = (c, cuando) => !!card && CMTarjetas.installmentSchedule(card, c).some(q => cuando(q.dueDate));
+  const yaPago = _autoLista(s.cardPayments).filter(p => deAhi(p) && _autoLista(s.cardCharges).some(c => c.id === p.compra && vence(c, f => f === due))).reduce((n, p) => n + Math.round(p.amount * 100), 0);
+  const compras = _autoLista(s.cardCharges).filter(c => !(c.amount < 0) || vence(c, f => f <= due));
+  const d = card && CMTarjetas.pendingDues(Object.assign({}, card, { openingUsed: (+card.openingUsed || 0) + K }), compras, due, due,
+    _autoLista(s.cardDues).concat({ cardId, due, amount: K }), _autoLista(s.cardPayments).filter(p => !(p.date > due) && !deAhi(p)))[0];
+  return d ? Math.round(d.amount * 100) - K * 100 - yaPago : 0;
 }
 // Rehace en `out` los pagos de resumen apartados. Cada uno = lo que hace falta con lo combinado, menos lo que en ese equipo pasó DESPUÉS del
 // débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
@@ -2160,8 +2166,8 @@ function _autoPagar(base, out, equipos, pagos) {
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);
     const acc = (antes && cuenta(antes.p.accountId)) || cuenta(card.payAccountId);
-    seguir(id, acc);
     if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
+    seguir(id, acc);   // después de la línea de arriba: si el pago no vuelve, no hay a quién seguir. favor-sin-pago-no-se-mueve
     if (!Array.isArray(out.cardPayments)) out.cardPayments = [];
     out.cardPayments.push(Object.assign({}, p, { amount: monto / 100, accountId: acc.id }));
     acc.balance = (Math.round(acc.balance * 100) - monto) / 100;
