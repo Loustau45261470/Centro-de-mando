@@ -2159,47 +2159,11 @@ function _autoDobles(base, local, cloud) {
     : c.ajuste === 'resumen' && c.resumen ? JSON.stringify(['resumen', c.cardId, c.resumen, cv(c)]) : ''), 'cargos');
   return out;
 }
-// El mismo resumen pagado desde Cuotas en un equipo y a mano en el otro: misma tarjeta, cuenta y monto, uno solo de cada lado y
-// ninguno en el ancestro. Si además era plata de más se decide con lo combinado (_autoQuitarRepetidos).
-function _autoRepetidos(base, lados) {
-  const enBase = new Set(_autoLista(base.cardPayments).map(p => p.id));
-  const nuevos = lados.map((x, i) => {
-    const otro = new Set(_autoLista(lados[1 - i].cardPayments).map(p => p.id));
-    return _autoLista(x.cardPayments).filter(p => !enBase.has(p.id) && !otro.has(p.id) && !p.anulado);
-  });
-  const clave = p => JSON.stringify([p.cardId, p.accountId, Math.round(p.amount * 100)]);
-  const out = [];
-  nuevos.forEach((suyos, i) => suyos.filter(q => q.via === 'cuotas').forEach(q => {
-    const igual = l => l.filter(p => clave(p) === clave(q));
-    const mano = igual(nuevos[1 - i]).filter(p => p.kind === 'manual');
-    if (mano.length === 1 && igual(nuevos[0].concat(nuevos[1])).length === 2 && !igual(suyos).some(p => p.kind === 'manual')) out.push({ q, m: mano[0] });
-  }));
-  return out;
-}
-// Sobre lo combinado: si ese resumen era el primero sin pagar y entre los dos superan lo que debía, sobra el de a mano (el de
-// Cuotas cierra el vencimiento). Devuelve los ids quitados.
-function _autoQuitarRepetidos(base, lados, out, pares) {
-  const fuera = [], cv = x => Math.round(x.amount * 100);
-  pares.forEach(({ q, m }) => {
-    const card = _autoLista(out.cards).find(c => c.id === q.cardId), pagos = _autoLista(out.cardPayments);
-    if (!card || !pagos.some(p => p.id === q.id) || !pagos.some(p => p.id === m.id)) return;
-    const sin = pagos.filter(p => p.id !== q.id && p.id !== m.id);
-    const debe = CMTarjetas.pendingDues(card, _autoLista(out.cardCharges), '1900-01-01', '2999-12-31', _autoLista(out.cardDues), sin)[0];
-    if (!debe || debe.dueDate !== q.date || cv(q) + cv(m) <= Math.round(debe.amount * 100)) return;
-    out.cardPayments = out.cardPayments.filter(p => p.id !== m.id);
-    const a = _autoLista(out.accounts).find(c => c.id === m.accountId);
-    if (a && typeof a.balance === 'number' && !_autoLecturaNueva(base, lados, a.id)) a.balance = (Math.round(a.balance * 100) + cv(m)) / 100;
-    fuera.push(m.id);
-    // Se avisa una sola vez: al volver a combinar (reintento del guardado) el quitado ya está en el libro de bajas. aviso-dos-veces-una
-    if (!_bajasLeer()['cardPayments|' + m.id]) showToast(`El resumen de ${card.name} estaba anotado dos veces (desde Cuotas y a mano): quedó un solo pago`, 7000);
-  });
-  return fuera;
-}
 // Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
 function _autoCombinar(base, local, cloud) {
   if (!base || !Array.isArray(base.accounts) || !local || !cloud) return null;   // sin ancestro no se sabe quién hizo qué
-  const lados = [local, cloud], dobles = _autoDobles(base, local, cloud), repetidos = _autoRepetidos(base, lados);
-  const hay = repetidos.length > 0 || lados.map(x => _autoCandidatos(base, x)).concat(dobles).some(c => Object.values(c).some(l => l.length));
+  const lados = [local, cloud], dobles = _autoDobles(base, local, cloud);
+  const hay = lados.map(x => _autoCandidatos(base, x)).concat(dobles).some(c => Object.values(c).some(l => l.length));
   if (!hay) return null;
   if (_autoIgual(local, base) || _autoIgual(cloud, base) || _autoIgual(local, cloud)) return null;   // un solo lado cambió: nada que cruzar (compara el estado entero: va después de lo liviano)
   if (window.CMAnual && CMAnual.completo() === false) { _syncEv('automaticos-sin-apartar', { motivo: 'archivo' }); return null; }
@@ -2219,7 +2183,6 @@ function _autoCombinar(base, local, cloud) {
     return s;
   });
   const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1]));
-  _autoQuitarRepetidos(base, lados, out, repetidos).forEach(id => claves.add('cardPayments|' + id));
   if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
   if (rehacer) {
     const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);

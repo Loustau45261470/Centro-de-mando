@@ -147,24 +147,18 @@ test.describe('tarjeta', () => {
     };`);
   });
 
-  test('T106: queda un solo pago (el de Cuotas), avisa, y da lo mismo que un equipo', async ({ cmPage: p }) => {
+  // Nada prueba que sean el mismo pago (uno puede haber adelantado enero): lo que hizo la persona a mano no se quita por parecerse.
+  test('T106: pagado desde Cuotas en uno y a mano en el otro, misma tarjeta, cuenta y monto: quedan los dos', async ({ cmPage: p }) => {
     const r = await p.evaluate(() => {
-      const avisos = [];
       const base = T.base(), A = H.equipo(base, '2026-12-01', T.cuotas), B = H.equipo(base, '2026-12-02', H.pagarResumen(100));
-      window.showToast = t => avisos.push(t);
       const dos = H.dos(base, A, B);
-      const vence = H.equipo(dos[0], '2026-12-10', applyCardAutoPayments);
-      return { uno: T.ver(A), atrasado: T.ver(B), dos: dos.map(T.ver), vence: T.ver(vence), avisos };
+      return { uno: T.ver(H.equipo(A, '2026-12-02', H.pagarResumen(100))), dos: dos.map(T.ver), vence: dos.map(m => T.ver(H.equipo(m, '2026-12-10', applyCardAutoPayments))) };
     });
-    expect(r.uno).toEqual({ saldo: 900, pagos: ['cuotas 100'] });
-    expect(r.atrasado).toEqual({ saldo: 900, pagos: ['manual 100'] });
-    r.dos.forEach(x => expect(x).toEqual(r.uno));
-    expect(r.vence).toEqual(r.uno);
-    expect(r.avisos.length).toBe(1);   // se avisa una vez aunque se vuelva a combinar
-    expect(r.avisos[0]).toContain('quedó un solo pago');
+    expect(r.uno).toEqual({ saldo: 800, pagos: ['cuotas 100', 'manual 100'] });
+    r.dos.concat(r.vence).forEach(x => expect(x).toEqual(r.uno));
   });
 
-  test('T106: si algo no coincide quedan los dos (parcial, otra cuenta, o el resumen alcanza para ambos)', async ({ cmPage: p }) => {
+  test('T106: también quedan los dos con pago parcial, otra cuenta, o un resumen que alcanza para ambos', async ({ cmPage: p }) => {
     const r = await p.evaluate(() => {
       const base = T.base(), A = H.equipo(base, '2026-12-01', T.cuotas);
       const parcial = H.equipo(base, '2026-12-02', H.pagarResumen(40));

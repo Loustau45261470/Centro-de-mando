@@ -63,19 +63,6 @@ test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
   cada(r.montos, ['c1 120', 'c1 150']);
 });
 
-test('T106: volver a combinar lo mismo no repite el aviso', async ({ cmPage: p }) => {
-  await preparar(p);
-  const n = await p.evaluate(() => {
-    const base = H.base({ cardCharges: [{ id: 'c1', cardId: 'v', date: '2026-11-15', amount: 300, mode: 'nowInst', installments: 3, name: 'Tele' }] });
-    const A = H.equipo(base, '2026-12-01', () => CMCuotas.toggle('c1')), B = H.equipo(base, '2026-12-02', H.pagarResumen(100));
-    const avisos = [];
-    window.showToast = t => avisos.push(String(t));
-    for (let i = 0; i < 3; i++) H.dos(base, A, B);
-    return avisos.filter(t => t.includes('un solo pago')).length;
-  });
-  expect(n).toBe(1);
-});
-
 // ── Por el camino real de guardado ──
 const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgress, null, { timeout: 30000 });
 function casos() {
@@ -113,10 +100,11 @@ function casos() {
   };
 }
 const ESPERADO = {
-  T106: { antes: { saldo: 900, pagos: ['cuotas 100'], ajustes: [], movs: 1 }, vencido: 900, avisos: 1 },
-  T107: { antes: { saldo: 1000, pagos: [], ajustes: [5], movs: 2 }, vencido: 895, avisos: 0 },
-  'T108 monto': { antes: { saldo: 1000, pagos: ['refund 120'], ajustes: [], movs: 2 }, vencido: -80, avisos: 0 },
-  'T108 fecha': { antes: { saldo: 1000, pagos: ['refund 100'], ajustes: [], movs: 2 }, vencido: 100, avisos: 0 },
+  // Uno pagado desde Cuotas y otro a mano: nada prueba que sean el mismo pago, quedan los dos.
+  T106: { antes: { saldo: 800, pagos: ['cuotas 100', 'manual 100'], ajustes: [], movs: 1 }, vencido: 800 },
+  T107: { antes: { saldo: 1000, pagos: [], ajustes: [5], movs: 2 }, vencido: 895 },
+  'T108 monto': { antes: { saldo: 1000, pagos: ['refund 120'], ajustes: [], movs: 2 }, vencido: -80 },
+  'T108 fecha': { antes: { saldo: 1000, pagos: ['refund 100'], ajustes: [], movs: 2 }, vencido: 100 },
 };
 const ver = page => page.evaluate(async () => {
   const n = JSON.parse(await _docStateRaw((await _DOC().get()).data()));
@@ -124,13 +112,12 @@ const ver = page => page.evaluate(async () => {
 });
 
 for (const nombre of Object.keys(ESPERADO)) for (const aca of ['A', 'B']) {
-  test(`${nombre} por el guardado real, acá el equipo ${aca}: una sola vez y la red de bajas no lo repone`, async ({ cmPage: p }) => {
+  test(`${nombre} por el guardado real, acá el equipo ${aca}: queda lo que corresponde y la red de bajas no lo repone`, async ({ cmPage: p }) => {
     await idle(p);
     await p.evaluate(casos);
     await p.evaluate(nombre => {
       let hoy = C[nombre].fechaBase;
       window.getActiveDate = () => hoy; window.ponerFecha = f => { hoy = f; };
-      window.avisos = []; const toast = showToast; window.showToast = (t, ...r) => { avisos.push(String(t)); return toast(t, ...r); };
       C[nombre].base(); saveState();
     }, nombre);
     await idle(p);
@@ -155,9 +142,8 @@ for (const nombre of Object.keys(ESPERADO)) for (const aca of ['A', 'B']) {
     await p.evaluate(nombre => { ponerFecha(C[nombre].vence); applyCardAutoPayments(); saveState(); }, nombre);
     await idle(p);
     expect((await ver(p)).saldo).toBe(esp.vencido);
-    const fin = await p.evaluate(() => ({ avisos: avisos.filter(t => t.includes('un solo pago')).length, ev: JSON.parse(localStorage.getItem('_syncEvents') || '[]').map(e => e.tipo) }));
-    expect(fin.avisos).toBe(esp.avisos);
-    expect(fin.ev).not.toContain('bajas-frenadas');
-    expect(fin.ev).not.toContain('automaticos-error');
+    const ev = await p.evaluate(() => JSON.parse(localStorage.getItem('_syncEvents') || '[]').map(e => e.tipo));
+    expect(ev).not.toContain('bajas-frenadas');
+    expect(ev).not.toContain('automaticos-error');
   });
 }
