@@ -360,3 +360,104 @@ test('F7: datos con formas raras no rompen ni dejan «undefined»', () => {
     expect(Array.isArray(P.rpPeriodos(S, periodo, '2026-12-15'))).toBe(true);
   }
 });
+
+// ── Segunda verificación ciega ──
+const promesas = (total, hechas) => ({ promesas: Array.from({ length: total }, (_, i) => ({ id: i + 1, text: 'p' + i, done: i < hechas })) });
+
+test('B1: un mes sin marcas cuenta como no cumplido, igual que en la semanal', () => {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-01-01', '2026-01-31', () => 'done'))] } };
+  const x = P.rpRevision(S, 'anual', '2026', '2027-01-02');
+  const semanal = C.rsHabitos(S.habitTrackers, { desde: '2026-01-01', hasta: '2026-12-31' }).pct;
+  expect(semanal).toBeCloseTo(31 / 365 * 100, 9);
+  expect(fila(x, 'habitos').actual).toBeCloseTo(semanal, 9);
+  expect(fila(x, 'habitos').serie12[1]).toMatchObject({ mes: '2026-02', v: 0 });
+  expect(x.resumen.indice.valor).toBe(Math.round(semanal));
+  const h = x.evolucion.habitos[0];
+  expect(h.pct).toBeCloseTo(semanal, 9);
+  expect(h.lectura).not.toMatch(/sin una sola falta|casi perfecto/i);
+  expect(h.lectura).toMatch(/11 meses en 0%/);   // empatados: no se señala uno como «el peor»
+  expect(x.sugerencias.man.map(s => s.id)).not.toContain('p_man_a');
+});
+
+test('B2: con el mes abierto y promesas pendientes no hay tasa', () => {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-12-30', () => 'done'))] },
+    reportes: { items: { 'mensual:2026-10': promesas(5, 4), 'mensual:2026-11': promesas(5, 4), 'mensual:2026-12': promesas(10, 5) } } };
+  const x = P.rpRevision(S, 'mensual', '2026-12', '2026-12-31'), p = fila(x, 'promesas');
+  expect(p).toMatchObject({ actual: null, motivo: 'Mes en curso', hechas: 5, total: 10, mejorMesExcluidos: [] });
+  expect(p.vsAnterior).toMatchObject({ delta: null, tono: 'na', motivo: 'Mes en curso' });
+  expect((p.mejorMes || {}).mes).not.toBe('2026-12');
+  expect(x.resumen.indice.comps.map(c => c.nombre)).toEqual(['Hábitos']);
+  // Cerrado: lo pendiente es no cumplido.
+  const y = P.rpRevision(S, 'mensual', '2026-12', '2027-01-01');
+  expect(fila(y, 'promesas').actual).toBe(50);
+  expect(y.resumen.indice.comps.map(c => c.nombre)).toContain('Promesas');
+  // Trimestre con el último mes abierto: la tasa sale de los meses terminados y el «N de M» muestra todo.
+  const t = fila(P.rpRevision(S, 'trimestral', '2026-T4', '2026-12-31'), 'promesas');
+  expect(t).toMatchObject({ actual: 80, hechas: 13, total: 20 });
+  // Sin ningún mes cerrado, la fila sale igual para poder mostrar «5 de 10».
+  const solo = P.rpRevision({ reportes: { items: { 'mensual:2026-12': promesas(10, 5) } } }, 'mensual', '2026-12', '2026-12-31');
+  expect(fila(solo, 'promesas')).toMatchObject({ actual: null, hechas: 5, total: 10 });
+});
+
+// Octubre contra noviembre con hábitos y, según el caso, sueño o entrenos.
+function dosMeses(hab, extra) {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-11-30', f => hab(+f.slice(8), f > '2026-11') ? 'done' : 'missed'))] } };
+  return Object.assign(S, extra);
+}
+const lectura = S => P.rpRevision(S, 'mensual', '2026-11', '2027-01-02').lecturaPorArea;
+
+// Hábitos repartidos (sin quiebre): de 19 % a 50 %, o de 52 % a 50 %. Entrenos de 4 a 7.
+const gym = () => fechas('2026-10-01', '2026-11-30', f => ((f > '2026-11' ? [2, 6, 10, 14, 18, 22, 26] : [3, 10, 17, 24]).includes(+f.slice(8)) ? { s: [{ reps: 1 }] } : undefined));
+const cambios = S => { const h = P.rpRevision(S, 'mensual', '2026-11', '2027-01-02').resumen.hallazgo; expect(h && h.tipo).toBe('cambios'); return h.datos; };
+
+test('B3: acostarse 3 horas más tarde pesa más que 2 puntos de hábitos', () => {
+  const S = dosMeses((d, nov) => d % 2 === 0 || (!nov && d === 1), { workoutLog: gym(),
+    sleepLog: fechas('2026-10-01', '2026-11-30', f => (f > '2026-11' ? { bedtime: '02:00', waketime: '10:00' } : { bedtime: '23:00', waketime: '07:00' })) });
+  expect(cambios(S).empeoro.id).toBe('bed');
+});
+
+test('B3: +31 puntos de hábitos pesan más que entrenos de 4 a 7', () => {
+  const S = dosMeses((d, nov) => (nov ? d % 2 === 0 : d % 5 === 0), { workoutLog: gym(), transactions: cada('2026-10-01', '2026-11-30', f => gastoDe(f, f < '2026-11' ? 1000 : 1100)) });
+  expect(cambios(S).mejoro.id).toBe('habitos');
+});
+
+test('B3: si dos cambios pesan casi lo mismo no hay «el que más»', () => {
+  // Hábitos +31 puntos y metas +34: los dos en Vida, a menos de un 10 % uno del otro.
+  const S = dosMeses((d, nov) => (nov ? d <= 15 : d <= 6), {
+    goals: fechas('2026-10-01', '2026-11-30', f => [{ id: f, text: 'm', done: +f.slice(8) <= (f > '2026-11' ? 17 : 7) }]) });
+  expect(lectura(S).Vida.mejoro).toBeNull();
+});
+
+test('B4: mejor y peor mes del índice solo entre meses con las mismas partes', () => {
+  const S = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-12-31', f => (+f.slice(8) % 10 < (f < '2026-11' ? 6 : 9) ? 'done' : 'missed')))] },
+    goals: fechas('2026-11-01', '2026-11-30', f => [{ id: f, text: 'a', done: false, debo: true }, { id: f + 'b', text: 'b', done: false }]) };
+  const x = P.rpRevision(S, 'trimestral', '2026-T4', '2027-01-02');
+  expect(x.resumen.porMes.mejor.mes).toBe('2026-12');
+  expect(x.resumen.porMes.peor.mes).toBe('2026-10');
+  expect(x.resumen.porMes.otrasPartes).toEqual(['2026-11']);
+  expect(x.resumen.hallazgo.texto).toMatch(/noviembre.*otras partes/i);
+  expect(x.evolucion.peorTramo).toBe('Octubre');
+  // Sin dos meses comparables no se nombra ninguno y se dice por qué.
+  const T = { habitTrackers: { vida: [habito('a', fechas('2026-10-01', '2026-11-30', f => (+f.slice(8) % 2 ? 'done' : 'missed')))] }, goals: S.goals };
+  const y = P.rpRevision(T, 'trimestral', '2026-T4', '2026-12-01');
+  expect(y.resumen.porMes.mejor).toBeNull();
+  expect(y.resumen.porMes.motivo).toMatch(/mismas partes/);
+  expect((y.resumen.hallazgo || {}).tipo).not.toBe('meses');
+  expect(y.evolucion.mejorTramo).toBeNull();
+});
+
+test('B5: un mes con menos de 3 gastos no se compara contra uno con muchos', () => {
+  const S = { transactions: cada('2026-09-01', '2026-10-31', f => gastoDe(f, 1000)).concat([gastoDe('2026-11-01', 500)]) };
+  const x = P.rpRevision(S, 'mensual', '2026-11', '2027-01-02'), g = fila(x, 'gasto');
+  expect(g.actual).toBe(500);
+  expect(g.vsAnterior).toMatchObject({ delta: null, pct: null, tono: 'na' });
+  expect(g.vsAnterior.motivo).toMatch(/pocos registros/i);
+  expect((g.mejorMes || {}).mes).not.toBe('2026-11');
+  expect(x.plata.gastoAnterior).toBeNull();
+});
+
+test('B3: una hora menos de sueño se nombra aunque el horario se corra lo mismo', () => {
+  const S = dosMeses(d => d % 2 === 0, { workoutLog: gym(),
+    sleepLog: fechas('2026-10-01', '2026-11-30', f => ({ bedtime: f > '2026-11' ? '00:00' : '23:00', waketime: '07:30' })) });
+  expect(lectura(S).Salud.empeoro.id).toBe('sueno');
+});

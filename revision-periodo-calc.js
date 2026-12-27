@@ -235,13 +235,12 @@
   // ── Meses en blanco ── Para los datos que sin registro darían 0: en qué meses hay al menos uno.
   function mesesConRegistro(X) {
     const S = X.estado, meses = (l, f) => new Set(l.map(f).filter(Boolean).map(d => String(d).slice(0, 7)));
-    const tx = S.transactions || [], marcas = hs => [].concat(...hs.map(h => Object.keys(h.days))), igual = f => f;
+    const tx = S.transactions || [], igual = f => f;
     return {
       gasto: meses(tx.filter(t => t.type === 'expense'), t => t.date), ingreso: meses(tx.filter(t => t.type === 'income'), t => t.date),
       util: meses(tx.filter(t => t.verdict), t => t.date), estudio: meses(S.pomodoroHistory || [], e => e.date),
       entreno: meses(Object.keys(S.workoutLog || {}).filter(f => X.c.rsHayEntrenos({ [f]: S.workoutLog[f] }, f)), igual),
-      habitos: meses(marcas(X.habitos), igual), ia: meses(marcas(X.habitos.filter(h => h.sec === 'ia')), igual),
-    };
+    };   // hábitos no: un día habilitado sin marca es un día no cumplido (igual que la semanal)
   }
   // Meses del rango (hasta hoy) sin ningún registro: `todo` = todos; `cerrados` = los que ya terminaron (huecos de verdad).
   function huecos(X, fuente, rango) {
@@ -257,9 +256,11 @@
     }
     return null;
   }
+  const POCOS = 3, MUCHOS = 10, DEL_GASTO = ['gasto', 'ahorro', 'presupuesto', 'inutil'];
+  const nGastos = (X, rg) => memo(X, 'n' + rg.desde + rg.hasta, () => datosDe(X, rg.desde, rg.hasta).transactions
+    .filter(t => t.type === 'expense' && (!t.currency || t.currency === 'ARS') && !t.refundOf && t.category !== 'invest' && t.date >= rg.desde && t.date <= rg.hasta).length);
+  const pocosRegistros = (X, actual, base) => (nGastos(X, actual) < POCOS && nGastos(X, base) >= MUCHOS ? 'Pocos registros en el período: no se compara' : null);
   const sinNada = (X, fuente, rango) => { const h = huecos(X, fuente, rango); return !!(h && h.todo); };
-  // Días de hábitos que cuentan: los de meses con al menos una marca.
-  const conMarcas = (X, fechas, fuente) => fechas.filter(f => X.conRegistro[fuente || 'habitos'].has(f.slice(0, 7)));
 
   // Primer día con registro de cada dato.
   function desdeCuando(X) {
@@ -317,19 +318,20 @@
     const meses = X.r.repMeses(rango).filter(m => m + '-01' >= rango.desde).map(m => Object.assign({ mes: m }, promesasDe(X, 'mensual:' + m)));
     return { hechas: suma(meses.map(m => m.hechas)), total: suma(meses.map(m => m.total)), porMes: meses.filter(m => m.total) };
   }
-  // Tasa de promesas: un mes cortado (el período anterior recortado) no usa las del mes entero, y en un mes todavía abierto
-  // solo cuentan las ya marcadas (las demás no son incumplidas hasta que el mes termine o se cierre).
+  // Tasa de promesas: un mes cortado (el período anterior recortado) no usa las del mes entero. Un mes abierto (sin terminar ni
+  // cerrar) con alguna pendiente no tiene tasa y queda fuera entero; terminado, lo pendiente es no cumplido.
   function promesasTasa(X, rango) {
-    let hechas = 0, total = 0, abiertas = 0, cortado = false;
+    let hechas = 0, total = 0, enCursoFuera = false, cortado = false;
     const items = (X.estado.reportes && X.estado.reportes.items) || {};
     X.r.repMeses(rango).forEach(m => {
       const rm = X.r.repRango('mensual', m), enCurso = rm.hasta >= X.hoy;
       if (rm.desde < rango.desde || (rm.hasta > rango.hasta && !(enCurso && rango.hasta >= X.ayer))) { cortado = true; return; }
-      const p = promesasDe(X, 'mensual:' + m), abierto = enCurso && !(items['mensual:' + m] || {}).cerradaEl;
-      hechas += p.hechas; total += abierto ? p.hechas : p.total; if (abierto) abiertas += p.total - p.hechas;
+      const p = promesasDe(X, 'mensual:' + m);
+      if (enCurso && !(items['mensual:' + m] || {}).cerradaEl && p.hechas < p.total) { enCursoFuera = true; return; }
+      hechas += p.hechas; total += p.total;
     });
-    const motivo = abiertas ? 'Hay promesas sin marcar: cuentan al marcarlas o al terminar el mes' : cortado ? 'Las promesas son del mes entero: no se comparan con un mes cortado' : 'No hay promesas guardadas en el período';
-    return { hechas, total, abiertas, motivo };
+    const motivo = enCursoFuera ? 'Mes en curso' : cortado ? 'Las promesas son del mes entero: no se comparan con un mes cortado' : 'No hay promesas guardadas en el período';
+    return { hechas, total, enCursoFuera, motivo };
   }
   // El índice del período anterior solo sirve si tiene las mismas partes y cada una se registraba entonces.
   const FUENTE_PARTE = { Hábitos: 'habitos', 'Metas sin DEBO': 'metas', DEBO: 'debo', Promesas: null };
@@ -352,14 +354,14 @@
       const sinCargar = faltan(X, rs);
       if (sinCargar.length) { IND.forEach(f => pon(f.id, null, '', 'El año ' + sinCargar.join(', ') + ' está archivado y sin cargar')); return o; }
       const ft = dias(rt), cero = { desde: '9999-12-31', hasta: '9999-12-30' }, t = rt || cero;
-      const hab = habitosEn(X.habitos, conMarcas(X, ft));
+      const hab = habitosEn(X.habitos, ft);
       const casos = (k, n) => { o[k].n = n; };
       pon('habitos', hab.pct, nf(hab.puntos) + ' de ' + hab.posibles + ' posibles'); casos('habitos', hab.posibles);
       const me = metasEn(X, t);
       pon('metas', me.pct, me.hechas + ' de ' + me.total + ', DEBO incluidas'); casos('metas', me.total);
       pon('debo', me.debo.pct, me.debo.hechas + ' de ' + me.debo.total); casos('debo', me.debo.total);
       const pr = promesasTasa(X, rs);
-      pon('promesas', pct(pr.hechas, pr.total), pr.hechas + ' de ' + pr.total + (pr.abiertas ? ' (' + pr.abiertas + ' sin marcar todavía)' : ''), pr.motivo); casos('promesas', pr.total);
+      pon('promesas', pct(pr.hechas, pr.total), pr.hechas + ' de ' + pr.total + (pr.enCursoFuera ? ', sin contar el mes en curso' : ''), pr.motivo); casos('promesas', pr.total);
       const tz = trozo(X, rs), su = c.rsSueno(tz.sleepLog, rs), res = SU().resumen(tz.sleepLog, rs), nHoras = SU().noches(tz.sleepLog, rs).filter(n => n.horas != null).length;
       pon('sueno', su.minutos, su.noches + (su.noches === 1 ? ' noche registrada' : ' noches registradas'));
       pon('bed', su.bedMin, su.bedN + ' noches');
@@ -395,7 +397,7 @@
       pon('disponible', hayCuentas ? e.activosLiquidos.valor : null, '', e.activosLiquidos.motivo || 'No hay cuentas cargadas');
       pon('deudaNeta', hayCuentas ? e.pasivoMenosLiquidos.valor : null, '', e.pasivoMenosLiquidos.motivo || 'No hay cuentas cargadas');
       o.eco = e; o.cuotas = cuotas;
-      const ia = habitosEn(X.habitos.filter(h => h.sec === 'ia'), conMarcas(X, ft, 'ia'));
+      const ia = habitosEn(X.habitos.filter(h => h.sec === 'ia'), ft);
       pon('ia', ia.pct, nf(ia.puntos) + ' de ' + ia.posibles + ' posibles', 'Sin hábitos de IA en el período'); casos('ia', ia.posibles);
       const obj = X.deps.vista.filter(x => x.estado === 'cumplido' && x.seccion === 'IA' && x.cumplidoEl >= rs.desde && x.cumplidoEl <= rs.hasta).length;
       pon('objetivosIA', X.desde.objetivos && X.desde.objetivos <= rs.hasta ? obj : null);
@@ -420,7 +422,7 @@
     return memo(X, 'i' + rs.desde + rs.hasta + (tope || X.ayer), () => {
       const rt = corta(rs, tope || X.ayer), sinCargar = faltan(X, rs);
       if (sinCargar.length) return { valor: null, comps: [], motivo: 'El año ' + sinCargar.join(', ') + ' está archivado y sin cargar' };
-      const t = rt || { desde: '9999-12-31', hasta: '9999-12-30' }, m = metasEn(X, t), h = habitosEn(X.habitos, conMarcas(X, dias(rt))), p = promesasTasa(X, rs);
+      const t = rt || { desde: '9999-12-31', hasta: '9999-12-30' }, m = metasEn(X, t), h = habitosEn(X.habitos, dias(rt)), p = promesasTasa(X, rs);
       const comps = [['Hábitos', h.pct], ['Metas sin DEBO', m.sinDebo.pct], ['DEBO', m.debo.pct], ['Promesas', pct(p.hechas, p.total)]].filter(x => x[1] != null).map(x => ({ nombre: x[0], pct: x[1] }));
       return { valor: X.c.rsIndice(comps.map(x => x.pct)), comps, motivo: comps.length ? null : 'Sin hábitos ni metas registrados en el período' };
     });
@@ -430,12 +432,20 @@
     return memo(X, 'd' + rs.desde + rs.hasta, () => dias(rs).map(f => {
       const vacio = f >= X.hoy || faltan(X, { desde: f, hasta: f }).length;
       if (vacio) return { fecha: f, idx: null, hab: null, met: null, debo: null, futuro: f >= X.hoy };
-      const h = habitosEn(X.habitos, conMarcas(X, [f])), m = metasEn(X, { desde: f, hasta: f });
+      const h = habitosEn(X.habitos, [f]), m = metasEn(X, { desde: f, hasta: f });
       const d = { fecha: f, hab: h.posibles ? [h.puntos, h.posibles] : null, met: m.total ? [m.hechas, m.total] : null,
         debo: m.debo.total ? [m.debo.hechas, m.debo.total] : null, sinDebo: m.sinDebo.total ? [m.sinDebo.hechas, m.sinDebo.total] : null };
       d.idx = X.c.rsIndiceDia(d);
       return d;
     }));
+  }
+
+  // El mayor grupo (2 o más) de elementos con las mismas partes en el índice; a igual tamaño, el más reciente. [] si no hay.
+  function mismasPartes(l) {
+    const g = new Map();
+    l.forEach(x => { const k = x.partes.join(', '); if (!g.has(k)) g.set(k, []); g.get(k).push(x); });
+    const mayor = [...g.values()].reduce((m, x) => (x.length >= m.length ? x : m), []);
+    return mayor.length > 1 ? mayor : [];
   }
 
   // Mejor y peor tramo de n días con índice (hacen falta al menos 2n).
@@ -505,7 +515,8 @@
     return n == null || !['sueno', 'foco'].includes(f.fuente) || n >= MIN_DIAS_MES;
   }
   function mejorMesDe(X, f, serie) {
-    const excluidos = [], l = serie.filter(x => { if (x.v == null) return false; if (compiteComoMes(X, f, x.mes)) return true; excluidos.push(x.mes); return false; });
+    const excluidos = [], muchos = DEL_GASTO.includes(f.id) && serie.some(x => x.v != null && nGastos(X, X.r.repRango('mensual', x.mes)) >= MUCHOS);
+    const l = serie.filter(x => { if (x.v == null) return false; if (compiteComoMes(X, f, x.mes) && !(muchos && nGastos(X, X.r.repRango('mensual', x.mes)) < POCOS)) return true; excluidos.push(x.mes); return false; });
     const nota = excluidos.length ? 'Sin contar ' + excluidos.map(mesDe).join(', ') + (esSuma(f) ? ': mes sin terminar' : ': menos de 7 días') : null;
     if (l.length < 2) return { mejor: null, excluidos, nota };
     const m = l.reduce((x, y) => (f.menos ? y.v < x.v : y.v > x.v) ? y : x);
@@ -519,9 +530,11 @@
     const enCurso = X.r.repParcial(rango, X.hoy);
     return IND.map(f => {
       const a = act[f.id], fila = Object.assign({}, f, { actual: a.v, motivo: a.v == null ? a.motivo : null, det: a.det || '' });
-      const no = incompleto(X, f.fuente, comp) || motivoHueco(X, f, comp) || motivoHueco(X, f, rs), b = no ? null : ant[f.id].v;
-      fila.vsAnterior = Object.assign(comparar(X, f, a.v, b), { modo: 'anterior', motivo: no || (b == null ? ant[f.id].motivo : null) });
+      const no = incompleto(X, f.fuente, comp) || motivoHueco(X, f, comp) || motivoHueco(X, f, rs) || (DEL_GASTO.includes(f.id) ? pocosRegistros(X, rs, comp) : null), b = no ? null : ant[f.id].v;
+      fila.vsAnterior = Object.assign(comparar(X, f, a.v, b), { modo: 'anterior', motivo: no || (a.v == null ? a.motivo : b == null ? ant[f.id].motivo : null) });
       pocosCasos(fila, a, ant[f.id]);
+      // «5 de 10»: todas las del período, tengan o no tasa todavía.
+      if (f.id === 'promesas') { const p = promesasMeses(X, rs); fila.hechas = p.hechas; fila.total = p.total; }
       // Año sin año anterior: 2.º semestre contra el 1.º (solo tasas y promedios, con el año cerrado).
       if (semestres && !enCurso && fila.vsAnterior.tono === 'na' && a.v != null && !['int', 'plata', 'h'].includes(f.tipo) && !f.neutro && !SIN_MEJOR.includes(f.id)) {
         const [s1, s2] = semestres;
@@ -538,19 +551,22 @@
           const c = X.r.repRangoComparable(rango, X.r.repRango('mensual', mk), X.hoy);
           previos.push(valorComparable(X, f, c, topeComp(X, rango, c)));
         }
-        const p3 = previos.every(v => v != null) && !motivoHueco(X, f, rs) && !SIN_MEJOR.includes(f.id) && !['finales', 'nota'].includes(f.id) ? prom(previos) : null;
+        const p3 = previos.every(v => v != null) && !motivoHueco(X, f, rs) && !(DEL_GASTO.includes(f.id) && pocosRegistros(X, rs, X.r.repRangoComparable(rango, X.r.repRango('mensual', X.r.repAnterior('mensual', clave)), X.hoy))) && !SIN_MEJOR.includes(f.id) && !['finales', 'nota'].includes(f.id) ? prom(previos) : null;
         fila.vsPrevios = p3 == null ? null : Object.assign(comparar(X, f, a.v, p3), { promedio: p3 });
       } else fila.vsPrevios = null;
       return fila;
-    }).filter(f => f.actual != null || f.serie12.some(x => x.v != null));
+    }).filter(f => f.actual != null || f.total > 0 || f.serie12.some(x => x.v != null));
   }
 
-  const magnitud = f => { const c = f.vsAnterior; return c.pct != null ? Math.abs(c.pct) : f.tipo === 'pct' ? Math.abs(c.delta) : 0; };
+  // ── Cuánto pesa un cambio ── Única tabla para ordenar medidas de unidades distintas: variación dividida por la escala de su tipo.
+  // Las tasas varían en puntos, las horas de sueño y horarios en minutos, y las cantidades en % de cambio (con base mínima).
+  const ESCALA = { pct: 100, min: 180, bed: 240, dur: 240, int: 300, plata: 300, h: 300, n1: 300, n2: 300, meses: 300 };
+  const CASI_IGUAL = 0.9;   // si el segundo llega al 90 % del primero, no hay «el que más»
+  const peso = f => Math.abs(CON_PCT.includes(f.tipo) ? f.vsAnterior.pct : f.vsAnterior.delta) / ESCALA[f.tipo];
   function extremos(filas) {
     const insignificante = f => f.vsAnterior.baseMinima || (CON_PCT.includes(f.tipo) && f.vsAnterior.pct == null);
-    const l = filas.filter(f => f.principal && !insignificante(f) && (f.vsAnterior.tono === 'bien' || f.vsAnterior.tono === 'mal')).sort((a, b) => magnitud(b) - magnitud(a));
-    // Con dos empatados en el primer lugar no hay «el que más».
-    const pick = t => { const [f, g] = l.filter(x => x.vsAnterior.tono === t); return f && !(g && magnitud(g) === magnitud(f)) ? { id: f.id, nombre: f.nombre, tipo: f.tipo, delta: f.vsAnterior.delta, pct: f.vsAnterior.pct } : null; };
+    const l = filas.filter(f => f.principal && !insignificante(f) && (f.vsAnterior.tono === 'bien' || f.vsAnterior.tono === 'mal')).sort((a, b) => peso(b) - peso(a));
+    const pick = t => { const [f, g] = l.filter(x => x.vsAnterior.tono === t); return f && !(g && peso(g) >= peso(f) * CASI_IGUAL) ? { id: f.id, nombre: f.nombre, tipo: f.tipo, delta: f.vsAnterior.delta, pct: f.vsAnterior.pct } : null; };
     return { mejoro: pick('bien'), empeoro: pick('mal') };
   }
   const cambioTexto = x => x.nombre + ' (' + (x.delta > 0 ? '+' : '−') + nf(Math.abs(x.pct != null ? x.pct : x.delta)) + (x.pct != null ? '%' : x.tipo === 'pct' ? ' pp' : ['min', 'bed', 'dur'].includes(x.tipo) ? ' min' : '') + ')';
@@ -558,10 +574,11 @@
   function hallazgo(periodo, clave, q, porMes, filas) {
     if (q) return { tipo: 'quiebre', datos: q, texto: cap(mesDe(clave)) + ' se partió en dos el ' + dm(q.fecha) + ': ' + q.antes + ' de índice antes, ' + q.despues + ' después.' };
     if (periodo !== 'mensual' && porMes.mejor) {
-      const a = porMes.mejor, b = porMes.peor, con = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES);
+      const a = porMes.mejor, b = porMes.peor, con = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES && !porMes.otrasPartes.includes(m.mes));
       const juntar = l => l.slice(0, -1).join(', ') + (l.length > 1 ? ' y ' : '') + l[l.length - 1];
       const frase = (x, uno, varios) => { const l = con.filter(m => m.indice === x.indice).map(m => mesDe(m.mes)); return (l.length > 1 ? varios : uno) + juntar(l) + ', con ' + x.indice + '.'; };
-      const fuera = porMes.excluidos.length ? ' (Sin contar ' + juntar(porMes.excluidos.map(mesDe)) + ', con menos de 7 días.)' : '';
+      const sin = (l, por) => (l.length ? ' (Sin contar ' + juntar(l.map(mesDe)) + ', ' + por + '.)' : '');
+      const fuera = sin(porMes.excluidos, 'con menos de 7 días') + sin(porMes.otrasPartes, 'con el índice armado con otras partes');
       return { tipo: 'meses', datos: { mejor: a, peor: b }, texto: frase(a, 'Tu mejor mes fue ', 'Tus mejores meses fueron ') + ' ' + frase(b, 'El más flojo, ', 'Los más flojos, ') + fuera };
     }
     const e = extremos(filas);
@@ -573,7 +590,7 @@
   function plata(X, periodo, rango, rs, comp) {
     const { r, datos, estado: S } = X;
     if (faltan(X, rs).length) return null;
-    const conAnt = !incompleto(X, 'gasto', comp) && !motivoHueco(X, { id: 'gasto', fuente: 'gasto' }, comp) && !motivoHueco(X, { id: 'gasto', fuente: 'gasto' }, rs);
+    const conAnt = !incompleto(X, 'gasto', comp) && !motivoHueco(X, { id: 'gasto', fuente: 'gasto' }, comp) && !motivoHueco(X, { id: 'gasto', fuente: 'gasto' }, rs) && !pocosRegistros(X, rs, comp);
     const e = economia(X, rs, conAnt ? comp : null), sinC = gastos(X, rs, true), vacio = sinNada(X, 'gasto', rs);
     const nada = { valor: null, motivo: 'No hay nada cargado en ese período' };
     const cats = X.deps.categoriasGasto, nombre = c => (cats[c] && cats[c].label) || (c === 'other' ? 'Otros' : cap(c));
@@ -619,7 +636,11 @@
     if (periodo === 'mensual') { if (q) { const d = faltas.filter(x => x >= q.fecha).length; if (d / f >= 0.68) return d + ' de ' + f + ' faltas fueron desde el ' + dm(q.fecha) + '.'; } }
     else {
       const pm = porMes.filter(x => x.posibles > 8).sort((a, b) => b.pct - a.pct);
-      if (pm.length > 1 && pm[0].pct - pm[pm.length - 1].pct >= 18) return (pm.length < porMes.length ? 'De los meses con más de 8 días: mejor ' : 'Mejor ') + mesDe(pm[0].mes) + ' (' + pctTexto(pm[0].pct) + '%), peor ' + mesDe(pm[pm.length - 1].mes) + ' (' + pctTexto(pm[pm.length - 1].pct) + '%).';
+      if (pm.length > 1 && pm[0].pct - pm[pm.length - 1].pct >= 18) {
+        const punta = (x, uno) => { const l = pm.filter(m => m.pct === x.pct); return l.length > 1 ? l.length + ' meses en ' + pctTexto(x.pct) + '%' : uno + ' ' + mesDe(x.mes) + ' (' + pctTexto(x.pct) + '%)'; };
+        const txt = punta(pm[0], 'mejor') + ', ' + punta(pm[pm.length - 1], 'peor') + '.';
+        return pm.length < porMes.length ? 'De los meses con más de 8 días: ' + txt : cap(txt);
+      }
     }
     if (h.pct < 45 && h.posibles >= 10) return m ? 'Menos de la mitad del puntaje posible (un día a medias cuenta medio).' : 'Menos de la mitad de los días. Tal como está planteado, no está funcionando.';
     const w = {};
@@ -631,7 +652,7 @@
   }
   const X_wd = ds => R().repParse(ds).getDay();
   function calendarios(X, periodo, rango, comp, q) {
-    const rt = corta(rango, X.ayer), ft = conMarcas(X, dias(rt)), ftAnt = conMarcas(X, dias(corta(comp, topeComp(X, rango, comp)))), todos = dias(rango);
+    const rt = corta(rango, X.ayer), ft = dias(rt), ftAnt = dias(corta(comp, topeComp(X, rango, comp))), todos = dias(rango);
     const meses = rt ? X.r.repMeses(rt).map(mk => [mk, ft.filter(f => f.startsWith(mk))]) : [];   // una vez para todos los hábitos
     return AREAS.reduce((out, [sec, area]) => out.concat(X.habitos.filter(h => h.sec === sec).map(h => {
       const a = habitosEn([h], ft); if (!a.posibles) return null;
@@ -657,8 +678,9 @@
   }
   function filaTramo(X, etiqueta, rg) {
     const rs = corta(rg, X.hoy); if (!rs) return null;
-    const v = valores(X, rs), serie = diaADia(X, rs).map(d => d.idx).filter(x => x != null);
-    return { etiqueta, desde: rg.desde, hasta: rg.hasta, dias: serie.length, indice: rpIndice(X, rs).valor, indiceDias: serie.length ? Math.round(prom(serie)) : null,
+    const v = valores(X, rs), dd = diaADia(X, rs), serie = dd.map(d => d.idx).filter(x => x != null);
+    const partes = ['hab', 'sinDebo', 'debo'].filter(k => dd.some(d => d[k]));
+    return { etiqueta, partes, desde: rg.desde, hasta: rg.hasta, dias: serie.length, indice: rpIndice(X, rs).valor, indiceDias: serie.length ? Math.round(prom(serie)) : null,
       sueno: v.sueno.v, estudio: v.estudio.v, entrenos: v.entrenos.v, gasto: v.gasto.v, finales: dias(rs).length ? X.datos.finales.filter(f => f && f.fecha >= rs.desde && f.fecha <= rs.hasta).length : 0 };
   }
   // La etiqueta de la punta de la lista, salvo que empate con la que sigue (ahí no hay «mejor» ni «peor»).
@@ -682,7 +704,8 @@
     if (rs && !faltan(X, rs).length) puntos = porDia ? dias(rs).map(f => Object.assign(punto({ desde: f, hasta: f }), { gasto: gastoDia(f) }))
       : semanas(X, rs).filter(w => dias(w).length >= 4).map(punto);
     const filas = (porDia ? semanas(X, rango).map(w => filaTramo(X, dm(w.desde) + ' al ' + dm(w.hasta), w)) : X.r.repMeses(rango).map(mk => filaTramo(X, cap(mesDe(mk)), X.r.repRango('mensual', mk)))).filter(Boolean);
-    const conIdx = filas.filter(f => f.indiceDias != null && f.dias > 3).sort((a, b) => b.indiceDias - a.indiceDias);
+    const validas = filas.filter(f => f.indiceDias != null && f.dias > 3);
+    const conIdx = (porDia ? validas : mismasPartes(validas)).slice().sort((a, b) => b.indiceDias - a.indiceDias);
     let diasSemana = null;
     if (porDia) {
       const w = {}; serie.forEach(d => { if (d.idx != null) (w[X_wd(d.fecha)] = w[X_wd(d.fecha)] || []).push(d.idx); });
@@ -888,10 +911,14 @@
 
     const serie = diaADia(X, rango), idx = rpIndice(X, rs), antes = indiceAnterior(X, idx, rango, comp), idxAnt = antes.valor;
     const q = periodo === 'mensual' ? quiebre(serie) : null;
-    const porMes = { lista: periodo === 'mensual' ? [] : r.repMeses(rs).map(mk => { const m = corta(r.repRango('mensual', mk), hoy); return { mes: mk, indice: rpIndice(X, m).valor, dias: serie.filter(d => d.fecha.startsWith(mk) && d.idx != null).length }; }), mejor: null, peor: null };
+    const porMes = { lista: periodo === 'mensual' ? [] : r.repMeses(rs).map(mk => { const m = corta(r.repRango('mensual', mk), hoy); const i = rpIndice(X, m); return { mes: mk, indice: i.valor, partes: i.comps.map(c => c.nombre), dias: serie.filter(d => d.fecha.startsWith(mk) && d.idx != null).length }; }), mejor: null, peor: null };
     porMes.excluidos = porMes.lista.filter(m => m.indice != null && m.dias < MIN_DIAS_MES).map(m => m.mes);
-    const cm = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES).sort((a, b) => b.indice - a.indice);
-    if (cm.length > 1 && cm[0].indice > cm[cm.length - 1].indice) { porMes.mejor = cm[0]; porMes.peor = cm[cm.length - 1]; }
+    const validos = porMes.lista.filter(m => m.indice != null && m.dias >= MIN_DIAS_MES), grupo = mismasPartes(validos);
+    porMes.otrasPartes = grupo.length ? validos.filter(m => !grupo.includes(m)).map(m => m.mes) : [];
+    const cm = grupo.slice().sort((a, b) => b.indice - a.indice);
+    if (cm.length && cm[0].indice > cm[cm.length - 1].indice) { porMes.mejor = cm[0]; porMes.peor = cm[cm.length - 1]; }
+    porMes.motivo = periodo === 'mensual' || porMes.mejor ? null : cm.length ? 'Los meses comparables dieron el mismo índice'
+      : validos.length < 2 ? 'Hacen falta al menos dos meses con 7 días o más' : 'No hay dos meses con las mismas partes en el índice: no se comparan';
     const filas = indicadores(X, periodo, rango, rs, comp, clave);
     const tr = tramos(serie, TRAMO[periodo]);
 

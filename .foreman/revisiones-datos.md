@@ -15,7 +15,8 @@ Cabecera: `periodo, clave, etiqueta, rango, comparaCon{clave,etiqueta,rango}, en
 Si `sinCargar` no es null, o el período es futuro, no vienen las secciones.
 
 Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo,baseMinima?}, vsPrevios{promedio,delta,pct,tono,baseMinima?}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v,excluidos,nota,empatados}|null, mejorMesExcluidos[], mejorMesNota}`.
-Además: `resumen.indice.motivoAnterior`, `resumen.porMes.excluidos[]`.
+La fila `promesas` trae además `hechas` y `total` (todas las del período, tengan o no tasa).
+Además: `resumen.indice.motivoAnterior`, `resumen.porMes.{excluidos[],otrasPartes[],motivo,lista[].partes}`.
 **Pueden venir en null** (la pantalla tiene que tolerarlo): `plata.gasto, sinCuotas, porMes[].gasto/cuotas`, `evolucion.puntos[].gasto/estudio/entrenos`, `evolucion.mejorTramo/peorTramo`; y `plata.ahorro, presupuesto, utilidad` como `{valor:null,motivo}`.
 Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `plata` pesos; `pct` 0 a 100.
 
@@ -70,6 +71,8 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 
 **Mejor mes.** Sumas (plata, horas, sesiones, entrenos, racha): el mes sin terminar no compite. Promedios y %: hacen falta 7 días cerrados (sueño y foco: 7 noches o cierres). Lo excluido va en `excluidos`/`nota`; si todos dan igual, no hay mejor. En el índice por mes, un mes con menos de 7 días no compite y el hallazgo lo dice; con empate en la punta se nombran todos.
 
+**Índice por mes (mejor y peor).** Solo compiten meses armados con las mismas partes: el grupo más grande (a igual tamaño, el más reciente). Los demás van en `porMes.otrasPartes` y el hallazgo lo dice. Sin 2 comparables no se nombra ninguno y `porMes.motivo` explica por qué. Igual en la tabla de meses de Evolución (`mejorTramo/peorTramo`).
+
 **Base mínima** del período con el que se compara. Por debajo: `pct` null, `baseMinima: true`, se muestra `delta` y no puede ser el hallazgo.
 
 | Medida | Mínimo |
@@ -83,13 +86,28 @@ Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `pla
 | atencion, energia, nota, promedioCarrera | 1 punto |
 | cobertura | 1 mes |
 
-Tasas y promedios (sin `pct`): con menos de 5 casos (hábitos posibles, metas, noches, cierres) en cualquiera de los dos períodos, tampoco son hallazgo. Con dos medidas empatadas en el primer lugar no hay «la que más».
+Tasas y promedios (sin `pct`): con menos de 5 casos (hábitos posibles, metas, noches, cierres) en cualquiera de los dos períodos, tampoco son hallazgo.
+
+**«Lo que más mejoró / empeoró».** Cada cambio pesa su variación dividida por la escala de su tipo (única tabla, `ESCALA`):
+
+| Tipo | Se mide en | Escala (peso 1) |
+|---|---|---|
+| Tasas (`pct`) | puntos | 100 puntos |
+| Sueño promedio y regularidad (`min`, `dur`) | minutos | 180 |
+| Horarios (`bed`) | minutos | 240 |
+| Cantidades y plata (`int, plata, h, n1, n2, meses`), con base mínima | % de cambio | 300 % |
+
+Si el segundo llega al 90 % del peso del primero, no hay «lo que más».
 
 **Índice.** Se compara solo si el anterior tiene las mismas partes (hábitos, metas sin DEBO, DEBO, promesas) y cada una ya se registraba entonces; si no, `anterior` y `delta` null con `motivoAnterior`.
 
-**Promesas en la tasa.** Solo meses que el rango cubre enteros (o el mes en curso). Un mes cortado del período anterior no cuenta. En un mes abierto solo cuentan las marcadas como hechas (sin `cerradaEl` y sin terminar): **mientras esté abierto la tasa es 100 % o no existe**; las pendientes se ven en `det` y en `compromisos.promesas`.
+**Promesas en la tasa.** Solo meses que el rango cubre enteros (o el mes en curso). Un mes cortado del período anterior no cuenta. Un mes abierto (sin terminar y sin `cerradaEl`) con alguna pendiente no tiene tasa: queda fuera entero, con motivo «Mes en curso» (sin tono, sin delta, sin aporte al índice, sin ser mejor mes). En trimestre o año, la tasa sale de los otros meses. Terminado el mes, pendiente = no cumplida.
 
-**Meses en blanco.** Gasto, ingresos, pulgares, estudio, entrenos y hábitos (también IA): un mes sin ni un registro es «sin dato», no 0. Si todo el rango está en blanco, `actual` null (ahorro y presupuesto también dependen del gasto). Si es un mes dentro de un rango más largo, el total se muestra con la aclaración en `det` y no se compara. En hábitos, ese mes queda fuera del porcentaje.
+**Hábitos.** % = cumplidos / días habilitados que ya pasaron desde que existe el hábito. Un mes sin marcas cuenta como no cumplido.
+
+**Meses en blanco.** Gasto, ingresos, pulgares, estudio y entrenos: un mes sin ni un registro es «sin dato», no 0. Si todo el rango está en blanco, `actual` null (ahorro y presupuesto también dependen del gasto). Si es un mes dentro de un rango más largo, el total se muestra con la aclaración en `det` y no se compara.
+
+**Pocos registros.** Con menos de 3 gastos contra 10 o más en el período de comparación: gasto, ahorro, presupuesto y gasto inútil sin tono ni comparación; ese mes tampoco compite como mejor.
 
 **Datos mal formados.** El módulo calcula sobre una copia saneada (listas de objetos, mapas objeto); no toca S.
 
