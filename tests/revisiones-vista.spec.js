@@ -355,6 +355,212 @@ test('movimiento reducido: todo visible y quieto', async ({ cmPage }) => {
   expect(r).toEqual({ ocultos: 0, corriendo: 0 });
 });
 
+// ── Guardado cuando los dos equipos tocan lo mismo ──
+const ITEM = 'mensual:2026-12';
+// Combina con la función real del sync (ancestro + los dos lados), en los dos órdenes, y devuelve el ítem combinado de cada orden.
+const combinar = (page, preparar, a, b) => page.evaluate(([pre, a, b, K]) => {
+  const cl = o => JSON.parse(JSON.stringify(o)), base = cl(S), f = t => (0, eval)('(' + t + ')');
+  f(pre)(base.reportes.items[K]);
+  const x = cl(base), y = cl(base); f(a)(x.reportes.items[K]); f(b)(y.reportes.items[K]);
+  return [[x, y], [y, x]].map(([l, c]) => _mergeStates(cl(base), cl(l), cl(c)).reportes.items[K]);
+}, [preparar.toString(), a.toString(), b.toString(), ITEM]);
+
+const AMBOS = (a, b) => new RegExp('(?=[\\s\\S]*' + a + ')(?=[\\s\\S]*' + b + ')');
+const PRONTO = { timeout: 1800 };   // lo tecleado se guarda a los 450 ms; más tarde el guardado real de la prueba ya relee la nube falsa
+
+test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
+  test('1a: el mismo renglón de mantener, cambiar o probar editado en los dos no pierde ninguno', async ({ cmPage }) => {
+    const r = await combinar(cmPage, it => { it.mantener = [{ id: 'm1', text: 'Base', why: '', from: '' }]; it.cambiar = []; it.probar = [{ id: 'l_pro_v1.5', text: 'Con punto', why: '', from: '' }]; },
+      it => { it.mantener[0].text = 'AAA'; it.cambiar.push({ id: 'p_cam_sueno', text: 'Sugerido AAA', why: '', from: '' }); it.probar[0].text = 'Punto AAA'; },
+      it => { it.mantener[0].text = 'BBB'; it.cambiar.push({ id: 'p_cam_sueno', text: 'Sugerido BBB', why: '', from: '' }); it.probar[0].text = 'Punto BBB'; });
+    for (const it of r) for (const l of [it.mantener, it.cambiar, it.probar]) { expect(l).toHaveLength(1); expect(l[0].text).toContain('AAA'); expect(l[0].text).toContain('BBB'); }
+  });
+
+  test('1c: «Mi veredicto» vaciado en uno y editado en el otro: queda lo editado, en los dos órdenes', async ({ cmPage }) => {
+    await cmPage.evaluate(() => { S.reportes.items['mensual:2026-12'].veredicto.manual = { texto: 'base', el: '2026-12-01T00:00:00Z' }; });
+    // acá se vacía y allá llega editado con la ventana abierta
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' [data-w="man"]').fill('');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.veredicto.manual = { texto: 'editado allá', el: 'x' }; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    await cmPage.locator(OV + ' [data-w="agr"]').focus();
+    await expect.poll(async () => ((await item(cmPage, ITEM)).veredicto.manual || {}).texto).toBe('editado allá');
+    await cmPage.keyboard.press('Escape');
+    // vaciado guardado antes de sincronizar: lo que queda en S tiene que perder contra lo editado al combinar
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' [data-w="man"]').fill(''); await cmPage.keyboard.press('Escape');
+    const vacio = (await item(cmPage, ITEM)).veredicto.manual;
+    const r = await cmPage.evaluate(([v, K]) => {
+      const cl = o => JSON.parse(JSON.stringify(o)), base = cl(S); base.reportes.items[K].veredicto.manual = { texto: 'base', el: 'a' };
+      const x = cl(base), y = cl(base); x.reportes.items[K].veredicto.manual = v; y.reportes.items[K].veredicto.manual = { texto: 'BBB', el: 'b' };
+      return [[x, y], [y, x]].map(([l, c]) => (_mergeStates(cl(base), cl(l), cl(c)).reportes.items[K].veredicto.manual || {}).texto);
+    }, [vacio, ITEM]);
+    expect(r).toEqual(['BBB', 'BBB']);
+  });
+
+  test('1b: ventana abierta: mantener se combina con lo que llega, sin repetirse al seguir escribiendo', async ({ cmPage }) => {
+    await cmPage.evaluate(() => { S.reportes.items['mensual:2026-12'].mantener = [{ id: 'm1', text: 'Base', why: '', from: '' }]; });
+    await abrir(cmPage, 'mensual', '2026-12');
+    const c = cmPage.locator(OV + ' [data-w="ed"][data-id="m1"]');
+    await c.fill('MIO');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.mantener[0].text = 'DEL OTRO'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    const txt = async () => (await item(cmPage, ITEM)).mantener[0].text;
+    await expect.poll(txt, PRONTO).toMatch(AMBOS('MIO', 'DEL OTRO'));
+    await c.fill('MIO largo');
+    await expect.poll(txt).toContain('MIO largo');
+    expect((await txt()).match(/MIO/g)).toHaveLength(1); expect((await txt()).match(/DEL OTRO/g)).toHaveLength(1);
+    await expect(cmPage.locator(OV + ' [data-otro]')).toBeVisible({ timeout: 8000 });
+    await cmPage.locator(OV + ' [data-w="agr"]').focus();
+    await expect(c).toHaveValue(/MIO largo[\s\S]*DEL OTRO/);
+  });
+
+  test('1b: ventana abierta: «Lo más importante» junta los dos en un renglón', async ({ cmPage }) => {
+    await abrir(cmPage, 'mensual', '2026-12');
+    const c = cmPage.locator(OV + ' [data-w="lmi"]');
+    await c.fill('MIO');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.lmi = 'DEL OTRO'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    const txt = async () => (await item(cmPage, ITEM)).lmi;
+    await expect.poll(txt, PRONTO).toMatch(AMBOS('MIO', 'DEL OTRO'));
+    await c.fill('MIO largo'); await expect.poll(txt).toContain('MIO largo');
+    await cmPage.locator(OV + ' [data-w="agr"]').focus();
+    await expect(c).toHaveValue('MIO largo · DEL OTRO');
+    await c.fill('MIO largo · DEL OTRO ya');
+    await cmPage.keyboard.press('Escape');
+    expect(await txt()).toBe('MIO largo · DEL OTRO ya');
+    await abrir(cmPage, 'mensual', '2026-12'); await expect(c).toHaveValue('MIO largo · DEL OTRO ya');
+  });
+
+  test('1b: ventana abierta: el texto de una pregunta renombrada en los dos conserva ambos', async ({ cmPage }) => {
+    await cmPage.evaluate(() => { S.reportes.config.preguntas = [{ id: 'q1', periodo: 'mensual', texto: 'Base', orden: 1 }]; });
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' [data-x="edit"]').click();
+    const c = cmPage.locator(OV + ' [data-w="qt"]').first();
+    await c.fill('MIA');
+    await remoto(cmPage, o => { o.reportes.config.preguntas[0].texto = 'OTRA'; });
+    const txt = () => cmPage.evaluate(() => S.reportes.config.preguntas[0].texto);
+    await expect.poll(txt, PRONTO).toMatch(AMBOS('MIA', 'OTRA'));
+    await c.fill('MIA larga'); await expect.poll(txt).toContain('MIA larga');
+    expect((await txt()).match(/MIA/g)).toHaveLength(1);
+    await cmPage.locator(OV + ' [data-x="edit"]').click(); await cmPage.locator(OV + ' [data-x="edit"]').click();
+    await expect(c).toHaveValue('MIA larga · OTRA');
+  });
+
+  test('1b: lo que el otro equipo sacó mientras se escribía acá vuelve con lo escrito', async ({ cmPage }) => {
+    await cmPage.evaluate(() => { const it = S.reportes.items['mensual:2026-12']; it.mantener = [{ id: 'm1', text: 'Base', why: '', from: '' }]; it.aprendizajes = [{ id: 'a1', seccion: 'Salud', error: '', aprendizaje: '', propuesta: '', convertidoA: null }]; });
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' [data-w="ed"][data-id="m1"]').fill('MIO');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.mantener = []; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    await expect.poll(async () => ((await item(cmPage, ITEM)).mantener[0] || {}).text, PRONTO).toBe('MIO');
+    await cmPage.locator(OV + ' [data-w="apr"]').first().fill('No dormir tarde');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.aprendizajes = []; it.editadoEn = '2027-01-03T19:00:00.000Z'; });
+    await expect.poll(async () => ((await item(cmPage, ITEM)).aprendizajes[0] || {}).error).toBe('No dormir tarde');
+    expect((await item(cmPage, ITEM)).aprendizajes[0].seccion).toBe('Salud');
+  });
+
+  test('1b: el aviso de «ya se juntó» no sale si acá no se escribió nada', async ({ cmPage }) => {
+    await abrir(cmPage, 'mensual', '2026-12');
+    await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.agradecimientos = 'Solo allá'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    await expect(cmPage.locator(OV + ' [data-w="agr"]')).toHaveValue('Solo allá', { timeout: 8000 });
+    await expect(cmPage.locator(OV + ' [data-otro]')).toBeHidden();
+  });
+});
+
+test.describe('Revisiones: semana en curso, año guardado aparte y celular', () => {
+  test('2: desde «Hechas» se abre el reporte de la semana en curso y entrar normal no cambia', async ({ cmPage, consoleErrors }) => {
+    await cmPage.clock.setFixedTime(new Date(2027, 0, 6, 12, 0));
+    await cmPage.evaluate(() => { const x = CMReportes.repItemNuevo('semanal', '2027-W01'); x.agradecimientos = 'De la semana en curso'; x.editadoEn = '2027-01-05T10:00:00.000Z'; S.reportes.items['semanal:2027-W01'] = x; });
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' [data-x="hist"]').click();
+    await cmPage.locator(OV + ' .hr [data-t="semanal"][data-k="2027-W01"]').click();
+    await expect(cmPage.locator(SEM + '.show .cm-ov-title')).toContainText('Semana 1 ·');
+    await expect(cmPage.locator(SEM + ' [data-w="agr"]')).toHaveValue('De la semana en curso');
+    await cmPage.locator(SEM + ' [data-w="agr"]').fill('Editado'); await cmPage.keyboard.press('Escape');
+    expect((await item(cmPage, 'semanal:2027-W01')).agradecimientos).toBe('Editado');
+    expect(await cmPage.evaluate(() => Object.keys(S.revisionSemanal))).toEqual([]);
+    await cmPage.evaluate(() => RevisionPeriodo.abrir('semanal'));
+    await expect(cmPage.locator(SEM + '.show .cm-ov-title')).toContainText('Semana 53');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('5: año guardado aparte: se ve lo decidido, lo más importante y las promesas', async ({ cmPage, consoleErrors }) => {
+    await cmPage.evaluate(() => {
+      const x = CMReportes.repItemNuevo('anual', '2026');
+      Object.assign(x, { editadoEn: '2027-01-02T00:00:00Z', mantener: [{ id: 'm', text: 'MANTXT', why: '', from: '' }], cambiar: [{ id: 'c', text: 'CAMTXT' }], probar: [{ id: 'p', text: 'PROTXT' }], lmi: 'LMITXT', promesas: [{ id: 'v', text: 'VIEJATXT', done: true, resuelta: true }] });
+      S.reportes.items['anual:2026'] = x;
+      const y = CMReportes.repItemNuevo('anual', '2027'); y.promesas = [{ id: 'm', text: 'PROMTXT', done: false }]; y.editadoEn = 'x'; S.reportes.items['anual:2027'] = y;
+      // como lo entrega el cálculo con el año sin cargar: solo la cabecera, sin números ni sugeridos
+      const M = window.CMRevPer; window.CMRevPer = Object.assign({}, M, { rpRevision: (...a) => { const m = M.rpRevision(...a); return { periodo: m.periodo, clave: m.clave, etiqueta: m.etiqueta, rango: m.rango, comparaCon: m.comparaCon, enCurso: false, diasTotales: m.diasTotales, diasPasados: m.diasPasados, sinCargar: { anios: [2026] } }; } });
+    });
+    await abrir(cmPage, 'anual', '2026');
+    const b = cmPage.locator(OV + ' .cm-ov-body');
+    await expect(b).toContainText('Los números de 2026 todavía no están cargados');
+    await expect(b.locator('[data-w="ed"]')).toHaveCount(3);
+    for (const [k, v] of [['man', 'MANTXT'], ['cam', 'CAMTXT'], ['pro', 'PROTXT']]) await expect(b.locator('[data-w="ed"][data-k="' + k + '"]')).toHaveValue(v);
+    await expect(b.locator('[data-w="lmi"]')).toHaveValue('LMITXT');
+    await expect(b.locator('[data-h="propias"]')).toContainText('VIEJATXT');
+    await expect(b.locator('[data-h="prom"]')).toContainText('PROMTXT');
+    await textoRaro(cmPage, OV);
+    await capturar(cmPage, 'guardado-aparte-' + cmPage.viewportSize().width, true);
+    await cmPage.setViewportSize({ width: 390, height: 844 });
+    await capturar(cmPage, 'guardado-aparte-390', true);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('3: a 390 «Dónde estuvo el tiempo» no pisa la barra ni deja renglones sueltos', async ({ cmPage }) => {
+    await cmPage.setViewportSize({ width: 390, height: 844 });
+    await cmPage.evaluate(() => {
+      const M = window.CMRevPer; window.CMRevPer = Object.assign({}, M, { rpRevision: (...a) => { const m = M.rpRevision(...a); m.energiaFoco.reparto = { respondidos: 200, sinRespuesta: 2, filas: [
+        { id: 'pantalla', nombre: 'Pantalla/distracción', pct: 38, antPct: 17 }, { id: 'f', nombre: 'Tiempo con la familia y amigos de la fac', pct: 12, antPct: 13 }, { id: 'g', nombre: 'Gym', pct: 11, antPct: 18 }] }; return m; } });
+    });
+    await abrir(cmPage, 'mensual', '2026-12');
+    await cmPage.locator(OV + ' .tabsm [data-k="b"]').click();
+    const filas = await cmPage.evaluate(() => [...document.querySelectorAll('#ov-revision-periodo [data-s="5"] .cat')].filter(f => f.children.length === 4 && f.querySelector('.bar')).map(f => {
+      const [n, bar, pc, d] = f.children, r = document.createRange(); r.selectNodeContents(n);
+      const t = [...r.getClientRects()], B = bar.getBoundingClientRect(), a = n.getBoundingClientRect(), mismo = e => { const q = e.getBoundingClientRect(); return q.top < a.bottom && q.bottom > a.top; };
+      return { pisa: t.some(q => q.right > B.left - 2 && q.bottom > B.top && q.top < B.bottom), juntos: [bar, pc, d].every(mismo) };
+    }));
+    expect(filas).toHaveLength(3);
+    for (const f of filas) expect(f).toEqual({ pisa: false, juntos: true });
+    if (CAP) { const h = cmPage.locator(OV + ' [data-s="5"] .hx', { hasText: 'de tu tiempo' }).first(); await h.scrollIntoViewIfNeeded(); await cmPage.waitForTimeout(2200); await h.screenshot({ path: CAP + '/tiempo-390.png' }); }
+  });
+
+  test('4: a 390 cada botón tiene 44×44 de toque propio, sin superponerse', async ({ cmPage }) => {
+    test.setTimeout(120000);
+    await cmPage.emulateMedia({ reducedMotion: 'reduce' });
+    await cmPage.setViewportSize({ width: 390, height: 844 });
+    await cmPage.evaluate(() => {
+      S.reportes.config.preguntas = [1, 2, 3].map(i => ({ id: 'q' + i, periodo: 'mensual', texto: 'Pregunta ' + i, orden: i }));
+      const x = CMReportes.repItemNuevo('mensual', '2027-01'); x.promesas = [1, 2, 3].map(i => ({ id: 'a' + i, text: 'Promesa ' + i, done: false })); S.reportes.items['mensual:2027-01'] = x;
+      const it = S.reportes.items['mensual:2026-12']; it.mantener = [{ id: 'm1', text: 'Uno', why: '', from: '' }, { id: 'm2', text: 'Dos', why: '', from: '' }];
+      it.aprendizajes = [{ id: 'a1', seccion: 'Vida', error: 'x', aprendizaje: 'y', propuesta: 'z', convertidoA: null }];
+    });
+    await abrir(cmPage, 'mensual', '2026-12');
+    // 44×44 centrado en el control: los bordes del medio y las esquinas (metidas lo que come el redondeo) caen en él; si dos zonas se pisaran, alguno caería en la otra.
+    const medir = () => cmPage.evaluate(() => {
+      const ov = document.querySelector('#ov-revision-periodo'), malos = [];
+      const puntos = [[0, 0], [-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5], [-15, -15], [15, -15], [-15, 15], [15, 15]];
+      for (const e of ov.querySelectorAll('button, summary, select, input[type=checkbox]')) {
+        if (!e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') continue;
+        const caja = e.closest('details'); if (caja && !e.matches('summary')) caja.open = true;
+        const toca = e.matches('input') ? e.closest('label') || e : e;
+        if (!e.matches('.cm-ov-close')) e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });   // la X es fija
+        const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const falla = puntos.some(([dx, dy]) => { const q = document.elementFromPoint(cx + dx, cy + dy); return !(q && (q === toca || toca.contains(q))); });
+        if (falla && !(e.closest('.tr') && (cx < 90 || cx > innerWidth - 90))) malos.push((e.className || e.tagName) + '/' + (e.dataset.x || e.textContent.trim().slice(0, 20)) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' → ' + puntos.map(([dx, dy]) => { const q = document.elementFromPoint(cx + dx, cy + dy); return q && (q === toca || toca.contains(q)) ? '' : dx + ',' + dy + ':' + (q && (q.className || q.tagName)); }).filter(Boolean).join(' '));
+      }
+      return [...new Set(malos)];
+    });
+    const todo = {};
+    await cmPage.locator(OV + ' [data-x="hist"]').click(); await expect(cmPage.locator(OV + ' .hist .hr').first()).toBeVisible();
+    todo.numeros = await medir();
+    await cmPage.locator(OV + ' [data-x="hist"]').click(); await expect(cmPage.locator(OV + ' .hist .hr')).toHaveCount(0);
+    await cmPage.locator(OV + ' .tabsm [data-k="b"]').click(); todo.aprendido = await medir();
+    await cmPage.locator(OV + ' .tabsm [data-k="c"]').click(); todo.sigue = await medir();
+    await cmPage.locator(OV + ' [data-x="edit"]').click(); todo.preguntas = await medir();
+    expect(todo).toEqual({ numeros: [], aprendido: [], sigue: [], preguntas: [] });
+    if (CAP) for (const [n, s] of [['toque-preguntas-390', '[data-h="preg"]'], ['toque-mcp-390', '[data-h="mcp"]'], ['toque-promesas-390', '[data-h="prom"]']]) await cmPage.locator(OV + ' ' + s).screenshot({ path: CAP + '/' + n + '.png' });
+  });
+});
+
 // ── Capturas (solo con CAPTURAS=<carpeta>) ──
 async function capturar(page, nombre, todo) {
   if (!CAP) return;
