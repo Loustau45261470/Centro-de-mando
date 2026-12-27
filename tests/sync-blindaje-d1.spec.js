@@ -11,6 +11,7 @@ const idle = page => page.waitForFunction(() => !_fbSaveTid && !_fbSaveInProgres
 
 // Cuenta transacciones y sets directos (fuera de transacción). `modo`: 'cambia' = otro dispositivo escribe justo antes de confirmar.
 const espiar = (page, modo) => page.evaluate((modo) => {
+  localStorage.setItem('_lastBackupDay', new Date().toISOString().slice(0, 10));   // la copia diaria también va por transacción: acá se cuenta solo el guardado
   window.__sinRed = (modo === 'sin-red'); window.__tx = 0; window.__sets = 0; window.__inTx = 0; window.__toasts = [];
   const oTx = _db.runTransaction.bind(_db);
   _db.runTransaction = async (fn) => {

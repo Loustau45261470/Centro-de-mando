@@ -11,7 +11,8 @@ test('tocar bienestar antes de que la pantalla cambie de día guarda en el día 
     renderSleepTracker();
   });
   await page.clock.setSystemTime(new Date(2027, 0, 1, 0, 0, 30));   // cambió la fecha y todavía no corrió ningún repaso
-  await page.locator('#wellnessGrid button[onclick="setWellnessMetric(\'energy\',4)"]').click();
+  // Clic por DOM: con el reloj simulado la pantalla no termina de acomodarse y el clic con posición no llega nunca.
+  await page.locator('#wellnessGrid button[onclick="setWellnessMetric(\'energy\',4)"]').evaluate(b => b.click());
   await expect.poll(() => page.evaluate(() => S.sleepLog['2026-12-31'].wellness)).toEqual({ mood: 2, energy: 4 });
   expect(await page.evaluate(() => S.sleepLog['2027-01-01'])).toBeUndefined();
 });
