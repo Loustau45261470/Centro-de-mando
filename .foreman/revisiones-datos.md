@@ -1,0 +1,102 @@
+# Revisiones unificadas: datos (Etapa 1)
+
+Módulo: `revision-periodo-calc.js` (`window.CMRevPer`). No escribe en S. Falta sumarlo a `index.html` y a `sw.js`.
+Orden de carga: después de reportes.js, revision-semanal-calc.js, sueno-stats.js, deadlines.js, reintegros.js, foco.js, registros.js y principios.js.
+
+- `rpRevision(S, 'mensual'|'trimestral'|'semestral'|'anual', clave, hoy, deps?)`
+- `rpPeriodos(S, periodo, hoy, deps?)` → `[{clave, etiqueta, indice, sinCargar, enCurso, cerrada, conTextos}]`
+- `rpEtiqueta(periodo, clave)`
+
+`deps` es opcional: en la app toma las globales. `deps.qobjProgress(periodoId, link, texto, objetivo)` NO sale solo: hay que pasarle `qobjLinkProgress` envuelto como en `objFilas` de revision-semanal-vista.js (esa función siembra categorías en S).
+
+## Forma del objeto
+
+Cabecera: `periodo, clave, etiqueta, rango, comparaCon{clave,etiqueta,rango}, enCurso, futuro, diasTotales, diasPasados, sinCargar`.
+Si `sinCargar` no es null, o el período es futuro, no vienen las secciones.
+
+Indicador (fila): `{area,id,nombre,tipo,principal,menos,neutro,actual,motivo,det, vsAnterior{valor,delta,pct,tono:'bien'|'mal'|'igual'|'neutro'|'na',modo:'anterior'|'semestres',motivo}, vsPrevios{promedio,delta,pct,tono}|null (solo mes), serie12[{mes,v}], mejorMes{mes,v}|null}`.
+Unidades: `min` minutos; `bed` minutos del día corrido desde el mediodía; `plata` pesos; `pct` 0 a 100.
+
+## Tarjeta de la maqueta → campo → función de origen
+
+| Maqueta | Campo | Origen |
+|---|---|---|
+| Selector e índice de cada período, cerrada | `rpPeriodos` | rsIndice; item.cerradaEl |
+| Cabecera, «se compara con», pastillas | cabecera; `indicadores.finales.vsAnterior`; `preguntas.contestadas/total` | repRango, repRangoComparable |
+| Período en curso («Van N días») | `enCurso, diasPasados, diasTotales` | repParcial |
+| 01 Hallazgo | `resumen.hallazgo {tipo,datos,texto}` o null | propio (reglas de la maqueta) |
+| 01 Tramos, dónde se nota, sueño | `resumen.tramos, quiebre, porMes, queCambio{entre,a,b}` | propio sobre rsIndiceDia, rsSueno, rsEstudio, rsEntreno |
+| 01 Finales | `resumen.finales[]{materia,fecha,rendido,aprobado,horasPrevias}` | S.sgc.finales, rsEstudio (21 días). La nota de cada final NO se da |
+| 01 Compromisos y plata (viñetas) | `compromisos.debo/promesas`, `plata.gasto/categorias` | abajo |
+| 01 Anillo, índice y sus tasas | `resumen.serie[]`, `resumen.indice{valor,comps,anterior,delta}` | rsMetas, hábitos, rsIndice |
+| 01 Mantener/Cambiar/Probar destacadas | `resumen.destacadas` | rsSugeridos + reglas |
+| 02 Tabla por área, «+ N más», sparkline | `indicadores[]` | rs*, repKpiConocimiento, repKpiEconomia, repFoco, CMSueno.resumen |
+| 02 Frase «Mejoró / Pide atención» | `lecturaPorArea[area]{mejoro,empeoro}` | vsAnterior |
+| 02 Cambio por categoría / gasto por mes (año) | `plata.categorias[]`, `plata.porMes[]` | repKpiEconomia, repGastos |
+| 02 Patrimonio | `plata.patrimonio{valor,inicio,fin,explicado,resto}` | _repPatrimonio (vía repKpiEconomia) |
+| 02 Presupuesto (topes, pasadas, por mes) | `plata.presupuesto{valor,porCategoria,excedidas}`, `porMes[].presupuestoUsado` | _repPresupuesto; topes sumados acá (probados contra `excedidas`) |
+| 02 «Aguantás N meses», cuentas | `plata.cobertura, disponible, deudaTarjeta, cuentasElegibles` | repKpiEconomia. Deuda solo si el período llega a hoy |
+| 02 «De cada 100 mal gastados» | `plata.utilidad` | _repUtilidad |
+| 02 Operaciones vendidas | `plata.inversiones{valor,pct}`, `plata.ventas[]` | _repInversiones, S.carteraTx |
+| 03 Línea por medida, rombos | `evolucion.paso, puntos[]{idx,sueno,estudio,entrenos,gasto,atencion}, finales` | rs*, repFoco, repGastos |
+| 03 Tabla semanas/meses | `evolucion.tramos[], mejorTramo, peorTramo` | idem |
+| 03 Días de la semana (mes) | `evolucion.diasSemana` | rsIndiceDia |
+| 03 Calendarios de hábitos y lectura | `evolucion.habitos[]{dias[{fecha,estado d/p/m/r/n}],pct,deltaPp,empezoEl,lectura}` | regla de rsHabitos; lectura de la maqueta |
+| 04 DEBO con/sin hora, por tramo | `compromisos.debo` (`cruceHora` pide 10 y 3 por grupo) | rsDeboSemana |
+| 04 Promesas | `compromisos.promesas{propias,porMes}` | ESTRUCTURA NUEVA: vacío hasta guardar |
+| 04 Objetivos por categoría, sin fecha, por mes | `compromisos.objetivos` | repObjetivosPorCategoria, repMetasMensuales |
+| 04 «Se arrastra» | `compromisos.arrastradas[], metasSinHacer` | rsArrastradas (3 días o más) |
+| 04 Metas del trimestre/año | `compromisos.metas{filas}` | S.quarterlyObjectives; rsAvanceObjetivo (estudio, gym) o deps.qobjProgress |
+| 05 Horarios de sueño | `energiaFoco.horarios[]` | CMSueno.noches |
+| 05 Sueño/atención, entreno/energía | `energiaFoco.suenoAtencion.puntos, cruceSueno, cruceEntreno, diaSemana` | foArmarCruces (10 días, 3 por grupo) |
+| 05 Reparto del tiempo | `energiaFoco.reparto` | rgEntradas, rgResumen, rsReparto |
+| 05 Energía por hora y actividad | `energiaFoco.porHora, mejorPeorHora, porCategoria` | rsEnergiaPor* |
+| 05 Pantalla | `energiaFoco.pantalla[12]` | repFoco |
+| 06 Se repitió / te sirvió, por mes | `aprendizajes.seRepitio, teSirvio[]{texto,veces,porMes}` | rsAprendizajes |
+| 06 Error/aprendizaje/propuesta; lectura por área y pistas | `aprendizajes.filas, porArea` | S.reportes.items |
+| 07 Tres columnas | `sugerencias{man,cam,pro}` (ids fijos) y `cierre.mantener/cambiar/probar` | rsSugeridos + hábitos, sueño, categoría |
+| 07 y 08 Promesas del próximo | `cierre.siguiente` | estructura nueva |
+| 08 Preguntas, anterior, sugeridas | `preguntas` | repPreguntasDelReporte, REP_PREGUNTAS_SUGERIDAS |
+| 08 Veredictos, agradecimientos, lo más importante | `cierre.veredicto, agradecimientos, lmi` | S.reportes.items |
+| 08 Ya tiene fecha | `cierre.yaTieneFecha` (sin cursada) | CMDeadlines.collect |
+| 08 Estado del cierre | `cierre.hechas, de, partes, cerradaEl` | propio |
+| Botón «Hechas» | `rpPeriodos` + repResumenItem | reportes.js |
+
+## No se puede calcular con los datos reales (no está)
+
+- Texto del veredicto de la IA: lo sigue generando Consejero.
+- Parte del patrimonio que es precio o dólar: solo `resto` sin atribuir.
+- «Se te va entre las 21 y las 23», «lo mal gastado son salidas del viernes», «las caídas coinciden con finales», sugerencias con texto inventado («celular fuera de la pieza»).
+- Si una promesa escrita a mano se cumplió, o «el dato al lado» de cada promesa.
+- «Venía de antes del período» en una meta que se arrastra.
+- Sesiones de estudio son Pomodoros. «Practicar con IA» es el % de la sección IA.
+
+## Diferencias entre fuentes (no resueltas en silencio)
+
+1. Gasto del mes: Reportes hoy INCLUYE las cuotas del día 1 (la semanal las separa; la maqueta dice «sin cuotas»). `plata.gasto` = Reportes; además van `sinCuotas` y `cuotasDia1`.
+2. `repHabitos` no cuenta el valor `'studied'`; `rsHabitos` sí. Acá manda `rsHabitos`.
+3. Índice: la maqueta usa «Metas del día»; la semanal usa metas SIN DEBO. Se usa la de la semanal (la fila de la tabla incluye DEBO, como la semanal).
+4. En curso: Reportes incluye hoy en los puntos de hábitos; acá las tasas van hasta ayer (regla semanal).
+5. Reportes compara aunque el período anterior esté a medias; acá da null (se tolera hasta 4 días de atraso en el primer registro).
+6. Hábitos archivados (`habitosArchivados`) no cuentan en Reportes ni en la semanal: un período viejo los pierde. Se mantuvo igual.
+7. Las promesas semanales no entran al índice del mes: solo las de la revisión mensual.
+
+## Propuesta para guardar (NO implementada)
+
+Todo en el ítem que ya existe, `S.reportes.items['<periodo>:<clave>']`, creado solo cuando la persona escribe (como hoy). Se conserva sin tocar `estancamientos, deterioro, agradecimientos, aprendizajes, veredicto, respuestas`: los textos viejos aparecen solos.
+
+```js
+{ ...lo de hoy,
+  promesas: [{id, text, done, de}],              // las que rigen EN este período (se escriben al cerrar el anterior, como S.revisionSemanal)
+  mantener: [{id, text, why, from}], cambiar: [], probar: [],   // mismos ítems que la semanal
+  lmi: '', cerradaEl: null, cerradaHora: '',
+  lunes: { [idItem]: {date, id} }, arrastre: { [textoNormalizado]: 'lun'|'soltar' },
+  metas: { [idItem]: true } }                    // año: marcado como meta del año que viene
+```
+
+- Combinar: objetos clave por clave y listas por `id` (`_merge3` ya lo hace). Se escribe combinando contra lo abierto, como `formaDe`/`guardar` de la semanal.
+- Ids: al dibujar solo se muestran los sugeridos (id derivado del texto o del hábito, `s_…`/`p_…`); se copian al ítem con ese mismo id recién cuando la persona los toca. Id al azar únicamente al agregar a mano. `promesas[].id` = id del ítem elegido, no hay tres huecos vacíos con id al azar.
+- Quitar un sugerido: `descartados: { [id]: true }`, para que no reaparezca.
+- Semanales viejas de `items['semanal:…']`: se muestran en la semana, sin mudarlas.
+- Falta en reportes.js: `repItemTieneContenido` y `repResumenItem` tienen que contar los campos nuevos para que aparezcan en «Hechas».
+- `items` no está en los años archivados (`CMAnual.TIPOS`): no hace falta nada.

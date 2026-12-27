@@ -198,3 +198,21 @@ test('un año entero con datos ×3 se calcula en menos de 150 ms', () => {
   console.log('anual, un año ×3: ' + Math.round(med) + ' ms (' + S.transactions.length + ' movimientos)');
   expect(med).toBeLessThan(150);
 });
+
+test('plata: el recorte de movimientos da lo mismo que la lista entera (reintegros de compras en cuotas y tardíos)', () => {
+  const S = armar('2026-06-01', '2026-12-26');
+  S.cardCharges.push({ id: 'ch1', cardId: 'k', date: '2026-07-15', amount: 90000, installments: 6, category: 'food', firstMonth: '2026-07' });
+  for (const m of ['07', '08', '09', '10', '11', '12']) S.transactions.push({ id: 'cc:ch1:2026-' + m, type: 'expense', amount: 15000, date: m === '07' ? '2026-07-15' : '2026-' + m + '-01', category: 'food', cardChargeId: 'ch1', name: 'Compra (1/6)' });
+  S.transactions.push({ id: 'viejo', type: 'expense', amount: 8000, date: '2026-07-20', category: 'food' },
+    { id: 'r1', type: 'income', amount: 30000, date: '2026-12-20', refundOf: 'ch1' }, { id: 'r2', type: 'income', amount: 8000, date: '2026-12-21', refundOf: 'viejo' });
+  const D = datos(S, HOY);
+  let restado = 0;
+  for (const mk of ['2026-07', '2026-09', '2026-11']) {
+    const rg = R.repRango('mensual', mk), x = P.rpRevision(S, 'mensual', mk, HOY), e = R.repKpiEconomia(D, rg, R.repRango('mensual', R.repAnterior('mensual', mk)));
+    expect(x.plata.gasto, mk).toBe(e.gastos.valor);
+    expect(x.plata.sinCuotas, mk).toBe(R.repGastos(D, rg, true).total);
+    expect((fila(x, 'cobertura') || { actual: null }).actual, mk).toBe(e.cobertura.valor);
+    restado += R.repGastos(Object.assign({}, D, { transactions: D.transactions.filter(t => !t.refundOf) }), rg, false).total - x.plata.gasto;
+  }
+  expect(restado).toBeGreaterThan(0);   // los reintegros de diciembre efectivamente restan en meses anteriores
+});
