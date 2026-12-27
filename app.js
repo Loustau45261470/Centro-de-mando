@@ -4334,7 +4334,7 @@ function renderGoals() {
 // Se mira dónde EMPEZÓ el clic: un arrastre de Sortable o una selección de texto que termina fuera de la fila genera un click
 // cuyo target es un ancestro común, así que el target solo no alcanza.
 const _MRD_PROPIO = '.mrd-item, .pend-item, button, select, input, a, [contenteditable="true"]';
-function _initCardLinkPlanner(card, propio) {
+function _initCardLinkPlanner(card, propio, enAgenda) {
   if (!card || card._linkInit) return;
   card._linkInit = true;
   let desdeInterno = false;
@@ -4343,16 +4343,16 @@ function _initCardLinkPlanner(card, propio) {
     const interno = desdeInterno || (e.target.closest && e.target.closest(propio));
     desdeInterno = false;
     if (interno) return;
-    if (typeof plannerOverlayOpen === 'function') plannerOverlayOpen();
+    if (typeof plannerOverlayOpen === 'function') plannerOverlayOpen(enAgenda);
   });
   card.addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); if (typeof plannerOverlayOpen === 'function') plannerOverlayOpen(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); if (typeof plannerOverlayOpen === 'function') plannerOverlayOpen(enAgenda); }
   });
 }
 function _initMetasCardLink() { _initCardLinkPlanner(document.getElementById('metas-readonly-card'), _MRD_PROPIO); }
 // Planificación del día: la tarjeta entera abre el overlay; las filas (editar), casillas, botones y el "+" de la agenda no.
 const _PLN_PROPIO = '.pcal-row, .planner-atajos, button, select, input, label, a, [contenteditable="true"]';
-function _initPlannerCardLink() { _initCardLinkPlanner(document.getElementById('dayPlannerCard'), _PLN_PROPIO); }
+function _initPlannerCardLink() { _initCardLinkPlanner(document.getElementById('dayPlannerCard'), _PLN_PROPIO, true); }
 
 // Lista de tareas del día en la sección: «Matriz con reloj». Cuadro 2x2 (urgente / importante) filtrado por la franja del momento:
 // Mañana <13 h, Tarde 13-19, Noche desde las 19 (mismos arranques que deadlines.js). Ver, marcar, agregar, editar el texto (clic),

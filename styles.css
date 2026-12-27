@@ -1591,6 +1591,7 @@ button.goal-hora.tl-hr-fr { color: var(--mrd-accent); opacity: 1; }
   border-radius: 99px; padding: 4px 12px; cursor: pointer; transition: background .15s, transform .12s;
 }
 .plov-add:hover { background: color-mix(in srgb, var(--cm-accent, var(--accent)) 26%, transparent); transform: translateY(-1px); }
+@media (max-width: 600px) { .pln-add { min-height: 44px; padding: 4px 14px; } }
 
 /* ── Navegación de semana en la pestaña Semana del overlay de Planificación ── */
 .plov-week-nav { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; flex-wrap: wrap; }

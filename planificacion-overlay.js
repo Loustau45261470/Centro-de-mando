@@ -15,7 +15,8 @@ let _plovWeekAnchor = null;
 // Año mostrado en la pestaña "Año" (en memoria, igual que la semana): null = año de hoy.
 let _plovYear = null;
 
-function plannerOverlayOpen() {
+// `enAgenda`: abre ya ubicado en «Calendario de hoy» (desde la tarjeta Planificación del Día); sin eso, arriba, en las metas.
+function plannerOverlayOpen(enAgenda) {
   if (typeof CMOverlay === 'undefined') return;
   const { overlay, body } = CMOverlay.build({ id: 'ov-planner', accent: '#00D4FF', onClose: _plovRestore });
   if (!overlay._plovBuilt) {
@@ -32,7 +33,7 @@ function plannerOverlayOpen() {
         <div id="plov-metas-host"></div>
         <div class="plov-sub">Plan de mañana</div>
         <div id="plov-tom-host"></div>
-        <div class="plov-sub plov-sub-row">Calendario de hoy
+        <div class="plov-sub plov-sub-row" id="plov-agenda">Calendario de hoy
           <button class="plov-add" onclick="openPlanModal(getActiveDate(), null)">＋ Actividad</button>
         </div>
         <div class="plov-list" id="plov-list-dia"></div>
@@ -68,7 +69,11 @@ function plannerOverlayOpen() {
   plannerOverlayRender();
   CMOverlay.open(overlay);
   // Recién abierto tiene alto: ahí se ubica la hora actual cerca de arriba.
-  requestAnimationFrame(() => { if (typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), false); });
+  requestAnimationFrame(() => {
+    if (typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), false);
+    const ag = document.getElementById('plov-agenda');
+    body.scrollTop = enAgenda && ag ? body.scrollTop + ag.getBoundingClientRect().top - body.getBoundingClientRect().top - 48 : 0;   // 48: debajo de la X, que es fija
+  });
 }
 
 function _plovYearShown() { return _plovYear || getActiveDate().slice(0, 4); }
