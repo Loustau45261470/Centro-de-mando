@@ -193,6 +193,8 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
     return {
       favor: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', otra),
       favor_en_los_dos: O.caso(base, '2026-12-12', favor(nada), '2026-12-12', () => { otra(); O.borrar('c1', 'favor'); }),
+      // El otro además lo había adelantado a mano: no queda débito, y lo que quedó a favor sale de la cuenta nueva.
+      adelantado: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', () => { O.pagar(200); otra(); }),
       misma_cuenta: O.caso(base, '2026-12-12', favor(nada), '2026-12-10', O.abrir),
       // La plata a favor salió de dos pagos distintos, o la anotó una versión anterior: no se sabe a cuál sigue. Igual que la combinación de siempre.
       sinOrigen: O.caso(base, '2026-12-12', sinOrigen, '2026-12-10', otra).map(x => [x.saldos, x.pagos]),
@@ -202,6 +204,7 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
   });
   espera(r.favor, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
   espera(r.favor_en_los_dos, { saldos: { a: 1000, b: 700 }, pagos: ['auto 200 b', 'manual favor 100 b'], pendiente: 0 });
+  espera(r.adelantado, { saldos: { a: 800, b: 900 }, pagos: ['manual 200 a', 'manual favor 100 b'], pendiente: 0 });
   espera(r.misma_cuenta, { saldos: { a: 700, b: 1000 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 });
   expect(r.sinOrigen).toEqual([[{ a: 900, b: 700 }, ['auto 300 b', 'manual favor 100 a']], [{ a: 700, b: 1000 }, ['auto 200 a', 'manual favor 100 a']]]);
   espera(r.mismo_dia, { saldos: { a: 600, b: 1000 }, pagos: ['auto 300 a', 'manual favor 100 a'], pendiente: 0 });
