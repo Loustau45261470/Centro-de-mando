@@ -104,3 +104,66 @@ test.describe('N1: cambiar la hora de algo ya avisado', () => {
     expect(corre(meta('00:40'), '2027-01-01', '00:30')).toEqual(['meta_n_2027-01-01_10m']);
   });
 });
+
+test.describe('N2: tarea repetida sin abrir la app', () => {
+  soloEscritorio();
+  const regla = (extra) => Object.assign({ id: 'gr1', text: 'Tomar remedio', time: '08:00', oblig: true, byDays: [0, 1, 2, 3, 4, 5, 6], startDate: '2026-12-01', skips: [] }, extra);
+  const st = (goals, extra) => estado({ goals: goals || {}, goalRepeats: [regla(extra)] });
+  const claves = (s, fecha, hora) => D.dueAlerts(s, { now: ms(fecha, hora), tz: TZ, windowMs: 20 * 60000 }).map((a) => a.marca || a.key);
+  const K = (f, suf) => `meta_rep:gr1:${f}_${f}@${f}T08:00${suf}`;
+
+  test('avisa aunque la instancia no exista, varios días y cruzando el año; no modifica el estado', () => {
+    const s = st(), antes = JSON.stringify(s);
+    ['2026-12-28', '2026-12-29', '2026-12-31', '2027-01-01'].forEach((f) => {
+      expect(claves(s, f, '07:50')).toEqual([K(f, '_10m')]);
+      expect(claves(s, f, '08:00')).toContain(K(f, '_due'));
+    });
+    expect(JSON.stringify(s)).toBe(antes);
+    expect(D.dueAlerts(st({}, { time: '00:05' }), { now: ms('2026-12-31', '23:55'), tz: TZ }).map((a) => a.key)).toEqual(['meta_rep:gr1:2027-01-01_2027-01-01_10m']);
+  });
+
+  test('no aparece en las tarjetas (sin sección): solo genera el aviso', () => {
+    const items = D.collect(st(), { now: ms('2026-12-28', '12:00'), tz: TZ }).filter((i) => i.kind === 'meta');
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((i) => i.tab)).toEqual([]);
+  });
+
+  test('franja obligatoria sin hora: avisa al arrancar la franja; sin obligar, no', () => {
+    expect(claves(st({}, { time: null, franja: 'm' }), '2026-12-28', '08:00')).toEqual(['meta_rep:gr1:2026-12-28_2026-12-28@2026-12-28T08:00_due']);
+    expect(claves(st({}, { time: null, franja: 'm', oblig: false }), '2026-12-28', '08:00')).toEqual([]);
+  });
+
+  test('respeta salteos, días, comienzo, regla quitada, movidas y ya hechas', () => {
+    const f = '2026-12-28';   // lunes
+    const nada = (s) => expect(claves(s, f, '07:50')).toEqual([]);
+    nada(st({}, { skips: [f] }));                       // borrada o pasada a otro día
+    nada(st({}, { byDays: [2, 3] }));
+    nada(st({}, { startDate: '2027-01-01' }));
+    nada(estado({ goals: {}, goalRepeats: [] }));       // «dejar de repetir»
+    nada(st({ [f]: [{ id: `rep:gr1:${f}`, repId: 'gr1', text: 'Tomar remedio', done: true, time: '08:00' }] }));
+    nada(st({ [f]: [{ id: `rep:gr1:${f}`, text: 'Tomar remedio', done: true, time: '08:00' }] }));
+    // Movida del lunes al martes: el origen queda salteado y la copia avisa una sola vez, junto con la del día.
+    const movida = st({ '2026-12-29': [{ id: 'mv:rep:gr1:' + f, text: 'Tomar remedio', done: false, time: '08:00', oblig: true }] }, { skips: [f] });
+    nada(movida);
+    expect(claves(movida, '2026-12-29', '07:50').sort()).toEqual([K('2026-12-29', '_10m'), 'meta_mv:rep:gr1:2026-12-28_2026-12-29@2026-12-29T08:00_10m'].sort());
+  });
+
+  test('sin doble: con la instancia creada antes o después sale una sola vez', async () => {
+    const f = '2026-12-28';
+    const inst = { id: `rep:gr1:${f}`, repId: 'gr1', text: 'Tomar remedio', done: false, time: '08:00', oblig: true };
+    expect(claves(st({ [f]: [inst] }), f, '07:50')).toEqual([K(f, '_10m')]);
+    const m = mundo(st());
+    expect(await m.correr(ms(f, '07:50'))).toHaveLength(2);
+    m.nube(st({ [f]: [inst] }));   // la app la crea después
+    expect(await m.correr(ms(f, '07:55'))).toEqual([]);
+    expect(await m.correr(ms(f, '08:00'))).toHaveLength(2);
+    m.nube(st());                  // y si otra vez no está en la nube, tampoco repite
+    expect(await m.correr(ms(f, '08:05'))).toEqual([]);
+  });
+
+  test('CRÍTICO: instancia ya avisada con el formato viejo no se reenvía', async () => {
+    const f = '2026-12-28';
+    const m = mundo(st(), { notifiedReminders: { [`meta_rep:gr1:${f}_${f}_10m`]: true, [`meta_rep:gr1:${f}_${f}_due`]: true } });
+    expect(await m.correr(ms(f, '08:00'))).toEqual([]);
+  });
+});

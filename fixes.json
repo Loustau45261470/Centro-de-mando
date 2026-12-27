@@ -2955,6 +2955,13 @@
       "desc": "Cambiar la hora de una meta, actividad o principio ya avisado perdia el aviso de la hora nueva: la clave de ya avisado (marca) ahora lleva la hora; las claves del formato anterior se respetan y no se reenvian",
       "file": "deadlines.js",
       "marker": "aviso-clave-con-hora"
+    },
+    {
+      "id": "aviso-repetida-sin-instancia",
+      "fecha": "2026-12-27",
+      "desc": "Una tarea repetida no avisaba si la app no se abria en dos dias (la instancia solo la crea la app): deadlines.js la calcula desde la regla, con el mismo id, sin doble aviso",
+      "file": "deadlines.js",
+      "marker": "aviso-repetida-sin-instancia"
     }
   ]
 }

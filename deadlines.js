@@ -193,6 +193,18 @@ const CMDeadlines = (() => {
     return (n < 0 ? '-' : '') + '$' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d === '00' ? '' : ',' + d);
   };
 
+  // ── tareas del día que se repiten (S.goalRepeats) ───────────────────────
+  // aviso-repetida-sin-instancia: la instancia S.goals[fecha] la crea la app al abrirse; si no se abrió, el aviso sale igual de
+  // la regla. Mismo criterio que _grOccursOn/ensureGoalRepeats de app.js y mismo id ('rep:<regla>:<fecha>'), así la clave de
+  // "ya avisado" no cambia cuando la app la crea. Borrar, mover o pasar un día lo saltea (skips); quitar la repetición borra la regla.
+  function repSinCrear(S, date, delDia) {
+    const dow = new Date(date + 'T12:00:00').getDay();
+    return (Array.isArray(S.goalRepeats) ? S.goalRepeats : []).filter(r => {
+      if (!r || !r.id || date < (r.startDate || '') || !(r.byDays || []).includes(dow) || (r.skips || []).includes(date)) return false;
+      return !delDia.some(g => g && (g.repId === r.id || g.id === 'rep:' + r.id + ':' + date));
+    }).map(r => ({ id: 'rep:' + r.id + ':' + date, sinCrear: true, text: r.text, time: r.time, franja: r.franja, oblig: r.oblig, priority: r.priority }));
+  }
+
   // ── recordatorios que se repiten ────────────────────────────────────────
   // r.repetir = { cada:N, unidad:'min'|'h'|'d', desde:'HH:MM', hasta:'HH:MM', dias:[0..6], fin:'YYYY-MM-DD', pausado:bool, visto:'YYYY-MM-DDTHH:MM' }
   //  · min/h: ocurrencias de `desde` a `hasta` (mismo día, sin cruzar medianoche), cada N, solo en `dias` (vacío = todos).
@@ -442,13 +454,15 @@ const CMDeadlines = (() => {
     for (let i = -1; i <= ACT_WINDOW; i++) {
       const date = addDays(today, i);
 
-      (S.goals && S.goals[date] || []).forEach(g => {
+      const delDia = (S.goals && S.goals[date]) || [];
+      delDia.concat(repSinCrear(S, date, delDia)).forEach(g => {
         if (!g || g.done) return;
         const conHora = isTime(g.time), fr = !conHora && FRANJAS[g.franja];
         if (!conHora && !(fr && g.oblig)) return;   // la franja solo avisa si es obligatoria
         // "Obligatoria a esa hora": se marca en el aviso y sube a prioridad alta. Con franja avisa a la hora de arranque de la franja.
         const oblig = !!g.oblig;
-        add({ id: 'meta_' + g.id + '_' + date, kind: 'meta', kindLabel: 'Meta', icon: '🎯', tab: 'vida',
+        // Sin instancia creada no hay nada que mostrar ni tildar: sin `tab` solo genera el aviso.
+        add({ id: 'meta_' + g.id + '_' + date, kind: 'meta', kindLabel: 'Meta', icon: '🎯', tab: g.sinCrear ? undefined : 'vida',
               title: g.text || 'Meta', sub: oblig ? 'Obligatoria' : '', date, time: conHora ? g.time : fr[0], allDay: false,
               ...(fr ? { ahoraTxt: fr[1], cuandoTxt: fr[1].replace('Esta ', '').replace(/^./, c => c.toUpperCase()) } : {}),
               priority: oblig ? 'high' : g.priority === 'high' ? 'high' : g.priority === 'mid' ? 'medium' : 'low',
