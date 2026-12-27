@@ -2024,7 +2024,9 @@ function _autoCandidatos(base, x, otro) {
   const pagosBase = new Set(_autoLista(base.cardPayments).map(p => p.id)), txBase = new Map(_autoLista(base.transactions).map(t => [t.id, t]));
   const out = { pagos: [], programados: [], fondos: [], meses: [], noCumplidos: [], presu: [] };
   const hoy = getActiveDate(), equipos = [x, otro], nuevos = s => _autoLista(s.cardPayments).filter(p => !pagosBase.has(p.id));
-  const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.via && !p.anulado), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
+  // Un resumen que en el otro equipo pagó la persona desde Cuotas lleva el mismo id: tampoco se toca, se combina como siempre.
+  const aMano = new Set(equipos.flatMap(nuevos).filter(p => p.via).map(p => p.id));
+  const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.anulado && !aMano.has(p.id)), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
   // Si en alguno de los dos falta la tarjeta o la cuenta de pago que va a quedar, o el que debitó sacó después la cuenta, no se puede
   // recalcular: el pago ya hecho queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
   // Tampoco si pagan de cuentas distintas y uno dejó plata «a favor» que no dice de qué pago salió.
@@ -2122,34 +2124,33 @@ function _autoDeuda(s, cardId, due) {
 // Rehace en `out` los pagos de resumen apartados. Cada uno = lo que hace falta con lo combinado, menos lo que en ese equipo pasó DESPUÉS del
 // débito (`d`: una compra cargada tarde queda pendiente, un pago de más queda de más), como si todo se hubiera hecho en un solo equipo.
 // Si no queda nada por pagar, no vuelve: la plata queda en la cuenta. Tarjeta y cuentas están en los dos (_autoCandidatos).
-// Si en el otro equipo ese resumen lo pagó la persona desde Cuotas, vale ese pago; solo baja si acá se borró una compra que incluía.
+// Si en el otro equipo la persona lo deshizo, queda deshecho.
 // `equipos`: los dos tal como estaban; se les descuentan solo sus débitos (sin sacar lo repetido en los dos: eso ya estaba al debitar).
 // pago-automatico-por-origen
 function _autoPagar(base, out, equipos, pagos) {
   const copias = equipos.map((x, i) => Object.assign({}, x, { cardPayments: _autoLista(x.cardPayments).filter(p => !pagos[i].includes(p)) }));
   const porId = new Map(), cv = p => Math.round(p.amount * 100);
-  pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i], otro: copias[1 - i] }))));
+  pagos.forEach((l, i) => l.forEach(p => porId.set(p.id, (porId.get(p.id) || []).concat({ p, s: copias[i] }))));
   // La plata «a favor» que salió de ese pago (compra pagada y borrada) sale de la misma cuenta que el pago que quedó. favor-sigue-al-pago
   const seguir = (id, acc) => _autoLista(out.cardPayments).filter(f => f.favor && f.de === id && !f.anulado && f.accountId !== acc.id).forEach(f => {
     const antes = _autoLista(out.accounts).find(a => a.id === f.accountId);
     if (antes) antes.balance = (Math.round(antes.balance * 100) + cv(f)) / 100;
     acc.balance = (Math.round(acc.balance * 100) - cv(f)) / 100; f.accountId = acc.id;
   });
-  const debe = new Map([...porId].map(([id, l]) => [id, _autoDeuda(out, l[0].p.cardId, l[0].p.date)]));   // todos antes de volver a poner ninguno
+  // Lo que hay anotado de una tarjeta: si lo combinado es igual a lo de un equipo, el otro no le agrega nada.
+  const anotado = (s, cardId) => _autoTexto(['cardCharges', 'cardPayments', 'cardDues'].map(k => _autoLista(s[k]).filter(x => x.cardId === cardId).map(_autoTexto).sort()));
+  const debe = new Map([...porId].map(([id, l]) => [id, { deuda: _autoDeuda(out, l[0].p.cardId, l[0].p.date), anotado: anotado(out, l[0].p.cardId) }]));   // todos antes de volver a poner ninguno
   porId.forEach((lados, id) => {
     const p = lados[0].p, card = _autoLista(out.cards).find(c => c.id === p.cardId);
-    const ya = _autoLista(out.cardPayments).find(q => q.id === id || q.key === id), cuenta = v => _autoLista(out.accounts).find(a => a.id === v);
-    if (ya) {   // en el otro equipo lo pagó o lo deshizo la persona
-      const total = s => { const d = CMTarjetas.dueTotals(card, _autoLista(s.cardCharges), p.date, p.date, _autoLista(s.cardDues))[0]; return d ? Math.round(d.amount * 100) : 0; };
-      const baja = ya.via === 'cuotas' && !ya.anulado ? Math.min(cv(ya), total(lados[0].otro) - total(out)) : 0, a = cuenta(ya.accountId);
-      if (a && baja > 0) { ya.amount = (cv(ya) - baja) / 100; a.balance = (Math.round(a.balance * 100) + baja) / 100; seguir(id, a); }
-      return;
-    }
-    let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p) }; }).filter(q => q.d);
-    const iguales = l.filter(q => q.f === debe.get(id)).sort((a, b) => a.d - b.d); if (iguales.length) l = iguales.slice(0, 1);   // el otro ya está incluido en este
+    if (_autoLista(out.cardPayments).some(q => q.id === id || q.key === id)) return;   // deshecho en el otro equipo
+    const cuenta = v => _autoLista(out.accounts).find(a => a.id === v);
+    const total = debe.get(id).deuda;
+    let l = lados.map(q => { const f = _autoDeuda(q.s, p.cardId, p.date); return { f, d: f - cv(q.p), s: q.s }; });
+    const iguales = l.filter(q => anotado(q.s, p.cardId) === debe.get(id).anotado).sort((a, b) => a.d - b.d); if (iguales.length) l = iguales.slice(0, 1);
+    l = l.filter(q => q.d);
     // Los dos hicieron algo después: se suman, sin contar dos veces lo que hicieron igual (borrar la misma compra).
-    const comun = l.length === 2 ? l[0].f + l[1].f - debe.get(id) - _autoDeuda(base, p.cardId, p.date) : 0;
-    const d = l.reduce((n, q) => n + q.d, 0) - comun, monto = Math.max(0, debe.get(id) - d);
+    const comun = l.length === 2 ? l[0].f + l[1].f - total - _autoDeuda(base, p.cardId, p.date) : 0;
+    const d = l.reduce((n, q) => n + q.d, 0) - comun, monto = Math.max(0, total - d);
     if (!monto && !lados.some(q => !q.p.amount)) return;   // en $0 solo si ya estaba así (quedó sin nada al borrar una compra)
     // La cuenta es la de la tarjeta combinada, salvo que ese equipo la haya cambiado después de pagar.
     const antes = lados.find(q => _autoLista(q.s.cards).find(c => c.id === p.cardId).payAccountId !== q.p.accountId);

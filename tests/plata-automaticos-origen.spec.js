@@ -174,8 +174,8 @@ test('débito automático achicado al borrar una compra pagada: se conserva, y s
       en_cero: O.caso(H.base({ cardCharges: [O.c1] }), '2026-12-08', O.nota, '2026-12-10', () => { O.abrir(); O.tarde(); O.borrar('c1', 'cuenta'); S.accounts[0].balance = 1000; S.cardPayments[0].amount = 0; }),
     };
   });
-  // El otro equipo ya lo había pagado desde Cuotas. Con el ancestro viejo (3.º y 4.º) el mismo pago tiene dos montos y manda la nube: no se mira.
-  espera(r.desde_cuotas, { saldos: { a: 800 }, pagos: ['auto 200 a'], pendiente: 0, segundoGuardadoIgual: [true, true, expect.any(Boolean), expect.any(Boolean), true] });
+  // El otro equipo ya lo había pagado desde Cuotas: es un pago de la persona, no se recalcula. Con dos montos para el mismo pago manda la nube.
+  expect(r.desde_cuotas.map(x => [x.saldos.a, x.pagos, x.cierra])).toEqual([[800, ['auto 200 a'], true], [700, ['auto 300 a'], true]]);
   espera(r.desde_cuotas_y_tarde, { saldos: { a: 700 }, pagos: ['auto 300 a'], pendiente: 30 });
   espera(r.igual, { saldos: { a: 800 }, pagos: ['auto 200 a'], pendiente: 0 });
   espera(r.favor, { saldos: { a: 700 }, pagos: ['auto 200 a', 'manual favor 100 a'], pendiente: 0 });
@@ -210,9 +210,13 @@ test('compra pagada borrada «a favor» en un equipo y cuenta de pago cambiada e
 test('los dos debitaron y cada uno hizo después otro pago del mismo monto: quedan el débito y los dos pagos', async ({ cmPage: p }) => {
   const r = await correr(p, () => {
     const base = H.base({ cardCharges: [O.c1] }), b = monto => () => { O.abrir(); O.pagar(monto); };
-    return { iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
+    // Montos que se compensan justo: lo combinado debe lo mismo que ve un equipo, pero los dos aportaron algo distinto.
+    const dos = H.base({ cardCharges: [O.c1, O.c2] }), nueva = { id: 'n', cardId: 'v', date: '2026-11-16', amount: 200, mode: 'now1', name: 'Nueva' };
+    const compensa = O.caso(dos, '2026-12-10', () => { S.cardCharges.push(nueva); materializeCardExpenses(); O.abrir(); O.borrar('c1', 'favor'); }, '2026-12-10', () => { O.abrir(); O.tarde(); });
+    return { compensa, iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
   });
   espera(r.iguales, { saldos: { a: 700 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 100 a'] });
+  espera(r.compensa, { saldos: { a: 500 }, pagos: ['auto 400 a', 'manual favor 100 a'], pendiente: 30 });
   espera(r.distintos, { saldos: { a: 770 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 30 a'] });
 });
 
