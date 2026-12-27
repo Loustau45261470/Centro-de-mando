@@ -2027,12 +2027,13 @@ function _autoCandidatos(base, x, otro) {
   // Un resumen que en el otro equipo pagó la persona desde Cuotas lleva el mismo id: tampoco se toca, se combina como siempre.
   const aMano = new Set(equipos.flatMap(nuevos).filter(p => p.via).map(p => p.id));
   const suyos = s => nuevos(s).filter(p => p.kind === 'auto' && !p.anulado && !aMano.has(p.id)), cuentas = equipos.map(s => new Set(_autoLista(s.accounts).map(a => a.id)));
+  // Con otro día de vencimiento en uno, ese vencimiento ya no existe en lo combinado: tampoco se recalcula.
   // Si en alguno de los dos falta la tarjeta o la cuenta de pago que va a quedar, o el que debitó sacó después la cuenta, no se puede
   // recalcular: el pago ya hecho queda como está, igual que cualquier otro registro. pago-hecho-se-conserva
   // Tampoco si pagan de cuentas distintas y uno dejó plata «a favor» que no dice de qué pago salió.
   const rehacible = cardId => {
     const cards = equipos.map(s => _autoLista(s.cards).find(k => k.id === cardId));
-    if (!cards.every(Boolean)) return false;
+    if (!cards.every(Boolean) || cards[0].dueDay !== cards[1].dueDay) return false;
     const antes = (_autoLista(base.cards).find(k => k.id === cardId) || {}).payAccountId, elegidas = cards.map(k => k.payAccountId), cambiadas = elegidas.filter(id => id !== antes);
     if (!(cambiadas.length ? cambiadas : elegidas).every(id => cuentas.every(c => c.has(id)))) return false;
     if (!equipos.every((s, i) => suyos(s).every(p => p.cardId !== cardId || cuentas[i].has(p.accountId)))) return false;

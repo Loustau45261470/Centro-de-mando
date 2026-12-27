@@ -216,7 +216,7 @@ test('los dos debitaron y cada uno hizo después otro pago del mismo monto: qued
     return { compensa, iguales: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(100)), distintos: O.caso(base, '2026-12-10', b(100), '2026-12-10', b(30)) };
   });
   espera(r.iguales, { saldos: { a: 700 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 100 a'] });
-  espera(r.compensa, { saldos: { a: 500 }, pagos: ['auto 400 a', 'manual favor 100 a'], pendiente: 30 });
+  espera(r.compensa, { saldos: { a: 500 }, pagos: ['auto 400 a', 'manual favor 100 a'], pendiente: 0 });   // los 30 los cubre lo que quedó a favor
   espera(r.distintos, { saldos: { a: 770 }, pagos: ['auto 100 a', 'manual 100 a', 'manual 30 a'] });
 });
 
