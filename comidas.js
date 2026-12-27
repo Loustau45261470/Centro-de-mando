@@ -10,7 +10,7 @@
 //   - Escribir una cantidad marca la casilla sola; desmarcar conserva la cantidad pero el alimento no cuenta como comido.
 //   - Archivar oculta el alimento de los bloques y conserva el historial; borrar de verdad solo si nunca se usó.
 // Los datos viejos de la dieta por reglas (S.dieta) no se tocan: quedan guardados sin usarse.
-// El día que se edita es getActiveDate() (igual que el resto de la app). Todo texto del usuario se escapa con escHtml.
+// El día que se edita es el que se ve en pantalla (_comDia; al dibujar, getActiveDate()). Todo texto del usuario se escapa con escHtml.
 // ════════════════════════════════════════════════════════════════════════
 
 const COM_COMIDAS = [
@@ -69,10 +69,11 @@ function comDiaCumple(ds, cfg) {
   if (hechas < minC || !clasif) return false;
   return sanos * 100 >= clasif * pct;
 }
-// Recalcula el hábito automático de comidas y repinta sus tarjetas si cambió algo. `dias` = 1 → solo el día activo (forzado); si no, 60 días.
-function _comSyncHabito(dias) {
+// Recalcula el hábito automático de comidas y repinta sus tarjetas si cambió algo. Con `dia` → solo ese día (forzado); si no, 60 días.
+function _comSyncHabito(dia) {
   if (typeof _habitComidasSyncAll !== 'function') return;
-  if (_habitComidasSyncAll(null, dias, dias === 1) && typeof renderHabitsCard === 'function') ['vida', 'salud', 'conocimiento'].forEach(sec => renderHabitsCard(sec));
+  const cambio = dia ? Object.values(S.habitTrackers || {}).flat().filter(h => _habitComidasSyncDia(h, dia, true)).length : _habitComidasSyncAll(null, 60);
+  if (cambio && typeof renderHabitsCard === 'function') ['vida', 'salud', 'conocimiento'].forEach(sec => renderHabitsCard(sec));
 }
 // Cuenta lo marcado como comido en el día según la clasificación del alimento (sin clasificar no entra en ninguno).
 function comConteoSana(ds) {
@@ -121,25 +122,31 @@ function _comGuardar(ya) {
   if (ya) saveState(); else _comSaveT = setTimeout(saveState, 600);
 }
 
+// comida-dia-que-se-ve: con la app abierta al cambiar el día, lo que se toca va al día que muestra la pantalla (igual que _sleepDia, app.js).
+const _comDia = () => _sleepDia(document.getElementById('dietaBody'));
+function comCambioDia() {   // repaso del minuto y al volver a la app (_sleepCambioDia, app.js)
+  if (_comDia() !== getActiveDate()) { renderDieta(); renderDietaResumen(); }
+}
+
 // ── Eventos de la fila ──
 function _comFila(el) { return el.closest('.com-row'); }
 function comOnCant(el, final) {
-  const f = _comFila(el), ds = getActiveDate();
+  const f = _comFila(el), ds = _comDia();
   comSetCant(ds, f.dataset.com, f.dataset.id, el.value);
   const on = comComio(ds, f.dataset.com, f.dataset.id);
   f.classList.toggle('on', on);
   f.querySelector('.ptask-check input').checked = on;
   _comResumenVivo();
-  _comSyncHabito(1);
+  _comSyncHabito(ds);
   _comQuitarBorrar(f.dataset.id);
   _comGuardar(final);
 }
 function comOnOk(el) {
-  const f = _comFila(el), ds = getActiveDate();
+  const f = _comFila(el), ds = _comDia();
   comSetOk(ds, f.dataset.com, f.dataset.id, el.checked);
   f.classList.toggle('on', el.checked);
   _comResumenVivo();
-  _comSyncHabito(1);
+  _comSyncHabito(ds);
   _comQuitarBorrar(f.dataset.id);
   _comGuardar(true);
 }
@@ -150,9 +157,9 @@ function _comQuitarBorrar(id) {
 function _comResumenVivo() {
   comPlatoVivo();
   const t = document.getElementById('comResumenDia');
-  if (t) t.textContent = _comTextoDia(getActiveDate());
+  if (t) t.textContent = _comTextoDia(_comDia());
   const q = document.getElementById('comResumenSana');
-  if (q) q.textContent = _comTextoSana(getActiveDate());
+  if (q) q.textContent = _comTextoSana(_comDia());
   renderDietaResumen();
 }
 function _comTextoDia(ds) {
@@ -213,7 +220,7 @@ function comGuardarAlimento() {
     S.comidas.alimentos.push({ id: uid(), nombre, unidad: u.dataset.v, sana: sn.dataset.v === 'true', comidas });
   }
   closeModal('modal-comida-alimento');
-  _comSyncHabito(60);   // la clasificación cambió: se recalculan los días pasados
+  _comSyncHabito();   // la clasificación cambió: se recalculan los días pasados
   saveState(); renderDieta(); renderDietaResumen();
 }
 function comArchivar(id, archivar) {
@@ -265,7 +272,7 @@ function _comPlatoHTML(ds) {
 // Al marcar/desmarcar o escribir una cantidad: mueve las porciones del plato que ya está en pantalla (la transición CSS las anima).
 function comPlatoVivo() {
   const fig = document.getElementById('comPlato'); if (!fig) return;
-  const datos = _comPlatoDatos(getActiveDate()), t = _comPlatoTexto(datos);
+  const datos = _comPlatoDatos(_comDia()), t = _comPlatoTexto(datos);
   fig.querySelectorAll('.com-plato-p').forEach(p => { p.style.strokeDasharray = _comPlatoDash(datos[+p.dataset.i], p.dataset.k); });
   const b = fig.querySelector('.com-plato-ct b'); if (b) b.textContent = t.n + '/' + COM_COMIDAS.length;
   const sv = fig.querySelector('svg'); if (sv) sv.setAttribute('aria-label', t.aria);
@@ -320,6 +327,7 @@ function renderDieta() {
     ${bloques}
     <div class="com-foot"><button class="btn btn-ghost btn-sm" onclick="comAbrirAlimento(null)">+ Alimento</button></div>
     <details class="com-bib"${_comBibAbierta ? ' open' : ''} ontoggle="_comBibAbierta=this.open"><summary>Biblioteca de alimentos (${todos.length})</summary>${bib}</details>`;
+  body.dataset.dia = ds;
 }
 
 // Card «Dieta» de la sección Salud: la semana de platos (J10) con el botón que abre el registro de comida. Desde 2026-12-07 es la única card de dieta.

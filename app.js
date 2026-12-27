@@ -6841,6 +6841,7 @@ const _sleepDia = el => (el && el.dataset.dia) || getActiveDate();
 function _sleepCambioDia() {
   const el = document.getElementById('sleepNotesText');
   if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
+  comCambioDia();   // comidas.js
 }
 
 function saveSleepTimes() {
