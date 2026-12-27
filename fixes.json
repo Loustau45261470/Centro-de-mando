@@ -3221,6 +3221,13 @@
       "desc": "Fondo cerrado sin contar lo cargado después del último día: el no cumplido de la app se revisa y el fondo por día suma lo que faltaba, una sola vez y sin pisar lo hecho a mano",
       "file": "finanzas.js",
       "marker": "fondo-ultimo-dia-cargado-despues"
+    },
+    {
+      "id": "fondo-despues-del-objetivo",
+      "fecha": "2026-12-27",
+      "desc": "Fondo atado a un objetivo evaluado antes que el objetivo vencido: quedaba no cumplido según qué sección se abría primero",
+      "file": "finanzas.js",
+      "marker": "fondo-despues-del-objetivo"
     }
   ]
 }

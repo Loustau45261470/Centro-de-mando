@@ -3914,6 +3914,7 @@ function _pfCompletar(fund, mk, e) {
 function pfCatchUp(tambien) {
   _pfEnsure();
   if (!Array.isArray(S.transactions)) return;
+  if (S.purchaseFunds.some(f => f.condition && f.condition.type === 'objetivo')) qobjAutoCerrar();   // primero se cierra el objetivo que venció (objetivos.js). fondo-despues-del-objetivo
   const curMK = _pfMonthKey(new Date());
   let changed = false;
   S.purchaseFunds.forEach(fund => {
