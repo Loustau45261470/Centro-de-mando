@@ -194,7 +194,7 @@ test.describe('tarjeta', () => {
     });
     expect(r.uno.reintegros).toEqual([120]);
     r.dos.forEach(x => expect(x).toEqual(r.uno));
-    r.distintos.forEach(x => expect(x).toEqual([120, 150]));   // montos distintos: quedan los dos
+    expect(r.distintos).toEqual([[150], [120]]);   // montos distintos: uno solo, el de la compra combinada (manda la nube)
   });
 
   test('T107: el mismo resumen conciliado en los dos deja un solo ajuste y se paga lo que dice el banco', async ({ cmPage: p }) => {

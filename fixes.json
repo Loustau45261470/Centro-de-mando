@@ -2805,9 +2805,9 @@
     {
       "id": "reintegro-tarjeta-una-vez",
       "fecha": "2026-12-26",
-      "desc": "T108: el mismo reintegro a la tarjeta recreado en los dos equipos queda una vez",
+      "desc": "T108: el reintegro a la tarjeta de una compra editada en los dos equipos queda una vez, con el monto y la fecha de la compra combinada",
       "file": "app.js",
-      "marker": "JSON.stringify(['reintegro', p.refundOf"
+      "marker": "function _autoReintegros("
     },
     {
       "id": "ajuste-resumen-una-vez",

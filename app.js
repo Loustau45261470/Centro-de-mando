@@ -2137,8 +2137,10 @@ function _autoPagar(out, equipos, pagos) {
 // La misma corrección hecha en los dos equipos (plata «a favor» de una compra borrada, ajuste de monto): queda la de id menor.
 // Solo si cada lado aportó exactamente una y el ancestro ninguna. En los reintegros cuenta solo la del ancestro que algún lado
 // conserva: la que los dos quitaron (cambiar la fecha de la compra la recrea) ya no es «la que había».
+// El reintegro a la tarjeta es uno por compra (clave refund:<compra>) y la app lo recrea al editarla: aunque los dos lo hayan dejado con
+// otro monto o fecha es el mismo. Queda uno, con lo que dice la compra combinada (_autoReintegros).
 function _autoDobles(base, local, cloud) {
-  const out = [{ pagos: [], cargos: [] }, { pagos: [], cargos: [] }];
+  const out = [{ pagos: [], cargos: [], reintegros: [] }, { pagos: [], cargos: [], reintegros: [] }];
   const buscar = (lista, clave, destino) => {
     const enBase = new Set(_autoLista(base[lista]).map(x => x.id)), siguen = new Set([local, cloud].flatMap(s => _autoLista(s[lista]).map(x => x.id)));
     const yaHabia = new Set(_autoLista(base[lista]).filter(x => x.kind !== 'refund' || siguen.has(x.id)).map(clave));   // reintegro-recreado-una-vez
@@ -2149,17 +2151,26 @@ function _autoDobles(base, local, cloud) {
     });
     nuevos[0].forEach((l, k) => {
       const c = nuevos[1].get(k);
-      if (!c || l.length !== 1 || c.length !== 1 || yaHabia.has(k) || l[0].id === c[0].id) return;
+      if (!c || l.length !== 1 || c.length !== 1 || yaHabia.has(k)) return;
+      if (l[0].kind === 'refund' && !_autoMismo(l[0], c[0])) out[0].reintegros.push(l[0].refundOf);
+      if (l[0].id === c[0].id) return;
       const j = String(l[0].id) < String(c[0].id) ? 1 : 0;
       out[j][destino].push([l, c][j][0]);
     });
   };
   const cv = x => Math.round(x.amount * 100);
   buscar('cardPayments', p => (p.favor && p.compra ? JSON.stringify([p.compra, p.cardId, p.accountId, cv(p)])
-    : p.kind === 'refund' && p.refundOf ? JSON.stringify(['reintegro', p.refundOf, p.cardId, cv(p)]) : ''), 'pagos');
+    : p.kind === 'refund' && p.refundOf && p.key === 'refund:' + p.refundOf ? p.key : ''), 'pagos');
   buscar('cardCharges', c => (c.ajuste === 'compra' && c.ref ? JSON.stringify([c.ref, cv(c)])
     : c.ajuste === 'resumen' && c.resumen ? JSON.stringify(['resumen', c.cardId, c.resumen, cv(c)]) : ''), 'cargos');
   return out;
+}
+// El reintegro a la tarjeta que quedó, con el monto, la fecha y la tarjeta de la compra combinada. No tiene cuenta: no mueve saldos.
+function _autoReintegros(out, compras) {
+  compras.forEach(id => {
+    const c = _autoLista(out.cardCharges).find(q => q.id === id), p = _autoLista(out.cardPayments).find(q => q.key === 'refund:' + id);
+    if (p && c && c.refund && c.refund.cardId) Object.assign(p, { amount: c.refund.amount, date: c.date, cardId: c.refund.cardId });
+  });
 }
 // Combinación apartando los automáticos. null = no hay nada que apartar (vale la combinación de siempre).
 function _autoCombinar(base, local, cloud) {
@@ -2185,6 +2196,7 @@ function _autoCombinar(base, local, cloud) {
     return s;
   });
   const out = _autoCopia(_mergeStatesNucleo(base, copias[0], copias[1]));
+  _autoReintegros(out, dobles[0].reintegros);   // antes de los débitos: baja lo que hay que pagar
   if (meses.size) autoPresupuesto(out, [...meses], hasta);   // los meses apartados se rearman sobre lo combinado
   if (rehacer) {
     const fijas = _autoLista(out.accounts).filter(a => _autoLecturaNueva(base, lados, a.id)).map(a => [a.id, a.balance]);

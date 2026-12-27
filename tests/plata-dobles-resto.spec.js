@@ -30,6 +30,33 @@ test('T108: los dos cambian la fecha de la compra sin cambiar el reintegro: qued
   r.dos.forEach(x => expect(x).toEqual(r.uno));
 });
 
+test('T108: editada en los dos con otro monto o fecha: un ingreso y un reintegro, los de la compra combinada', async ({ cmPage: p }) => {
+  await preparar(p);
+  const r = await p.evaluate(() => {
+    const base = R.base('c1'), monto = m => ({ amount: m, refund: { pct: 10, amount: m / 10, cardId: 'v', accountId: '' } });
+    const caso = (a, b) => {
+      const A = H.equipo(base, '2026-12-28', () => R.editar('c1', a)), B = H.equipo(base, '2026-12-28', () => R.editar('c1', b));
+      const ver = m => {
+        const c = m.cardCharges[0], de = x => [x.amount, x.date];
+        return { compra: [c.amount, c.date], ingresos: m.transactions.filter(t => t.refundOf).map(de), pagos: m.cardPayments.map(de), saldo: R.saldo(m) };
+      };
+      const dos = H.dos(base, A, B);
+      return { dos: dos.map(ver), otraVez: [ver(H.dos(base, dos[0], B)[0]), ver(H.dos(base, A, dos[0])[0])], unos: [A, B].map(ver) };
+    };
+    // El resumen cierra el 27: el 28 cae en el siguiente.
+    return { montos: caso(monto(3000), monto(4000)), fechaYmonto: caso({ date: '2026-12-28' }, monto(3000)), fechas: caso({ date: '2026-12-02' }, { date: '2026-12-28' }) };
+  });
+  const uno = (monto, fecha, saldo) => ({ compra: [monto, fecha], ingresos: [[monto / 10, fecha]], pagos: [[monto / 10, fecha]], saldo });
+  const m3 = uno(3000, '2026-12-01', -1700), m4 = uno(4000, '2026-12-01', -2600), f2 = uno(1000, '2026-12-02', 100), f28 = uno(1000, '2026-12-28', 1000), fm = uno(3000, '2026-12-28', 1000);
+  expect(r.montos.unos).toEqual([m3, m4]);
+  expect(r.montos.dos).toEqual([m4, m3]);   // el mismo dato cambiado distinto: manda la nube, como en toda la compra
+  expect(r.fechas.unos).toEqual([f2, f28]);
+  expect(r.fechas.dos).toEqual([f28, f2]);
+  expect(r.fechaYmonto.dos).toEqual([fm, fm]);
+  expect(r.fechaYmonto.otraVez).toEqual([fm, fm]);
+  r.montos.otraVez.concat(r.fechas.otraVez).forEach(x => expect(x).toEqual(uno(x.compra[0], x.compra[1], x.saldo)));   // siempre uno y coherente
+});
+
 test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
   await preparar(p);
   const r = await p.evaluate(() => {
@@ -49,8 +76,6 @@ test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
       unoVivo: los(uno, fecha('c1', '2026-12-02'), () => R.otro('c1', 4)),
       // borrado y recreado en un solo equipo
       unSolo: los(uno, fecha('c1', '2026-12-02'), () => { S.txnCategories.y = 'b'; }),
-      // los dos le ponen montos distintos
-      montos: los(uno, () => R.editar('c1', { refund: { pct: 12, amount: 120, cardId: 'v', accountId: '' } }), () => R.editar('c1', { refund: { pct: 15, amount: 150, cardId: 'v', accountId: '' } })),
     };
   });
   const cada = (lados, esperado) => lados.forEach(x => expect(x).toEqual(esperado));
@@ -60,7 +85,6 @@ test('T108: no quita reintegros legítimos', async ({ cmPage: p }) => {
   cada(r.vivo, ['c1 100', 'c1 100', 'c1 100']);
   cada(r.unoVivo, ['c1 100', 'c1 100']);
   cada(r.unSolo, ['c1 100']);
-  cada(r.montos, ['c1 120', 'c1 150']);
 });
 
 // ── Por el camino real de guardado ──
