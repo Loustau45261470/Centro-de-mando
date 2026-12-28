@@ -17,7 +17,7 @@ const remoto = (page, fn) => page.evaluate(async (f) => {
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o);
   const d = firebase.firestore().collection('appdata').doc('lifedash_v2'), v = (await d.get()).data() || {}, t = Math.max(Date.now(), (v._savedAt || 0) + 1), str = JSON.stringify(o);
   await d.set({ state: str, _savedAt: t, _wid: 'otro-' + t, _dev: 'otro', ...(v._cv ? { _cv: v._cv } : {}) }); _applyRemoteState(str, t);
-}, fn.toString());
+}, String(fn));
 
 async function datosRevision(page, w, h) {
   await page.setViewportSize({ width: w, height: h });
@@ -79,14 +79,15 @@ for (const [w, h] of TAM) test(`revisión semanal a ${w}: una parte por vez en l
   await expect(ov.locator('.rvp-viejos [data-w="agr"]')).toHaveValue('Gracias por el viaje');
 
   // repintar (marcar una promesa de la semana pasada) conserva la parte
-  await page.evaluate(() => { const e = S.revisionSemanal; const k = Object.keys(e).sort(); window.__claves = k; });
   await tab(4).click();
-  const casilla = parte(4).locator('.rsm-tg').first();
-  if (await casilla.count()) { await casilla.click(); await soloVe(4); }
+  const sinHacer = await parte(4).locator('.rsm-mh').first().innerText();
+  await parte(4).locator('[data-a="mover"]').first().click();   // «Al lunes»: rehace toda la revisión
+  await expect.poll(() => parte(4).locator('.rsm-mh').first().innerText()).not.toBe(sinHacer);
+  await soloVe(4);
   // un cambio del otro equipo no mueve de parte
   await tab(6).click();
   await remoto(page, (o) => { o.reportes.items['semanal:2026-W50'].agradecimientos = 'Desde el otro equipo'; o.reportes.items['semanal:2026-W50'].editadoEn = '2027-01-03T20:00:00.000Z'; });
-  await page.waitForTimeout(2500);
+  await expect.poll(() => ov.locator('.rvp-viejos [data-w="agr"]').inputValue()).toContain('Desde el otro equipo');
   await soloVe(6);
   // cambiar de semana vuelve al Resumen
   await ov.locator('.rvp-top .riel > [data-x="ir"]').last().click();
@@ -161,6 +162,49 @@ for (const [w, h] of TAM) test(`revisión del mes a ${w}: parte por parte, sin n
   // cambiar de período vuelve al Resumen, y el reactor se dibuja
   await ov.locator('.rvp-top .riel > [data-x="ir"]').first().click();
   await expect(ov.locator('.cm-ov-title')).toHaveText('Noviembre 2026');
+  await soloVe(1);
+  await expect.poll(reactor).toBe(true);
+  expect(consoleErrors).toEqual([]);
+});
+
+for (const [periodo, clave] of [['trimestral', '2026-T4'], ['semestral', '2026-S2'], ['anual', '2026']]) test(`revisión ${periodo} a 1397: parte por parte, con gráficos y cuentas bien`, async ({ cmPage: page, consoleErrors }) => {
+  test.setTimeout(150000);
+  await datosRevision(page, 1397, 800);
+  await page.evaluate(([p, c]) => RevisionPeriodo.abrir(p, c), [periodo, clave]);
+  const ov = page.locator(MES), tab = (n) => ov.locator(`.rsm-toc.nv [data-k="${n}"]`), parte = (n) => ov.locator('#rvp-s' + n), cuerpo = ov.locator('.cm-ov-body');
+  await expect(ov).toHaveClass(/show/);
+  await expect(ov.locator('.rsm-toc.nv[role="tablist"] [role="tab"]')).toHaveCount(8);
+  const soloVe = async (n) => { for (let i = 1; i <= 8; i++) { await expect(parte(i))[i === n ? 'toBeVisible' : 'toBeHidden'](); await expect(tab(i)).toHaveAttribute('aria-selected', String(i === n)); } };
+  const reactor = () => pintado(page, MES + ' canvas[data-rx]');
+  await soloVe(1);
+  await expect.poll(reactor).toBe(true);
+  for (let n = 1; n <= 8; n++) {
+    await tab(n).click();
+    await soloVe(n);
+    expect((await parte(n).innerText()).length).toBeGreaterThan(40);
+    await cuerpo.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await expect.poll(() => parte(n).evaluate((s) => [...s.querySelectorAll('.rv:not(.in)')].filter((e) => e.getClientRects().length).length)).toBe(0);
+    await expect.poll(() => parte(n).evaluate((s) => [...s.querySelectorAll('[data-cu]')].filter((e) => e.getClientRects().length && +e.dataset.cu !== 0 && /^\D*0(,0)?\D*$/.test(e.textContent)).length)).toBe(0);
+    expect(await parte(n).evaluate((s) => [...s.querySelectorAll('svg.svg')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().width < 40).length)).toBe(0);
+    await sinDesborde(page, MES);
+  }
+  await ov.locator('[data-x="apreg"]').click();
+  await soloVe(8);
+  await ov.locator('[data-w="man"]').fill('Balance escrito a mano');
+  await tab(2).click();
+  await tab(8).click();
+  await expect(ov.locator('[data-w="man"]')).toHaveValue('Balance escrito a mano');
+  await tab(7).click();
+  await ov.locator('form[data-k="pro"] input').fill('Algo nuevo');
+  await ov.locator('form[data-k="pro"] button').click();   // repinta los bloques
+  await expect(ov.locator('[data-h="mcp"] .hx.v')).toContainText('Lo agregaste vos.');
+  await soloVe(7);
+  await remoto(page, `(o) => { const k = '${periodo}:${clave}'; o.reportes.items[k].agradecimientos = 'Desde el otro equipo'; o.reportes.items[k].editadoEn = '2027-01-03T23:00:00.000Z'; }`);
+  await expect.poll(() => ov.locator('[data-w="agr"]').inputValue()).toContain('Desde el otro equipo');
+  await soloVe(7);
+  const titulo = await ov.locator('.cm-ov-title').innerText();
+  await ov.locator('.rvp-top .riel > [data-x="ir"]').first().click();
+  await expect(ov.locator('.cm-ov-title')).not.toHaveText(titulo);
   await soloVe(1);
   await expect.poll(reactor).toBe(true);
   expect(consoleErrors).toEqual([]);

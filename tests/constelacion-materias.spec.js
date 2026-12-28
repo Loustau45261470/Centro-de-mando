@@ -157,7 +157,9 @@ test('constelación: no está en Conocimiento ni se dibuja hasta abrir el Plan d
   await cmPage.evaluate(() => Correlativas.open());
   await expect(cmPage.locator('#ov-carrera #cmz-card')).toBeVisible();
   await expect(cmPage.locator('#ov-carrera .cmz-nd')).toHaveCount(49);
-  await expect(cmPage.locator('#ov-carrera .corr-sticky')).toBeVisible();   // la lista de materias sigue debajo
+  await cmPage.locator('#cr-tab-materias').click();
+  await expect(cmPage.locator('#ov-carrera .corr-sticky')).toBeVisible();   // la lista de materias está en su pestaña
+  await cmPage.locator('#cr-tab-mapa').click();
   // sin botón redundante al plan de carrera dentro del mapa
   await expect(cmPage.locator('#cmz-card button')).toHaveCount(0);
   await cmPage.locator('.cmz-nd[data-code="60-410"]').click();
