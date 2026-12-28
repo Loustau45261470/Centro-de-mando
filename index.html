@@ -42,6 +42,7 @@
 <link rel="stylesheet" href="objetivos-panel.css?v=1">
 <link rel="stylesheet" href="cierre-anual.css?v=4">
 <link rel="stylesheet" href="notas-editor.css?v=2">
+<link rel="stylesheet" href="suplementos.css?v=1">
 </head>
 <body>
 
@@ -424,6 +425,9 @@
 
         <!-- Dieta (antes «Semana de platos», J10 tanda 7): la pinta T7J10.render() desde renderDietaResumen; su botón abre el registro de comida (overlay) -->
         <div class="card t7j" id="t7j10-card"></div>
+
+        <!-- Suplementos: adherencia («Matriz LED»), la pinta suplementos.js; su botón abre el registro (overlay) -->
+        <div class="card sp" id="sp-card"></div>
       </div>
       <div class="fin-col">
         <div id="salud-habits-wrap"></div>
@@ -447,6 +451,11 @@
     <div class="card" id="dieta-card">
       <div class="card-title">🥗 Registro de comida</div>
       <div id="dietaBody"></div>
+    </div>
+    <!-- Registro de suplementos del día · vive en el overlay -->
+    <div class="card sp" id="sp-reg-card">
+      <div class="card-title">💊 Registro de suplementos</div>
+      <div id="sp-body"></div>
     </div>
   </div>
 
@@ -2017,6 +2026,19 @@
   </div>
 </div>
 
+<!-- Suplementos: crear/editar uno de la biblioteca (las opciones las arma suplementos.js) -->
+<div class="modal-overlay" id="modal-suplemento" onclick="if(event.target===this)closeModal('modal-suplemento')">
+  <div class="modal sp" role="dialog" aria-modal="true" aria-labelledby="spTitulo">
+    <div class="sp-mt" id="spTitulo">Nuevo suplemento</div>
+    <div class="sp-fl"><label for="spNombre">Nombre</label><input class="inp" id="spNombre" maxlength="80" autocomplete="off" placeholder="Ej.: Creatina monohidrato"></div>
+    <div class="sp-fl"><span>Unidad</span><div class="sp-chips" id="spUni" role="group" aria-label="Unidad"></div></div>
+    <div class="sp-fl"><label for="spDosis">Dosis por toma</label><div class="sp-dos"><input class="inp" id="spDosis" type="text" inputmode="decimal" autocomplete="off" placeholder="5"><span class="sp-u" id="spDosisU">elegí la unidad</span></div></div>
+    <div class="sp-fl"><span>En qué momentos del día</span><div class="sp-chips" id="spMom" role="group" aria-label="Momentos del día"></div></div>
+    <div class="sp-fl"><span>Qué días <button type="button" class="sp-lnk" onclick="Suplementos.todosDias()">todos</button></span><div class="sp-chips dias" id="spDias" role="group" aria-label="Días de la semana"></div></div>
+    <div class="sp-acts"><button type="button" class="sp-btn" onclick="closeModal('modal-suplemento')">Cancelar</button><button type="button" class="sp-btn pri" onclick="Suplementos.guardar()">Guardar</button></div>
+  </div>
+</div>
+
 <!-- Budget: gasto reservado (add/edit) -->
 
 <div class="modal-overlay" id="modal-budget-reserved" onclick="if(event.target===this)closeModal('modal-budget-reserved')">
@@ -2224,7 +2246,7 @@
 <script src="fflate.min.js?v=1"></script>
 <script src="anual.js?v=2"></script>
 <script src="red-bajas.js?v=6"></script>
-<script src="app.js?v=344"></script>
+<script src="app.js?v=345"></script>
 <script src="datos-privados.js?v=2"></script>
 <script src="sync-diagnostico.js?v=9"></script>
 <script src="perf-monitor.js?v=4"></script>
@@ -2238,12 +2260,13 @@
 <script src="constelacion-materias.js?v=5"></script>
 <script src="reactor-habitos.js?v=4"></script>
 <script src="habitos.js?v=29"></script>
-<script src="rutinas.js?v=6"></script>
+<script src="rutinas.js?v=7"></script>
 <script src="plan-entreno.js?v=3"></script>
 <script src="plan-entreno-ui.js?v=6"></script>
 <script src="entreno-progreso.js?v=3"></script>
 <script src="entreno-historial.js?v=3"></script>
 <script src="comidas.js?v=9"></script>
+<script src="suplementos.js?v=1"></script>
 <script src="tarjetas-motor.js?v=13"></script>
 <script src="reintegros.js?v=1"></script>
 <script src="finanzas.js?v=107"></script>
@@ -2330,7 +2353,7 @@
 <script src="negocios.js?v=7"></script>
 <script src="libros.js?v=11"></script>
 <script src="frases.js?v=3"></script>
-<script src="secciones-fab.js?v=33"></script>
+<script src="secciones-fab.js?v=34"></script>
 <script src="revision-semanal.js?v=11"></script>
 <script src="nav-rail.js?v=2"></script>
 

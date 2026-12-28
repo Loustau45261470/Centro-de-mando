@@ -6,6 +6,7 @@ function renderSaludTab() {
   renderEntrenamientoResumen();
   renderDieta();
   renderDietaResumen();
+  if (window.Suplementos) Suplementos.render();
 }
 
 // ── Resumen de entrenamiento (sección) · el detalle completo vive en el overlay ──

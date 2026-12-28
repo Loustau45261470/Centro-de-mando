@@ -54,6 +54,8 @@ const SHELL = [
   BASE + 'entreno-progreso.js',
   BASE + 'entreno-historial.js',
   BASE + 'comidas.js',
+  BASE + 'suplementos.js',
+  BASE + 'suplementos.css',
   BASE + 'tarjetas-motor.js',
   BASE + 'reintegros.js',
   BASE + 'finanzas.js',

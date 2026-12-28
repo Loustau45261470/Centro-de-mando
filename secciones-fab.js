@@ -19,6 +19,7 @@ const _SF_ICONS = {
   principios: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>`,
   gym: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M4 9v6M20 9v6M6.5 12h11"/></svg>`,
   wellness: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 6-7 10-7 10z"/><path d="M12 12v-2"/></svg>`,
+  pastilla: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="8.4" width="18.4" height="7.2" rx="3.6" transform="rotate(-45 12 12)"/><path d="m9.5 9.5 5 5"/></svg>`,
   goals: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 11.5a1 1 0 0 1-1 .9H8a1 1 0 0 1-1-.9z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg>`,
   budget: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8 7h8"/><path d="M8 11h2M11 11h2M14 11h2M8 14.5h2M11 14.5h2M14 14.5v3"/></svg>`,
   history: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></svg>`,
@@ -329,6 +330,9 @@ function _sfMount() {
   window.openGymOverlay = openGym;
   const openDieta = R({ id: 'ov-dieta', accent: '#10E07C', eyebrow: 'Salud · Dieta', title: 'Dieta', sourceId: 'dieta-card' });
   window.openDietaOverlay = openDieta;
+  const verSupl = R({ id: 'ov-supl', accent: '#F43F5E', eyebrow: 'Salud · Suplementos', title: 'Suplementos', sourceId: 'sp-reg-card' });
+  const openSupl = () => { if (window.Suplementos) Suplementos.alAbrir(); verSupl(); };
+  window.openSuplementosOverlay = openSupl;
   // Objetivos de adquisición: se abre desde la tarjeta Top 5 de Finanzas (patrón .cc-card-link); ya no hay entrada en el abanico.
   const openGoals = R({ id: 'ov-goals', accent: '#F5A623', eyebrow: 'Finanzas · Adquisición', title: 'Objetivos de adquisición', sourceId: 'wishlist-card' });
   window.openAdquisicionOverlay = openGoals;
@@ -350,6 +354,7 @@ function _sfMount() {
       proyItem('salud'),
       { icon: _SF_ICONS.gym, label: 'Entrenamiento', accent: '#F43F5E', onClick: openGym },
       { icon: _SF_ICONS.wellness, label: 'Dieta', accent: '#10E07C', onClick: openDieta },
+      { icon: _SF_ICONS.pastilla, label: 'Suplementos', accent: '#F43F5E', onClick: openSupl },
       { icon: _SF_ICONS.history, label: 'Historial de bienestar', accent: '#7C8EE8', onClick: _sfOpenBienestarHist },
       { icon: _SF_ICONS.notas, label: 'Notas', accent: '#10E07C', onClick: () => { if (typeof saludNotasOpen === 'function') saludNotasOpen(); } },
     ] },

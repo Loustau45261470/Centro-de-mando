@@ -53,6 +53,7 @@ const DEFAULT_STATE = {
   txnCategoriesSeeded: false, // true una vez que ensureTxnCategories() sembró los defaults — distingue "nunca sembrado" de "usuario borró todo" (un {} vacío es truthy y no alcanza, ver fixes.json)
   sleepLog:        {}, // { 'YYYY-MM-DD': { bedtime:'HH:MM', waketime:'HH:MM', hours, wellness:{sleepQuality,energy,mood,pain,stress}, notes } }
   comidas:         { alimentos: [], registro: {} }, // registro de comida (comidas.js): alimentos = biblioteca [{ id, nombre, unidad:'g'|'u', comidas:['desayuno'|'almuerzo'|'merienda'|'cena'], archivado? }]; registro = { 'YYYY-MM-DD': { desayuno: { <alimentoId>: { ok, cant } }, almuerzo, merienda, cena } }
+  suplementos:     { items: [], registro: {} }, // suplementos.js: items = biblioteca [{ id, nombre, unidad, dosis, momentos, dias, alta, hasta?, archivado?, antes? }]; registro = { 'YYYY-MM-DD': { <momento>: { <id>: { ok, cant } } } }
   ideas:     { vida: [], finanzas: [], salud: [], conocimiento: [], ia: [] }, // [{ id, title, description, notes }]
   reminders: { vida: [], finanzas: [], salud: [], conocimiento: [], ia: [] }, // [{ id, title, datetime, priority:'high'|'medium'|'low' }]
   lawProgress: { years: [
@@ -1600,7 +1601,7 @@ function _mergeTexto(base, local, cloud, ruta) {
 }
 // Días que se borran enteros al quedar vacíos (comidas, planificador): si un equipo vació el día y el otro lo tocó sin verlo, queda
 // lo que tocó, sin revivir lo borrado. Antes se perdía. dia-vaciado-en-un-equipo
-const _DIA_QUE_SE_VACIA = /^(comidas\.registro\.[^.]+(\.[^.]+){0,2}|dayPlan\.[^.]+)$/;
+const _DIA_QUE_SE_VACIA = /^((comidas|suplementos)\.registro\.[^.]+(\.[^.]+){0,2}|dayPlan\.[^.]+)$/;
 let _aniosFuera = new Set();   // años archivados en alguno de los lados: ahí un día falta porque se archivó, no porque lo vaciaron
 function _soloTocado(base, v, niveles) {
   if (_eq(base, v)) return undefined;
@@ -7489,6 +7490,7 @@ function _sleepCambioDia() {
   const el = document.getElementById('sleepNotesText');
   if (el && el.dataset.dia && el.dataset.dia !== getActiveDate()) renderSleepTracker();
   comCambioDia();   // comidas.js
+  if (window.Suplementos) Suplementos.cambioDia();
   repCambioDia();   // reparto-gastos.js
 }
 
