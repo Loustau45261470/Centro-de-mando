@@ -690,7 +690,8 @@ const Tenencias = (() => {
         dibujar(_rango);
         return;
       }
-      const msg = r.error === 'sin_serie' ? 'IOL no tiene la serie de precios de este activo.' : `No se pudo traer la serie de precios de IOL (${esc(r.error)}).`;
+      if (r.error !== 'sin_serie') console.warn('[tenencias] serie de precios:', r.error);
+      const msg = r.error === 'sin_serie' ? 'IOL no tiene la serie de precios de este activo.' : 'No llegó la serie de precios.';
       el.innerHTML = `<div class="ten-precio-msg" role="status">${msg}${compras.length && precioActual != null ? ' Abajo, tus compras contra el precio de hoy.' : ''}</div><div class="ten-precio-resp"></div>`;
       TenGraf.comprasVsHoy(el.querySelector('.ten-precio-resp'), { compras, ppc, aprox: t.ppcConfianza === 'aproximada', precioActual });
     });
@@ -1015,9 +1016,12 @@ const Tenencias = (() => {
       cache: 'no-store',
     }, fresh ? WORKER_FRESH_TIMEOUT_MS : WORKER_TIMEOUT_MS);
     if (!res.ok) {
-      let msg = 'worker HTTP ' + res.status;
-      try { const j = await res.json(); if (j && j.message) msg = j.message; } catch (_) { /* body no-JSON, nos quedamos con el status */ }
-      throw new Error(msg);
+      let msg = 'worker HTTP ' + res.status, simple = null;
+      try {
+        const j = await res.json();
+        if (j && j.message) { msg = j.message; if (j.error === 'too_soon' || j.error === 'missing_credentials') simple = j.message; }
+      } catch (_) { /* body no-JSON, nos quedamos con el status */ }
+      throw Object.assign(new Error(msg), { simple });
     }
     const d = await res.json();
     if (d && d.generado) _ultimoGenerado = d.generado;
@@ -1046,10 +1050,12 @@ const Tenencias = (() => {
     btn.textContent = _actualizando ? 'Actualizando…' : 'Actualizar';
   }
 
+  const errFormato = () => Object.assign(new Error('formato inesperado'), { simple: 'la respuesta de IOL tiene un formato inesperado.' });
+  // Lo que se le dice al usuario: una frase en castellano. El detalle técnico va solo a la consola.
   function mensajeError(e) {
     if (e && e.name === 'AbortError') return 'IOL tardó demasiado en responder. Probá de nuevo en un momento.';
     if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return 'no hay conexión con el servidor.';
-    return e && e.message ? e.message : 'error desconocido.';
+    return (e && e.simple) || 'IOL no responde ahora.';
   }
 
   // Botón "Actualizar": fuerza traer las posiciones en vivo (salta la caché del Worker). Si falla se avisa con un toast
@@ -1065,7 +1071,7 @@ const Tenencias = (() => {
         fetchWorker({ fresh: true }),
         _estatico ? Promise.resolve(_estatico) : estaticoOpcional(leerEstatico()),
       ]);
-      if (!d || !Array.isArray(d.tenencias)) throw new Error('la respuesta de IOL tiene un formato inesperado.');
+      if (!d || !Array.isArray(d.tenencias)) throw errFormato();
       _errorVivo = null;
       const vivo = fusionarEstatico(d, est);
       CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);
@@ -1180,7 +1186,7 @@ const Tenencias = (() => {
         const antes = vivoEnPantalla();
         if (antes && Date.parse(vivo && vivo.generado) < Date.parse(antes.generado)) return;   // respuesta vieja que llegó tarde
         if (copia) {
-          if (!vivo || vivo.error || !Array.isArray(vivo.tenencias)) throw new Error('la respuesta de IOL tiene un formato inesperado.');
+          if (!vivo || vivo.error || !Array.isArray(vivo.tenencias)) throw errFormato();
           const motivo = retener(vivo);
           if (motivo) return quedarse(bx, motivo, vivo);
         }

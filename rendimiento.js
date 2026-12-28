@@ -55,8 +55,10 @@ const Rendimiento = (() => {
     } finally { clearTimeout(timer); }
     if (res.ok) return res.json();
     const j = await res.json().catch(() => null);
-    if (!j || !j.error) throw errTipado('servidor', 'Falta publicar el servidor (Worker) con las rutas de rendimiento.');
-    throw errTipado(j.error, j.message || ('El servidor respondió ' + res.status));
+    console.warn('[rendimiento]', ruta.split('?')[0], res.status, j && (j.message || j.error));
+    if ((!j || !j.error) && (res.status === 401 || res.status === 404)) throw errTipado('servidor', 'Falta publicar el servidor (Worker) con las rutas de rendimiento.');
+    const claro = j && (j.error === 'too_soon' || j.error === 'missing_credentials') && j.message;
+    throw errTipado((j && j.error) || 'servidor', claro || 'IOL no responde ahora.');
   }
 
   function validarBase(b) {
@@ -259,7 +261,10 @@ const Rendimiento = (() => {
     }
     if (!_datos) return;
     let r, falla = null;
-    try { r = computar(_datos, _moneda); } catch (e) { falla = e && e.message ? e.message : String(e); }
+    try { r = computar(_datos, _moneda); } catch (e) {
+      console.warn('[rendimiento]', e);
+      falla = /^Falta el dólar MEP/.test(e && e.message) ? e.message : 'No se pudo calcular el rendimiento con estos datos.';
+    }
     const mon = _moneda;
     const copia = _datos.copia;   // fecha de IOL de la copia guardada; sin ella, lo que se ve es en vivo
     const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">${esc(_aviso)} Ves lo último guardado.</span>` : ''}</div>`;
@@ -377,9 +382,10 @@ const Rendimiento = (() => {
     } catch (e) {
       console.warn('[rendimiento]', e && e.message ? e.message : e);
       await _copiaP;
-      if (!_datos) _estado = { tipo: 'error', texto: e && e.message ? e.message : 'No se pudo calcular el rendimiento.' };
+      const frase = e && e.tipo ? e.message : null;   // solo los textos propios; el resto queda en la consola
+      if (!_datos) _estado = { tipo: 'error', texto: frase || 'No se pudo calcular el rendimiento.' };
       else if (_datos.copia) _aviso = 'IOL no responde ahora.';
-      else showToast('No se pudo actualizar: ' + (e && e.message ? e.message : 'error'), 5000);
+      else showToast(`No se pudo actualizar: ${frase || 'IOL no responde ahora.'} Ves los datos de las ${_datos.cargadoEn.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}.`, 5000);
     } finally {
       _cargando = false;
       repintar();

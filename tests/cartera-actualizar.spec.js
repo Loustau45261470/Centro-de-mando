@@ -221,7 +221,7 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
     await page.evaluate(() => CarteraOverlay.open());
     await expect(fila(page, 'TESTA')).toBeVisible();
     await expect(meta(page)).toContainText('Último cierre');
-    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: worker HTTP 503');
+    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
     await expect(boton(page)).toBeVisible();
     await boton(page).click();
     await expect(fila(page, 'NUEVO')).toBeVisible();
