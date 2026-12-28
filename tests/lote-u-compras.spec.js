@@ -46,3 +46,42 @@ for (const arranque of [false, true]) {
     r.enero.forEach(x => expect(x).toMatchObject({ usado: 0, saldo: -200, pagos: ['auto 300', 'auto 500'] }));
   });
 }
+
+// ── Reintegro quitado en uno y la compra editada en el otro ──
+const sinReintegro = () => U.editar({ refund: undefined });
+for (const dest of ['acc', 'card']) for (const cuotas of [0, 3]) {
+  test(`quitar el reintegro (${dest}, ${cuotas || 1} cuota/s) contra editar la compra: queda editada y sin reintegro`, async ({ cmPage: p }) => {
+    const r = await p.evaluate(([dest, cuotas, sin]) => {
+      const quitar = (0, eval)('(' + sin + ')'), base = U.base({ dest, cuotas }), A = H.equipo(base, U.F, quitar);
+      const edita = { monto: o => ({ amount: 800, refund: Object.assign({}, o.refund, { amount: 200 }) }), cuotas: { mode: 'nowInst', installments: 6 }, nombre: { name: 'Tele living' } };
+      return Object.entries(edita).map(([k, x]) => {
+        const B = H.equipo(base, U.F, () => U.editar(x)), todos = U.todos(base, A, B);
+        // Lo mismo hecho en un solo equipo: editar y después quitar.
+        return { k, reintB: B.transactions.filter(t => t.refundOf).length, solo: U.ver(H.equipo(B, U.F, quitar)), todos: todos.map(U.ver), repone: k !== 'nombre' && todos.some(m => !!_redDeBajas(JSON.parse(JSON.stringify(B)), JSON.parse(JSON.stringify(m)), 'prueba')) };   // con solo el nombre no hay registro nuevo: esa baja la anota el guardado del que quitó
+      });
+    }, [dest, cuotas, sinReintegro.toString()]);
+    r.forEach(({ reintB, solo, todos, repone }) => {
+      expect(reintB).toBe(1); expect(solo).toMatchObject({ saldo: 1000, pagos: [] });
+      todos.forEach(x => expect(x).toEqual(solo)); expect(repone).toBe(false);
+    });
+  });
+}
+
+test('quitar el reintegro contra pasarlo a otro destino: queda el que se cambió, entero y una sola vez', async ({ cmPage: p }) => {
+  const r = await p.evaluate(sin => {
+    const quitar = (0, eval)('(' + sin + ')'), base = U.base({ dest: 'acc' }), A = H.equipo(base, U.F, quitar);
+    const B = H.equipo(base, U.F, () => U.editar({ refund: { pct: 25, amount: 100, accountId: '', cardId: 'v', txnId: '' } }));
+    return { b: U.ver(B), todos: U.todos(base, A, B).map(U.ver) };
+  }, sinReintegro.toString());
+  expect(r.b).toMatchObject({ saldo: 1000, usado: 500, pagos: ['refund 100'] });
+  r.todos.forEach(x => expect(x).toEqual(r.b));
+});
+
+test('pasar el reintegro de la tarjeta a la cuenta contra cambiar el monto: cuenta una sola vez', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const base = U.base({ dest: 'card' }), A = H.equipo(base, U.F, () => U.editar({ refund: { pct: 25, amount: 100, accountId: 'a', txnId: '' } }));
+    const B = H.equipo(base, U.F, () => U.editar(o => ({ amount: 800, refund: Object.assign({}, o.refund, { amount: 200 }) })));
+    return U.todos(base, A, B).map(U.ver);
+  });
+  r.forEach(x => expect(x).toMatchObject({ saldo: 1200, usado: 1000, pagos: [], compras: ['c0 Otra 200 2 0', 'c1 Tele 800 1 200'] }));
+});

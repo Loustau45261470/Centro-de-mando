@@ -2013,6 +2013,33 @@ function _avisosMostrar() {
     _avisosMostrar();
   }, 2500);
 }
+// Compra con reintegro tocada en los dos equipos. La compra, el ingreso del reintegro y su pago a la tarjeta se combinan por separado, y el pago se
+// recrea con otro id en cada edición: si uno lo quitó y el otro editó la compra, el reintegro volvía (o quedaba suelto, según el orden).
+// Quitarlo gana si el otro no cambió el reintegro en sí (porcentaje o destino); si lo cambió, queda el suyo, como cualquier editado contra borrado.
+// El ingreso y el pago siguen a lo que quedó en la compra. Todo por id. reintegro-quitado-no-vuelve
+function _reintegroCombinar(base, local, cloud, out) {
+  const porId = [base, local, cloud].map(s => new Map(_autoLista(s.cardCharges).map(x => [x.id, x]))), quedo = new Map(), claves = [];
+  const cual = r => [r.pct, r.accountId || '', r.cardId || ''];
+  const compras = _autoLista(out.cardCharges).map(x => {
+    const [b, l, c] = porId.map(m => m.get(x.id));
+    if (!b || !b.refund || !l || !c || _eq(l, b) || _eq(c, b) || _aniosFuera.has(String(x.date).slice(0, 4))) return x;
+    const suyo = l.refund || c.refund, r = !l.refund === !c.refund ? x.refund : _autoMismo(cual(suyo), cual(b.refund)) ? undefined : suyo;
+    quedo.set(x.id, r);
+    if (r === x.refund) return x;
+    const y = Object.assign({}, x, { refund: r });
+    if (!r) delete y.refund;
+    return y;
+  });
+  if (!quedo.size) return;
+  out.cardCharges = compras;
+  ['transactions', 'cardPayments'].forEach(k => {
+    if (!Array.isArray(out[k])) return;
+    const pago = k === 'cardPayments', sobra = x => { if (!x || !x.refundOf || !quedo.has(x.refundOf)) return false; const r = quedo.get(x.refundOf); return !r || (pago && !r.cardId); };
+    out[k].filter(sobra).forEach(x => claves.push(k + '|' + x.id));
+    out[k] = out[k].filter(x => !sobra(x)).map(x => { const r = pago && x && x.refundOf && quedo.get(x.refundOf); return r && (x.amount !== r.amount || x.cardId !== r.cardId) ? Object.assign({}, x, { amount: r.amount, cardId: r.cardId }) : x; });
+  });
+  _bajasPrevistas(claves);
+}
 // Un gasto o una compra que un equipo borró y el otro editó sin haberlo visto: gana lo editado y vuelve entero. Las listas se combinan por separado,
 // así que volvía sin lo que cuelga de él (reintegro, su pago a la tarjeta, gasto del mes): sale del equipo que lo tenía. vuelve-con-su-reintegro
 // Antes, lo convertido (arriba). Va antes de _saldosCombinar, que calcula los saldos con estos registros. No muta las entradas.
@@ -2029,6 +2056,7 @@ function _origenCombinar(base, local, cloud, out, enteros) {
     });
     _bajasPrevistas(claves);
   }
+  _reintegroCombinar(base, local, cloud, out);
   const [enB, enL, enC] = [base, local, cloud].map(s => new Set(['cardCharges', 'transactions'].flatMap(k => _autoLista(s[k]).map(x => x.id))));
   const vuelve = new Map(['cardCharges', 'transactions'].flatMap(k => _autoLista(out[k]))
     .filter(x => enB.has(x.id) && enL.has(x.id) !== enC.has(x.id) && !_aniosFuera.has(String(x.date).slice(0, 4))).map(x => [x.id, enL.has(x.id) ? local : cloud]));

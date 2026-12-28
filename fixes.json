@@ -3347,6 +3347,13 @@
       "desc": "Al sacar una compra de la tarjeta en un equipo y editarla en el otro, el reintegro de OTRA compra o un pago a cuenta de la tarjeta contaba como pagado sobre ella: la conversión se deshacía y el aviso daba un motivo falso. Solo frena lo atado por id a esa compra.",
       "file": "app.js",
       "marker": "c.ajuste === 'compra' && c.ref === id) && !_autoLista(lado.cardPayments).some(p => p.kind !== 'refund' && p.compra === id)"
+    },
+    {
+      "id": "reintegro-quitado-no-vuelve",
+      "fecha": "2026-12-27",
+      "desc": "Quitar el reintegro de una compra en un equipo y editarla (monto o cuotas) en el otro: el reintegro volvía, o quedaba suelto según el orden. Y pasarlo a otro destino con la compra editada en el otro equipo lo contaba dos veces",
+      "file": "app.js",
+      "marker": "reintegro-quitado-no-vuelve"
     }
   ]
 }
