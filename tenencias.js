@@ -730,6 +730,8 @@ const Tenencias = (() => {
       ['comparativa', 'Comparativa', '#A78BFA', [...body.querySelectorAll(':scope > .ten-barras, :scope > .ten-hoy')]],
       ['posiciones', 'Posiciones', '#22C55E', [...body.querySelectorAll(':scope > .ten-orden-bar, :scope > .ten-card:not(.ten-dona):not(.ten-barras)')]],
     ], 'ci-body');
+    // Corrección en el lugar: la subpestaña a la vista se rehace pero no vuelve a entrar; las otras entran al tocarlas, como siempre.
+    if (quieto) body.querySelectorAll('.bsub-pane:not([hidden]), .bsub-b.on i').forEach(n => { n.style.animation = 'none'; });
     // El gráfico de precio mide su ancho al dibujarse: si se redibujó con la pestaña oculta, se rehace al mostrarla.
     body.querySelector('.cm-subs [data-sub="posiciones"]')?.addEventListener('click', () => pintarPrecio(body));
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));
