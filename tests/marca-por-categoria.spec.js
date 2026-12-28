@@ -286,10 +286,10 @@ test.describe('dos equipos', () => {
 
   test('ponérsela a lo ya cargado: no toca lo sacado ni lo marcado a mano, ni otros meses', async ({ cmPage: page }) => {
     const r = await page.evaluate(() => {
-      const mes = getActiveDate().slice(0, 7), t = (id, x) => Object.assign({ id, name: id, date: mes + '-01', type: 'expense', amount: 1, currency: 'ARS', accountId: '', category: 'junk_food' }, x);
-      ensureTxnCategories(); S.txnCategories.junk_food.verdict = 'bad'; txnActiveMonth = mes; window.confirm = () => true;
+      const mes = getActiveDate().slice(0, 7), t = (id, x) => Object.assign({ id, name: id, date: mes + '-01', type: 'expense', amount: 1, currency: 'ARS', accountId: '', category: 'rico' }, x);
+      ensureTxnCategories(); S.txnCategories.rico.verdict = 'bad'; txnActiveMonth = mes; window.confirm = () => true;
       S.transactions = [t('nunca'), t('sacada', { verdictAuto: false }), t('mano', { verdict: 'good' }), t('otro', { date: '2025-01-01' })];
-      _catOfrecerMarca('junk_food');
+      _catOfrecerMarca('rico');
       return S.transactions.map(x => [x.id, x.verdict || '', x.verdictAuto ?? null].join(' '));
     });
     expect(r).toEqual(['nunca bad true', 'sacada  false', 'mano good ', 'otro  ']);
