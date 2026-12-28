@@ -867,7 +867,7 @@ const Tenencias = (() => {
     }, OPS_TIMEOUT_MS);
     if (!res.ok) throw new Error('worker HTTP ' + res.status);
     const j = await res.json();
-    if (!j || !Array.isArray(j.operaciones)) throw new Error('formato inesperado');
+    if (!j || !CarteraCopia.opsOk(j.operaciones)) throw new Error('formato inesperado');
     return j;
   }
 
@@ -1028,7 +1028,7 @@ const Tenencias = (() => {
       let msg = 'worker HTTP ' + res.status, simple = null;
       try {
         const j = await res.json();
-        if (j && j.message) { msg = j.message; if (j.error === 'too_soon' || j.error === 'missing_credentials') simple = j.message; }
+        if (j && j.message) { msg = j.message; if (j.error === 'too_soon') simple = j.message; else if (j.error === 'missing_credentials') simple = 'El servidor no puede entrar a tu cuenta de IOL.'; }
       } catch (_) { /* body no-JSON, nos quedamos con el status */ }
       throw Object.assign(new Error(msg), { simple });
     }

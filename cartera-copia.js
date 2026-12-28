@@ -15,9 +15,14 @@ const CarteraCopia = (() => {
   const falta = x => !x || (Array.isArray(x.serie || x) && !(x.serie || x).length);
   const NOMBRES = { efectivo: 'el efectivo', spy: 'el S&P 500', mep: 'el dólar MEP', ipc: 'la inflación', cpi: 'la inflación de EE. UU.' };
   const fecha = iso => { const d = new Date(iso), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  // Una lista con algún renglón roto no reemplaza a la buena.
+  const opsOk = l => Array.isArray(l) && l.every(o => o && typeof o === 'object' && o.fecha && o.tipo);
+  // Efectivo que no llegó y no se puede completar: se avisa (y se sigue avisando hasta que vuelva).
+  const sinEfectivo = (v, efectivo) => !!(efectivo || (v.deCopia && v.deCopia.sinEfectivo));
   // Mis tenencias: el efectivo anterior solo sirve con las mismas posiciones (si no, se contaría dos veces).
   function conEfectivo(v, n, de) {
-    if (n.efectivo || !v.efectivo || !sinCambios(v.tenencias, n.tenencias)) return n;
+    if (n.efectivo) return n;
+    if (!v.efectivo || !sinCambios(v.tenencias, n.tenencias)) return sinEfectivo(v, v.efectivo) ? { ...n, deCopia: { sinEfectivo: true } } : n;
     return { ...n, efectivo: v.efectivo, deCopia: { efectivo: (v.deCopia && v.deCopia.efectivo) || de } };
   }
   // `ok`: respuesta bien formada. `vacio` sin `seguro`: no se distingue de una falla de IOL (ver guardar). `portafolioOk`: prueba de que IOL
@@ -37,13 +42,13 @@ const CarteraCopia = (() => {
       }),
     },
     historial: {
-      ok: d => Array.isArray(d.operaciones),
+      ok: d => opsOk(d.operaciones),
       vacio: d => !d.operaciones.length,
       seguro: () => false,
       completar: (v, n) => n,
     },
     rendimiento: {
-      ok: d => !!(d.base && Array.isArray(d.base.posiciones) && d.ops && Array.isArray(d.ops.operaciones) && d.cartera && Array.isArray(d.cartera.tenencias)
+      ok: d => !!(d.base && Array.isArray(d.base.posiciones) && d.ops && opsOk(d.ops.operaciones) && d.cartera && Array.isArray(d.cartera.tenencias)
         && d.cierres && d.errores && d.hoy),
       vacio: d => !d.cartera.tenencias.length,
       seguro: d => d.cartera.portafolioOk === true,
@@ -54,6 +59,7 @@ const CarteraCopia = (() => {
         const deCopia = {}, anotar = k => { deCopia[k] = (v.deCopia && v.deCopia[k]) || de; };
         const ops = { ...n.ops };
         if (!ops.efectivo && v.ops.efectivo && sinCambios(v.cartera.tenencias, n.cartera.tenencias)) { ops.efectivo = v.ops.efectivo; anotar('efectivo'); }
+        else if (!ops.efectivo && sinEfectivo(v, v.ops.efectivo)) deCopia.sinEfectivo = true;
         const cierres = mismaBase ? { ...v.cierres, ...n.cierres } : n.cierres;
         let mercado = n.mercado;
         const errores = { ...n.errores };
@@ -134,11 +140,12 @@ const CarteraCopia = (() => {
   // nunca llegan a la venta).
   const rellenar = (tipo, antes, n, de) => tipo === 'tenencias' ? conEfectivo(antes, n, de) : TIPOS[tipo].completar(antes, n, de);
   function aviso(deCopia) {
-    const claves = Object.keys(deCopia || {});
-    if (!claves.length) return '';
+    const claves = Object.keys(deCopia || {}).filter(k => k !== 'sinEfectivo');
+    const sin = deCopia && deCopia.sinEfectivo ? '<div class="move-warn cc-relleno cc-sin-efectivo" role="status">Esta vez no llegó el efectivo y tus posiciones cambiaron: los números de abajo no lo incluyen.</div>' : '';
+    if (!claves.length) return sin;
     const n = claves.map(k => NOMBRES[k]);
     const lista = n.length > 1 ? n.slice(0, -1).join(', ') + ' ni ' + n[n.length - 1] : n[0];
-    return `<div class="move-warn cc-relleno" role="status">Esta vez no llegó ${lista}: se usa lo guardado del ${fecha(claves.map(k => deCopia[k]).sort()[0])}.</div>`;
+    return sin + `<div class="move-warn cc-relleno" role="status">Esta vez no llegó ${lista}: se usa lo guardado del ${fecha(claves.map(k => deCopia[k]).sort()[0])}.</div>`;
   }
 
   const borrar = () => con('readwrite', st => { st.clear(); });
@@ -220,6 +227,6 @@ const CarteraCopia = (() => {
     requestAnimationFrame(() => { el.style.minHeight = ''; });
   }
 
-  return { cuenta: uid, leer, guardar, borrar, marca, sinSalto, rellenar, aviso };
+  return { opsOk, cuenta: uid, leer, guardar, borrar, marca, sinSalto, rellenar, aviso };
 })();
 window.CarteraCopia = CarteraCopia;

@@ -56,14 +56,14 @@ const Rendimiento = (() => {
     if (res.ok) return res.json();
     const j = await res.json().catch(() => null);
     console.warn('[rendimiento]', ruta.split('?')[0], res.status, j && (j.message || j.error));
-    if ((!j || !j.error) && (res.status === 401 || res.status === 404)) throw errTipado('servidor', 'Falta publicar el servidor (Worker) con las rutas de rendimiento.');
-    const claro = j && (j.error === 'too_soon' || j.error === 'missing_credentials') && j.message;
+    if ((!j || !j.error) && (res.status === 401 || res.status === 404)) throw errTipado('servidor', 'El servidor no responde ahora.');
+    const claro = j && (j.error === 'too_soon' ? j.message : j.error === 'missing_credentials' && 'El servidor no puede entrar a tu cuenta de IOL.');
     throw errTipado((j && j.error) || 'servidor', claro || 'IOL no responde ahora.');
   }
 
   function validarBase(b) {
     if (!b || typeof b !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.fecha || '')) || !Array.isArray(b.posiciones)) {
-      throw errTipado('base', 'El archivo del punto de partida (rendimiento-base.json) tiene un formato inesperado.');
+      throw errTipado('base', 'El punto de partida guardado tiene un formato inesperado.');
     }
     return b;
   }
@@ -94,9 +94,9 @@ const Rendimiento = (() => {
 
   async function traer() {
     const r = await CMDatos.carteraDetalle(ARCHIVO_BASE);
-    if (r.status === 404) throw errTipado('base', 'No encuentro rendimiento-base.json en el repositorio privado de datos.');
+    if (r.status === 404) throw errTipado('base', 'No encuentro el punto de partida del rendimiento entre tus datos guardados.');
     if (r.status === 403) throw errTipado('base', 'Esta cuenta no está autorizada para ver los datos privados.');
-    if (!r.data) throw errTipado('base', 'No se pudo leer el punto de partida (rendimiento-base.json). Revisá la conexión.');
+    if (!r.data) throw errTipado('base', 'No se pudo leer el punto de partida. Revisá la conexión.');
     const base = validarBase(r.data);
     const items = base.posiciones.filter(p => p && p.simbolo).map(p => encodeURIComponent(p.simbolo) + ':' + encodeURIComponent(p.mercado || 'BCBA')).join(',');
     const f = encodeURIComponent(base.fecha);
@@ -113,7 +113,7 @@ const Rendimiento = (() => {
     ]);
     for (const x of [ops, cartera]) if (x.status === 'rejected') throw x.reason;
     // F1: un 200 con contenido roto vale lo mismo que el pedido caído.
-    if (!ops.value || !Array.isArray(ops.value.operaciones)) throw errTipado('formato', 'IOL no responde ahora.');
+    if (!ops.value || !CarteraCopia.opsOk(ops.value.operaciones)) throw errTipado('formato', 'IOL no responde ahora.');
     if (!cartera.value || !Array.isArray(cartera.value.tenencias)) throw errTipado('formato', 'La cartera en vivo llegó con un formato inesperado.');
     const errores = {};
     const cie = cierres.status === 'fulfilled' && cierres.value && cierres.value.cierres;

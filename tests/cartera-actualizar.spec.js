@@ -125,8 +125,8 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
 
   test('si el Worker falla: toast con su mensaje, datos previos intactos y el botón vuelve a habilitarse', async ({ cmPage: page, consoleErrors }) => {
     const ctl = await abrir(page);
-    const msg = 'El Worker no tiene configuradas las credenciales de IOL (secrets IOL_USER / IOL_PASS).';
-    ctl.fresh = { status: 500, body: { error: 'missing_credentials', message: msg } };
+    const msg = 'El servidor no puede entrar a tu cuenta de IOL.';
+    ctl.fresh = { status: 500, body: { error: 'missing_credentials', message: 'El Worker no tiene configuradas las credenciales de IOL (secrets IOL_USER / IOL_PASS).' } };
     await fila(page, 'TESTA').click(); // dejar una fila abierta: el error no debe cerrarla ni cambiar nada
     await boton(page).click();
     await expect(page.locator('#toast.show').filter({ hasText: msg })).toBeVisible();

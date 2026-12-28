@@ -756,6 +756,7 @@ test.describe('Cartera ante respuestas incompletas', () => {
     ctl.cartera = { body: rndCartera(G2, 60000) };
     const sinRespuesta = 'IOL no responde ahora. Ves lo último guardado.';
     for (const [ops, aviso] of [[{ raw: 'null' }, sinRespuesta], [{ body: {} }, sinRespuesta],
+      [{ body: operaciones(G2, [{}]) }, sinRespuesta], [{ body: operaciones(G2, [null]) }, sinRespuesta],
       [{ body: operaciones(G2, []) }, 'IOL respondió sin operaciones y no se puede confirmar. Ves lo último guardado.']]) {
       ctl.ops = ops;
       await abrir(page);
@@ -862,6 +863,28 @@ test.describe('Cartera ante respuestas incompletas', () => {
     await abrir(page);   // también al reabrir, desde la copia
     await expect(total).toHaveText(antes);
     await expect(ten(page).locator('.cc-relleno')).toContainText('el efectivo');
+  });
+
+  test('N2 · sin efectivo y con otra cantidad: no se completa (se contaría dos veces) y se avisa, también al reabrir', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.ops = { body: conEfectivo(G1, [venta(1, 'VENDA')], 8000) };
+    await visita(page, ctl);
+    const aviso = 'Esta vez no llegó el efectivo y tus posiciones cambiaron: los números de abajo no lo incluyen.';
+    const c2 = cartera(G2, [{ ...VIEJA.tenencias[0], cantidad: +VIEJA.tenencias[0].cantidad + 1 }], null);
+    ctl.cartera = { body: c2 }; ctl.ops = { body: conEfectivo(G2, [venta(1, 'VENDA')], null) };
+    for (let i = 0; i < 2; i++) {
+      await abrir(page);
+      await expect(marca(ten(page))).toHaveCount(0);
+      await expect(ten(page).locator('.cc-sin-efectivo')).toHaveText(aviso);
+      await pestana(page, 'rendimiento');
+      await expect(marca(rnd(page))).toHaveCount(0);
+      await expect(rnd(page).locator('.cc-sin-efectivo')).toHaveText(aviso);
+      await cerrar(page);
+    }
+    ctl.cartera = { body: { ...c2, generado: G3, efectivo: VIEJA.efectivo } };
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveCount(0);
+    await expect(ten(page).locator('.cc-sin-efectivo')).toHaveCount(0);
   });
 
   test('N2 · Rendimiento sin efectivo ni S&P: el total no baja y lo dice', async ({ cmPage: page }) => {

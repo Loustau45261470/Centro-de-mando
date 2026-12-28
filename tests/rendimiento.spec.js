@@ -417,16 +417,16 @@ test.describe('pestaña Rendimiento', () => {
     await expect(pane(page).locator('.rnd-advs')).toContainText('no se explica del todo');
   });
 
-  test('Worker viejo (sin las rutas nuevas): dice que falta publicar el servidor y ofrece reintentar', async ({ cmPage: page }) => {
+  test('Worker viejo (sin las rutas nuevas): dice que el servidor no responde y ofrece reintentar', async ({ cmPage: page }) => {
     await abrir(page, { viejo: true });
-    await expect(pane(page)).toContainText('Falta publicar el servidor');
+    await expect(pane(page)).toContainText('El servidor no responde ahora.');
     await expect(pane(page).locator('.rnd-retry')).toBeVisible();
   });
 
-  test('sin rendimiento-base.json en el repo privado: lo dice con el nombre del archivo', async ({ cmPage: page }) => {
+  test('sin rendimiento-base.json en el repo privado: lo dice en una frase, sin nombres de archivo', async ({ cmPage: page }) => {
     await abrir(page, { base: { status: 404, body: { error: 'not_found' } } });
-    await expect(pane(page)).toContainText('rendimiento-base.json');
-    await expect(pane(page)).toContainText('No encuentro');
+    await expect(pane(page)).toContainText('No encuentro el punto de partida');
+    await expect(pane(page)).not.toContainText('.json');
   });
 
   test('si fallan los cierres usa el intradía y lo marca como aproximado; si falla el mercado no hay comparación pero sí resultado', async ({ cmPage: page }) => {
