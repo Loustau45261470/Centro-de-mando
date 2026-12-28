@@ -49,10 +49,10 @@ function materializeRepartos() {
       if (p.month > cur) return;
       const id = `rp:${r.id}:${p.month}`;
       if (have.has(id)) return;
-      S.transactions.unshift({
+      S.transactions.unshift(marcarPorCategoria({
         id, date: p.month === r.date.slice(0, 7) ? r.date : `${p.month}-01`, name: _repPartName(r, p),
         type: 'expense', amount: p.amount, currency: 'ARS', accountId: null, category: r.category || '', repartoId: r.id,
-      });
+      }, r));
       have.add(id); made++;
     });
   });
@@ -147,6 +147,7 @@ function _repCreate(cfg) {
   if (!Array.isArray(S.repartos)) S.repartos = [];
   const r = { id: cfg.id || uid(), date: cfg.date, name: cfg.name, amount: cfg.amount, currency: 'ARS', accountId: cfg.accountId, category: cfg.category || '', desde: cfg.desde, meses: cfg.meses };
   if (cfg.vieneDe) r.vieneDe = cfg.vieneDe;
+  if (cfg.verdict !== undefined) r.verdict = cfg.verdict;   // 👍/👎 elegido a mano (marcarPorCategoria)
   S.repartos.push(r);
   const acc = _repAccount(r.accountId);
   if (acc) acc.balance = _ccRound(acc.balance - r.amount);   // sin cuenta no se debita nada
@@ -300,6 +301,7 @@ function _repAddFromTxnForm(base) {
   repCambioDia();
   const r = _repRead('txnRep');
   const cfg = { date: getActiveDate(), name: base.name, amount: base.amount, accountId: base.accountId, category: base.category, desde: r.desde, meses: r.meses };
+  if (_mkEstado.txn && _mkEstado.txn.modo === 'mano') cfg.verdict = _mkEstado.txn.v;
   const err = _repError(cfg);
   if (err) { repUiSync('txnRep'); showToast(err, 4500); return; }   // la vista previa pasa a contar desde hoy
   _rememberTxnAccount();
@@ -330,6 +332,9 @@ function repConvertTxn(txn, ed) {
     category: ed.category, desde: r.desde, meses: r.meses,
     vieneDe: [txn.id].concat(txn.vieneDe || []),   // de qué gasto salió: si el otro equipo lo editó, al combinar no se descuenta dos veces (_origenCombinar). repartir-anota-su-origen
   };
+  const mk = _mkEstado.editTxn;
+  if (mk && mk.modo === 'mano') cfg.verdict = mk.v;
+  else if (txn.verdictAuto === false || (txn.verdict && !txn.verdictAuto)) cfg.verdict = txn.verdict || '';
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
   const old = (S.accounts || []).find(a => a.id === txn.accountId);
@@ -375,10 +380,13 @@ function saveReparto() {
   if (!old) { showToast('Este reparto se borró en el otro equipo', 5000); return; }   // ventana-reparto-solo-lo-cambiado
   // Solo lo cambiado en la ventana; lo demás, como está ahora.
   const cfg = { id: old.id, date: old.date, vieneDe: old.vieneDe, ..._combinarEdicion(_repEd.orig, _repDeS(old), _repEd.base, _repLeer()) };
+  if (old.verdict !== undefined) cfg.verdict = old.verdict;
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
+  const marcas = _marcasTomar(t => t.repartoId === old.id);
   _repRemove(old.id);
   _repCreate(cfg);
+  _marcasReponer(marcas);
   _repDone();
   closeModal('modal-reparto');
   showToast('Reparto actualizado');

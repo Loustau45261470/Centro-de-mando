@@ -1480,7 +1480,7 @@ function _rescueLocal(cloudObj, localObj) {
     const v = _merge3(undefined, localObj[k], cloudObj[k]);   // rescue-claves-objeto
     if (v !== undefined) r[k] = v;
   });
-  return r;
+  return _marcasCombinar(null, localObj, cloudObj, r);
 }
 
 // Igualdad estructural simple (para detectar qué clave tocó cada dispositivo).
@@ -1713,11 +1713,41 @@ function _mergeSesion(b, l, c) {
   return out;
 }
 
+// 👍/👎 (verdict + verdictAuto) es una sola decisión: combinada campo por campo podía quedar la marca de un equipo con el `verdictAuto` del otro.
+// La puesta o sacada a mano gana a la recalculada por la app; marcada a mano en los dos, la que cambió (los dos: la de la nube). marcas-a-mano-al-combinar
+const _marcaManual = t => !!t && (t.verdictAuto === false || (!!t.verdict && !t.verdictAuto));
+const _marcaPar = t => JSON.stringify([t.verdict || '', t.verdictAuto ?? null]);
+function _marcasCombinar(base, local, cloud, out) {
+  if (!out || !Array.isArray(out.transactions)) return out;
+  const [mB, mL, mC] = [base, local, cloud].map(s => new Map(_autoLista(s && s.transactions).map(t => [t.id, t])));
+  let cambio = false;
+  const txs = out.transactions.map(t => {
+    if (!t || t.type !== 'expense') return t;
+    const l = mL.get(t.id), c = mC.get(t.id), ml = _marcaManual(l), mc = _marcaManual(c);
+    if (!ml && !mc) return t;
+    const b = mB.get(t.id), pb = b && _marcaPar(b);
+    let g;
+    if (ml && mc) g = pb === _marcaPar(c) ? l : c;
+    else {
+      const [m, o] = ml ? [l, c] : [c, l];
+      g = b && o && _marcaPar(m) === pb && _marcaPar(o) !== pb ? o : m;   // la de a mano ya estaba y el otro la cambió a propósito (aplicar al mes)
+    }
+    if (_marcaPar(g) === _marcaPar(t)) return t;
+    cambio = true;
+    const q = Object.assign({}, t);
+    delete q.verdict; delete q.verdictAuto;
+    if (g.verdict) q.verdict = g.verdict;
+    if (g.verdictAuto !== undefined) q.verdictAuto = g.verdictAuto;
+    return q;
+  });
+  return cambio ? Object.assign({}, out, { transactions: txs }) : out;
+}
+
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
   confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
-  try { return _combinarDiarios(base, local, cloud, _mergeStatesIn); }
+  try { return _marcasCombinar(base, local, cloud, _combinarDiarios(base, local, cloud, _mergeStatesIn)); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
@@ -1936,7 +1966,7 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
     const cambio = o0 ? [...new Set([...Object.keys(o0), ...Object.keys(o1)])].filter(c => !_autoMismo(o0[c], o1[c])) : [], cambioAlgo = (...cs) => cs.some(c => cambio.includes(c));
     // ¿Todo lo del otro equipo se puede pasar?
     const reint = o => (o.refund ? [o.refund.pct, o.refund.accountId || '', o.refund.cardId || ''] : null);
-    let simple = !!o0 && cambio.every(c => _CONV_DATOS.concat(compra ? ['refund', 'mode', 'installments', 'consumeMonths', 'consumeFrom', 'z', 'cardId', 'toAccountId'] : ['accountId', 'pending', 'verdict']).includes(c)) && _autoMismo(reint(o0), reint(o1));
+    let simple = !!o0 && cambio.every(c => _CONV_DATOS.concat(compra ? ['refund', 'mode', 'installments', 'consumeMonths', 'consumeFrom', 'z', 'cardId', 'toAccountId', 'verdict'] : ['accountId', 'pending', 'verdict', 'verdictAuto']).includes(c)) && _autoMismo(reint(o0), reint(o1));
     if (simple && _autoLista(lado.coverCollections).some(c => _autoLista(c.applied).some(a => a.chargeId === id))) simple = false;
     if (simple && compra) simple = !_autoLista(lado.cardCharges).some(c => c.ajuste === 'compra' && c.ref === id) && !_autoLista(lado.cardPayments).some(p => p.kind !== 'refund' && p.compra === id);   // solo lo atado por id a ESTA compra: lo pagado a la tarjeta y los reintegros de otras no son de ella
     if (!simple) {
@@ -1951,6 +1981,7 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
     const pasar = (c, frase) => { if (!cambio.includes(c) || nada(o1[c]) === nada(x[c])) return; if (nada(x[c]) === nada(o0[c])) poner(c); else perdio.push([c, frase()]); };
     pasar('name', () => `le habías puesto el nombre «${o1.name || ''}»`);
     pasar('category', () => `le habías puesto la categoría ${cat(o1.category)} (quedó ${cat(x.category)})`);
+    if (y.category !== x.category) _marcaRecalcular(y, out.txnCategories);
     const frMonto = () => ['amount', `le habías puesto ${_ccPesos(o1.amount)}`], frFecha = () => ['date', `le habías puesto la fecha ${_ccDate(o1.date)}`];
     if (k === 'repartos') {   // el reparto ya está armado: sus partes no se recalculan
       if (!compra) { if (_autoLista(out.accounts).some(a => a.id === o1.accountId && (a.currency || 'ARS') === 'ARS') || !o1.accountId) pasar('accountId', () => `habías elegido la cuenta ${cuenta(o1.accountId)} (quedó ${cuenta(x.accountId)})`); else if (cambioAlgo('accountId')) perdio.push(['accountId', `habías elegido la cuenta ${cuenta(o1.accountId)}`]); }
@@ -1970,11 +2001,14 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
       if (cambioAlgo('toAccountId')) perdio.push(['toAccountId', `habías elegido que la plata entrara en ${cuenta(o1.toAccountId)}`]);
     }
     // 👍/👎: en una compra está en sus gastos del mes; en un reparto, en cada parte.
-    const partes = s => new Map(_autoLista(s && s.transactions).filter(t => t.cardChargeId === id).map(t => [t.id, nada(t.verdict)])), pb = partes(base);
-    const marcas = compra ? [...new Set([...partes(enteros[n])].filter(([pid, v]) => v !== (pb.get(pid) || '')).map(([, v]) => v))] : cambioAlgo('verdict') ? [nada(o1.verdict)] : [];
+    // Solo lo marcado a mano: la marca automática de la categoría no es algo que la persona haya hecho.
+    const partes = s => new Map(_autoLista(s && s.transactions).filter(t => t.cardChargeId === id).map(t => [t.id, t])), pb = partes(base);
+    const marcas = compra ? [...new Set([...partes(enteros[n]).values()].filter(t => t.verdictAuto !== true && nada(t.verdict) !== nada((pb.get(t.id) || {}).verdict)).map(t => nada(t.verdict)))]
+      : cambioAlgo('verdict') && o1.verdictAuto !== true ? [nada(o1.verdict)] : [];
     marcas.forEach((v, i) => {
-      if (v === nada(y.verdict)) return;
-      if (k === 'transactions' && !i && !x.verdict) y.verdict = v;
+      const auto = y.verdictAuto === true;
+      if (v === nada(y.verdict) && !auto) return;
+      if (k === 'transactions' && !i && (!x.verdict || auto)) { if (v) { y.verdict = v; delete y.verdictAuto; } else if (auto) _marcaAMano(y, ''); }
       else if (v || x.verdict) perdio.push(['verdict', `lo habías ${v ? 'marcado ' + marca(v) : 'dejado sin marcar'}`]);
     });
     if (!_autoMismo(x, y)) {
@@ -1984,7 +2018,7 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
         ['transactions', 'cardPayments'].forEach(q => { if (Array.isArray(out[q])) out[q] = out[q].map(t => (t && t.refundOf === x.id ? Object.assign({}, t, suyo) : t)); });
       }
       out[k] = out[k].map(z => (z === x ? y : z));
-      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7)) ? t : Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}))); }
+      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => { if (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7))) return t; const q = Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}); if (q.category !== t.category) _marcaRecalcular(q, out.txnCategories); return q; }); }
     }
     if (perdio.length) {
       const LE = 'le habías puesto ', f = perdio.map((p, i) => (i && p[1].startsWith(LE) && perdio[i - 1][1].startsWith(LE) ? p[1].slice(LE.length) : p[1]));
@@ -2288,7 +2322,7 @@ function _autoMetas(s) {
   return l;
 }
 // Movimiento sin lo que la persona puede anotarle sin mover plata.
-const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict'].forEach(k => delete o[k]); return o; };
+const _autoSinNotas = t => { const o = Object.assign({}, t); ['pending', 'name', 'category', 'verdict', 'verdictAuto'].forEach(k => delete o[k]); return o; };
 // La persona ya decidió ese mes del fondo en `s` (lo forzó o anuló, cambió el monto o borró el gasto): no compite con el cálculo de la app.
 function _autoFondoAMano(s, fondo, mes) {
   const r = ((s.purchaseFundLog || {})[fondo] || {})[mes];
@@ -2405,7 +2439,7 @@ function _autoSinTocar(base, x, otro, enNube) {
   const origen = new Map(_autoLista(x.cardCharges).concat(_autoLista(x.repartos)).map(o => [o.id, o])), calculado = ['id', 'date', 'name', 'type', 'amount', 'currency', 'accountId', 'cardChargeId', 'repartoId'];
   c.meses.forEach(t => {
     const o = origen.get(t.cardChargeId || t.repartoId), n = Object.assign({}, t);
-    calculado.concat(o && (o.category || '') === (t.category || '') ? 'category' : []).forEach(k => delete n[k]);
+    calculado.concat(o && (o.category || '') === (t.category || '') ? 'category' : [], t.verdictAuto === true ? ['verdict', 'verdictAuto'] : []).forEach(k => delete n[k]);   // la marca automática la vuelve a poner la app
     if (Object.keys(n).length) notas.push({ id: t.id, n });
   });
   if (c.fondos.length) {   // un «no cumplido» de la app se rehace siempre: se reconoce por no llevar `manual`
@@ -2567,7 +2601,9 @@ function _autoCombinar(base, local, cloud) {
     subidos.forEach(f => _autoNoBajar(out, f));
     notas.forEach(({ id, fondo, mes, n }) => {   // si los dos anotaron lo mismo distinto, queda lo de la nube (va segunda)
       const r = fondo && ((out.purchaseFundLog || {})[fondo] || {})[mes], t = out.transactions.find(q => q && q.id === (fondo ? r && r.txnId : id));
-      if (t) Object.assign(t, n);
+      if (!t) return;
+      if ('verdict' in n || 'verdictAuto' in n) { delete t.verdict; delete t.verdictAuto; }   // la marca va entera, sin mezclar la de a mano con la automática
+      Object.assign(t, n);
     });
     fijas.forEach(([id, saldo]) => { const a = out.accounts.find(q => q.id === id); if (a) a.balance = saldo; });
   }

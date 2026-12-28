@@ -809,6 +809,7 @@
           if (acc0 && acc0.currency && cur !== acc0.currency) return { ok: false, msg: `The account '${acc0.name}' is in ${acc0.currency}, not ${cur}, sir. Which account should I use?` };
           const nt = { id: uid(), date: _today(), name: a.name || '', type: a.type === 'income' ? 'income' : 'expense', amount: amt, currency: cur, accountId: accId, category: (() => { if (typeof ensureTxnCategories === 'function') ensureTxnCategories(); const q = _norm(a.category); const es = q && S.txnCategories ? Object.entries(S.txnCategories) : []; const hit = es.find(([id, c]) => _norm(c.label) === q || _norm(id) === q) || es.find(([id, c]) => _norm(c.label).includes(q) || q.includes(_norm(c.label))); return hit ? hit[0] : ''; })() };
           if (accId) { const acc = (S.accounts || []).find(x => x.id === accId); if (acc) { acc.balance += nt.type === 'income' ? amt : -amt; if (typeof snapshotNW === 'function') snapshotNW(); } }
+          if (typeof marcarPorCategoria === 'function') marcarPorCategoria(nt);
           S.transactions.unshift(nt);
           saveState(); if (typeof renderFinanzasTab === 'function') renderFinanzasTab();
           _logAudit(a, action, `Agregó movimiento: ${nt.name}`, { type: 'delete_created', kind: 'transaction', id: nt.id, accountId: nt.accountId, txnType: nt.type, amount: nt.amount });

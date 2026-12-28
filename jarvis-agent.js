@@ -812,6 +812,7 @@
         const acc = S.accounts.find(a => a.id === accountId);
         if (acc) { acc.balance += tipo === 'income' ? monto : -monto; if (typeof snapshotNW === 'function') snapshotNW(); }
       }
+      if (typeof marcarPorCategoria === 'function') marcarPorCategoria(txn);
       S.transactions.unshift(txn);
       saveState();
       if (typeof renderFinanzasTab === 'function') renderFinanzasTab();

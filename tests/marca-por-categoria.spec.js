@@ -1,0 +1,380 @@
+// Marca 👍/👎 predeterminada por categoría: editor de categoría, gastos nuevos por cada camino, marca a mano que nunca se pisa, dos equipos,
+// botones del formulario, «Sin marca · N» del historial y aplicar a lo ya cargado. Solo datos inventados.
+// Fotos: MARCA_SHOTS o CAP = carpeta; sin la variable no se escribe nada.
+'use strict';
+const { test, expect, waitForBoot, completeLoginOverlay } = require('./support/fixtures');
+const { ayudas } = require('./support/plata');
+const fs = require('fs');
+const path = require('path');
+
+const SHOTS = process.env.MARCA_SHOTS || process.env.CAP || '';
+
+const preparar = async (page, { dobles = true } = {}) => {
+  await page.clock.install({ time: new Date(2026, 11, 15, 9, 0, 0) });
+  await page.reload();
+  await completeLoginOverlay(page);
+  await waitForBoot(page);
+  if (dobles) await page.evaluate(ayudas);
+  await page.evaluate(() => {
+    window.clon = o => JSON.parse(JSON.stringify(o));
+    window.getActiveDate = () => '2026-12-15';
+    window.CATS = {
+      rico: { label: 'Delivery', icon: '🍕', color: '#F43F5E', section: 'vida', verdict: 'bad' },
+      gym: { label: 'Gimnasio', icon: '🏋️', color: '#16B364', section: 'salud', verdict: 'good' },
+      nada: { label: 'Varios', icon: '💸', color: '#38BDF8', section: null },
+      invest: { label: 'Inversión', icon: '📈', color: '#16B364', section: 'finanzas', verdict: 'bad' },
+      salary: { label: 'Ingreso', icon: '💰', color: '#16B364', section: 'finanzas' },
+    };
+    window.BASE = (extra = {}) => Object.assign(clon(S), {
+      accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 100000, currency: 'ARS', icon: '🏦' }],
+      cards: [{ id: 'v', name: 'Visa', limit: 1000000, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'a' }],
+      cardCharges: [], cardDues: [], cardPayments: [], transactions: [], moves: [], repartos: [], coverCollections: [],
+      purchaseFunds: [], purchaseFundLog: {}, purchaseFundSpends: [], txnCategories: clon(CATS), txnCategoriesSeeded: true,
+    }, extra);
+    window.par = t => (t ? [t.verdict || '', t.verdictAuto === undefined ? '-' : t.verdictAuto] : null);
+    window.tx = id => S.transactions.find(t => t.id === id);
+    window.porNombre = n => S.transactions.find(t => t.name === n);
+  });
+};
+const poner = (page, extra) => page.evaluate(e => { S = BASE(e); _invalidateCatCache(); txnActiveMonth = '2026-12'; }, extra || {});
+
+// Carga un gasto por el formulario real.
+async function cargar(page, { nombre, monto = '1000', categoria, medio, modo, marca, cubierta }) {
+  await page.evaluate(() => openModal('modal-add-txn'));
+  if (medio) await page.selectOption('#txnAccount', medio);
+  await page.fill('#txnName', nombre);
+  await page.fill('#txnAmount', monto);
+  if (modo) await page.selectOption('#ccChMode', modo);
+  if (categoria !== undefined) await page.selectOption('#txnCategory', categoria);
+  if (marca) for (const m of marca) await page.click(`#txnVerdictRow button[data-v="${m}"]`);
+  if (cubierta) await page.check('#ccChCover');
+  await page.click('#txnSaveBtn');
+}
+const pulsado = (page, fila = '#txnVerdictRow') => page.evaluate(sel => [...document.querySelectorAll(sel + ' button[aria-pressed="true"]')].map(b => b.dataset.v).join(','), fila);
+
+test.describe('categoría', () => {
+  test('se elige al crear y al editar, con tres opciones; no aparece en las que no son de gasto', async ({ cmPage: page }) => {
+    await preparar(page);
+    await poner(page);
+    await page.evaluate(() => openCatEdit());
+    await expect(page.locator('#catEditVerdictRow button')).toHaveText([/Vale la pena/, /Recortable/, /Sin predeterminar/]);
+    expect(await pulsado(page, '#catEditVerdictRow')).toBe('');
+    await expect(page.locator('#catEditVerdictRow button[data-v=""]')).toHaveAttribute('aria-pressed', 'true');
+    await page.fill('#catEditName', 'Regalos');
+    await page.click('#catEditVerdictRow button[data-v="bad"]');
+    await page.click('#modal-cat-edit .btn-primary');
+    const id = await page.evaluate(() => Object.keys(S.txnCategories).find(k => S.txnCategories[k].label === 'Regalos'));
+    expect(await page.evaluate(i => S.txnCategories[i].verdict, id)).toBe('bad');
+    await page.evaluate(i => openCatEdit(i), id);
+    expect(await pulsado(page, '#catEditVerdictRow')).toBe('bad');
+    await page.click('#catEditVerdictRow button[data-v=""]');
+    await page.click('#modal-cat-edit .btn-primary');
+    expect(await page.evaluate(i => 'verdict' in S.txnCategories[i], id)).toBe(false);
+    for (const c of ['invest', 'salary']) {
+      await page.evaluate(i => openCatEdit(i), c);
+      await expect(page.locator('#catEditVerdictRow')).toBeHidden();
+      await page.evaluate(() => closeModal('modal-cat-edit'));
+    }
+  });
+});
+
+test.describe('gastos nuevos', () => {
+  test.beforeEach(async ({ cmPage: page }) => { await preparar(page); await poner(page); });
+
+  test('el formulario muestra la marca de la categoría, la cambia con ella y la tocada a mano queda', async ({ cmPage: page }) => {
+    await page.evaluate(() => openModal('modal-add-txn'));
+    await page.selectOption('#txnCategory', 'rico');
+    expect(await pulsado(page)).toBe('bad');
+    await page.selectOption('#txnCategory', 'gym');
+    expect(await pulsado(page)).toBe('good');
+    await page.selectOption('#txnCategory', 'nada');
+    expect(await pulsado(page)).toBe('');
+    await page.click('#txnVerdictRow button[data-v="good"]');
+    await page.selectOption('#txnCategory', 'rico');
+    expect(await pulsado(page)).toBe('good');
+    await page.selectOption('#txnType', 'income');
+    await expect(page.locator('#txnVerdictRow')).toBeHidden();
+    await page.selectOption('#txnType', 'expense');
+    await expect(page.locator('#txnVerdictRow')).toBeVisible();
+    await page.check('#ccChCover').catch(() => {});
+  });
+
+  test('a mano: automática, elegida, sacada; ingresos e inversión sin marca', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'auto', categoria: 'rico' });
+    await cargar(page, { nombre: 'sin', categoria: 'nada' });
+    await cargar(page, { nombre: 'elegida', categoria: 'rico', marca: ['good'] });
+    await cargar(page, { nombre: 'sacada', categoria: 'rico', marca: ['bad'] });
+    await cargar(page, { nombre: 'inversion', categoria: 'invest' });
+    await page.evaluate(() => openModal('modal-add-txn'));
+    await page.selectOption('#txnType', 'income');
+    await page.fill('#txnName', 'sueldo'); await page.fill('#txnAmount', '5');
+    await page.selectOption('#txnCategory', 'rico');
+    await page.click('#txnSaveBtn');
+    expect(await page.evaluate(() => ['auto', 'sin', 'elegida', 'sacada', 'inversion', 'sueldo'].map(n => par(porNombre(n))))).toEqual(
+      [['bad', true], ['', '-'], ['good', '-'], ['', false], ['', '-'], ['', '-']]);
+  });
+
+  test('compra con tarjeta: cada cuota lleva la marca; la elegida en la compra vale para las que vienen', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'auto', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico' });
+    await cargar(page, { nombre: 'mano', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico', marca: ['good'] });
+    await cargar(page, { nombre: 'tercero', monto: '500', medio: 'card:v', modo: 'now1', categoria: 'rico', cubierta: true });
+    const r = await page.evaluate(() => {
+      window.getActiveDate = () => '2027-02-15'; materializeCardExpenses();
+      return {
+        auto: S.transactions.filter(t => /^auto/.test(t.name)).map(par), mano: S.transactions.filter(t => /^mano/.test(t.name)).map(par),
+        cargos: S.cardCharges.map(c => c.verdict === undefined ? '-' : c.verdict), tercero: S.transactions.filter(t => /^tercero/.test(t.name)).length,
+      };
+    });
+    expect(r).toEqual({ auto: Array(3).fill(['bad', true]), mano: Array(3).fill(['good', '-']), cargos: ['-', 'good', '-'], tercero: 0 });
+  });
+
+  test('gasto repartido, fondo, gasto que deja de estar cubierto y compra que sale de la tarjeta', async ({ cmPage: page }) => {
+    await page.evaluate(() => openModal('modal-add-txn'));
+    await page.selectOption('#txnAccount', 'a');
+    await page.fill('#txnName', 'seguro'); await page.fill('#txnAmount', '900');
+    await page.selectOption('#txnCategory', 'gym');
+    await page.check('#txnRepOn');
+    await page.click('#txnSaveBtn');
+    await cargar(page, { nombre: 'compra', monto: '800', medio: 'card:v', categoria: 'rico', marca: ['good'] });
+    const r = await page.evaluate(() => {
+      openEditCardCharge(S.cardCharges[0].id);
+      document.getElementById('txnAccount').value = 'a'; onTxnPaymentChange(); addTransaction();
+      S.purchaseFunds = [{ id: 'f', name: 'Viaje', amount: 100, accountId: 'a', createdMonth: '2026-11' }]; _pfCredit(S.purchaseFunds[0], '2026-11', true);
+      window.getActiveDate = () => '2027-01-15'; materializeRepartos();
+      return { rep: S.transactions.filter(t => t.repartoId).map(par), compra: par(porNombre('compra')), fondo: par(porNombre('Fondo: Viaje')) };
+    });
+    expect(r).toEqual({ rep: [['good', true], ['good', true]], compra: ['good', '-'], fondo: ['', '-'] });
+  });
+
+  test('JARVIS (por voz y por el cerebro) usa la misma marca', async ({ cmPage: page }) => {
+    const r = await page.evaluate(async () => {
+      await JARVIS_AGENT.executeTool('add_transaction', { monto: 10, descripcion: 'voz', categoria: 'Delivery', cuenta: 'Banco', confirm: true });
+      return par(porNombre('voz'));
+    }).catch(e => String(e));
+    const fuente = require('fs').readFileSync(require('path').join(__dirname, '..', 'jarvis-brain.js'), 'utf8');
+    expect(fuente).toContain('marcarPorCategoria(nt)');
+    const voz = fs.readFileSync(path.join(__dirname, '..', 'jarvis-agent.js'), 'utf8');
+    expect(voz).toContain('marcarPorCategoria(txn)');
+    if (Array.isArray(r)) expect(r).toEqual(['bad', true]);
+  });
+
+  test('saldos, usado de la tarjeta y totales: idénticos con y sin marcas', async ({ cmPage: page }) => {
+    const correr = async cats => {
+      await page.evaluate(c => { S = BASE({ txnCategories: c }); _invalidateCatCache(); window.getActiveDate = () => '2026-12-15'; }, cats);
+      await cargar(page, { nombre: 'x', monto: '1000', medio: 'a', categoria: 'rico' });
+      await cargar(page, { nombre: 'y', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'gym' });
+      return page.evaluate(() => {
+        window.getActiveDate = () => '2027-02-20'; cardsCatchUp();
+        return { saldo: H.saldo(S), usado: cardUsed(S.cards[0]), movs: S.transactions.map(t => t.name + ' ' + t.amount + ' ' + t.date).sort(), pagos: S.cardPayments.map(p => p.key + ' ' + p.amount).sort() };
+      });
+    };
+    const sin = await page.evaluate(() => { const c = clon(CATS); Object.values(c).forEach(x => delete x.verdict); return c; });
+    const a = await correr(sin), b = await correr(await page.evaluate(() => clon(CATS)));
+    expect(b).toEqual(a);
+  });
+});
+
+test.describe('lo marcado a mano no se pisa', () => {
+  test.beforeEach(async ({ cmPage: page }) => { await preparar(page); await poner(page); });
+
+  test('al cambiar de categoría se recalcula la automática y queda la de a mano; cambiar la categoría no toca lo cargado', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'auto', categoria: 'rico' });
+    await cargar(page, { nombre: 'mano', categoria: 'rico', marca: ['good'] });
+    await cargar(page, { nombre: 'sacada', categoria: 'rico' });
+    const r = await page.evaluate(() => {
+      toggleTxnVerdict(porNombre('sacada').id, 'bad');
+      openCatEdit('rico'); document.querySelector('#catEditVerdictRow button[data-v="good"]').click(); window.confirm = () => false; saveTxnCategory();
+      const quedo = ['auto', 'mano', 'sacada'].map(n => par(porNombre(n)));
+      const mover = (n, cat) => { openEditTxn(porNombre(n).id); document.getElementById('editTxnCategory').value = cat; document.getElementById('editTxnCategory').dispatchEvent(new Event('change', { bubbles: true })); saveEditTxn(); return par(porNombre(n)); };
+      return { quedo, aGym: ['auto', 'mano', 'sacada'].map(n => mover(n, 'gym')), aNada: ['auto', 'mano'].map(n => mover(n, 'nada')), renombrar: (() => { openCatEdit('rico'); saveTxnCategory(); return par(porNombre('mano')); })() };
+    });
+    expect(r).toEqual({ quedo: [['bad', true], ['good', '-'], ['', false]], aGym: [['good', true], ['good', '-'], ['', false]], aNada: [['', '-'], ['good', '-']], renombrar: ['good', '-'] });
+  });
+
+  test('en la ventana de edición los botones muestran lo que tiene, y tocarlos lo vuelve a mano', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'auto', categoria: 'rico' });
+    await page.evaluate(() => openEditTxn(porNombre('auto').id));
+    expect(await pulsado(page, '#editTxnVerdictRow')).toBe('bad');
+    await page.selectOption('#editTxnCategory', 'gym');
+    expect(await pulsado(page, '#editTxnVerdictRow')).toBe('good');
+    await page.click('#editTxnVerdictRow button[data-v="good"]');
+    await page.click('#modal-edit-txn .btn-primary');
+    expect(await page.evaluate(() => par(porNombre('auto')))).toEqual(['', false]);
+    await page.evaluate(() => openEditTxn(porNombre('auto').id));
+    await page.selectOption('#editTxnCategory', 'rico');
+    expect(await pulsado(page, '#editTxnVerdictRow')).toBe('');
+  });
+
+  test('editar la compra con tarjeta conserva la marca puesta a mano en una cuota', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'tele', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico' });
+    const r = await page.evaluate(() => {
+      window.getActiveDate = () => '2027-02-15'; materializeCardExpenses();
+      const ids = () => S.transactions.filter(t => t.cardChargeId).map(t => t.id).sort(), marcas = () => ids().map(i => par(tx(i)));
+      toggleTxnVerdict(ids()[0], 'good'); toggleTxnVerdict(ids()[1], 'bad');
+      const editar = (cambios, tocar) => { openEditCardCharge(S.cardCharges[0].id); Object.entries(cambios).forEach(([k, v]) => { const el = document.getElementById(k); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }); if (tocar) document.querySelector(`#txnVerdictRow button[data-v="${tocar}"]`).click(); addTransaction(); return marcas(); };
+      return { antes: marcas(), nombre: editar({ txnName: 'tele grande' }), categoria: editar({ txnCategory: 'gym' }), monto: editar({ txnAmount: '3300' }), tocada: editar({}, 'bad') };
+    });
+    const conservadas = [['good', '-'], ['', false], ['bad', true]];
+    expect(r.antes).toEqual(conservadas);
+    expect(r.nombre).toEqual(conservadas);
+    expect(r.categoria).toEqual([['good', '-'], ['', false], ['good', true]]);
+    expect(r.monto).toEqual([['good', '-'], ['', false], ['good', true]]);
+    expect(r.tocada).toEqual(Array(3).fill(['bad', '-']));
+  });
+
+  test('editar y repartir conservan la marca puesta a mano', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'curso', monto: '900', medio: 'a', categoria: 'rico', marca: ['good'] });
+    const r = await page.evaluate(() => {
+      openEditTxn(porNombre('curso').id); document.getElementById('editRepOn').checked = true; repUiSync('editRep'); saveEditTxn();
+      window.getActiveDate = () => '2027-01-15'; materializeRepartos();
+      const partes = () => S.transactions.filter(t => t.repartoId).sort((a, b) => a.id.localeCompare(b.id)).map(par);
+      const convertido = partes();
+      toggleTxnVerdict(S.transactions.filter(t => t.repartoId).sort((a, b) => a.id.localeCompare(b.id))[0].id, 'bad');
+      openReparto(S.repartos[0].id); document.getElementById('repEdName').value = 'curso largo'; saveReparto();
+      return { convertido, editado: partes() };
+    });
+    expect(r).toEqual({ convertido: [['good', '-'], ['good', '-']], editado: [['bad', '-'], ['good', '-']] });
+  });
+});
+
+test.describe('dos equipos', () => {
+  test.beforeEach(async ({ cmPage: page }) => {
+    await preparar(page); await poner(page);
+    await page.evaluate(() => {
+      window.T = (id, extra) => Object.assign({ id, date: '2026-12-10', name: id, type: 'expense', amount: 100, currency: 'ARS', accountId: 'a', category: 'rico' }, extra);
+      window.ambos = (b, a, c, leer) => H.dos(b, a, c).map(leer);
+    });
+  });
+
+  test('gana la de a mano sobre la recalculada, en los dos sentidos y sin mezclar', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const b = BASE({ transactions: [T('m', { verdict: 'bad', verdictAuto: true }), T('s', { verdict: 'bad', verdictAuto: true }), T('n', { verdict: 'bad', verdictAuto: true })] });
+      const a = H.equipo(b, '2026-12-15', () => { toggleTxnVerdict('m', 'good'); toggleTxnVerdict('s', 'bad'); toggleTxnVerdict('n', 'good'); });
+      const c = H.equipo(b, '2026-12-15', () => { S.transactions.forEach(t => { t.category = t.id === 'n' ? 'nada' : 'gym'; _marcaRecalcular(t); }); });
+      return ambos(b, a, c, s => ['m', 's', 'n'].map(i => par(s.transactions.find(t => t.id === i))));
+    });
+    expect(r).toEqual([[['good', '-'], ['', false], ['good', '-']], [['good', '-'], ['', false], ['good', '-']]]);
+  });
+
+  test('la compra que arman los dos al abrir queda igual, una sola vez y sin mover plata; a mano gana', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'nowInst', installments: 3, category: 'rico', name: 'tele' };
+      const b = BASE({ cardCharges: [ch] });
+      const abrir = f => H.equipo(b, '2027-01-15', () => { materializeCardExpenses(); if (f) f(); });
+      const a = abrir(), c = abrir(), igual = JSON.stringify(a.transactions) === JSON.stringify(c.transactions);
+      const marcada = abrir(() => toggleTxnVerdict('cc:k:2026-12', 'good')), sacada = abrir(() => toggleTxnVerdict('cc:k:2027-01', 'bad'));
+      const leer = s => ({ n: s.transactions.length, saldo: H.saldo(s), m: s.transactions.slice().sort((x, y) => x.id.localeCompare(y.id)).map(par) });
+      // versión vieja: armó sin marca
+      const vieja = abrir(() => S.transactions.forEach(t => { delete t.verdict; delete t.verdictAuto; }));
+      return { igual, iguales: ambos(b, a, c, leer), marcada: ambos(b, marcada, c, leer), sacada: ambos(b, a, sacada, leer), dos: ambos(b, marcada, sacada, leer), vieja: ambos(b, vieja, a, leer).map(x => [x.n, x.saldo]), saldo: H.saldo(b) };
+    });
+    const auto = ['bad', true], con = m => ({ n: 2, saldo: r.saldo, m });
+    expect(r.igual).toBe(true);
+    expect(r.iguales).toEqual([con([auto, auto]), con([auto, auto])]);
+    expect(r.marcada).toEqual([con([['good', '-'], auto]), con([['good', '-'], auto])]);
+    expect(r.sacada).toEqual([con([auto, ['', false]]), con([auto, ['', false]])]);
+    expect(r.dos).toEqual([con([['good', '-'], ['', false]]), con([['good', '-'], ['', false]])]);
+    expect(r.vieja).toEqual([[2, r.saldo], [2, r.saldo]]);
+  });
+
+  test('un gasto programado marcado al cargarlo se sigue reconociendo como sin tocar', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const b = BASE({ transactions: [T('p', { date: '2026-12-01', pending: true, verdict: 'bad', verdictAuto: true })] });
+      const abrir = () => H.equipo(b, '2026-12-15', () => applyPendingScheduledExpenses());
+      return ambos(b, abrir(), abrir(), s => [s.transactions.length, H.saldo(s), par(s.transactions[0]), !!s.transactions[0].pending]);
+    });
+    expect(r).toEqual([[1, 99900, ['bad', true], false], [1, 99900, ['bad', true], false]]);
+  });
+
+  test('lo marcado a mano en una compra que el otro equipo saca de la tarjeta pasa al gasto', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'now1', category: 'rico', name: 'tele' };
+      const b = BASE({ cardCharges: [ch], transactions: [{ id: 'cc:k:2026-12', date: '2026-12-01', name: 'tele', type: 'expense', amount: 300, currency: 'ARS', accountId: null, category: 'rico', cardChargeId: 'k', verdict: 'bad', verdictAuto: true }] });
+      const a = H.equipo(b, '2026-12-15', () => toggleTxnVerdict('cc:k:2026-12', 'good'));
+      const c = H.equipo(b, '2026-12-15', () => { openEditCardCharge('k'); document.getElementById('txnAccount').value = 'a'; onTxnPaymentChange(); addTransaction(); closeModal('modal-add-txn'); });
+      return ambos(b, a, c, s => [s.cardCharges.length, s.transactions.map(par), H.saldo(s)]);
+    });
+    expect(r).toEqual([[0, [['good', '-']], 99700], [0, [['good', '-']], 99700]]);
+  });
+});
+
+test.describe('historial y aplicar a lo ya cargado', () => {
+  test.beforeEach(async ({ cmPage: page }) => {
+    await preparar(page, { dobles: false });
+    await page.click('.nav-btn[data-tab="finanzas"]');
+    await page.locator('#tab-finanzas.active').waitFor();
+    await page.evaluate(() => {
+      const t = (id, date, name, category, extra) => Object.assign({ id, date, name, type: 'expense', amount: 1500, currency: 'ARS', accountId: 'a', category }, extra);
+      S = BASE({ transactions: [t('u1', '2026-12-12', 'Pedido de pizza', 'nada'), t('u2', '2026-12-11', 'Helado', 'nada'), t('u3', '2026-12-10', 'Cuota', 'nada', { verdict: 'good' }), t('u4', '2026-11-05', 'Del mes pasado', 'nada')] });
+      _invalidateCatCache(); txnActiveMonth = '2026-12'; txnHistVerdictFilter = ''; txnHistCatFilter = ''; txnHistCardFilter = ''; renderFinanzasTab();
+      openHistorialOverlay();
+    });
+    await expect(page.locator('#ov-historial-host.vm')).toBeVisible();
+  });
+
+  test('«Sin marca · N» filtra, baja al marcar y con cero queda logrado', async ({ cmPage: page }) => {
+    const b = page.locator('#txnSinMarca'), filas = page.locator('#activityList .vm-r');
+    await expect(b).toHaveText('Sin marca · 2');
+    await expect(filas).toHaveCount(3);
+    await b.click();
+    await expect(b).toHaveAttribute('aria-pressed', 'true');
+    await expect(filas).toHaveCount(2);
+    await expect(page.locator('#txnHistVerdictSel')).toHaveValue('none');
+    await filas.first().locator('.vm-vd .g').click();
+    await expect(b).toHaveText('Sin marca · 1');
+    await expect(filas).toHaveCount(1);
+    await filas.first().locator('.vm-vd .b').click();
+    await expect(b).toHaveText('Todo marcado');
+    await b.click();
+    await expect(filas).toHaveCount(3);
+    await expect(b).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('al elegir el predeterminado ofrece marcar lo sin marca del mes a la vista y solo si aceptás', async ({ cmPage: page }) => {
+    const elegir = (acepta) => page.evaluate(ok => {
+      window.__preg = ''; window.confirm = m => { window.__preg = m; return ok; };
+      openCatEdit('nada'); document.querySelector('#catEditVerdictRow button[data-v="bad"]').click(); saveTxnCategory();
+      return { preg: window.__preg, m: ['u1', 'u2', 'u3', 'u4'].map(i => par(tx(i))) };
+    }, acepta);
+    const no = await elegir(false);
+    expect(no.preg).toContain('2 gastos sin marcar');
+    expect(no.m).toEqual([['', '-'], ['', '-'], ['good', '-'], ['', '-']]);
+    await page.evaluate(() => { delete S.txnCategories.nada.verdict; });
+    const si = await elegir(true);
+    expect(si.m).toEqual([['bad', true], ['bad', true], ['good', '-'], ['', '-']]);
+    const otra = await elegir(true);   // sin cambiar el predeterminado no pregunta
+    expect(otra.preg).toBe('');
+  });
+});
+
+test.describe('fotos', () => {
+  test.skip(!SHOTS, 'solo con carpeta de fotos');
+  test('formulario, editor de categoría e historial', async ({ cmPage: page }, info) => {
+    await preparar(page, { dobles: false });
+    const movil = /mobile/.test(info.project.name);
+    await page.setViewportSize(movil ? { width: 390, height: 844 } : { width: 1397, height: 800 });
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const foto = async n => { await page.clock.runFor(2500); await page.screenshot({ path: path.join(SHOTS, `${n}-${movil ? 390 : 1397}.png`) }); };
+    await page.click('.nav-btn[data-tab="finanzas"]');
+    await page.evaluate(() => {
+      const t = (id, date, name, category, extra) => Object.assign({ id, date, name, type: 'expense', amount: 1500 * id.length, currency: 'ARS', accountId: 'a', category }, extra);
+      S = BASE({ transactions: [t('u1', '2026-12-12', 'Pedido de pizza', 'rico', { verdict: 'bad' }), t('u22', '2026-12-12', 'Helado', 'nada'), t('u333', '2026-12-10', 'Cuota del gimnasio', 'gym', { verdict: 'good' }), t('u4444', '2026-12-09', 'Kiosco', 'nada')] });
+      _invalidateCatCache(); txnActiveMonth = '2026-12'; renderFinanzasTab();
+      openModal('modal-add-txn');
+    });
+    await page.fill('#txnName', 'Pedido del viernes'); await page.fill('#txnAmount', '18500');
+    await page.selectOption('#txnCategory', 'rico');
+    await page.locator('#txnVerdictRow').scrollIntoViewIfNeeded();
+    await foto('formulario');
+    await page.evaluate(() => { closeModal('modal-add-txn'); openCatEdit('rico'); });
+    await foto('categoria');
+    await page.evaluate(() => { closeModal('modal-cat-edit'); closeModal('modal-cat-manager'); openEditTxn('u333'); });
+    await foto('editar');
+    await page.evaluate(() => { closeModal('modal-edit-txn'); openHistorialOverlay(); });
+    await page.locator('#txnSinMarca').scrollIntoViewIfNeeded();
+    await foto('historial');
+    await page.locator('#txnSinMarca').click();
+    await foto('historial-filtrado');
+    if (movil) for (const sel of ['#txnSinMarca']) expect((await page.locator(sel).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  });
+});

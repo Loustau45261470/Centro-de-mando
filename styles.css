@@ -1159,6 +1159,21 @@ button.goal-hora.tl-hr-fr { color: var(--mrd-accent); opacity: 1; }
 /* Pulgares de veredicto del gasto (👍 vale la pena / 👎 recortable).
    Siempre visibles — a diferencia de .txn-actions no dependen del hover, porque
    además de ser botones muestran información y tienen que servir en touch. */
+/* 👍/👎 en los formularios de gasto (marca-por-categoria): rótulo a la izquierda, botones chicos a la derecha */
+.field.txn-mk { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.txn-mk-l { font: 500 12px var(--sans); color: var(--ts); }
+.txn-mk-b { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: rgba(2,5,8,.5); box-shadow: 0 0 14px -8px var(--accent); }
+.txn-mk-b button { width: 38px; height: 32px; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; font-size: 16px; filter: grayscale(1); opacity: .45; transition: opacity .18s, filter .18s, box-shadow .18s, border-color .18s; }
+.txn-mk-b button:hover { opacity: .8; }
+.txn-mk-b button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.txn-mk-b button[aria-pressed=true] { filter: none; opacity: 1; animation: txn-mk-on .45s ease-out; }
+.txn-mk-b button[data-v=good][aria-pressed=true] { border-color: #10E07C; background: rgba(16,224,124,.16); box-shadow: 0 0 14px -3px #10E07C; }
+.txn-mk-b button[data-v=bad][aria-pressed=true] { border-color: #FF3358; background: rgba(255,51,88,.16); box-shadow: 0 0 14px -3px #FF3358; }
+.cat-mk button[aria-pressed=true] { box-shadow: 0 0 14px -5px var(--accent); }
+@keyframes txn-mk-on { 40% { transform: scale(1.16); } }
+@media (pointer: coarse), (max-width: 640px) { .txn-mk-b button { width: 46px; height: 44px; } .cat-mk button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .txn-mk-b button[aria-pressed=true] { animation: none; } }
+
 .txn-verdict { display:flex;gap:2px;flex-shrink:0; }
 .txn-verdict-btn {
   background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;
