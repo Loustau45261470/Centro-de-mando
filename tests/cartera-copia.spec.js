@@ -292,11 +292,14 @@ test.describe('Mis tenencias con copia local', () => {
     }
   });
 
+  // `portafolioOk`: la prueba de que IOL contestó la lista de posiciones (hoy el servidor no la manda).
+  const probada = (d) => ({ ...d, portafolioOk: true });
+
   for (const [nombre, ef] of [['sin efectivo (0)', 0], ['con efectivo', 900000]]) {
-    test('vendí todo, ' + nombre + ': el vacío con efectivo informado reemplaza la copia', async ({ cmPage: page }) => {
+    test('vendí todo, ' + nombre + ': con la prueba de IOL reemplaza la copia', async ({ cmPage: page }) => {
       const ctl = await preparar(page);
       await visitaNueva(page, ctl);
-      const c = await abrirCon(page, ctl, { body: cartera(G3, [], ef) });
+      const c = await abrirCon(page, ctl, { body: probada(cartera(G3, [], ef)) });
       expect([c.generado, c.datos.tenencias.length]).toEqual([G3, 0]);
       await expect(ten(page).locator('.ten-row[data-simbolo]')).toHaveCount(0);
       await expect(marca(ten(page))).toHaveCount(0);
@@ -308,12 +311,11 @@ test.describe('Mis tenencias con copia local', () => {
     });
   }
 
-  test('vacío sin efectivo informado: avisa la verdad y un segundo vacío 10 minutos posterior reemplaza', async ({ cmPage: page }) => {
+  test('vacío sin prueba: nunca pisa la copia, con o sin efectivo y aunque pase el tiempo, y lo avisa', async ({ cmPage: page }) => {
     const ctl = await preparar(page);
     await visitaNueva(page, ctl);
-    const vacia = (g) => ({ body: cartera(g, [], null) });
-    for (const g of [G3, G3, masTarde(9)]) {
-      const c = await abrirCon(page, ctl, vacia(g));
+    for (const [g, ef] of [[G3, 900000], [masTarde(9), null], [masTarde(600), 0]]) {
+      const c = await abrirCon(page, ctl, { body: cartera(g, [], ef) });
       expect([c.generado, c.datos.tenencias.length]).toEqual([G2, NUEVA.tenencias.length]);
       await expect(ten(page).locator('.ten-act-err')).toHaveText('IOL respondió sin posiciones y no se puede confirmar. Ves lo último guardado.');
       await expect(fila(page, 'TESTA')).toContainText('$130.000');
@@ -322,10 +324,6 @@ test.describe('Mis tenencias con copia local', () => {
       await expect(fila(page, 'TESTA')).toContainText('$130.000');
       await cerrar(page);
     }
-    const c = await abrirCon(page, ctl, vacia(masTarde(10)));
-    expect([c.generado, c.datos.tenencias.length]).toEqual([masTarde(10), 0]);
-    await expect(ten(page).locator('.ten-row[data-simbolo]')).toHaveCount(0);
-    await expect(ten(page).locator('.ten-act-err')).toHaveCount(0);
   });
 
   test('falta un dato secundario: lo nuevo se guarda igual y el dato se conserva solo si sigue correspondiendo', async ({ cmPage: page }) => {
@@ -641,5 +639,66 @@ test.describe('Rendimiento e Historial con copia local', () => {
     await pestana(page, 'rendimiento');
     await expect(rnd(page).locator('.cc-aviso')).toBeVisible();
     await foto('rendimiento');
+  });
+});
+
+// Patrimonio: una cartera vacía sin prueba de IOL no puede dejar las cuentas en 0.
+test.describe('Patrimonio ante una cartera vacía', () => {
+  const CUENTAS = [
+    { id: 'acc', name: 'Acciones', type: 'invest', balance: 150000, currency: 'ARS', fuente: 'cartera:acciones' },
+    { id: 'bon', name: 'Bónos', type: 'invest', balance: 60000, currency: 'ARS' },
+    { id: 'efe', name: 'Efectivo IOL', type: 'invest', balance: 5000, currency: 'ARS', fuente: 'cartera:efectivo' },
+  ];
+  const ANTES = [150000, 60000, 5000];
+  const vacia = (ef, extra) => ({ body: { ...cartera(G2, [], ef), ...extra } });
+  async function armar(page, cuentas = CUENTAS) {
+    const ctl = await preparar(page);
+    await page.evaluate((c) => {
+      // el disparo automático de app.js queda neutralizado: las pruebas lo llaman a mano
+      window.__diario = Tenencias.syncPatrimonioDiario; Tenencias.syncPatrimonioDiario = async () => {};
+      Object.defineProperty(navigator, 'webdriver', { get: () => false });
+      localStorage.removeItem('cdm_carteraSyncDia');
+      S.accounts = JSON.parse(JSON.stringify(c));
+    }, cuentas);
+    return ctl;
+  }
+  const saldos = (page) => page.evaluate(() => S.accounts.map(a => a.balance));
+  async function actualizarCon(page, ctl, respuesta) {
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toBeVisible();
+    ctl.cartera = respuesta;
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(ten(page).locator('.ten-act-btn')).toBeEnabled();
+  }
+
+  for (const [nombre, ef] of [['sin efectivo informado', null], ['con efectivo informado', 900000]]) {
+    test('«Actualizar» con vacío sin prueba, ' + nombre + ': no toca ninguna cuenta y avisa', async ({ cmPage: page }) => {
+      const ctl = await armar(page);
+      await actualizarCon(page, ctl, vacia(ef));
+      expect(await saldos(page)).toEqual(ANTES);
+      await expect(page.locator('body')).toContainText('Patrimonio queda como estaba');
+    });
+  }
+
+  test('el sync diario con vacío sin prueba no toca nada ni marca el día', async ({ cmPage: page }) => {
+    const ctl = await armar(page);
+    ctl.cartera = vacia(900000);
+    await page.evaluate(() => window.__diario());
+    expect(ctl.llamadas).toContain('GET /cartera');
+    expect(await saldos(page)).toEqual(ANTES);
+    expect(await page.evaluate(() => localStorage.getItem('cdm_carteraSyncDia'))).toBeNull();
+  });
+
+  test('vacío con la prueba de IOL: Acciones y Bonos quedan en 0 y el efectivo se actualiza', async ({ cmPage: page }) => {
+    const ctl = await armar(page);
+    await actualizarCon(page, ctl, vacia(900000, { portafolioOk: true }));
+    await expect.poll(() => saldos(page)).toEqual([0, 0, 900000]);
+  });
+
+  test('sin nada en Acciones ni Bonos, una cartera vacía sigue actualizando el efectivo', async ({ cmPage: page }) => {
+    const ctl = await armar(page, CUENTAS.map(a => a.id === 'efe' ? a : { ...a, balance: 0 }));
+    ctl.cartera = vacia(900000);
+    await page.evaluate(() => window.__diario());
+    await expect.poll(() => saldos(page)).toEqual([0, 0, 900000]);
   });
 });

@@ -3396,6 +3396,13 @@
       "desc": "En enero, una meta anual nueva se guardaba en el año anterior porque la pantalla seguía en el último trimestre mirado, sin avisar.",
       "file": "objetivos.js",
       "marker": "meta-anual-en-el-anio-de-hoy"
-    }
-  ]
+    },
+  {
+    "id": "vacio-no-borra-patrimonio",
+    "fecha": "2026-12-28",
+    "desc": "Una cartera vacía sin prueba de IOL (portafolioOk) no deja en 0 las cuentas Acciones y Bonos ni pisa la copia local",
+    "file": "tenencias.js",
+    "marker": "vacio-no-borra-patrimonio"
+  }
+]
 }

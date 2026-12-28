@@ -249,6 +249,21 @@ const Tenencias = (() => {
     // Efectivo de la cuenta IOL (saldo = incluye lo pendiente de liquidar); null si el Worker no lo trajo.
     return { acciones: suma(GRUPOS[0]), bonos: suma(GRUPOS[1]), efectivoARS: ef('ARS'), efectivoUSD: ef('USD') };
   }
+  // «Vendí todo» solo vale con la prueba de que IOL contestó la lista de posiciones (`portafolioOk`): sin ella, una lista vacía puede ser
+  // una respuesta rara y no se distingue.
+  const vacioDudoso = d => Array.isArray(d.tenencias) && !d.tenencias.length && d.portafolioOk !== true;
+  // vacio-no-borra-patrimonio: ese vacío no deja en 0 una cuenta de Acciones o Bonos con saldo (mismo vínculo que finanzas.js). No se aplica
+  // nada, tampoco el efectivo: contaría la plata dos veces.
+  function frenaVacio(d) {
+    const cuentas = S.accounts || [];
+    const nombre = a => String(a.name || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const frena = vacioDudoso(d) && ['acciones', 'bonos'].some(k => {
+      const c = cuentas.find(a => a.fuente === 'cartera:' + k) || cuentas.find(a => !a.fuente && nombre(a) === k);
+      return c && +c.balance;
+    });
+    if (frena) showToast('IOL respondió sin posiciones y no se puede confirmar: Patrimonio queda como estaba.', 6000);
+    return frena;
+  }
   // Efectivo en pesos (0 si no hay): suma al total de la cartera como hace IOL.
   const efectivoPesos = d => { const x = totalesPorGrupo(d).efectivoARS; return x != null && x > 0 ? x : 0; };
 
@@ -1053,10 +1068,10 @@ const Tenencias = (() => {
       if (!d || !Array.isArray(d.tenencias)) throw new Error('la respuesta de IOL tiene un formato inesperado.');
       _errorVivo = null;
       const vivo = fusionarEstatico(d, est);
-      const guardado = CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);
+      CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);
       if (_ctx && _ctx.body === body) {
-        const motivo = await retener(vivo, guardado);
-        if (_ctx.body === body) { if (motivo) quedarse(body, motivo, vivo); else mostrar(body, vivo, 'live-fresh'); }
+        const motivo = retener(vivo);
+        if (motivo) quedarse(body, motivo, vivo); else mostrar(body, vivo, 'live-fresh');
       }
       // Patrimonio: las cuentas vinculadas (Acciones/Bonos) toman el total real de la cartera (finanzas.js).
       try { aplicarLectura(d, inicio); } catch (e) { console.warn('[tenencias] sync patrimonio:', e); }
@@ -1104,9 +1119,9 @@ const Tenencias = (() => {
     else render(body, d, fuente);
   }
   // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar. → motivo para no pintar, o null.
-  async function retener(vivo, guardado) {
+  function retener(vivo) {
     if (Date.parse(vivo.generado) < Date.parse(_ctx.d.generado)) return 'IOL respondió con datos anteriores.';
-    if (!vivo.tenencias.length && await guardado === 'dudosa') return 'IOL respondió sin posiciones y no se puede confirmar.';
+    if (vacioDudoso(vivo) && _ctx.d.tenencias.length) return 'IOL respondió sin posiciones y no se puede confirmar.';
     return null;
   }
   function quedarse(bx, motivo, vivo) {
@@ -1158,15 +1173,14 @@ const Tenencias = (() => {
       .then(async d => {
         const est = await estaticoOpcional(estP);
         const vivo = d && Array.isArray(d.tenencias) ? fusionarEstatico(d, est) : d;
-        const guardado = vivo ? CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta) : null;   // aunque ya se haya cerrado la pantalla
+        if (vivo) CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);   // aunque ya se haya cerrado la pantalla
         await copiaP;
         if (apertura !== _apertura) return;
         const antes = vivoEnPantalla();
         if (antes && Date.parse(vivo && vivo.generado) < Date.parse(antes.generado)) return;   // respuesta vieja que llegó tarde
         if (copia) {
           if (!vivo || vivo.error || !Array.isArray(vivo.tenencias)) throw new Error('la respuesta de IOL tiene un formato inesperado.');
-          const motivo = await retener(vivo, guardado);
-          if (apertura !== _apertura) return;
+          const motivo = retener(vivo);
           if (motivo) return quedarse(bx, motivo, vivo);
         }
         _errorVivo = null;
@@ -1192,7 +1206,7 @@ const Tenencias = (() => {
       if (ventaPendiente()) return leerTrasVenta();   // venta sin confirmar: lectura fresca en lugar de la diaria
       if (localStorage.getItem(CLAVE_DIA) === hoy) return;
       const d = await fetchWorker();
-      if (!d || !Array.isArray(d.tenencias)) return;
+      if (!d || !Array.isArray(d.tenencias) || frenaVacio(d)) return;
       if (syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado) !== false) localStorage.setItem(CLAVE_DIA, hoy);
     } catch (e) { console.warn('[tenencias] sync diario de patrimonio:', e && e.message ? e.message : e); }
   }
@@ -1218,6 +1232,7 @@ const Tenencias = (() => {
   // una cuenta de la venta no se aplica nada (quedaría a medias), y solo la confirma una lectura pedida con la caché ya vencida (o con la
   // hora guardada en el futuro: cambió el reloj), que venga de IOL, distinta de la que había al vender y con total para cada cuenta vinculada.
   function aplicarLectura(d, inicio) {
+    if (frenaVacio(d)) return;
     const v = ventaPendiente();
     const tot = totalesPorGrupo(d);
     const falta = fuente => tot[TOTAL_DE[fuente]] == null;

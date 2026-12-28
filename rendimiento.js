@@ -357,12 +357,12 @@ const Rendimiento = (() => {
     try {
       const cuenta = CarteraCopia.cuenta();
       const d = await traer();
-      const guardado = CarteraCopia.guardar('rendimiento', d, d.cartera.generado, cuenta);
+      CarteraCopia.guardar('rendimiento', d, d.cartera.generado, cuenta);
       await _copiaP;
       if (_datos) {
         // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar.
         const motivo = Date.parse(d.cartera.generado) < Date.parse(_datos.copia || _datos.cartera.generado) ? 'IOL respondió con datos anteriores.'
-          : !d.cartera.tenencias.length && await guardado === 'dudosa' ? 'IOL respondió sin posiciones y no se puede confirmar.' : null;
+          : !d.cartera.tenencias.length && d.cartera.portafolioOk !== true && _datos.cartera.tenencias.length ? 'IOL respondió sin posiciones y no se puede confirmar.' : null;
         if (motivo) {
           if (_datos.copia) _aviso = motivo; else showToast('No se actualizó: ' + motivo, 5000);
           return;

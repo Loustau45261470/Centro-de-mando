@@ -9,18 +9,16 @@
 const CarteraCopia = (() => {
   const BASE = 'cdm_cartera_copia', ALMACEN = 'copias', FORMATO = 1, ESPERA_MS = 1500;
 
-  const ESPERA_VACIO_MS = 10 * 60 * 1000;
-  // «Informado» (aunque sea 0): el Worker manda efectivo null cuando IOL no lo dio.
-  const informado = e => !!(e && e.ARS && e.ARS.saldo != null && isFinite(+e.ARS.saldo));
   const misma = (a, b) => a.simbolo === b.simbolo && +a.cantidad === +b.cantidad;
   const sinCambios = (v, n) => v.length === n.length && n.every(b => v.some(a => misma(a, b)));
-  // `ok`: respuesta bien formada. `vacio` sin `seguro`: no se distingue de una falla de IOL (ver guardar).
+  // `ok`: respuesta bien formada. `vacio` sin `seguro`: no se distingue de una falla de IOL (ver guardar). `portafolioOk`: prueba de que IOL
+  // contestó la lista de posiciones; el efectivo no lo prueba, viene de otro pedido.
   // `completar(vieja, nueva)`: lo nuevo manda siempre; el dato secundario que falta sale de la copia solo si sigue correspondiendo.
   const TIPOS = {
     tenencias: {
       ok: d => Array.isArray(d.tenencias) && !d.error && d.tenencias.every(t => t && typeof t === 'object'),
       vacio: d => !d.tenencias.length,
-      seguro: d => informado(d.efectivo),
+      seguro: d => d.portafolioOk === true,
       completar: (v, n) => ({ ...n,
         efectivo: n.efectivo || (sinCambios(v.tenencias, n.tenencias) ? v.efectivo : n.efectivo),
         tenencias: n.tenencias.map(b => {
@@ -40,7 +38,7 @@ const CarteraCopia = (() => {
       ok: d => !!(d.base && Array.isArray(d.base.posiciones) && d.ops && Array.isArray(d.ops.operaciones) && d.cartera && Array.isArray(d.cartera.tenencias)
         && d.cierres && d.errores && d.hoy),
       vacio: d => !d.cartera.tenencias.length,
-      seguro: d => informado(d.cartera.efectivo),
+      seguro: d => d.cartera.portafolioOk === true,
       completar: (v, n) => {
         const mismaBase = v.base.fecha === n.base.fecha;
         const ops = { ...n.ops, efectivo: n.ops.efectivo || (sinCambios(v.cartera.tenencias, n.cartera.tenencias) ? v.ops.efectivo : n.ops.efectivo) };
@@ -98,7 +96,7 @@ const CarteraCopia = (() => {
 
   // Lectura y escritura en la misma transacción: una respuesta tardía o más vieja nunca pisa a una más nueva.
   // `cuenta`: la del momento del PEDIDO; si ya cambió, se descarta. → 'guardada' | 'vieja' | 'dudosa' | null.
-  // 'dudosa': vacía sin forma de confirmarlo, con una copia que tiene datos. Se anota y la reemplaza otra vacía de 10 minutos después o más.
+  // 'dudosa': vacía sin prueba, con una copia que tiene datos: nunca la pisa.
   function guardar(tipo, datos, generado, cuenta) {
     const g = Date.parse(generado);
     if (!cuenta || cuenta !== uid() || !isFinite(g) || !sirve(tipo, { v: FORMATO, generado, datos })) return Promise.resolve(null);
@@ -111,11 +109,7 @@ const CarteraCopia = (() => {
           if (vieja && g < Date.parse(vieja.generado)) return listo('vieja');
           if (t.vacio(datos) && !t.seguro(datos)) {
             if (!vieja) return;
-            const antes = Date.parse(vieja.vacio);
-            if (!t.vacio(vieja.datos) && !(g - antes >= ESPERA_VACIO_MS)) {
-              if (!isFinite(antes)) st.put({ ...vieja, vacio: generado }, clave);
-              return listo('dudosa');
-            }
+            if (!t.vacio(vieja.datos)) return listo('dudosa');
           }
           st.put({ v: FORMATO, generado, datos: vieja ? t.completar(vieja.datos, datos) : datos }, clave);
           listo('guardada');
