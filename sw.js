@@ -23,6 +23,7 @@ const SHELL = [
   BASE + 'vigia-bajas.js',
   BASE + 'vigia-panel.js',
   BASE + 'datos-privados.js',
+  BASE + 'cartera-copia.js',
   BASE + 'caja-negra.js',
   BASE + 'ventana-unica.js',
   BASE + 'sync-diagnostico.js',

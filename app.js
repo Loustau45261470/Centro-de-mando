@@ -8584,6 +8584,7 @@ _auth.onAuthStateChanged(user => {
     _hideLoginGate();
     _bootApp();
   } else {
+    if (window.CarteraCopia) CarteraCopia.borrar();   // al cerrar sesión no queda nada de la cartera en el equipo
     _showLoginGate();   // login obligatorio: las reglas de Firestore exigen este uid
   }
 });

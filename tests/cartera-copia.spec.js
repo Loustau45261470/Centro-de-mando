@@ -1,0 +1,464 @@
+// Copia local de Cartera (cartera-copia.js): Mis tenencias, Rendimiento e Historial abren con los últimos datos buenos guardados en el
+// equipo y se corrigen cuando responde IOL. Datos 100 % inventados.
+'use strict';
+const path = require('path');
+const { test, expect, waitForBoot, completeLoginOverlay } = require('./support/fixtures');
+
+test.use({ timezoneId: 'America/Argentina/Buenos_Aires' });
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'access-control-expose-headers': 'x-cartera-fuente' };
+const G1 = '2026-12-20T17:05:00Z';   // 20/12 14:05 en Buenos Aires
+const G2 = '2026-12-21T18:30:00Z';   // 21/12 15:30
+const MARCA1 = 'Datos del 20/12 14:05';
+const MARCA2 = 'Datos del 21/12 15:30';
+
+const pos = (simbolo, valorizado, extra = {}) => ({ simbolo, descripcion: simbolo + ' inventada', tipo: 'CEDEARS', cantidad: 10, comprometido: 0, precio: valorizado / 10,
+  ppc: valorizado / 20, valorizado, rendimientoPct: 100, rendimientoMonto: valorizado / 2, variacionDiariaPct: 1.5,
+  lotes: [{ fecha: '2026-03-10', cantidad: 10, precio: valorizado / 20 }], ...extra });
+const cartera = (generado, lista, efectivo = 5000) => ({ generado, tenencias: lista, totales: { valorizado: lista.reduce((a, t) => a + t.valorizado, 0) },
+  efectivo: efectivo == null ? null : { ARS: { disponible: efectivo, saldo: efectivo }, USD: { disponible: 0, saldo: 0 } } });
+// Muchas posiciones: hace falta que la pantalla tenga scroll.
+const RELLENO = Array.from({ length: 14 }, (_, i) => pos('REL' + i, 1000 + i));
+const VIEJA = cartera(G1, [pos('TESTA', 100000), pos('TESTB', 50000), ...RELLENO]);
+const NUEVA = cartera(G2, [pos('TESTA', 130000), pos('TESTB', 52000), ...RELLENO]);
+
+const BASE_JSON = { fecha: '2026-11-04', posiciones: [{ simbolo: 'TESTA', mercado: 'BCBA', tipo: 'CEDEARS', cantidad: 10, precioIntradia: 5000 }], efectivo: { ARS: 0, USD: 0 } };
+const rndCartera = (generado, valorizado) => ({ generado, tenencias: [{ simbolo: 'TESTA', cantidad: 10, valorizado }] });
+const venta = (numero, simbolo) => ({ numero, fecha: '2026-11-12', tipo: 'venta', simbolo, cantidad: 4, precio: 100, monto: 400, moneda: 'ARS' });
+const operaciones = (generado, lista) => ({ generado, operaciones: lista, efectivo: { ARS: { saldo: 0 }, USD: { saldo: 0 } }, comisionesPendientes: 0 });
+const MERCADO = { mep: { serie: [{ fecha: '2026-11-04', venta: 1000 }], actual: { fecha: '2026-12-20', venta: 1250 } }, spy: [{ fecha: '2026-11-04', adj: 500 }, { fecha: '2026-12-18', adj: 520 }], ipc: [], cpi: [], errores: {} };
+
+// Worker de mentira: `ctl` se cambia en caliente. ctl.frenar(ruta) deja en espera los pedidos a esa ruta hasta llamar a la función devuelta.
+async function mockear(page) {
+  const frenos = new Map();
+  const ctl = {
+    cartera: { body: VIEJA }, ten: { status: 503, body: {} }, ops: { body: operaciones(G1, [venta(1, 'VENDA')]) },
+    base: { body: BASE_JSON }, caido: false, llamadas: [],
+    frenar(ruta) { let soltar; const p = new Promise(r => { soltar = r; }); const cola = frenos.get(ruta) || []; cola.push(p); frenos.set(ruta, cola); return soltar; },
+  };
+  await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/**', async (r) => {
+    const req = r.request();
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    const u = new URL(req.url());
+    ctl.llamadas.push(req.method() + ' ' + u.pathname);
+    const tabla = { '/cartera': ctl.cartera, '/datos/tenencias.json': ctl.ten, '/rendimiento/operaciones': ctl.ops, '/datos/rendimiento-base.json': ctl.base,
+      '/rendimiento/cierres': { body: { cierres: { TESTA: 5000 } } }, '/rendimiento/mercado': { body: MERCADO } };
+    // La respuesta se fija al llegar el pedido: así un pedido frenado puede volver con datos más viejos que uno posterior.
+    const x = ctl.caido ? { status: 503, body: {} } : (tabla[u.pathname] || { status: 404, body: { error: 'not_found' } });
+    const cola = frenos.get(u.pathname);
+    const freno = cola && cola.shift();
+    if (freno) await freno;
+    await r.fulfill({ status: x.status || 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(x.body) }).catch(() => {});
+  });
+  return ctl;
+}
+
+async function preparar(page) {
+  const ctl = await mockear(page);
+  await page.evaluate(() => {
+    _auth.currentUser.getIdToken = async () => 'token';
+    S.accounts = [{ id: 'inv', name: 'Acciones', type: 'invest', balance: 1000, currency: 'ARS', icon: '📈', fuente: 'cartera:acciones' },
+      { id: 'uala', name: 'Ualá', type: 'bank', balance: 2000, currency: 'ARS', icon: '🏦' }];
+    S.transactions = []; S.moves = []; S.carteraTx = []; S.rendimientoFlujos = [];
+  });
+  return ctl;
+}
+
+const abrir = (page) => page.evaluate(() => CarteraOverlay.open());
+const cerrar = (page) => page.locator('#ov-cartera .cm-ov-close').click();
+const pestana = (page, t) => page.locator(`#ov-cartera .plov-tab[data-t="${t}"]`).click();
+const ten = (page) => page.locator('#cov-pane-tenencias');
+const rnd = (page) => page.locator('#cov-pane-rendimiento');
+const his = (page) => page.locator('#cov-pane-historial');
+const fila = (page, sim) => ten(page).locator(`.ten-row[data-simbolo="${sim}"]`);
+const marca = (pane) => pane.locator('.cc-marca');
+const copia = (page, nombre) => page.evaluate(n => CarteraCopia.leer(n), nombre);
+const generadoCopia = (page, nombre) => expect.poll(async () => { const c = await copia(page, nombre); return c && c.generado; });
+const limpios = (errores) => expect(errores.filter(e => !/Failed to load resource/.test(e))).toEqual([]);
+
+// Primera visita buena: deja la copia guardada y cierra.
+async function visitaBuena(page, ctl) {
+  await abrir(page);
+  await expect(fila(page, 'TESTA')).toContainText('$100.000');
+  await generadoCopia(page, 'tenencias').toBe(ctl.cartera.body.generado);
+  await cerrar(page);
+}
+
+test.describe('Mis tenencias con copia local', () => {
+  test('1 · abre al instante con lo guardado y su fecha; al responder IOL se corrige', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { body: NUEVA };
+    const soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    soltar();
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    await expect(marca(ten(page))).toHaveCount(0);
+    await expect(ten(page).locator('.ten-act-bar .ci-meta')).toContainText('En vivo');
+    await generadoCopia(page, 'tenencias').toBe(G2);
+    limpios(consoleErrors);
+  });
+
+  test('1b · la copia sobrevive a cerrar y volver a abrir la app', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    await page.reload();
+    await waitForBoot(page);
+    await completeLoginOverlay(page);
+    await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token'; });
+    ctl.caido = true;
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+  });
+
+  test('2 · IOL caído o sin internet: quedan los guardados, con fecha y aviso', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.caido = true;
+    await abrir(page);
+    await expect(ten(page).locator('.ten-act-err')).toContainText('lo guardado');
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    await expect(ten(page).locator('.empty-state')).toHaveCount(0);
+    // «Actualizar» que falla tampoco borra nada
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(ten(page).locator('.ten-act-btn')).toBeEnabled();
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('2b · IOL caído pero el archivo semanal es MÁS NUEVO que la copia: gana el más nuevo', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { status: 503, body: {} };
+    ctl.ten = { body: NUEVA };
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    await expect(marca(ten(page))).toHaveCount(0);
+  });
+
+  test('3 · sin copia, copia corrupta o de otro formato: igual que hoy', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    let soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    await expect(ten(page).locator('.hud-load')).toBeVisible();
+    await expect(marca(ten(page))).toHaveCount(0);
+    soltar();
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    await generadoCopia(page, 'tenencias').toBe(G1);
+    await cerrar(page);
+    const ensuciar = (valor) => page.evaluate(v => new Promise((ok, mal) => {
+      const r = indexedDB.open('cdm_cartera_copia');
+      r.onsuccess = () => { const db = r.result, tx = db.transaction('copias', 'readwrite'), st = tx.objectStore('copias');
+        st.put(v, _auth.currentUser.uid + '|tenencias'); tx.oncomplete = () => { db.close(); ok(); }; tx.onerror = mal; };
+      r.onerror = mal;
+    }), valor);
+    const basura = ['no soy una copia', { v: 99, generado: G1, datos: VIEJA }, { v: 1, generado: 'ayer', datos: VIEJA }, { v: 1, generado: G1, datos: { tenencias: 'x' } },
+      { v: 1, generado: G1, datos: { generado: G1, tenencias: [null, 7], totales: null } }];
+    for (const b of basura) {
+      await ensuciar(b);
+      soltar = ctl.frenar('/cartera');
+      await abrir(page);
+      await expect(ten(page).locator('.hud-load')).toBeVisible();
+      await page.waitForTimeout(150);
+      await expect(marca(ten(page))).toHaveCount(0);
+      soltar();
+      await expect(fila(page, 'TESTA')).toContainText('$100.000');
+      await cerrar(page);
+    }
+    limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('3b · si IndexedDB falla, todo sigue como hoy y sin errores', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await page.evaluate(() => { indexedDB.open = () => { throw new Error('roto'); }; });
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-vta-row')).toContainText('VENDA');
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.rnd-det')).toBeVisible();
+    await cerrar(page);
+    ctl.caido = true;
+    await abrir(page);
+    await expect(ten(page).locator('.empty-state')).toBeVisible();
+    limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('4 · al corregir no salta la pantalla: orden, detalle abierto, scroll y sin animaciones de entrada', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { body: NUEVA };
+    const soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await ten(page).locator('.ten-orden-chip[data-orden="rendimiento"]').click();
+    await fila(page, 'REL3').click();
+    await expect(ten(page).locator('.ten-detail')).toBeVisible();
+    await ten(page).locator('.ten-detail').scrollIntoViewIfNeeded();
+    await expect(ten(page)).not.toHaveClass(/hud-lit/);
+    const scroll = () => page.evaluate(() => { let n = document.querySelector('#cov-pane-tenencias'); while (n && !n.scrollTop) n = n.parentElement; return n ? n.scrollTop : 0; });
+    const antes = await scroll();
+    expect(antes).toBeGreaterThan(0);
+    soltar();
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    expect(Math.abs((await scroll()) - antes)).toBeLessThanOrEqual(2);
+    await expect(ten(page).locator('.ten-orden-chip[data-orden="rendimiento"]')).toHaveClass(/on/);
+    await expect(fila(page, 'REL3')).toHaveAttribute('aria-expanded', 'true');
+    await expect(ten(page)).not.toHaveClass(/hud-lit/);
+    expect(await ten(page).locator('.ten-detail-grid').evaluate(e => getComputedStyle(e).animationName)).toBe('none');
+  });
+
+  test('5 · una copia nunca mueve plata: ni saldos, ni carteraGen, ni venta a mano, ni Radar', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await generadoCopia(page, 'rendimiento').toBe(G1);
+    await cerrar(page);
+    await page.evaluate(() => {
+      window.__sync = 0;
+      const real = syncCuentasDesdeCartera;
+      window.syncCuentasDesdeCartera = function () { window.__sync++; return real.apply(this, arguments); };
+    });
+    const antes = await page.evaluate(() => JSON.stringify([S.accounts, S.moves, S.transactions, S.carteraTx]));
+    ctl.caido = true;
+    ctl.llamadas.length = 0;
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await fila(page, 'TESTA').click();
+    const boton = ten(page).locator('.ten-venta-btn[data-simbolo="TESTA"]');
+    await expect(boton).toBeDisabled();
+    await boton.dispatchEvent('click');
+    await boton.evaluate(b => { b.disabled = false; b.click(); });   // aunque alguien lo habilite, no abre
+    await expect(page.locator('#modal-venta-activo')).not.toHaveClass(/open/);
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(ten(page).locator('.ten-act-btn')).toBeEnabled();
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-hist-aviso')).toBeVisible();
+    await pestana(page, 'rendimiento');
+    await expect(marca(rnd(page))).toBeVisible();
+    expect(await page.evaluate(() => window.__sync)).toBe(0);
+    expect(await page.evaluate(() => JSON.stringify([S.accounts, S.moves, S.transactions, S.carteraTx]))).toBe(antes);
+    expect(ctl.llamadas.filter(l => /radar/i.test(l))).toEqual([]);
+    // Al volver IOL la venta se habilita otra vez.
+    ctl.caido = false;
+    await pestana(page, 'tenencias');
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(boton).toBeEnabled();
+    await boton.click();
+    await expect(page.locator('#modal-venta-activo')).toHaveClass(/open/);
+  });
+
+  test('6 · una respuesta vacía, parcial o con error no pisa la copia completa; una más vieja tampoco', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: NUEVA };
+    await abrir(page);
+    await generadoCopia(page, 'tenencias').toBe(G2);
+    await cerrar(page);
+    const G3 = '2026-12-22T12:00:00Z';
+    const sinLotes = cartera(G3, NUEVA.tenencias.map(({ lotes, ...t }) => t));
+    const malas = [
+      { body: cartera(G3, [], null) }, { body: cartera(G3, NUEVA.tenencias, null) }, { body: sinLotes }, { body: { generado: G3, error: 'x', tenencias: NUEVA.tenencias } },
+      { body: { generado: G3 } }, { status: 502, body: { error: 'iol', message: 'IOL caído' } }, { body: VIEJA },
+    ];
+    for (const m of malas) {
+      ctl.cartera = m;
+      await abrir(page);
+      await expect(fila(page, 'TESTA')).toBeVisible();
+      await expect.poll(() => ctl.llamadas.filter(l => l === 'GET /cartera').length).toBeGreaterThan(0);
+      await page.waitForTimeout(200);
+      const c = await copia(page, 'tenencias');
+      expect(c.generado).toBe(G2);
+      expect(c.datos.tenencias).toHaveLength(NUEVA.tenencias.length);
+      await cerrar(page);
+    }
+    // Vacía del todo: no borra lo que está en pantalla.
+    ctl.cartera = { body: cartera(G3, [], null) };
+    await abrir(page);
+    await expect(ten(page).locator('.ten-act-err')).toContainText('lo guardado');
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+  });
+
+  test('6b · respuestas desordenadas: la del arranque que llega tarde no pisa la de «Actualizar»', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    const soltar = ctl.frenar('/cartera');   // este pedido vuelve con VIEJA
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    ctl.cartera = { body: NUEVA };
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    await generadoCopia(page, 'tenencias').toBe(G2);
+    soltar();
+    await page.waitForTimeout(300);
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    expect((await copia(page, 'tenencias')).generado).toBe(G2);
+  });
+
+  test('7 · cerrar antes de que llegue IOL: sin errores, y la próxima apertura ya trae lo nuevo', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { body: NUEVA };
+    const soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await cerrar(page);
+    soltar();
+    await generadoCopia(page, 'tenencias').toBe(G2);
+    ctl.caido = true;
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA2);
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('8 · una posición vendida del todo desaparece de la pantalla y de la copia', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { body: cartera(G2, VIEJA.tenencias.filter(t => t.simbolo !== 'TESTB'), 55000) };
+    const soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    await expect(fila(page, 'TESTB')).toBeVisible();
+    soltar();
+    await expect(fila(page, 'TESTB')).toHaveCount(0);
+    await expect.poll(async () => (await copia(page, 'tenencias')).datos.tenencias.some(t => t.simbolo === 'TESTB')).toBe(false);
+  });
+
+  test('cerrar sesión borra las copias; otra cuenta no las ve', async ({ cmPage: page }) => {
+    await page.addInitScript(() => {
+      const orig = firebase.auth;
+      firebase.auth = Object.assign(function () {
+        const a = orig(), s = a.onAuthStateChanged;
+        a.onAuthStateChanged = cb => { (window.__authCbs = window.__authCbs || []).push(cb); return s(cb); };
+        return a;
+      }, orig);
+    });
+    await page.reload();
+    await waitForBoot(page);
+    await completeLoginOverlay(page);
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    await page.evaluate(() => { window.__uid = _auth.currentUser.uid; _auth.currentUser.uid = 'otra-cuenta'; });
+    expect(await copia(page, 'tenencias')).toBeNull();
+    await page.evaluate(() => { _auth.currentUser.uid = window.__uid; });
+    expect(await copia(page, 'tenencias')).not.toBeNull();
+    await page.evaluate(() => window.__authCbs.forEach(cb => cb(null)));
+    await expect.poll(() => copia(page, 'tenencias')).toBeNull();
+  });
+});
+
+test.describe('Rendimiento e Historial con copia local', () => {
+  async function rendimientoBueno(page, ctl) {
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.rnd-det .ten-hero-num')).toHaveText('$10.000');
+    await generadoCopia(page, 'rendimiento').toBe(G1);
+    await cerrar(page);
+  }
+  const hero = (page) => rnd(page).locator('.rnd-det .ten-hero-num');
+
+  test('Rendimiento: abre con lo guardado, se corrige y conserva moneda y lo que se estaba escribiendo', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await rendimientoBueno(page, ctl);
+    ctl.cartera = { body: rndCartera(G2, 75000) };
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toContainText('$75.000');   // Mis tenencias ya pidió lo suyo: el freno queda para Rendimiento
+    const soltar = ctl.frenar('/cartera');
+    await pestana(page, 'rendimiento');
+    await expect(marca(rnd(page))).toHaveText(MARCA1);
+    await expect(hero(page)).toHaveText('$10.000');
+    await rnd(page).locator('[data-mon="USD"]').click();
+    await rnd(page).locator('.rnd-f-monto').fill('1234');
+    soltar();
+    await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
+    await expect(marca(rnd(page))).toHaveCount(0);
+    await expect(rnd(page).locator('[data-mon="USD"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rnd(page).locator('.rnd-f-monto')).toHaveValue('1234');
+    await expect(rnd(page).locator('.rnd-det .ci-meta')).toContainText('Actualizado a las');
+    await generadoCopia(page, 'rendimiento').toBe(G2);
+    limpios(consoleErrors);
+  });
+
+  test('Rendimiento: sin internet quedan los guardados con aviso; una respuesta vacía o sin precios no pisa la copia', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await rendimientoBueno(page, ctl);
+    ctl.caido = true;
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.cc-aviso')).toContainText('lo guardado');
+    await expect(marca(rnd(page))).toHaveText(MARCA1);
+    await expect(hero(page)).toHaveText('$10.000');
+    await expect(rnd(page).locator('.rnd-error')).toHaveCount(0);
+    ctl.caido = false;
+    ctl.cartera = { body: { generado: G2, tenencias: [] } };
+    await rnd(page).locator('.rnd-act').click();
+    await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
+    await expect(hero(page)).toHaveText('$10.000');
+    expect((await copia(page, 'rendimiento')).generado).toBe(G1);
+  });
+
+  test('Historial: abre con lo guardado, sin internet lo mantiene con aviso y se corrige al responder', async ({ cmPage: page, consoleErrors }) => {
+    const ctl = await preparar(page);
+    await abrir(page);
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-vta-row')).toContainText('VENDA');
+    await generadoCopia(page, 'historial').toBe(G1);
+    await cerrar(page);
+    ctl.caido = true;
+    await abrir(page);
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-hist-aviso')).toContainText('guardad');
+    await expect(marca(his(page))).toHaveText(MARCA1);
+    await expect(his(page).locator('.ten-vta-row')).toContainText('VENDA');
+    ctl.caido = false;
+    ctl.ops = { body: operaciones(G2, []) };   // vacía: ni pisa la copia ni borra la pantalla
+    await pestana(page, 'tenencias');
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-hist-aviso')).toBeVisible();
+    await expect(his(page).locator('.ten-vta-row')).toContainText('VENDA');
+    expect((await copia(page, 'historial')).generado).toBe(G1);
+    ctl.ops = { body: operaciones(G2, [venta(2, 'VENDB'), venta(1, 'VENDA')]) };
+    const soltar = ctl.frenar('/rendimiento/operaciones');
+    await pestana(page, 'tenencias');
+    await pestana(page, 'historial');
+    await expect(marca(his(page))).toHaveText(MARCA1);
+    soltar();
+    await expect(his(page).locator('.ten-vta-row')).toHaveCount(2);
+    await expect(marca(his(page))).toHaveCount(0);
+    await generadoCopia(page, 'historial').toBe(G2);
+    limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('capturas con la copia a la vista', async ({ cmPage: page }, info) => {
+    test.skip(!process.env.CAP, 'solo cuando se piden capturas');
+    const ancho = info.project.name === 'chromium-mobile' ? 390 : 1280;
+    await page.setViewportSize({ width: ancho, height: ancho === 390 ? 844 : 900 });
+    const ctl = await preparar(page);
+    ctl.cartera = { body: cartera(G1, [pos('TESTA', 100000), pos('TESTB', 50000), pos('TESTC', 30000)]) };
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-vta-row')).toContainText('VENDA');
+    await generadoCopia(page, 'historial').toBe(G1);
+    await pestana(page, 'rendimiento');
+    await generadoCopia(page, 'rendimiento').toBe(G1);
+    await cerrar(page);
+    ctl.caido = true;
+    await abrir(page);
+    const foto = async (n) => { await page.waitForTimeout(900); await page.screenshot({ path: path.join(process.env.CAP, `${n}-${ancho}.png`) }); };
+    await expect(ten(page).locator('.ten-act-err')).toBeVisible();
+    await foto('tenencias');
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-hist-aviso')).toBeVisible();
+    await foto('historial');
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.cc-aviso')).toBeVisible();
+    await foto('rendimiento');
+  });
+});

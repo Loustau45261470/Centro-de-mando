@@ -35,6 +35,9 @@ const Rendimiento = (() => {
   let _box = null;
   let _cargando = false;
   let _estado = null;      // { tipo:'error', texto, reintentar:true } mientras no hay datos
+  let _aviso = null;       // falló la lectura y en pantalla quedó la copia guardada
+  let _copiaP = null;      // lectura de la copia de esta apertura (cartera-copia.js)
+  let _apertura = 0;
 
   function errTipado(tipo, mensaje) { const e = new Error(mensaje); e.tipo = tipo; return e; }
 
@@ -116,7 +119,7 @@ const Rendimiento = (() => {
       cierres: cierres.status === 'fulfilled' ? (cierres.value.cierres || {}) : {},
       mercado: mercado.status === 'fulfilled' ? mercado.value : null,
       iol: iolR.status === 'fulfilled' ? iolR.value : null,
-      errores, cargadoEn: new Date(),
+      errores, cargadoEn: new Date(), hoy: hoyLocal(),
     };
   }
 
@@ -130,7 +133,7 @@ const Rendimiento = (() => {
     };
     const ef = d.ops && d.ops.efectivo;
     const actual = {
-      fecha: hoyLocal(),
+      fecha: d.hoy || hoyLocal(),   // una copia se calcula a SU fecha, no a la de hoy
       posiciones: d.cartera.tenencias.map(t => ({ simbolo: t.simbolo, cantidad: t.cantidad, valorizado: t.valorizado })),
       efectivo: ef ? { ARS: ef.ARS && ef.ARS.saldo, USD: ef.USD && ef.USD.saldo } : null,
     };
@@ -255,13 +258,15 @@ const Rendimiento = (() => {
     let r, falla = null;
     try { r = computar(_datos, _moneda); } catch (e) { falla = e && e.message ? e.message : String(e); }
     const mon = _moneda;
+    const copia = _datos.copia;   // fecha de IOL de la copia guardada; sin ella, lo que se ve es en vivo
+    const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">${esc(_aviso)} Ves lo guardado.</span>` : ''}</div>`;
     const barra = `<div class="rnd-bar">
         <div class="ten-orden-chips rnd-mon" role="group" aria-label="Moneda">
           <button type="button" class="ten-orden-chip ${mon === 'ARS' ? 'on' : ''}" data-mon="ARS" aria-pressed="${mon === 'ARS'}">ARS</button>
           <button type="button" class="ten-orden-chip ${mon === 'USD' ? 'on' : ''}" data-mon="USD" aria-pressed="${mon === 'USD'}">USD MEP</button>
         </div>
         <button type="button" class="btn btn-ghost btn-sm rnd-act"${_cargando ? ' disabled' : ''}>${_cargando ? 'Actualizando…' : 'Actualizar'}</button>
-      </div>`;
+      </div>${marca}`;
     if (falla) {
       _box.innerHTML = `<div class="rnd">${barra}${tarjetaAcumulado(_datos, mon)}${seccionAnio(_datos, mon)}<div class="empty-state rnd-error">${esc(falla)}</div>${seccionFlujos()}</div>`;
       return;
@@ -288,7 +293,7 @@ const Rendimiento = (() => {
       ${seccionAnio(_datos, mon)}
       <div class="rnd rnd-det">
       <div class="sec-label">Detalle desde el ${diaMes(r.desde)}</div>
-      <div class="ci-meta">${periodo} · Actualizado a las ${hora}</div>
+      <div class="ci-meta">${periodo}${copia ? '' : ` · Actualizado a las ${hora}`}</div>
       <div class="ten-hero rnd-hero">
         <div class="ten-hero-lbl">Resultado total en ${mon === 'USD' ? 'dólares MEP' : 'pesos'}</div>
         <div class="ten-hero-num mono ${cls(r.resultado)}">${dinero(r.resultado, mon)}</div>
@@ -340,20 +345,31 @@ const Rendimiento = (() => {
     render();
   }
 
+  // Repinta en el lugar (scroll, foco y formulario) cuando ya hay algo en pantalla.
+  const repintar = () => { if (_box && _datos) CarteraCopia.sinSalto(_box, render); else render(); };
+
   async function cargar() {
     if (_cargando) return;
     _cargando = true;
     _estado = null;
-    render();
+    _aviso = null;
+    repintar();
     try {
-      _datos = await traer();
+      const d = await traer();
+      CarteraCopia.guardar('rendimiento', d, d.cartera.generado);
+      await _copiaP;
+      const ef = d.ops && d.ops.efectivo;
+      if (_datos && _datos.copia && !d.cartera.tenencias.length && !(ef && ef.ARS && ef.ARS.saldo > 0)) throw new Error('IOL respondió sin posiciones.');
+      _datos = d;
     } catch (e) {
       console.warn('[rendimiento]', e && e.message ? e.message : e);
+      await _copiaP;
       if (!_datos) _estado = { tipo: 'error', texto: e && e.message ? e.message : 'No se pudo calcular el rendimiento.' };
+      else if (_datos.copia) _aviso = e && e.message ? e.message : 'No se pudo actualizar.';
       else showToast('No se pudo actualizar: ' + (e && e.message ? e.message : 'error'), 5000);
     } finally {
       _cargando = false;
-      render();
+      repintar();
     }
   }
 
@@ -361,6 +377,13 @@ const Rendimiento = (() => {
     _box = box;
     _datos = null;
     _estado = null;
+    _aviso = null;
+    const apertura = ++_apertura;
+    _copiaP = CarteraCopia.leer('rendimiento').then(c => {
+      if (!c || apertura !== _apertura || _datos) return;
+      try { computar(c.datos, 'ARS'); _datos = { ...c.datos, copia: c.generado }; render(); }
+      catch (e) { console.warn('[rendimiento] copia ilegible:', e); _datos = null; render(); }
+    });
     box.onclick = ev => {
       const t = ev.target.closest('button');
       if (!t) return;
