@@ -147,6 +147,7 @@ test.describe('Presupuesto · dona como la de Actividad', () => {
     await page.evaluate(() => renderBudgetSummary());
     expect(await page.evaluate(() => [_vbCv.length, _vyCv.length])).toEqual([1, 1]);
     await page.evaluate(() => openBudgetOverlay('presupuestos'));
+    await page.evaluate(() => setBudgetSub('fijos'));
     await expect(page.locator('#ov-budget #vxFijo')).toBeVisible();
     await page.waitForFunction(() => _vxCv.length === 1 && _vxCv[0].t > 0.5);
     expect(await page.evaluate(() => [_vbCv.length, _vyCv.length, _vxCv.length])).toEqual([1, 1, 1]);

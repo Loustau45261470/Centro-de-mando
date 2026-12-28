@@ -48,10 +48,11 @@ async function editarReservado(page, mk, id, amount) {
   }, { mk, id, amount });
 }
 
-async function abrirPresupuesto(page, mk) {
+async function abrirPresupuesto(page, mk, sub = 'estacionales') {
   await page.evaluate(() => openBudgetOverlay());
   await expect(page.locator('#ov-budget #budgetBody')).toBeVisible();
   await page.evaluate((m) => { budgetActiveYear = +m.slice(0, 4); budgetActiveMonth = m; renderBudget(); }, mk);
+  await page.evaluate((s) => setBudgetSub(s), sub);   // cada parte vive en su subpestaña
 }
 async function crearEstacional(page, { nombre, mes, monto, cat }) {
   await page.click('#budgetBody button:has-text("+ Estacional")');
@@ -236,7 +237,7 @@ test('6. el estacional de diciembre aparece en diciembre, se edita sin tocar el 
   expect(dic.seasonal[0]).toMatchObject({ seasonalId: 's1', name: 'Regalo Navidad – mamá', amount: 80000, category: c1 });
   expect(dic.fixed).toHaveLength(1);   // los límites base siguen siendo solo los del mes anterior
 
-  await abrirPresupuesto(cmPage, '2026-12');
+  await abrirPresupuesto(cmPage, '2026-12', 'reservados');
   const linea = cmPage.locator('#budgetBody [data-seasonal-line]');
   await expect(linea).toHaveCount(1);
   await expect(linea).toContainText('Regalo Navidad – mamá');
@@ -380,6 +381,8 @@ test('9. en 390px no hay scroll horizontal con estacionales y borrador', async (
   await expect(cmPage.locator('#modal-seasonal')).toHaveClass(/open/);
   for (const v of Object.values(await medir())) expect(v).toBeLessThanOrEqual(1);
   await cmPage.click('#modal-seasonal button:has-text("Cancelar")');
+  await cmPage.evaluate(() => setBudgetSub('reservados'));
+  for (const v of Object.values(await medir())) expect(v).toBeLessThanOrEqual(1);
   await cmPage.locator('#budgetBody [data-seasonal-line] button[aria-label="Cambiar el monto de este mes"]').click();
   await expect(cmPage.locator('#modal-seasonal-line')).toHaveClass(/open/);
   const box = await cmPage.locator('#modal-seasonal-line .modal').boundingBox();
@@ -546,6 +549,7 @@ test('15. el estacional también cuenta en el presupuesto y en el objetivo (140.
   }, c1);
   // Pantalla de presupuestos: dentro (140.000 de 150.000).
   await abrirPresupuesto(cmPage, '2026-10');
+  await cmPage.evaluate(() => setBudgetSub('resumen'));
   const fila = cmPage.locator('#budgetBody .budget-cmp-row').first();
   await expect(fila).toContainText('150.000');
   await expect(fila.locator('.text-ok')).toBeVisible();

@@ -159,6 +159,7 @@ test('formulario: el mismo texto cambiado en los dos deja las dos versiones y av
   await sembrar(page, SALUD); await abrirSalud(page);
   await page.evaluate(() => saludNotasEdit('n1'));
   await otroEquipo(page, (x) => { const n = x.notasSalud[0]; n.texto = 'DE ALLA'; n.titulo = 'Título de allá'; n.tag = 'de allá'; });
+  await page.locator('#ov-salud-notas .ne-modo').click();
   await page.fill('#sn-f-texto', 'DE ACA');
   await page.fill('#sn-f-titulo', 'Título de acá');
   await page.locator('#ov-salud-notas .nt-form-acts .nt-add').click();
@@ -284,6 +285,7 @@ test('registro borrado mientras se edita: vuelve con el mismo id y su categoría
   await sembrar(page, SALUD); await abrirSalud(page);
   await page.evaluate(() => saludNotasEdit('n1'));
   await otroEquipo(page, (x) => { x.notasSalud = []; });
+  await page.locator('#ov-salud-notas .ne-modo').click();
   await page.fill('#sn-f-texto', 'sigo escribiendo');
   await page.locator('#ov-salud-notas .nt-form-acts .nt-add').click();
   expect(await leer(page, 'S.notasSalud')).toEqual([{ id: 'n1', categoria: 'lesiones', titulo: 'Rodilla', tag: 'pierna', fecha: '2026-12-01', texto: 'sigo escribiendo' }]);
@@ -324,6 +326,7 @@ test('un solo equipo: editar, vaciar un campo, dar de alta y tildar funciona igu
   await casilla(page, '#ov-salud-notas', 1);
   await page.evaluate(() => saludNotasEdit('n1'));
   await page.fill('#sn-f-tag', '');
+  await page.locator('#ov-salud-notas .ne-modo').click();
   await page.fill('#sn-f-texto', 'texto propio');
   await page.locator('#ov-salud-notas .nt-form-acts .nt-add').click();
   expect(await leer(page, 'S.notasSalud')).toEqual([{ id: 'n1', categoria: 'lesiones', titulo: 'Rodilla', tag: '', fecha: '2026-12-01', texto: 'texto propio' }]);

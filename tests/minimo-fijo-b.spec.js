@@ -59,6 +59,7 @@ async function sembrar(page, { vacio = false } = {}) {
 }
 async function abrir(page) {
   await page.evaluate(() => openBudgetOverlay('presupuestos'));
+  await page.evaluate(() => setBudgetSub('fijos'));
   await expect(page.locator('#ov-budget #vxFijo')).toBeVisible();
 }
 const money = (page, n) => page.evaluate((v) => fmtMoney(v, 'ARS'), n);
@@ -171,7 +172,7 @@ test.describe('Mínimo fijo (maqueta T4, variante A)', () => {
     await expect.poll(() => pintado(page), { timeout: 5000 }).toBeGreaterThan(500);
     await finalizado(page);
     // lo demás del presupuesto sigue igual
-    expect(await page.locator('#budgetBody .budget-block-hdr > span').allInnerTexts()).toEqual(['Gastos reservados', 'Gastos estacionales', expect.stringMatching(/^Plan vs\. real · /)]);
+    expect(await page.locator('#budgetBody .budget-block-hdr > span').allTextContents()).toEqual([expect.stringMatching(/^Plan vs\. real · /), 'Gastos reservados', 'Gastos estacionales']);
     await expect(page.locator('#budgetBody .sub-row', { hasText: 'Seguro de prueba' }).locator('.mono')).toHaveText(await money(page, RESERVADO));
     await expect(page.locator('#budgetBody .budget-total-sub span').nth(1)).toContainText(await money(page, RESERVADO));
     await foto(page, 'app-fijo');

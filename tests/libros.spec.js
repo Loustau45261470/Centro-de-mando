@@ -151,6 +151,7 @@ test('notas con formato en Ideas prácticas, Filosofía y lecciones y Resumen: c
     await expect(page.locator(`${LIB} .nt-empty`)).toBeVisible();
     await page.locator(`${LIB} [data-act="nota-nueva"]`).click();
     await page.fill('#lb-n-titulo', 'Nota de ' + cat);
+    await page.locator(`${LIB} .ne-modo`).click();
     await page.fill('#lb-n-texto', TEXTO);
     await page.locator(`${LIB} [data-act="nota-preview"]`).click();
     await expect(page.locator('#lb-n-prev .rn-h1')).toHaveText('Título grande');

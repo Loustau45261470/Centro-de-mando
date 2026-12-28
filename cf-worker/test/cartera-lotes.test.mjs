@@ -252,3 +252,14 @@ test('caché con historial largo: más de un trozo de filas se guarda y se lee c
   assert.equal(w.iol.ops, 1);
   assert.deepEqual(tenencia(j2, 'ABCD').lotes, tenencia(j1, 'ABCD').lotes);
 });
+
+test('sin posiciones: la lista vacía de IOL sale con la prueba; una respuesta sin lista es una falla, no una cartera vacía', async () => {
+  const w = armar();
+  const vacia = await w.pedir(), j = await vacia.json();
+  assert.equal(vacia.status, 200); assert.deepEqual(j.tenencias, []); assert.equal(j.portafolioOk, true);
+  for (const rara of [undefined, null, {}]) {
+    const x = armar(); x.iol.activos = rara;
+    const r = await x.pedir();
+    assert.equal(r.status, 502); assert.equal(x.almacen.has('portafolio'), false);
+  }
+});
