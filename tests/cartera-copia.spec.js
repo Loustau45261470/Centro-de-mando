@@ -48,7 +48,7 @@ async function mockear(page) {
     const cola = frenos.get(u.pathname);
     const freno = cola && cola.shift();
     if (freno) await freno;
-    await r.fulfill({ status: x.status || 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(x.body) }).catch(() => {});
+    await r.fulfill({ status: x.status || 200, contentType: 'application/json', headers: CORS, body: x.raw !== undefined ? x.raw : JSON.stringify(x.body) }).catch(() => {});
   });
   return ctl;
 }
@@ -119,7 +119,7 @@ test.describe('Mis tenencias con copia local', () => {
     await visitaBuena(page, ctl);
     ctl.caido = true;
     await abrir(page);
-    await expect(ten(page).locator('.ten-act-err')).toContainText('lo guardado');
+    await expect(ten(page).locator('.ten-act-err')).toHaveText('IOL no responde ahora. Ves lo último guardado.');
     await expect(marca(ten(page))).toHaveText(MARCA1);
     await expect(fila(page, 'TESTA')).toContainText('$100.000');
     await expect(ten(page).locator('.empty-state')).toHaveCount(0);
@@ -254,34 +254,97 @@ test.describe('Mis tenencias con copia local', () => {
     await expect(page.locator('#modal-venta-activo')).toHaveClass(/open/);
   });
 
-  test('6 · una respuesta vacía, parcial o con error no pisa la copia completa; una más vieja tampoco', async ({ cmPage: page }) => {
-    const ctl = await preparar(page);
+  const G3 = '2026-12-22T12:00:00Z';
+  const masTarde = (min) => new Date(Date.parse(G3) + min * 60000).toISOString();
+  async function visitaNueva(page, ctl) {
     ctl.cartera = { body: NUEVA };
     await abrir(page);
     await generadoCopia(page, 'tenencias').toBe(G2);
     await cerrar(page);
-    const G3 = '2026-12-22T12:00:00Z';
-    const sinLotes = cartera(G3, NUEVA.tenencias.map(({ lotes, ...t }) => t));
+  }
+  const pedidos = (ctl) => ctl.llamadas.filter(l => l === 'GET /cartera').length;
+  // Abre, espera a que la respuesta se haya procesado y devuelve la copia.
+  async function abrirCon(page, ctl, respuesta) {
+    ctl.cartera = respuesta;
+    const antes = pedidos(ctl);
+    await abrir(page);
+    await expect.poll(() => pedidos(ctl)).toBeGreaterThan(antes);
+    await page.waitForTimeout(300);
+    return copia(page, 'tenencias');
+  }
+
+  test('6 · error, JSON roto, cuerpo vacío o respuesta más vieja: ni pisan la copia ni cambian la pantalla', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaNueva(page, ctl);
     const malas = [
-      { body: cartera(G3, [], null) }, { body: cartera(G3, NUEVA.tenencias, null) }, { body: sinLotes }, { body: { generado: G3, error: 'x', tenencias: NUEVA.tenencias } },
-      { body: { generado: G3 } }, { status: 502, body: { error: 'iol', message: 'IOL caído' } }, { body: VIEJA },
+      { body: { generado: G3, error: 'x', tenencias: NUEVA.tenencias } }, { body: { generado: G3 } }, { status: 502, body: { error: 'iol', message: 'IOL caído' } },
+      { raw: '{"generado":"' + G3 + '","tenen' }, { raw: '' }, { raw: 'null' }, { body: VIEJA },
     ];
     for (const m of malas) {
-      ctl.cartera = m;
-      await abrir(page);
-      await expect(fila(page, 'TESTA')).toBeVisible();
-      await expect.poll(() => ctl.llamadas.filter(l => l === 'GET /cartera').length).toBeGreaterThan(0);
-      await page.waitForTimeout(200);
-      const c = await copia(page, 'tenencias');
+      const c = await abrirCon(page, ctl, m);
       expect(c.generado).toBe(G2);
       expect(c.datos.tenencias).toHaveLength(NUEVA.tenencias.length);
+      await expect(marca(ten(page))).toHaveText(MARCA2);
+      await expect(fila(page, 'TESTA')).toContainText('$130.000');
+      await expect(ten(page).locator('.ten-act-err')).toContainText('Ves lo último guardado.');
+      await expect(ten(page).locator('.ten-act-err')).not.toContainText(/HTTP|worker|En vivo/);
       await cerrar(page);
     }
-    // Vacía del todo: no borra lo que está en pantalla.
-    ctl.cartera = { body: cartera(G3, [], null) };
-    await abrir(page);
-    await expect(ten(page).locator('.ten-act-err')).toContainText('lo guardado');
-    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+  });
+
+  for (const [nombre, ef] of [['sin efectivo (0)', 0], ['con efectivo', 900000]]) {
+    test('vendí todo, ' + nombre + ': el vacío con efectivo informado reemplaza la copia', async ({ cmPage: page }) => {
+      const ctl = await preparar(page);
+      await visitaNueva(page, ctl);
+      const c = await abrirCon(page, ctl, { body: cartera(G3, [], ef) });
+      expect([c.generado, c.datos.tenencias.length]).toEqual([G3, 0]);
+      await expect(ten(page).locator('.ten-row[data-simbolo]')).toHaveCount(0);
+      await expect(marca(ten(page))).toHaveCount(0);
+      await cerrar(page);
+      ctl.caido = true;
+      await abrir(page);
+      await expect(marca(ten(page))).toBeVisible();
+      await expect(ten(page).locator('.ten-row[data-simbolo]')).toHaveCount(0);
+    });
+  }
+
+  test('vacío sin efectivo informado: avisa la verdad y un segundo vacío 10 minutos posterior reemplaza', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaNueva(page, ctl);
+    const vacia = (g) => ({ body: cartera(g, [], null) });
+    for (const g of [G3, G3, masTarde(9)]) {
+      const c = await abrirCon(page, ctl, vacia(g));
+      expect([c.generado, c.datos.tenencias.length]).toEqual([G2, NUEVA.tenencias.length]);
+      await expect(ten(page).locator('.ten-act-err')).toHaveText('IOL respondió sin posiciones y no se puede confirmar. Ves lo último guardado.');
+      await expect(fila(page, 'TESTA')).toContainText('$130.000');
+      await ten(page).locator('.ten-act-btn').click();   // «Actualizar» tampoco la borra
+      await expect(ten(page).locator('.ten-act-btn')).toBeEnabled();
+      await expect(fila(page, 'TESTA')).toContainText('$130.000');
+      await cerrar(page);
+    }
+    const c = await abrirCon(page, ctl, vacia(masTarde(10)));
+    expect([c.generado, c.datos.tenencias.length]).toEqual([masTarde(10), 0]);
+    await expect(ten(page).locator('.ten-row[data-simbolo]')).toHaveCount(0);
+    await expect(ten(page).locator('.ten-act-err')).toHaveCount(0);
+  });
+
+  test('falta un dato secundario: lo nuevo se guarda igual y el dato se conserva solo si sigue correspondiendo', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaNueva(page, ctl);
+    const sinLotes = NUEVA.tenencias.map(({ lotes, ...t }) => t.simbolo === 'TESTA' ? { ...t, valorizado: 140000 } : t);
+    let c = await abrirCon(page, ctl, { body: cartera(G3, sinLotes, null) });
+    const de = (c, s) => c.datos.tenencias.find(t => t.simbolo === s);
+    expect(c.generado).toBe(G3);
+    expect(de(c, 'TESTA').valorizado).toBe(140000);
+    expect(de(c, 'TESTA').lotes).toEqual(NUEVA.tenencias[0].lotes);
+    expect(c.datos.efectivo.ARS.saldo).toBe(5000);   // mismas posiciones: el efectivo sigue correspondiendo
+    await cerrar(page);
+    const otraCantidad = sinLotes.map(t => t.simbolo === 'TESTA' ? { ...t, cantidad: 7 } : t);
+    c = await abrirCon(page, ctl, { body: cartera(masTarde(60), otraCantidad, null) });
+    expect(c.generado).toBe(masTarde(60));
+    expect(de(c, 'TESTA').lotes).toBeUndefined();
+    expect(de(c, 'TESTB').lotes).toBeTruthy();
+    expect(c.datos.efectivo).toBeNull();   // cambió una cantidad: el efectivo anterior ya no vale
   });
 
   test('6b · respuestas desordenadas: la del arranque que llega tarde no pisa la de «Actualizar»', async ({ cmPage: page }) => {
@@ -327,6 +390,49 @@ test.describe('Mis tenencias con copia local', () => {
     soltar();
     await expect(fila(page, 'TESTB')).toHaveCount(0);
     await expect.poll(async () => (await copia(page, 'tenencias')).datos.tenencias.some(t => t.simbolo === 'TESTB')).toBe(false);
+  });
+
+  test('venta con /cartera caído y archivo semanal: se puede, con los datos del semanal y su fecha a la vista', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    const semanal = cartera('2026-12-14T11:00:00Z', VIEJA.tenencias.map(t => t.simbolo === 'TESTA'
+      ? { ...t, cantidad: 4, valorizado: 40000, rendimientoMonto: 36000, lotes: [{ fecha: '2026-03-10', cantidad: 4, precio: 1000 }] } : t));
+    ctl.cartera = { status: 502, body: { error: 'iol' } };
+    ctl.ten = { body: semanal };
+    await page.evaluate(() => { S.accounts = [{ id: 'inv', name: 'Inversiones', type: 'invest', balance: 100000, currency: 'ARS' }, { id: 'uala', name: 'Ualá', type: 'bank', balance: 2000, currency: 'ARS' }]; });
+    await abrir(page);
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await fila(page, 'TESTA').click();
+    const boton = ten(page).locator('.ten-venta-btn[data-simbolo="TESTA"]');
+    await expect(boton).toBeEnabled();
+    await expect(ten(page).locator('.cc-nota')).toContainText('archivo semanal del 14/12');
+    await boton.click();
+    await expect(page.locator('#ventaDisp')).toHaveText('Disponibles para vender: 4 · según el archivo semanal del 14/12');
+    await page.fill('#ventaUnidades', '4');
+    await page.fill('#ventaPrecio', '1500');
+    await page.click('#ventaConfirmar');
+    await expect(page.locator('#modal-venta-activo')).not.toHaveClass(/open/);
+    const tx = await page.evaluate(() => S.carteraTx);
+    expect(tx).toHaveLength(1);
+    expect(tx[0]).toMatchObject({ simbolo: 'TESTA', unidades: 4, costoUnit: 1000, costo: 4000, resultado: 2000 });
+  });
+
+  test('si la cuenta cambia o se cierra la sesión con un pedido en vuelo, la respuesta no se guarda', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    for (const otra of [{ uid: 'cuenta-B', getIdToken: async () => 'token' }, null]) {
+      const soltar = ctl.frenar('/cartera');
+      const antes = ctl.llamadas.filter(l => l === 'GET /cartera').length;
+      await abrir(page);
+      await expect.poll(() => ctl.llamadas.filter(l => l === 'GET /cartera').length).toBeGreaterThan(antes);
+      await page.evaluate((u) => { window.__yo = _auth.currentUser; _auth.currentUser = u && { ...u, getIdToken: async () => 'token' }; }, otra && { uid: otra.uid });
+      soltar();
+      await expect(fila(page, 'TESTA')).toBeVisible();
+      await page.waitForTimeout(300);
+      if (otra) expect(await copia(page, 'tenencias')).toBeNull();
+      await page.evaluate(() => { _auth.currentUser = window.__yo; });
+      expect(await copia(page, 'tenencias')).toBeNull();
+      await cerrar(page);
+    }
   });
 
   test('cerrar sesión borra las copias; otra cuenta no las ve', async ({ cmPage: page }) => {
@@ -393,7 +499,7 @@ test.describe('Rendimiento e Historial con copia local', () => {
     ctl.caido = true;
     await abrir(page);
     await pestana(page, 'rendimiento');
-    await expect(rnd(page).locator('.cc-aviso')).toContainText('lo guardado');
+    await expect(rnd(page).locator('.cc-aviso')).toContainText('lo último guardado');
     await expect(marca(rnd(page))).toHaveText(MARCA1);
     await expect(hero(page)).toHaveText('$10.000');
     await expect(rnd(page).locator('.rnd-error')).toHaveCount(0);
@@ -408,8 +514,10 @@ test.describe('Rendimiento e Historial con copia local', () => {
     ctl.mercado = { status: 502, body: { error: 'iol' } };
     await rnd(page).locator('.rnd-act').click();
     await expect(hero(page)).toHaveText('$25.000');
-    await page.waitForTimeout(200);
-    expect((await copia(page, 'rendimiento')).generado).toBe(G1);
+    await generadoCopia(page, 'rendimiento').toBe(G2);
+    const c = await copia(page, 'rendimiento');
+    expect(c.datos.mercado.mep).toEqual(MERCADO.mep);
+    expect(c.datos.cierres).toEqual({ TESTA: 5000 });
   });
 
   test('Historial: abre con lo guardado, sin internet lo mantiene con aviso y se corrige al responder', async ({ cmPage: page, consoleErrors }) => {
@@ -442,6 +550,70 @@ test.describe('Rendimiento e Historial con copia local', () => {
     await expect(marca(his(page))).toHaveCount(0);
     await generadoCopia(page, 'historial').toBe(G2);
     limpios(consoleErrors.filter(e => !/tenencias/.test(e)));
+  });
+
+  test('corregir conserva el cursor dentro del campo que se está escribiendo', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await generadoCopia(page, 'rendimiento').toBe(G1);
+    await cerrar(page);
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toBeVisible();
+    ctl.cartera = { body: rndCartera(G2, 75000) };
+    const soltar = ctl.frenar('/cartera');
+    await pestana(page, 'rendimiento');
+    const monto = rnd(page).locator('.rnd-f-monto');
+    await monto.fill('123456');
+    await monto.evaluate(e => e.setSelectionRange(2, 2));
+    soltar();
+    await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
+    await page.keyboard.type('9');
+    await expect(monto).toHaveValue('1293456');
+  });
+
+  test('una respuesta más vieja no hace retroceder la pantalla en Historial ni en Rendimiento', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: rndCartera(G2, 75000) };
+    ctl.ops = { body: operaciones(G2, [venta(2, 'VENDB'), venta(1, 'VENDA')]) };
+    await abrir(page);
+    await pestana(page, 'historial');
+    await generadoCopia(page, 'historial').toBe(G2);
+    await pestana(page, 'rendimiento');
+    await generadoCopia(page, 'rendimiento').toBe(G2);
+    await cerrar(page);
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    ctl.ops = { body: operaciones(G1, [venta(1, 'VENDA')]) };
+    await abrir(page);
+    await pestana(page, 'historial');
+    await expect(his(page).locator('.ten-hist-aviso')).toContainText('datos anteriores');
+    await expect(his(page).locator('.ten-vta-row')).toHaveCount(2);
+    await expect(marca(his(page))).toHaveText(MARCA2);
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.cc-aviso')).toContainText('datos anteriores');
+    await expect(marca(rnd(page))).toHaveText(MARCA2);
+  });
+
+  test('JSON roto o cuerpo vacío en Historial y Rendimiento: quedan los guardados', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await rendimientoBueno(page, ctl);
+    await abrir(page);
+    await pestana(page, 'historial');
+    await generadoCopia(page, 'historial').toBe(G1);
+    await cerrar(page);
+    for (const raw of ['{"oper', '']) {
+      ctl.ops = { raw };
+      ctl.cartera = { raw };
+      await abrir(page);
+      await pestana(page, 'rendimiento');
+      await expect(rnd(page).locator('.cc-aviso')).toHaveText('IOL no responde ahora. Ves lo último guardado.');
+      await expect(hero(page)).toHaveText('$10.000');
+      await pestana(page, 'historial');
+      await expect(his(page).locator('.ten-hist-aviso')).toContainText('Ves lo último guardado.');
+      await cerrar(page);
+    }
+    expect((await copia(page, 'rendimiento')).generado).toBe(G1);
   });
 
   test('capturas con la copia a la vista', async ({ cmPage: page }, info) => {

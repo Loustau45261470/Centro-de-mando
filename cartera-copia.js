@@ -9,25 +9,55 @@
 const CarteraCopia = (() => {
   const BASE = 'cdm_cartera_copia', ALMACEN = 'copias', FORMATO = 1, ESPERA_MS = 1500;
 
-  const efectivo = d => +(d && d.efectivo && d.efectivo.ARS && d.efectivo.ARS.saldo) || 0;
-  const sinErrores = m => !!m && !Object.keys(m.errores || {}).length;
-  // `ok`: la respuesta sirve como copia. `pierde(vieja, nueva)`: la nueva trae menos que la guardada (vacía o parcial) y no la pisa.
+  const ESPERA_VACIO_MS = 10 * 60 * 1000;
+  // «Informado» (aunque sea 0): el Worker manda efectivo null cuando IOL no lo dio.
+  const informado = e => !!(e && e.ARS && e.ARS.saldo != null && isFinite(+e.ARS.saldo));
+  const misma = (a, b) => a.simbolo === b.simbolo && +a.cantidad === +b.cantidad;
+  const sinCambios = (v, n) => v.length === n.length && n.every(b => v.some(a => misma(a, b)));
+  // `ok`: respuesta bien formada. `vacio` sin `seguro`: no se distingue de una falla de IOL (ver guardar).
+  // `completar(vieja, nueva)`: lo nuevo manda siempre; el dato secundario que falta sale de la copia solo si sigue correspondiendo.
   const TIPOS = {
     tenencias: {
-      ok: d => Array.isArray(d.tenencias) && !d.error && d.tenencias.every(t => t && typeof t === 'object') && (d.tenencias.length > 0 || efectivo(d) > 0),
-      pierde: (v, n) => (v.tenencias.length > 0 && !n.tenencias.length) || (!!v.efectivo && !n.efectivo)
-        || v.tenencias.some(a => a.lotes && a.lotes.length && n.tenencias.some(b => b.simbolo === a.simbolo && !(b.lotes && b.lotes.length))),
+      ok: d => Array.isArray(d.tenencias) && !d.error && d.tenencias.every(t => t && typeof t === 'object'),
+      vacio: d => !d.tenencias.length,
+      seguro: d => informado(d.efectivo),
+      completar: (v, n) => ({ ...n,
+        efectivo: n.efectivo || (sinCambios(v.tenencias, n.tenencias) ? v.efectivo : n.efectivo),
+        tenencias: n.tenencias.map(b => {
+          if (b.lotes && b.lotes.length) return b;
+          const a = v.tenencias.find(x => misma(x, b));
+          return a && a.lotes && a.lotes.length ? { ...b, lotes: a.lotes, ppcConfianza: a.ppcConfianza } : b;
+        }),
+      }),
     },
     historial: {
       ok: d => Array.isArray(d.operaciones),
-      pierde: (v, n) => v.operaciones.length > 0 && !n.operaciones.length,
+      vacio: d => !d.operaciones.length,
+      seguro: () => false,
+      completar: (v, n) => n,
     },
     rendimiento: {
       ok: d => !!(d.base && Array.isArray(d.base.posiciones) && d.ops && Array.isArray(d.ops.operaciones) && d.cartera && Array.isArray(d.cartera.tenencias)
         && d.cierres && d.errores && d.hoy),
-      pierde: (v, n) => (v.cartera.tenencias.length > 0 && !n.cartera.tenencias.length) || (v.ops.operaciones.length > 0 && !n.ops.operaciones.length)
-        || (!!v.ops.efectivo && !n.ops.efectivo) || Object.keys(v.cierres).some(k => n.cierres[k] == null)
-        || (sinErrores(v.mercado) && !sinErrores(n.mercado)) || (!!v.iol && !n.iol),
+      vacio: d => !d.cartera.tenencias.length,
+      seguro: d => informado(d.cartera.efectivo),
+      completar: (v, n) => {
+        const mismaBase = v.base.fecha === n.base.fecha;
+        const ops = { ...n.ops, efectivo: n.ops.efectivo || (sinCambios(v.cartera.tenencias, n.cartera.tenencias) ? v.ops.efectivo : n.ops.efectivo) };
+        if (mismaBase && !ops.operaciones.length) ops.operaciones = v.ops.operaciones;
+        const cierres = mismaBase ? { ...v.cierres, ...n.cierres } : n.cierres;
+        let mercado = n.mercado;
+        const errores = { ...n.errores };
+        if (mismaBase && v.mercado) {
+          mercado = { ...(n.mercado || {}) };
+          const faltan = { ...(mercado.errores || {}) };
+          ['mep', 'spy', 'ipc', 'cpi'].forEach(k => { if (!mercado[k] && v.mercado[k]) { mercado[k] = v.mercado[k]; delete faltan[k]; } });
+          mercado.errores = faltan;
+          delete errores.mercado;
+        }
+        if (mismaBase && n.base.posiciones.every(p => cierres[p.simbolo] != null)) delete errores.cierres;
+        return { ...n, ops, cierres, mercado, errores, iol: n.iol || v.iol };
+      },
     },
   };
 
@@ -67,16 +97,28 @@ const CarteraCopia = (() => {
   }
 
   // Lectura y escritura en la misma transacción: una respuesta tardía o más vieja nunca pisa a una más nueva.
-  function guardar(tipo, datos, generado) {
-    const u = uid(), g = Date.parse(generado);
-    if (!u || !isFinite(g) || !sirve(tipo, { v: FORMATO, generado, datos })) return Promise.resolve(null);
-    return con('readwrite', st => {
-      const r = st.get(u + '|' + tipo);
+  // `cuenta`: la del momento del PEDIDO; si ya cambió, se descarta. → 'guardada' | 'vieja' | 'dudosa' | null.
+  // 'dudosa': vacía sin forma de confirmarlo, con una copia que tiene datos. Se anota y la reemplaza otra vacía de 10 minutos después o más.
+  function guardar(tipo, datos, generado, cuenta) {
+    const g = Date.parse(generado);
+    if (!cuenta || cuenta !== uid() || !isFinite(g) || !sirve(tipo, { v: FORMATO, generado, datos })) return Promise.resolve(null);
+    return con('readwrite', (st, listo) => {
+      const clave = cuenta + '|' + tipo, r = st.get(clave);
       r.onsuccess = () => {
         try {
-          const vieja = sirve(tipo, r.result);
-          if (vieja && (g < Date.parse(vieja.generado) || TIPOS[tipo].pierde(vieja.datos, datos))) return;
-          st.put({ v: FORMATO, generado, datos }, u + '|' + tipo);
+          if (cuenta !== uid()) return;
+          const t = TIPOS[tipo], vieja = sirve(tipo, r.result);
+          if (vieja && g < Date.parse(vieja.generado)) return listo('vieja');
+          if (t.vacio(datos) && !t.seguro(datos)) {
+            if (!vieja) return;
+            const antes = Date.parse(vieja.vacio);
+            if (!t.vacio(vieja.datos) && !(g - antes >= ESPERA_VACIO_MS)) {
+              if (!isFinite(antes)) st.put({ ...vieja, vacio: generado }, clave);
+              return listo('dudosa');
+            }
+          }
+          st.put({ v: FORMATO, generado, datos: vieja ? t.completar(vieja.datos, datos) : datos }, clave);
+          listo('guardada');
         } catch (_) { st.transaction.abort(); }
       };
     });
@@ -100,16 +142,22 @@ const CarteraCopia = (() => {
       const clase = [...n.classList].find(c => /^(ten|rnd)-/.test(c));   // la propia: «inp» y «btn» las comparten varios
       return clase ? '.' + CSS.escape(clase) + datos : null;
     };
-    const foco = el.contains(document.activeElement) ? sel(document.activeElement) : null;
+    const activo = el.contains(document.activeElement) ? document.activeElement : null;
+    const foco = activo ? sel(activo) : null;
+    const cursor = activo && activo.selectionStart != null ? [activo.selectionStart, activo.selectionEnd] : null;
     const campos = [...el.querySelectorAll('form input, form select')].map(n => [sel(n), n.value]);
     el.style.minHeight = el.offsetHeight + 'px';   // mientras se repinta no se achica (el navegador recortaría el scroll)
     pintar();
     campos.forEach(([q, v]) => { const n = q && el.querySelector(q); if (n) n.value = v; });
-    if (foco) el.querySelector(foco)?.focus({ preventScroll: true });
+    const nuevo = foco && el.querySelector(foco);
+    if (nuevo) {
+      nuevo.focus({ preventScroll: true });
+      if (cursor && nuevo.setSelectionRange) nuevo.setSelectionRange(...cursor);
+    }
     if (s) s.scrollTop = top;
     requestAnimationFrame(() => { el.style.minHeight = ''; });
   }
 
-  return { leer, guardar, borrar, marca, sinSalto };
+  return { cuenta: uid, leer, guardar, borrar, marca, sinSalto };
 })();
 window.CarteraCopia = CarteraCopia;

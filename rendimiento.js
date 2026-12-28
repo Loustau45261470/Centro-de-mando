@@ -35,7 +35,7 @@ const Rendimiento = (() => {
   let _box = null;
   let _cargando = false;
   let _estado = null;      // { tipo:'error', texto, reintentar:true } mientras no hay datos
-  let _aviso = false;      // falló la lectura y en pantalla quedó la copia guardada
+  let _aviso = null;       // por qué no se corrigió la copia que está en pantalla
   let _copiaP = null;      // lectura de la copia de esta apertura (cartera-copia.js)
   let _apertura = 0;
 
@@ -259,7 +259,7 @@ const Rendimiento = (() => {
     try { r = computar(_datos, _moneda); } catch (e) { falla = e && e.message ? e.message : String(e); }
     const mon = _moneda;
     const copia = _datos.copia;   // fecha de IOL de la copia guardada; sin ella, lo que se ve es en vivo
-    const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">Sin respuesta de IOL: ves lo guardado.</span>` : ''}</div>`;
+    const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">${esc(_aviso)} Ves lo último guardado.</span>` : ''}</div>`;
     const barra = `<div class="rnd-bar">
         <div class="ten-orden-chips rnd-mon" role="group" aria-label="Moneda">
           <button type="button" class="ten-orden-chip ${mon === 'ARS' ? 'on' : ''}" data-mon="ARS" aria-pressed="${mon === 'ARS'}">ARS</button>
@@ -352,20 +352,28 @@ const Rendimiento = (() => {
     if (_cargando) return;
     _cargando = true;
     _estado = null;
-    _aviso = false;
+    _aviso = null;
     repintar();
     try {
+      const cuenta = CarteraCopia.cuenta();
       const d = await traer();
-      CarteraCopia.guardar('rendimiento', d, d.cartera.generado);
+      const guardado = CarteraCopia.guardar('rendimiento', d, d.cartera.generado, cuenta);
       await _copiaP;
-      const ef = d.ops && d.ops.efectivo;
-      if (_datos && _datos.copia && !d.cartera.tenencias.length && !(ef && ef.ARS && ef.ARS.saldo > 0)) throw new Error('IOL respondió sin posiciones.');
+      if (_datos) {
+        // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar.
+        const motivo = Date.parse(d.cartera.generado) < Date.parse(_datos.copia || _datos.cartera.generado) ? 'IOL respondió con datos anteriores.'
+          : !d.cartera.tenencias.length && await guardado === 'dudosa' ? 'IOL respondió sin posiciones y no se puede confirmar.' : null;
+        if (motivo) {
+          if (_datos.copia) _aviso = motivo; else showToast('No se actualizó: ' + motivo, 5000);
+          return;
+        }
+      }
       _datos = d;
     } catch (e) {
       console.warn('[rendimiento]', e && e.message ? e.message : e);
       await _copiaP;
       if (!_datos) _estado = { tipo: 'error', texto: e && e.message ? e.message : 'No se pudo calcular el rendimiento.' };
-      else if (_datos.copia) _aviso = true;
+      else if (_datos.copia) _aviso = 'IOL no responde ahora.';
       else showToast('No se pudo actualizar: ' + (e && e.message ? e.message : 'error'), 5000);
     } finally {
       _cargando = false;
@@ -377,7 +385,7 @@ const Rendimiento = (() => {
     _box = box;
     _datos = null;
     _estado = null;
-    _aviso = false;
+    _aviso = null;
     const apertura = ++_apertura;
     _copiaP = CarteraCopia.leer('rendimiento').then(c => {
       if (!c || apertura !== _apertura || _datos) return;
