@@ -57,7 +57,12 @@ const foto = page => page.evaluate(() => Object.fromEntries(Object.entries(S).ma
 const cambios = (page, antes) => page.evaluate(a => [...new Set(Object.keys(a).concat(Object.keys(S)))].filter(k => a[k] !== JSON.stringify(S[k])), antes);   // qué partes de S cambiaron
 const item = (page, k) => page.evaluate(k => (S.reportes.items || {})[k] || null, k);
 const abrir = async (page, p, c) => { await page.evaluate(([p, c]) => RevisionPeriodo.abrir(p, c), [p, c]); await expect(page.locator((p === 'semanal' ? SEM : OV) + '.show')).toBeVisible(); };
-const remoto = (page, fn, arg) => page.evaluate(([f, a]) => { const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o, a); _applyRemoteState(JSON.stringify(o), Date.now()); }, [fn.toString(), arg]);
+// Lo del otro equipo queda también en la nube simulada: si no, el guardado automático de acá lee una nube sin eso y lo toma por borrado (máquinas lentas).
+const remoto = (page, fn, arg) => page.evaluate(async ([f, a]) => {
+  const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o, a);
+  const d = firebase.firestore().collection('appdata').doc('lifedash_v2'), v = (await d.get()).data() || {}, t = Math.max(Date.now(), (v._savedAt || 0) + 1), str = JSON.stringify(o);
+  await d.set({ state: str, _savedAt: t, _wid: 'otro-' + t, _dev: 'otro', ...(v._cv ? { _cv: v._cv } : {}) }); _applyRemoteState(str, t);
+}, [fn.toString(), arg]);
 const sinDesborde = page => page.evaluate(() => {
   const ov = document.querySelector('.cm-overlay.show'), b = ov.querySelector('.cm-ov-body'), W = innerWidth, malos = [];
   b.querySelectorAll('.rvp *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.right > W + 1 && !e.closest('.tr, svg, .hist')) malos.push(e.className + ' ' + Math.round(r.right)); });
@@ -209,7 +214,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     const antes = await foto(cmPage);
     await abrir(cmPage, 'semestral', '2026-S2');
     const c = cmPage.locator(OV + ' [data-w="agr"]');
-    await c.click(); await c.pressSequentially('ab'); await c.press('Backspace'); await c.press('Backspace');
+    await c.click(); await c.evaluate(e => { for (const v of ['a', 'ab', 'a', '']) { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } });   // de una: tecla por tecla, una máquina lenta llega a autoguardar en el medio
     await cmPage.locator(OV + ' [data-w="man"]').click();
     await cmPage.keyboard.press('Escape');
     expect(await cambios(cmPage, antes)).toEqual([]);

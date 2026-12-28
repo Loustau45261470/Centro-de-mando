@@ -202,6 +202,7 @@ test.describe('Consejero', () => {
 });
 
 test.describe('Consejero: veredicto del reporte', () => {
+  test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); });   // vista de compu; la de celular va en revisiones-vista.spec.js
   const irAlVeredicto = async (page) => {
     await page.evaluate(() => ReportesVista.ver('mensual', '2026-11'));
     await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
@@ -276,6 +277,7 @@ test.describe('Consejero: veredicto del reporte', () => {
 });
 
 test.describe('Consejero: ajustes de review', () => {
+  test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); });   // vista de compu; la de celular va en revisiones-vista.spec.js
   const irA = async (page, clave) => {
     await page.evaluate((c) => ReportesVista.ver('mensual', c), clave);
     await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();

@@ -51,6 +51,7 @@ async function sembrar(page) {
 const OV = '#ov-revision-periodo';
 const ver = async (page, periodo, clave) => { await page.evaluate(([p, c]) => ReportesVista.ver(p, c), [periodo, clave]); await expect(page.locator(OV + '.show')).toBeVisible(); };
 
+test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); });   // vista de compu; la de celular va en revisiones-vista.spec.js
 test.describe('Reportes: ahora viven en la pantalla de revisiones', () => {
   test('paleta de comandos: "Reportes" lleva a la única pantalla, con los cinco períodos', async ({ cmPage, consoleErrors }) => {
     await sembrar(cmPage);
