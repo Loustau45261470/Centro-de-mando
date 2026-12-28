@@ -3,6 +3,7 @@
 // Datos inventados acá mismo: nunca posiciones reales. El Worker en vivo se mockea caído y tenencias.json sirve el fixture.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const soloRuidoDeRed = (errores) => errores.filter((e) => !/Failed to load resource/.test(e));
 
@@ -52,6 +53,7 @@ async function abrir(page, fx = FIXTURE) {
   });
   await page.evaluate(() => { _auth.currentUser.getIdToken = async () => 'token-de-prueba'; });
   await page.evaluate(() => CarteraOverlay.open());
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo]').first()).toBeVisible();
   return pedidosSerie;
 }
@@ -113,6 +115,7 @@ test.describe('Mis tenencias (variante C)', () => {
 
   test('barras: cinco medidas, se transforman en el lugar y tocar una barra abre su fila', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
+    await subpestana(page, 'comparativa');
     await expect(pane(page).locator('.ten-bar-col')).toHaveCount(5);
     await expect(pane(page).locator('[data-metrica]')).toHaveCount(5);
     await expect(pane(page).locator('.ten-bar-col[data-simbolo="CCC"]')).toHaveAttribute('data-valor', '');   // sin precio de compra: sin dato
@@ -186,7 +189,12 @@ test.describe('Mis tenencias (variante C)', () => {
     await expect(fila(page, 'AAA').locator('.ten-mv-s')).toBeVisible();
     await expect(fila(page, 'AAA').locator('.ten-mv-s')).toHaveText('Sem +1.00%');
     await expect(fila(page, 'CCC').locator('.ten-mv-s')).toHaveText('Sem —');
-    await expect(pane(page).locator('.ten-bar-hr').first()).toBeVisible();
+    for (const k of ['composicion', 'comparativa']) {
+      await subpestana(page, k);
+      if (k === 'comparativa') await expect(pane(page).locator('.ten-bar-hr').first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    }
+    await subpestana(page, 'posiciones');
     await fila(page, 'AAA').click();
     await expect(pane(page).locator('.ten-precio .ten-compra')).toHaveCount(2);
     const m = await page.evaluate(() => ({ pagina: document.documentElement.scrollWidth - window.innerWidth }));

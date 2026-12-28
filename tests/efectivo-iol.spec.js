@@ -2,6 +2,7 @@
 // Todo mockeado: nunca se toca el Worker real ni IOL.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'access-control-expose-headers': 'x-cartera-fuente' };
 const t = (simbolo, tipo, valorizado) => ({ simbolo, descripcion: simbolo, tipo, cantidad: 1, comprometido: 0, precio: valorizado, variacionDiariaPct: 0, valorizado, ppc: valorizado, rendimientoPct: 0, rendimientoMonto: 0 });
@@ -89,6 +90,7 @@ test.describe('Efectivo de IOL en Cartera y Patrimonio', () => {
   test('la fila «Efectivo en IOL» aparece en Mis tenencias y el % cartera suma 100 con el efectivo', async ({ cmPage: page }) => {
     await preparar(page, { cuerpo: resp(GEN, efectivo(400000, 120)) });
     await page.evaluate(() => CarteraOverlay.open());
+    await subpestana(page, 'posiciones');
     const card = page.locator('#cov-pane-tenencias .ten-efectivo');
     await expect(card).toBeVisible();
     await expect(card).toContainText('Efectivo en IOL');

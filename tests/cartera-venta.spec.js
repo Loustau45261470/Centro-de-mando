@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'cartera-tenencias.json'), 'utf8'));
 const XSS_SIM = FIX.tenencias[4].simbolo;
@@ -39,6 +40,7 @@ async function abrir(page, { fixture = FIX, cuentas = CUENTAS } = {}) {
 
 async function reabrir(page) {
   await page.evaluate(() => CarteraOverlay.open());
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo]').first()).toBeVisible();
 }
 

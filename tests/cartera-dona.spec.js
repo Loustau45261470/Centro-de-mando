@@ -3,6 +3,7 @@
 // Tenencias.renderInto caiga a la fuente estática (tenencias.json, que llega por el Worker en /datos/), también mockeada.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const soloRuidoDeRed = (errores) => errores.filter((e) => !/Failed to load resource/.test(e));
 
@@ -92,12 +93,14 @@ test.describe('Dona "Cartera actual" en Mis tenencias', () => {
     expect(sims).not.toContain('LETRA');
 
     // Repintado completo (abrir el detalle de una fila): una sola instancia viva, vista intacta.
+    await subpestana(page, 'posiciones');
     await page.locator('#cov-pane-tenencias .ten-row[data-simbolo="AAA"]').click();
     await expect(page.locator('#cov-pane-tenencias .ten-detail')).toBeVisible();
     expect(await instancias(page)).toBe(1);
     await expect(page.locator('#cov-pane-tenencias .ten-dona canvas')).toHaveCount(1);
     expect(await leyenda(page)).toEqual(ACCIONES_ESPERADO);
 
+    await subpestana(page, 'composicion');
     await chip(page, 'total').click();
     expect(await leyenda(page)).toEqual(TOTAL_ESPERADO);
     await centroEs(page, '1100000');
