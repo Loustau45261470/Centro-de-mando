@@ -63,6 +63,33 @@ function _sfBdTab(t) {
   _SF_BD_TABS.forEach(k => { const p = ov.querySelector('#bd-pane-' + k); if (p) p.hidden = k !== t; });
   if (t === 'historial' && typeof renderActivity === 'function') renderActivity();
 }
+// Subpestañas (estilo Presupuesto) sobre bloques ya dibujados: solo los reparte, no los toca por dentro. Elección solo en memoria.
+const _cmSub = {};
+function cmSubSel(id, k) { _cmSub[id] = k; }
+function cmSubtabs(id, grupos, clasePane) {
+  const g = grupos.map(x => [x[0], x[1], x[2], x[3].filter(Boolean)]).filter(x => x[3].length);
+  if (g.length < 2) return;
+  if (!g.some(x => x[0] === _cmSub[id])) _cmSub[id] = g[0][0];
+  const barra = document.createElement('div');
+  barra.className = 'bsub cm-subs'; barra.style.setProperty('--n', g.length); barra.setAttribute('role', 'tablist');
+  g[0][3][0].before(barra);
+  let antes = barra;
+  g.forEach(([k, label, color, nodos]) => {
+    const b = document.createElement('button'), p = document.createElement('div');
+    b.type = 'button'; b.className = 'bsub-b'; b.dataset.sub = k; b.setAttribute('role', 'tab'); b.style.cssText = '--ac:' + color + ';--w:100%';
+    b.innerHTML = label + '<i></i>';
+    p.className = 'bsub-pane' + (clasePane ? ' ' + clasePane : ''); p.dataset.sub = k; p.setAttribute('role', 'tabpanel');
+    antes.after(p); antes = p; p.append(...nodos); barra.append(b);
+    b.addEventListener('click', () => { _cmSub[id] = k; poner(); });
+  });
+  const paneles = []; for (let p = barra.nextElementSibling; p && paneles.length < g.length; p = p.nextElementSibling) paneles.push(p);
+  function poner() {
+    barra.querySelectorAll('.bsub-b').forEach(b => { const on = b.dataset.sub === _cmSub[id]; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    paneles.forEach(p => { p.hidden = p.dataset.sub !== _cmSub[id]; });
+  }
+  poner();
+}
+
 // Historial en dos subpestañas (mismo estilo que las de Presupuesto). Solo en memoria.
 function _sfHistSub(k) {
   const ov = document.getElementById('ov-budget');
