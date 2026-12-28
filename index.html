@@ -373,7 +373,7 @@
     <div id="proyectos-wrap-salud"></div>
 
 
-    <!-- 2 columnas reales (desktop; en mobile cae en columna única en este mismo orden): izquierda = Objetivos→Bienestar→Dieta, derecha = Hábitos→Entrenamiento→Recordatorios -->
+    <!-- 2 columnas reales (desktop; en mobile cae en columna única en este mismo orden): izquierda = Objetivos→Bienestar, derecha = Hábitos→Entrenamiento -->
     <div class="fin-cols">
       <div class="fin-col">
         <div id="qobj-wrap-salud"></div>
@@ -424,11 +424,6 @@
           </div>
         </div>
 
-        <!-- Dieta (antes «Semana de platos», J10 tanda 7): la pinta T7J10.render() desde renderDietaResumen; su botón abre el registro de comida (overlay) -->
-        <div class="card t7j" id="t7j10-card"></div>
-
-        <!-- Suplementos: adherencia («Matriz LED»), la pinta suplementos.js; su botón abre el registro (overlay) -->
-        <div class="card sp" id="sp-card"></div>
       </div>
       <div class="fin-col">
         <div id="salud-habits-wrap"></div>
@@ -439,12 +434,24 @@
           <div id="entrenoResumenBody"></div>
         </div>
 
-        <div class="card rnotif-card cc-card-link" id="rnotif-card-salud" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Abrir los vencimientos"
-             onclick="if(window.openRemindersOverlay)openRemindersOverlay('salud')"
-             onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();if(window.openRemindersOverlay)openRemindersOverlay('salud')}"><div class="card-title">🔔 Vencimientos</div><div id="reminders-notif-salud"></div></div>
-        <div id="reminders-wrap-salud"></div>
       </div>
     </div>
+
+    <!-- Dieta y Suplementos a la par; Vencimientos al final, abajo de los dos -->
+    <div class="fin-cols" id="salud-fila2">
+      <div class="fin-col">
+        <!-- Dieta (antes «Semana de platos», J10 tanda 7): la pinta T7J10.render() desde renderDietaResumen; su botón abre el registro de comida (overlay) -->
+        <div class="card t7j" id="t7j10-card"></div>
+      </div>
+      <div class="fin-col">
+        <!-- Suplementos: adherencia («Matriz LED»), la pinta suplementos.js; su botón abre el registro (overlay) -->
+        <div class="card sp" id="sp-card"></div>
+      </div>
+    </div>
+    <div class="card rnotif-card cc-card-link" id="rnotif-card-salud" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Abrir los vencimientos"
+         onclick="if(window.openRemindersOverlay)openRemindersOverlay('salud')"
+         onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();if(window.openRemindersOverlay)openRemindersOverlay('salud')}"><div class="card-title">🔔 Vencimientos</div><div id="reminders-notif-salud"></div></div>
+    <div id="reminders-wrap-salud"></div>
 
     <!-- Entrenamiento completo (vive en el overlay) -->
     <div id="rutinas-wrap"></div>
