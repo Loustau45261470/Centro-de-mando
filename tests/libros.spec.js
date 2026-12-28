@@ -391,7 +391,8 @@ test('buscador: encuentra por título, autor y por el contenido de cada pestaña
 test('filtros por estado y por categoría, y orden por recientes, puntaje y título', async ({ cmPage: page, consoleErrors }) => {
   await abrirLibros(page);
   await sembrar(page);
-  await page.evaluate(() => Libros.open());
+  // El orden se prueba sobre una sola rejilla: con todos en el mismo estado no hay grupos (con varios, ordena dentro de cada uno).
+  await page.evaluate(() => { S.libros.items.forEach(l => { l._e = l.estado; l.estado = 'leido'; }); Libros.open(); });
   const titulos = () => page.locator(`${LIB} .lb-card-ttl`).allTextContents();
 
   expect(await titulos()).toEqual(['El arte de ahorrar sin sufrir', 'Meditaciones para días largos', 'Disciplina en la cancha']);   // recientes
@@ -400,6 +401,7 @@ test('filtros por estado y por categoría, y orden por recientes, puntaje y tít
   await page.selectOption(`${LIB} [data-chg="orden"]`, 'puntaje');
   expect(await titulos()).toEqual(['El arte de ahorrar sin sufrir', 'Meditaciones para días largos', 'Disciplina en la cancha']);
 
+  await page.evaluate(() => { S.libros.items.forEach(l => { l.estado = l._e; delete l._e; }); Libros.open(); });
   await page.getByRole('button', { name: /^Leyendo/ }).click();
   expect(await titulos()).toEqual(['Meditaciones para días largos']);
   await page.getByRole('button', { name: /^Todos/ }).click();
