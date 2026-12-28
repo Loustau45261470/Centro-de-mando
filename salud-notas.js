@@ -36,7 +36,7 @@ function _snFiltered(cat) {
   const q = _snSearch.trim().toLowerCase();
   let notes = _snByCat(cat);
   if (_snTagFilter) notes = notes.filter(n => (n.tag || '').trim() === _snTagFilter);
-  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${n.texto || ''}`).toLowerCase().includes(q));
+  if (q) notes = notes.filter(n => (`${n.titulo || ''} ${n.tag || ''} ${rnPlano(n.texto)}`).toLowerCase().includes(q));
   return notes.sort((a, b) => { const c = (a.fecha || '').localeCompare(b.fecha || ''); return _snSort === 'asc' ? c : -c; });
 }
 
@@ -61,7 +61,7 @@ function _snRender() {
   const ov = document.getElementById('ov-salud-notas'); if (!ov) return;
   const body = ov.querySelector('.cm-ov-body'); if (!body) return;
   body.innerHTML = _snEditing ? _snForm() : (_snView ? _snCat(_snView) : _snHome());
-  if (_snEditing) { const el = document.getElementById('sn-f-titulo'); if (el) el.focus(); }
+  if (_snEditing) { neMontar(document.getElementById('sn-f-texto')); const el = document.getElementById('sn-f-titulo'); if (el) el.focus(); }
 }
 
 function _snHome() {

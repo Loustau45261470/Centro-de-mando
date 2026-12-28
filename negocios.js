@@ -141,6 +141,7 @@ function _ngRender() {
   const body = _ngBody(); if (!body) return;
   const top = body.scrollTop;
   body.innerHTML = `<div class="ng-root" style="--nt-accent:${NG_ACCENT}">${_ngV.screen === 'negocio' && _ngCur() ? _ngNegocio(_ngCur()) : _ngList()}</div>`;
+  neMontar(document.getElementById('ng-n-texto'));
   body.scrollTop = top;
 }
 

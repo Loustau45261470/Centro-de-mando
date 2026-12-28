@@ -1616,10 +1616,14 @@ function _soloTocado(base, v, niveles) {
   return Object.keys(out).length ? out : undefined;
 }
 
+// La condición de un fondo y el enlace de una meta, un objetivo o una medición dicen una sola cosa entre todos sus campos: mezclados daban una
+// regla que nadie eligió. Si los cambiaron los dos, queda la de la nube entera. pieza-entera-al-combinar
+const _PIEZA_ENTERA = /^(purchaseFunds\.[^.]+\.condition|(annualGoals|quarterlyObjectives|monthlyGoals)\..+\.(link|links\.[^.]+))$/;
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
   if (_eq(local, base)) return cloud;
   if (_eq(cloud, base)) return local;
+  if (_esObj(local) && _esObj(cloud) && ruta !== undefined && _PIEZA_ENTERA.test(ruta)) { if (_confColl) _confColl.push(ruta); return cloud; }
   if ((local === undefined || cloud === undefined) && ruta !== undefined && _DIA_QUE_SE_VACIA.test(ruta)) {
     const queda = local === undefined ? cloud : local;
     return ruta.startsWith('dayPlan') && _aniosFuera.has(ruta.slice(8, 12)) ? queda : _soloTocado(base, queda, ruta.startsWith('dayPlan') ? 2 : 5 - ruta.split('.').length);
@@ -1753,7 +1757,7 @@ function _saldosEfectos(st, anios) {
   cada(st.coverCollections, c => cada(c.applied, x => { mover(c.accountId, x.amount, -1); mover(c.toAccountId, x.amount, 1); }));
   return { suma, mal };
 }
-// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados, y el de las personas recién creadas. No muta las entradas; si el saldo ya es
+// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados, el de las que borró un solo equipo y el de las personas recién creadas. No muta las entradas; si el saldo ya es
 // el que corresponde, `out` queda tal cual (sin conflicto, idéntico).
 function _saldosCombinar(base, local, cloud, out) {
   if (!local || !cloud || !Array.isArray(out.accounts)) return out;
@@ -1778,6 +1782,21 @@ function _saldosCombinar(base, local, cloud, out) {
     if (!b && l && c && l.carteraGen && (Date.parse(l.carteraGen) || 0) > (Date.parse(c.carteraGen) || 0) && (m.balance !== l.balance || m.carteraGen !== l.carteraGen)) {
       cuentas = cuentas || out.accounts.slice();
       cuentas[i] = Object.assign({}, m, { balance: l.balance, carteraGen: l.carteraGen });
+      return;
+    }
+    if (b && !l !== !c) {
+      // Borrada en un equipo y tocada en el otro: vuelve, pero con el saldo del que la conservó se contaba dos veces la plata ya pasada a otra
+      // cuenta. En el que la borró valía 0 (deleteAccount no deja borrarla con plata). cuenta-borrada-que-vuelve
+      const lado = l || c, j = l ? 1 : 2;
+      if (lado.carteraGen || /^cartera:/.test(String(lado.fuente || ''))) return;   // su saldo es el que leyó Cartera
+      if (ef.some(e => e.mal.has(m.id)) || ![b, lado, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
+      const cents = (a, k) => Math.round(a.balance * 100) - (ef[k].suma.get(m.id) || 0);
+      const rb = cents(b, 0), rv = cents(lado, j), ro = cents({ balance: 0 }, 3 - j);
+      if (ro !== rb) return;   // sus movimientos no explican ese 0 (editado a mano, o la cuenta desapareció sin borrarla): no se toca la plata
+      const saldo = rv + (ef[3].suma.get(m.id) || 0);
+      if (saldo === Math.round(m.balance * 100)) return;
+      cuentas = cuentas || out.accounts.slice();
+      cuentas[i] = Object.assign({}, m, { balance: saldo / 100 });
       return;
     }
     if (!b || !l || !c) return;
@@ -2715,6 +2734,114 @@ function _fondosCombinar(base, local, cloud, out) {
   return res;
 }
 
+// Cierre de mes hecho, deshecho o rehecho en los dos equipos sin verse. Su registro y los topes que rebajó son una sola pieza: campo por campo
+// quedaba el tope rebajado con el cierre deshecho (no se podía deshacer, y al cerrar otra vez bajaba de nuevo). Se combinan los topes sin
+// el cierre de cada lado, queda el registro más nuevo y su rebaja se aplica una vez. Un tope cambiado a mano manda sobre la rebaja, igual que
+// en cierreMesDeshacer. Si los dos cerraron, las categorías que rebajó solo el otro también quedan. No muta las entradas. cierre-de-mes-entero
+function _cierresCombinar(base, local, cloud, out, enteros) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return out;   // sin ancestro no se sabe qué hizo cada uno
+  const CAMPO = { fixed: 'v1', reserved: 'amount' }, clave = x => x.t + '|' + x.id;
+  const vigente = r => !!r && !r.deshechoAt, cambiosDe = r => (vigente(r) ? _autoLista(r.cambios).filter(x => CAMPO[x.t]) : []);
+  const linea = (m, x) => _autoLista(m && m[x.t]).find(i => i.id === x.id);
+  const hora = r => Math.max(Date.parse(r.cerradoAt) || 0, Date.parse(r.deshechoAt) || 0);
+  const masNuevo = (p, q) => (hora(p) - hora(q)) || (p.id === q.id ? vigente(q) - vigente(p) : (vigente(p) - vigente(q)) || (String(p.id) > String(q.id) ? 1 : -1));
+  const lados = [base, local, cloud], completos = [base].concat(enteros);
+  new Set([local, cloud].flatMap(s => Object.keys(s.monthClosings || {}))).forEach(mk => {
+    const recs = lados.map(s => (s.monthClosings || {})[mk]), [rb, rl, rc] = recs, nuevoMes = ((rl || rc) || {}).nuevoMes;
+    if (!nuevoMes || _aniosFuera.has(mk.slice(0, 4)) || _aniosFuera.has(nuevoMes.slice(0, 4)) || recs.some(r => r !== undefined && !_esObj(r))) return;
+    if (_eq(rl, rb) && _eq(rc, rb)) return;   // nadie tocó el cierre: los topes se combinan como siempre
+    const meses = lados.map((s, i) => ((_autoLista((recs[i] || {}).cambios).length ? completos[i] : s).budgets || {})[nuevoMes]);
+    if ([1, 2].some(i => _eq(recs[i], rb) && _eq(meses[i], meses[0]))) return;   // lo tocó uno solo
+
+    const cambio = [rl, rc].map(r => !!r && !_eq(r, rb)), dos = cambio[0] && cambio[1];
+    const gana = dos ? (masNuevo(rl, rc) > 0 ? rl : rc) : cambio[0] ? rl : rc;
+    const otro = dos && vigente(rl) && vigente(rc) ? (gana === rl ? rc : rl) : null;
+
+    const fijas = new Set();   // topes que, ya cerrado el mes, la persona volvió a mano al valor de antes
+    const sin = meses.map((m, i) => {   // el mes como estaría sin el cierre de ese lado
+      if (!m || !cambiosDe(recs[i]).length) return m;
+      const s = _autoCopia(m);
+      cambiosDe(recs[i]).forEach(x => {
+        const it = linea(s, x), f = CAMPO[x.t], antes = linea(meses[0], x);
+        if (!it) return;
+        if (it[f] === x.despues) it[f] = x.antes;
+        else if (i && it[f] === x.antes && !(vigente(rb) && rb.id === recs[i].id && antes && antes[f] === it[f])) fijas.add(clave(x));
+      });
+      if (recs[i].flagsAntes && s.touched) { delete s.auto; delete s.touched; Object.assign(s, _autoCopia(recs[i].flagsAntes)); }
+      return s;
+    });
+    // Sin el mes en el ancestro (recién empieza el año) ganaba la nube en todo. El ancestro es el mes como lo arma la app desde el ancestro: lo que
+    // difiere en cada equipo lo cambió la persona, antes o después de cerrar. cierre-mes-sin-ancestro
+    const anc = sin[0] || autoPresupuesto(Object.assign({}, base, { budgets: _autoCopia(base.budgets || {}), seasonals: _autoCopia(base.seasonals || []) }), [nuevoMes], nuevoMes).budgets[nuevoMes];
+    const entero = i => (sin[0] ? sin[i] : sin[i] || (completos[i].budgets || {})[nuevoMes] || anc);   // el que se apartó no es un mes borrado
+    let r = gana, mes = _merge3(anc, entero(1), entero(2), 'budgets.' + nuevoMes);
+    if (mes) {
+      mes = _autoCopia(mes);
+      // Además del cierre, alguien cambió algo del mes: es de la persona y la app no lo rearma.
+      const cuerpo = b => b && ['fixed', 'reserved', 'seasonal', 'skipSeasonal'].map(k => b[k] || []);
+      const tocar = () => { mes.touched = true; delete mes.auto; };
+      if ([1, 2].some(i => sin[i] !== meses[i] && !_eq(cuerpo(sin[i]), cuerpo(anc || sin[3 - i])))) tocar();
+      const porCat = q => cambiosDe(q).reduce((n, x) => {
+        const it = [mes].concat(sin).map(m => linea(m, x)).find(Boolean), k = it ? String(it.category) : '?' + clave(x);
+        return n.set(k, (n.get(k) || []).concat(x));
+      }, new Map());
+      const suyos = porCat(gana), ajenos = porCat(vigente(gana) ? otro : null), delOtro = new Set(), cambios = [];
+      const coincide = l => l.every(x => { const it = linea(mes, x); return !it || it[CAMPO[x.t]] === x.antes; });
+      new Set([...suyos.keys(), ...ajenos.keys()]).forEach(k => {
+        // Rebaja calculada sobre un tope que ya no es: si la del otro sí es sobre el que quedó (lo cambió a mano y después cerró), vale esa.
+        const usarOtro = ajenos.has(k) && (!suyos.has(k) || (!coincide(suyos.get(k)) && coincide(ajenos.get(k))));
+        if (usarOtro) delOtro.add(k);
+        (usarOtro ? ajenos : suyos).get(k).forEach(x => {
+          const it = linea(mes, x), f = CAMPO[x.t];
+          if (it && it[f] === x.antes && !fijas.has(clave(x))) it[f] = x.despues;
+          cambios.push(x);
+        });
+      });
+      if (delOtro.size) {
+        const antes = new Map(_autoLista(gana.topes).map(t => [t.cat, t])), nuevos = _autoLista(otro.topes).filter(t => delOtro.has(t.cat));
+        const dif = (k, si) => nuevos.reduce((n, t) => n + t[k] - (antes.get(t.cat) || { antes: t.antes, despues: t[si] })[k], 0);
+        r = Object.assign({}, gana, { cambios, topes: _autoLista(gana.topes).filter(t => !delOtro.has(t.cat)).concat(nuevos),
+          totalAntes: gana.totalAntes + dif('antes', 'antes'), totalDespues: gana.totalDespues + dif('despues', 'antes') });
+      }
+      if (cambios.length) {
+        const flags = {};
+        ['auto', 'touched'].forEach(k => { if (mes[k] !== undefined) flags[k] = mes[k]; });
+        r = Object.assign({}, r, { flagsAntes: flags });
+        tocar();
+      }
+      out.budgets = Object.assign({}, out.budgets, { [nuevoMes]: mes });
+    }
+    out.monthClosings = Object.assign({}, out.monthClosings, { [mk]: r });
+  });
+  return out;
+}
+
+// Fondo borrado en un equipo y editado en el otro: gana lo editado y vuelve. Sus meses y sus compras son listas aparte y no volvían con él
+// (plata disponible de más, y los meses rearmados con los datos de hoy): salen del equipo que lo conservó. fondo-borrado-que-vuelve
+function _fondosQueVuelven(base, local, cloud, out) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return;
+  const tiene = (s, id) => _autoLista(s.purchaseFunds).some(f => f.id === id);
+  _autoLista(out.purchaseFunds).forEach(({ id }) => {
+    if (!tiene(base, id) || tiene(local, id) === tiene(cloud, id)) return;
+    const s = tiene(local, id) ? local : cloud, log = (s.purchaseFundLog || {})[id], hay = new Set(_autoLista(out.purchaseFundSpends).map(x => x.id));
+    if (log) out.purchaseFundLog = Object.assign({}, out.purchaseFundLog, { [id]: log });
+    const faltan = _autoLista(s.purchaseFundSpends).filter(x => x.fundId === id && !hay.has(x.id));
+    if (faltan.length) out.purchaseFundSpends = _autoLista(out.purchaseFundSpends).concat(faltan);
+  });
+}
+
+// El monto mensual de un fondo depende de su condición («por día» lleva 0; las demás, uno mayor): si la condición y el monto quedaron de equipos
+// distintos y no se corresponden, el monto es el del equipo de la condición. monto-del-fondo-con-su-condicion
+function _fondosMontoCondicion(base, local, cloud, out) {
+  if (!local || !cloud || !Array.isArray(out.purchaseFunds)) return;
+  const porDia = f => !!f.condition && f.condition.type === 'diario', mal = f => porDia(f) === (+f.monthlyAmount > 0);
+  out.purchaseFunds = out.purchaseFunds.map(f => {
+    if (!f || !mal(f)) return f;
+    const de = [cloud, local].map(s => _autoLista(s.purchaseFunds).find(x => x.id === f.id)).find(x => x && _eq(x.condition || null, f.condition || null) && !mal(x));
+    return de ? Object.assign({}, f, { monthlyAmount: de.monthlyAmount }) : f;
+  });
+}
+
 function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   // enteros: los dos equipos con sus automáticos, si se los apartó
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -2740,6 +2867,8 @@ function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   //
   try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
+  try { _cierresCombinar(base, local, cloud, out, enteros); } catch (e) { console.warn('[sync] cierre de mes:', e && e.message); _syncEv('cierre-mes-error', { msg: String((e && e.name) || 'Error') }); }
+  try { _fondosMontoCondicion(base, local, cloud, out); _fondosQueVuelven(base, local, cloud, out); } catch (e) { console.warn('[sync] fondos:', e && e.message); _syncEv('fondos-error', { msg: String((e && e.name) || 'Error') }); }
   const conFondos = _fondosCombinar(base, local, cloud, out);   // antes de los saldos: se calculan sobre los movimientos que quedaron
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, conFondos), enteros)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }

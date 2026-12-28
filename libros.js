@@ -105,6 +105,7 @@ function _lbRender() {
   const body = _lbBody(); if (!body) return;
   const top = body.scrollTop;
   body.innerHTML = `<div class="lb-root" style="--nt-accent:${LB_ACCENT}">${_lbV.screen === 'libro' && _lbCur() ? _lbLibro(_lbCur()) : _lbList()}</div>`;
+  neMontar(document.getElementById('lb-n-texto'));
   body.scrollTop = top;
 }
 
