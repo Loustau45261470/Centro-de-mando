@@ -2020,10 +2020,17 @@ function _avisosMostrar() {
 function _reintegroCombinar(base, local, cloud, out) {
   const porId = [base, local, cloud].map(s => new Map(_autoLista(s.cardCharges).map(x => [x.id, x]))), quedo = new Map(), claves = [];
   const cual = r => [r.pct, r.accountId || '', r.cardId || ''];
+  // Uno cambió el reintegro y el otro el monto: el reintegro se vuelve a calcular (misma cuenta que el formulario) sobre el monto que quedó. reintegro-sobre-monto-final
+  const alMonto = (x, r, lados) => {
+    if (!r || !(r.pct > 0)) return r;
+    const igual = lados.find(s => s && s.refund && s.amount === x.amount && s.refund.pct === r.pct);
+    const amount = igual ? igual.refund.amount : _ccRound(x.amount - _discountFinal(x.amount, r.pct));
+    return amount === r.amount ? r : Object.assign({}, r, { amount });
+  };
   const compras = _autoLista(out.cardCharges).map(x => {
     const [b, l, c] = porId.map(m => m.get(x.id));
-    if (!b || !b.refund || !l || !c || _eq(l, b) || _eq(c, b) || _aniosFuera.has(String(x.date).slice(0, 4))) return x;
-    const suyo = l.refund || c.refund, r = !l.refund === !c.refund ? x.refund : _autoMismo(cual(suyo), cual(b.refund)) ? undefined : suyo;
+    if (!b || !l || !c || _eq(l, b) || _eq(c, b) || !(b.refund || x.refund) || _aniosFuera.has(String(x.date).slice(0, 4))) return x;
+    const suyo = l.refund || c.refund, r = alMonto(x, !b.refund || !l.refund === !c.refund ? x.refund : _autoMismo(cual(suyo), cual(b.refund)) ? undefined : suyo, [l, c]);
     quedo.set(x.id, r);
     if (r === x.refund) return x;
     const y = Object.assign({}, x, { refund: r });
@@ -2036,7 +2043,16 @@ function _reintegroCombinar(base, local, cloud, out) {
     if (!Array.isArray(out[k])) return;
     const pago = k === 'cardPayments', sobra = x => { if (!x || !x.refundOf || !quedo.has(x.refundOf)) return false; const r = quedo.get(x.refundOf); return !r || (pago && !r.cardId); };
     out[k].filter(sobra).forEach(x => claves.push(k + '|' + x.id));
-    out[k] = out[k].filter(x => !sobra(x)).map(x => { const r = pago && x && x.refundOf && quedo.get(x.refundOf); return r && (x.amount !== r.amount || x.cardId !== r.cardId) ? Object.assign({}, x, { amount: r.amount, cardId: r.cardId }) : x; });
+    out[k] = out[k].filter(x => !sobra(x)).map(x => {
+      const r = x && x.refundOf && quedo.get(x.refundOf);
+      if (!r) return x;
+      if (pago) return x.amount !== r.amount || x.cardId !== r.cardId ? Object.assign({}, x, { amount: r.amount, cardId: r.cardId }) : x;
+      const name = String(x.name || '').replace(/^Reintegro [\d.,]+%/, 'Reintegro ' + r.pct + '%'), accountId = r.cardId ? '' : r.accountId || '';
+      if (x.amount === r.amount && x.name === name && (x.accountId || '') === accountId && (x.refundCardId || '') === (r.cardId || '')) return x;
+      const y = Object.assign({}, x, { amount: r.amount, name, accountId });
+      if (r.cardId) y.refundCardId = r.cardId; else delete y.refundCardId;
+      return y;
+    });
   });
   _bajasPrevistas(claves);
 }

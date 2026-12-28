@@ -86,6 +86,21 @@ test('pasar el reintegro de la tarjeta a la cuenta contra cambiar el monto: cuen
   r.forEach(x => expect(x).toMatchObject({ saldo: 1200, usado: 1000, pagos: [], compras: ['c0 Otra 200 2 0', 'c1 Tele 800 1 200'] }));
 });
 
+// El reintegro cambia de porcentaje o de destino en uno y el monto (400 → 800) en el otro: se calcula sobre 800.
+for (const [de, a, pct, reint] of [['acc', 'acc', 10, 80], ['acc', 'card', 10, 80], ['card', 'acc', 10, 80], ['card', 'card', 10, 80], ['acc', 'card', 25, 200], ['', 'acc', 10, 80], ['', 'card', 10, 80]]) {
+  test(`cambiar el reintegro (${de || 'sin'} → ${a} ${pct} %) contra cambiar el monto: se calcula sobre el monto nuevo`, async ({ cmPage: p }) => {
+    const r = await p.evaluate(([de, a, pct]) => {
+      const nuevo = { pct, amount: 400 * pct / 100, accountId: a === 'card' ? '' : 'a', txnId: '', ...(a === 'card' ? { cardId: 'v' } : {}) };
+      const base = U.base({ dest: de }), A = H.equipo(base, U.F, () => U.editar({ refund: nuevo }));
+      const B = H.equipo(base, U.F, () => U.editar(o => ({ amount: 800, refund: o.refund && Object.assign({}, o.refund, { amount: 200 }) })));
+      return U.todos(base, A, B).map(s => ({ ...U.ver(s), ingresos: s.transactions.filter(t => t.refundOf).map(t => [t.name.split(' · ')[0], t.amount, t.accountId || '', t.refundCardId || ''].join(' ')) }));
+    }, [de, a, pct]);
+    const enTarjeta = a === 'card';
+    r.forEach(x => expect(x).toMatchObject({ saldo: 1000 + (enTarjeta ? 0 : reint), usado: 1000 - (enTarjeta ? reint : 0), pagos: enTarjeta ? ['refund ' + reint] : [],
+      compras: ['c0 Otra 200 2 0', 'c1 Tele 800 1 ' + reint], ingresos: [`Reintegro ${pct}% ${reint} ${enTarjeta ? ' v' : 'a '}`] }));
+  });
+}
+
 // ── Borrar desde Movimientos el gasto que registró un fondo = anular esa acreditación ──
 const fondo = () => {
   const G = 'pf_f_2026-10_a';

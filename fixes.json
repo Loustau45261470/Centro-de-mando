@@ -3361,6 +3361,13 @@
       "desc": "Borrar desde Movimientos el gasto que registró un fondo devolvía la plata a la cuenta y el fondo conservaba el crédito: plata duplicada. Ahora anula esa acreditación, y «Deshacer» devuelve los dos",
       "file": "finanzas.js",
       "marker": "borrar-gasto-de-fondo"
+    },
+    {
+      "id": "reintegro-sobre-monto-final",
+      "fecha": "2026-12-27",
+      "desc": "Con dos equipos, si uno cambia el porcentaje o el destino del reintegro y el otro el monto de la compra, el reintegro, su ingreso y su pago se calculan sobre el monto que quedó.",
+      "file": "app.js",
+      "marker": "reintegro-sobre-monto-final"
     }
   ]
 }
