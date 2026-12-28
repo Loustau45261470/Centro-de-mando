@@ -46,7 +46,7 @@ test.describe('Planificación: vista amplia', () => {
         const d = getActiveDate();
         S.dayPlan = {}; S.dayPlan[d] = { tasks: JSON.parse(JSON.stringify(tareas)) };
         renderDayPlanner();
-        plannerOverlayOpen();
+        plannerOverlayOpen(true);
       }, TAREAS);
 
       // Día: 15 min ocupan al menos 36 px (antes 16) y nada se pisa.

@@ -73,7 +73,7 @@ test.describe('HUD tanda 4', () => {
 
       // Overlay de Planificación (vista Día): línea a la hora exacta (10:30 → 5,5 h × px por hora del track) y bloque con relleno proporcional.
       await FIJAR(page, 10, 30);
-      await page.evaluate(() => plannerOverlayOpen());
+      await page.evaluate(() => plannerOverlayOpen(true));
       const linea = page.locator('#plov-list-dia .pcal-ahora');
       await expect(linea).toHaveCount(1);
       const hpx = parseFloat(await page.locator('#plov-list-dia .pcal-track').getAttribute('data-hourpx'));

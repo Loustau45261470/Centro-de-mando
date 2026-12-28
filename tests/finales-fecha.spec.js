@@ -231,7 +231,7 @@ test('Planificación: el final con hora aparece en su día con hora y duración;
   const dia = await cmPage.evaluate(() => plannerDayAgenda(getActiveDate()).map((t) => [t.text, t.time, t.duration]));
   expect(dia).toEqual([['Repasar', '10:00', 60], ['Final · Beta', '18:30', 90]]);   // Gamma (sin hora) no figura
 
-  await cmPage.evaluate(() => plannerOverlayOpen());
+  await cmPage.evaluate(() => plannerOverlayOpen(true));
   const fila = cmPage.locator('#plov-list-dia .pcal-final').first();
   await expect(fila).toBeVisible();
   await expect(fila).toContainText('Final · Beta');
@@ -259,7 +259,7 @@ test('capturas: editor y Planificación con el final a su hora', async ({ cmPage
   });
   await cmPage.waitForTimeout(500);
   await cmPage.screenshot({ path: `${dir}/editor-${w}.png` });
-  await cmPage.evaluate(() => { closeModal('modal-law-plan'); plannerOverlayOpen(); });
+  await cmPage.evaluate(() => { closeModal('modal-law-plan'); plannerOverlayOpen(true); });
   await cmPage.waitForTimeout(800);
   await cmPage.evaluate(() => document.querySelector('#plov-list-dia .pcal-final').scrollIntoView({ block: 'center' }));
   await cmPage.waitForTimeout(400);

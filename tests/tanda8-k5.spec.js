@@ -24,7 +24,7 @@ async function sembrar(p, { clases = true, entreno = true } = {}) {
       : PlanEntreno.vacio();
   }, { clases, entreno });
 }
-const abrirOv = async (p) => { await p.evaluate(() => { renderDayPlanner(); plannerOverlayOpen(); }); await expect(p.locator('#plov-list-dia .pcal-block').first()).toBeVisible(); };
+const abrirOv = async (p) => { await p.evaluate(() => { renderDayPlanner(); plannerOverlayOpen(true); }); await expect(p.locator('#plov-list-dia .pcal-block').first()).toBeVisible(); };
 
 test.describe('K5 clases y entreno en la Planificación', () => {
   test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'chromium-desktop', 'el viewport se fija adentro'); });

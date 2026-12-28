@@ -170,7 +170,7 @@ test('5b) campo vacío o 0 no cambian nada y avisan', async ({ cmPage, consoleEr
 
 test('6) la misma barra está en el calendario del overlay (Día) y no en la vista Semana', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
-  await cmPage.evaluate(() => plannerOverlayOpen());
+  await cmPage.evaluate(() => plannerOverlayOpen(true));
   await expect(cmPage.locator('#ov-planner')).toHaveClass(/show/);
   await expect(cmPage.locator('#plov-list-dia .planner-atajos')).toBeVisible();
   await cmPage.click('#plov-list-dia .pat-chip:has-text("+30 min")');
@@ -268,7 +268,7 @@ test.describe('390 px', () => {
     let m = await medir(barra);
     expect(m.fuera).toBe(0);
     expect(m.sw).toBeLessThanOrEqual(m.vw + 1);
-    await cmPage.evaluate(() => plannerOverlayOpen());
+    await cmPage.evaluate(() => plannerOverlayOpen(true));
     await expect(cmPage.locator('#plov-list-dia .planner-atajos')).toBeVisible();
     m = await medir('#plov-list-dia .planner-atajos');
     expect(m.fuera).toBe(0);

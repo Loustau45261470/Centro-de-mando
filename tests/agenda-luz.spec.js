@@ -134,7 +134,7 @@ test.describe('Agenda con luz', () => {
     await FIJAR(page, 10, 30);
     await page.click('.nav-btn[data-tab="vida"]');
     await armar(page);
-    await page.evaluate(() => plannerOverlayOpen());
+    await page.evaluate(() => plannerOverlayOpen(true));
     const linea = page.locator('#plov-list-dia .pcal-ahora');
     await expect(linea).toHaveCount(1);
     // Proporcional a los px por hora del track desde las 05:00: 10:30 → 5,5 h; 10:15 → 5,25 h; 12:00 → 7 h.

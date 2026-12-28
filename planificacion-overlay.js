@@ -1,21 +1,20 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
-// PLANIFICACIÓN — overlay inmersivo con pestañas Día / Semana / Año (estilo Google).
+// PLANIFICACIÓN — overlay inmersivo con pestañas Tareas / Día / Semana / Año (estilo Google).
 // Reutiliza buildDayCalendar()/buildWeekCalendar() (app.js) para el calendario
-// por horas y por semana, pintado por área. La pestaña Día aloja también las
-// metas de hoy y de mañana (#metas-hoy-card, #tomorrow-card) — ya no hay una
-// pestaña "Mañana" separada; el resto de los días vive en la pestaña Semana. La pestaña Año es el mapa de las metas del año por
+// por horas y por semana, pintado por área. La pestaña Tareas aloja las
+// listas de hoy y de mañana (#metas-hoy-card, #tomorrow-card); el resto de los días vive en la pestaña Semana. La pestaña Año es el mapa de las metas del año por
 // trimestre (solo lectura: datos de annualMapData en objetivos.js).
 // ════════════════════════════════════════════════════════════════════════
 
-let _plovTab = 'dia';
+let _plovTab = 'tareas';
 // Semana mostrada en la pestaña "Semana": ancla en memoria (no persiste — al
 // reabrir el overlay siempre vuelve a la semana actual). null = semana de hoy.
 let _plovWeekAnchor = null;
 // Año mostrado en la pestaña "Año" (en memoria, igual que la semana): null = año de hoy.
 let _plovYear = null;
 
-// `enAgenda`: abre ya ubicado en «Calendario de hoy» (desde la tarjeta Planificación del Día); sin eso, arriba, en las metas.
+// `enAgenda`: abre en la pestaña Día (desde la tarjeta Planificación del Día); sin eso, en Tareas.
 function plannerOverlayOpen(enAgenda) {
   if (typeof CMOverlay === 'undefined') return;
   const { overlay, body } = CMOverlay.build({ id: 'ov-planner', accent: '#00D4FF', onClose: _plovRestore });
@@ -23,16 +22,19 @@ function plannerOverlayOpen(enAgenda) {
     body.innerHTML = `
       <div class="cm-ov-head"><div class="cm-ov-eyebrow">Vida · Planificación</div><div class="cm-ov-title">Planificación</div></div>
       <div class="plov-tabs">
+        <button class="plov-tab" data-d="tareas" onclick="plannerOverlayTab('tareas')">Tareas</button>
         <button class="plov-tab" data-d="dia" onclick="plannerOverlayTab('dia')">Día</button>
         <button class="plov-tab" data-d="semana" onclick="plannerOverlayTab('semana')">Semana</button>
         <button class="plov-tab" data-d="anio" onclick="plannerOverlayTab('anio')">Año</button>
         <span class="plov-tab-ink"></span>
       </div>
-      <div class="plov-pane" id="plov-pane-dia">
-        <div class="plov-sub">Metas de hoy</div>
+      <div class="plov-pane" id="plov-pane-tareas">
+        <div class="plov-sub">Tareas de hoy</div>
         <div id="plov-metas-host"></div>
         <div class="plov-sub">Plan de mañana</div>
         <div id="plov-tom-host"></div>
+      </div>
+      <div class="plov-pane" id="plov-pane-dia" hidden>
         <div class="plov-sub plov-sub-row" id="plov-agenda">Calendario de hoy
           <button class="plov-add" onclick="openPlanModal(getActiveDate(), null)">＋ Actividad</button>
         </div>
@@ -62,18 +64,18 @@ function plannerOverlayOpen(enAgenda) {
       </div>`;
     overlay._plovBuilt = true;
   }
-  _plovTab = 'dia';
+  _plovTab = enAgenda ? 'dia' : 'tareas';
   _plovWeekAnchor = null;
   _plovYear = null;
   _plovApplyTab();
   plannerOverlayRender();
   CMOverlay.open(overlay);
   // Recién abierto tiene alto: ahí se ubica la hora actual cerca de arriba.
-  requestAnimationFrame(() => {
-    if (typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(document.querySelector('#plov-list-dia .pcal-day-scroll'), false);
-    const ag = document.getElementById('plov-agenda');
-    body.scrollTop = enAgenda && ag ? body.scrollTop + ag.getBoundingClientRect().top - body.getBoundingClientRect().top - 48 : 0;   // 48: debajo de la X, que es fija
-  });
+  requestAnimationFrame(() => { _plovSeguirAhora(); body.scrollTop = 0; });
+}
+function _plovSeguirAhora() {
+  const s = _plovTab === 'dia' && document.querySelector('#plov-list-dia .pcal-day-scroll');
+  if (s && typeof _pcalSeguirAhora === 'function') _pcalSeguirAhora(s, false);
 }
 
 function _plovYearShown() { return _plovYear || getActiveDate().slice(0, 4); }
@@ -148,7 +150,7 @@ function plannerOverlayRender() {
     if (monthInput) monthInput.value = anchor.slice(0, 7);
   }
   if (_plovTab === 'anio') _plovAnioRender();
-  // Reubicar las cards existentes dentro de la pestaña Día (si no están ya).
+  // Reubicar las cards existentes dentro de la pestaña Tareas (si no están ya).
   _plovHostInto('metas-hoy-card', 'plov-metas-host');
   _plovHostInto('tomorrow-card', 'plov-tom-host');
 }
@@ -160,15 +162,11 @@ function _plovHostInto(srcId, hostId) {
   }
 }
 
-function plannerOverlayTab(d) { _plovTab = d; _plovApplyTab(); plannerOverlayRender(); }
+function plannerOverlayTab(d) { _plovTab = d; _plovApplyTab(); plannerOverlayRender(); _plovSeguirAhora(); }
 function _plovApplyTab() {
   const ov = document.getElementById('ov-planner'); if (!ov) return;
   ov.querySelectorAll('.plov-tab').forEach(t => t.classList.toggle('on', t.dataset.d === _plovTab));
-  const dia = document.getElementById('plov-pane-dia'), sem = document.getElementById('plov-pane-semana');
-  if (dia) dia.hidden = _plovTab !== 'dia';
-  if (sem) sem.hidden = _plovTab !== 'semana';
-  const anio = document.getElementById('plov-pane-anio');
-  if (anio) anio.hidden = _plovTab !== 'anio';
+  ['tareas', 'dia', 'semana', 'anio'].forEach(t => { const p = document.getElementById('plov-pane-' + t); if (p) p.hidden = _plovTab !== t; });
   const tabs = ov.querySelector('.plov-tabs');
   if (tabs) tabs.dataset.on = _plovTab;
 }

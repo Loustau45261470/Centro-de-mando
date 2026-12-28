@@ -511,7 +511,7 @@ const CMDeadlines = (() => {
               tab: TABS.includes(t.area) ? t.area : 'vida',
               title: t.text || 'Actividad', date, time: t.time, allDay: false,
               priority: t.priority >= 3 ? 'high' : t.priority <= 1 ? 'low' : 'medium',
-              openAction: 'if(typeof plannerOverlayOpen===\'function\')plannerOverlayOpen()' });
+              openAction: 'if(typeof plannerOverlayOpen===\'function\')plannerOverlayOpen(true)' });
       });
     }
 

@@ -66,7 +66,7 @@ async function preparar(page, ancho, h, m = 0, { tareas = TAREAS, vida = VIDA, o
 const limpio = (t) => t.replace(/^📌\s*/, '').trim();
 const nombresLista = async (page) => (await page.locator('#dayPlannerList .pcal-list > .pcal-row .pcal-text').allTextContents()).map(limpio);
 const hab = (page, id) => page.locator(`#dayPlannerList .pcal-hab[data-hab="${id}"]`);
-const abrirDia = async (page) => { await page.evaluate(() => plannerOverlayOpen()); await expect(page.locator('#ov-planner')).toHaveClass(/show/); await expect(page.locator('#plov-list-dia .pcal-track')).toBeVisible(); };
+const abrirDia = async (page) => { await page.evaluate(() => plannerOverlayOpen(true)); await expect(page.locator('#ov-planner')).toHaveClass(/show/); await expect(page.locator('#plov-list-dia .pcal-track')).toBeVisible(); };
 const chip = (page, id) => page.locator(`#plov-list-dia .pcal-hab-chip[data-hab="${id}"]`);
 const fotoEl = async (page, sel, nombre) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await esperar(page); await page.locator(sel).first().screenshot({ path: path.join(SHOTS, nombre) }); };
 

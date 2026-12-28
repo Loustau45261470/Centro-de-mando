@@ -81,7 +81,7 @@ const LISTAS = [
       S.dayPlan = {}; S.dayPlan[d] = { tasks: [
         { id: 'p1', text: 'Actividad de ejemplo uno', time: '09:00', duration: 90, priority: 2, area: 'trabajo', done: false },
       ] };
-      renderDayPlanner(); plannerOverlayOpen();
+      renderDayPlanner(); plannerOverlayOpen(true);
     },
     fila: '#plov-list-dia .pcal-block', casilla: '.pcal-check input', texto: '.pcal-text',
     estado: () => getDayPlan(getActiveDate()).tasks[0].done, click: true, captura: '#ov-planner',

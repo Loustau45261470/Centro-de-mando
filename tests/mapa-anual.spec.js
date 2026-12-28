@@ -73,10 +73,10 @@ const casilla = (page, fila, q) => page.evaluate(({ fila, q }) => {
 const texto = (page, fila, q) => casilla(page, fila, q).then(a => a.map(x => x[1]));
 
 test.describe('mapa del año', () => {
-  test('la pestaña «Año» existe junto a Día y Semana, la tinta cae en la tercera y se recuerda al redibujar', async ({ cmPage: page, consoleErrors }) => {
+  test('la pestaña «Año» existe junto a Tareas, Día y Semana, la tinta cae en la cuarta y se recuerda al redibujar', async ({ cmPage: page, consoleErrors }) => {
     await abrir(page);
     const tabs = page.locator('#ov-planner .plov-tab');
-    await expect(tabs).toHaveText(['Día', 'Semana', 'Año']);
+    await expect(tabs).toHaveText(['Tareas', 'Día', 'Semana', 'Año']);
     await expect(page.locator('#ov-planner .plov-tab.on')).toHaveText('Año');
     await expect(page.locator('#ov-planner .plov-tabs')).toHaveAttribute('data-on', 'anio');
     // La tinta animada se queda debajo de «Año» (transiciones congeladas: se espera el valor final).
@@ -90,6 +90,8 @@ test.describe('mapa del año', () => {
     await expect.poll(() => centrada('Semana')).toBeLessThan(6);
     await page.evaluate(() => plannerOverlayTab('dia'));
     await expect.poll(() => centrada('Día')).toBeLessThan(6);
+    await page.evaluate(() => plannerOverlayTab('tareas'));
+    await expect.poll(() => centrada('Tareas')).toBeLessThan(6);
     // Se queda en Año mientras el overlay siga abierto, aunque se redibuje (guardar una actividad, tildar algo…).
     await page.click('#ov-planner .plov-tab[data-d="anio"]');
     await page.evaluate(() => plannerOverlayRender());
