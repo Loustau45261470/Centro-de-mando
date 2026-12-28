@@ -245,3 +245,21 @@ test('390 px: sin desborde, casillas chicas a la derecha y sin movimiento si se 
   expect(await cmPage.locator('#sp-body .sp-ps-tick').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   expect(consoleErrors).toEqual([]);
 });
+
+test('nuevo sin tildar: no resta hoy y el texto dice lo que pasa mañana; nombre largo sin cortarse', async ({ cmPage, consoleErrors }) => {
+  await cmPage.setViewportSize({ width: 390, height: 844 });
+  await preparar(cmPage, [sup('a', { alta: HOY, nombre: 'Supercalifragilisticoespialidosomagnesiobisglicinatodenombrelargo12345678' })]);
+  const lec = cmPage.locator('#sp-card .sp-lec');
+  await expect(lec).toContainText('es nuevo: todavía no resta. Cuenta desde el próximo día que te toque.');
+  await irA(cmPage, '2026-12-23');
+  await expect(lec).toContainText('El que más se te escapa');
+  expect(await lec.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dos equipos sacan cada uno un momento distinto: no desaparece del registro', async ({ cmPage, consoleErrors }) => {
+  await preparar(cmPage, [sup('a', { momentos: [] })]);
+  await abrirRegistro(cmPage);
+  await expect(cmPage.locator('#sp-body .sp-row[data-id="a"]')).toHaveCount(1);
+  expect(consoleErrors).toEqual([]);
+});

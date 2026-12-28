@@ -50,7 +50,9 @@ const Suplementos = (() => {
   function cfg(it, ds) {
     const k = Object.keys(it.antes || {}).filter(x => x >= ds).sort()[0];
     const c = k ? it.antes[k] : it;
-    return { momentos: (c && c.momentos) || [], dias: (c && c.dias) || [] };
+    const momentos = (c && c.momentos) || [];
+    // Cada equipo sacó un momento distinto y no quedó ninguno: va en el primero, para que no desaparezca del registro sin aviso.
+    return { momentos: !k && !momentos.length ? [MOM[0].id] : momentos, dias: (c && c.dias) || [] };
   }
   const enVida = (it, ds) => ds >= it.alta && !(it.hasta && ds > it.hasta);
   function habil(it, ds) { const c = cfg(it, ds); return enVida(it, ds) && c.momentos.length > 0 && c.dias.includes(dow(ds)); }
@@ -156,7 +158,7 @@ const Suplementos = (() => {
       } else l.push('Ningún suplemento quedó sin completar en este período.');
     }
     if (per.dias.includes(h)) { const T = tomasDe(h), k = T.filter(t => t.e && t.e.ok).length; if (T.length) l.push(`Hoy vas ${k} de ${T.length} tomas.`); }
-    list.filter(s => !s.hab && !s.it.archivado && s.it.alta >= per.dias[0]).forEach(s => l.push(`<b>${esc(s.it.nombre)}</b> es nuevo: entra en la cuenta cuando lo completes por primera vez.`));
+    list.filter(s => !s.hab && !s.it.archivado && s.it.alta >= per.dias[0]).forEach(s => l.push(`<b>${esc(s.it.nombre)}</b> es nuevo: todavía no resta. Cuenta desde el próximo día que te toque.`));
     return l.join(' ');
   }
   function matriz(per, list) {
