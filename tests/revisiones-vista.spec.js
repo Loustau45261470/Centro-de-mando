@@ -238,7 +238,8 @@ test.describe('Revisiones: escribir y guardar', () => {
     await ir(cmPage, OV + ' [data-h="preg"] [data-w="qr"]');
     await pq.locator('[data-w="qr"]').fill('Terminar el curso');
     await pq.locator('.sug [data-x="qs"]').first().click();
-    await expect(pq.locator('.eb')).toHaveText('Pregunta 2 de 2');
+    await expect(pq.locator('.pqi .ac b')).toHaveText('2');
+    await expect(pq.locator('.pqc')).toHaveText('1 de 2 contestadas');
     expect((await item(cmPage, 'mensual:2026-12')).respuestas.q1.texto).toBe('Terminar el curso');
     await pq.locator('[data-x="edit"]').click();
     await expect(pq.locator('.pqe .f')).toHaveCount(2);
@@ -254,6 +255,34 @@ test.describe('Revisiones: escribir y guardar', () => {
     await pq.locator('[data-x="edit"]').click();
     await expect(pq.locator('details')).toContainText('de preguntas que ya no hacés');   // la respuesta no se pierde
     expect(await cmPage.evaluate(() => ReportesVista.textosParaIA(S.reportes.items['mensual:2026-12']).some(t => t.texto === 'Terminar el curso'))).toBe(true);
+  });
+
+  // tus-preguntas-b: la lista al costado y la hoja que crece con lo escrito.
+  for (const [ancho, alto] of [[1397, 800], [390, 844]]) test(`tus preguntas a ${ancho}: la hoja crece sin barra, la lista se enciende y nada se pierde al pasar de una a otra`, async ({ cmPage }) => {
+    await cmPage.setViewportSize({ width: ancho, height: alto });
+    await cmPage.evaluate(() => { S.reportes.config.preguntas = ['¿Qué aprendí este año que no quiero olvidar?', '¿Qué haría distinto si empezara de nuevo?', '¿De qué estoy más orgulloso?'].map((texto, i) => ({ id: 'q' + i, periodo: 'anual', texto, orden: i }));
+      S.reportes.items['anual:2026'] = Object.assign(CMReportes.repItemNuevo('anual', '2026'), { respuestas: { q0: { pregunta: '¿Qué aprendí este año que no quiero olvidar?', texto: '\nUna línea' } } }); });
+    await abrir(cmPage, 'anual', '2026');
+    const pq = cmPage.locator(OV + ' [data-h="preg"]'), ta = pq.locator('[data-w="qr"]'), bot = pq.locator('.pqi button');
+    await ir(cmPage, OV + ' [data-h="preg"] [data-w="qr"]');
+    if (ancho < 700) await cmPage.locator(OV + ' .tabsm [data-k="c"]').click();
+    await expect(bot).toHaveCount(3);
+    await expect(ta).toHaveValue('\nUna línea');   // el salto del principio no se come
+    await bot.nth(2).click();
+    await expect(pq.locator('.pqg')).toHaveText('¿De qué estoy más orgulloso?');
+    const medir = () => ta.evaluate(e => ({ alto: e.clientHeight, sobra: e.scrollHeight - e.clientHeight }));
+    const antes = await medir(); expect(antes.alto).toBeGreaterThanOrEqual(265);
+    const largo = Array.from({ length: 24 }, (_, i) => 'Renglón ' + i + ' con bastante texto para que ocupe más de una línea en el celular.').join('\n');
+    await ta.fill(largo);
+    const luego = await medir(); expect(luego.alto).toBeGreaterThan(antes.alto + 200); expect(luego.sobra).toBeLessThanOrEqual(1);
+    await expect(pq.locator('.gua')).toHaveText('Guardado');
+    await expect(bot.nth(2)).toHaveClass(/ok/); await expect(pq.locator('.pqc')).toHaveText('2 de 3 contestadas'); await expect(pq.locator('.anl path.ok')).toHaveCount(2);
+    await bot.nth(1).click(); await expect(ta).toHaveValue(''); await ta.pressSequentially('Hola');
+    await bot.nth(2).click(); await expect(ta).toHaveValue(largo);   // de una a otra sin esperar el guardado
+    expect((await item(cmPage, 'anual:2026')).respuestas.q1.texto).toBe('Hola');
+    if (ancho < 700) await expect.poll(() => pq.locator('.pqi').evaluate(e => { const b = e.querySelector('.ac').getBoundingClientRect(), r = e.getBoundingClientRect(); return b.left >= r.left - 2 && b.right <= r.right + 2; })).toBe(true);
+    expect(await cmPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    if (CAP) { await ta.fill('Que las cosas importantes se hacen temprano. Cada vez que dejé el estudio para la noche, terminó pasando para el día siguiente.\n\nTambién aprendí a decir que no sin dar tantas explicaciones.'); await cmPage.waitForTimeout(1200); await pq.scrollIntoViewIfNeeded(); await pq.screenshot({ path: CAP + '/preguntas-b-' + ancho + '.png' }); }
   });
 
   test('mantener, cambiar, probar: sugeridos sin guardar hasta tocarlos; promesas al período siguiente; cerrar', async ({ cmPage }) => {

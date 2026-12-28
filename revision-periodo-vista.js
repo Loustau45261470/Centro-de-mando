@@ -208,11 +208,12 @@
       if (tocar(q.p, q.c, it => { const hay = c.leer(it); c.poner(it, hay === base || hay === q.v ? q.v : combinar(base, q.v, c.crudo ? c.crudo(it) : hay)); })) { el._base = q.v; hubo = true; }
     });
     if (hubo) guardar();
+    if (l.some(([el]) => el.dataset.w === 'qr')) { pregAlDia(); l.forEach(([el]) => { if (el.dataset.w === 'qr') pregPie(el, 'Guardado'); }); }
   }
   function alDia(el) {   // el campo muestra lo que quedó guardado (nunca mientras se escribe en él)
     if (el === document.activeElement || pend.has(el) || el.dataset.w === 'qt') return;
     const c = campo(el); if (!c) return;
-    const v = c.leer(leer()); if (el.value !== v) el.value = v; el._base = v;
+    const v = c.leer(leer()); if (el.value !== v) { el.value = v; if (el.dataset.w === 'qr') pregPie(el); } el._base = v;
   }
 
   // ── cambios del otro equipo ──
@@ -664,24 +665,41 @@
 
   // ════ 08 · Tus preguntas y cierre ════
   const pregs = () => R().repPreguntasDelReporte(config(), leer(), V.periodo), activas = () => pregs().filter(q => !q.quitada), hechasQ = () => activas().filter(q => q.texto.trim()).length;
-  function anillo(l) {
-    const n = l.length || 1, g = .07, pol = a => [100 + 80 * Math.cos(a), 100 + 80 * Math.sin(a)], ok = l.filter(q => q.texto.trim()).length;
-    const seg = l.map((q, i) => { const a = -Math.PI / 2 + i / n * 6.2832 + g, b = -Math.PI / 2 + (i + 1) / n * 6.2832 - g, p0 = pol(a), p1 = pol(b); return '<path class="' + (i === V.qi ? 'ac' : '') + (q.texto.trim() ? ' ok' : '') + '" data-x="qi" data-i="' + i + '" d="M' + p0[0] + ' ' + p0[1] + 'A80 80 0 ' + (b - a > Math.PI ? 1 : 0) + ' 1 ' + p1[0] + ' ' + p1[1] + '"/>'; }).join('');
-    return '<div class="anl"><svg viewBox="0 0 200 200" role="img" aria-label="' + ok + ' de ' + l.length + ' contestadas"><g class="gi"><circle cx="100" cy="100" r="95"/></g><circle cx="100" cy="100" r="64"/>' + (l.length === 1 ? '<circle cx="100" cy="100" r="80" style="stroke-dasharray:none;stroke-width:9;stroke:' + (ok ? '#00D4FF' : 'rgba(120,160,255,.16)') + '"/>' : seg) + '</svg><div><b>' + ok + '</b><span>de ' + l.length + ' contestadas</span></div></div>';
+  const contestada = q => !!q.texto.trim(), pregDe = q => unRenglon(q.ahora || q.pregunta), palabras = t => { const n = (t.trim().match(/\S+/g) || []).length; return n === 1 ? '1 palabra' : n ? n + ' palabras' : ''; };
+  function anillo(l) {   // cuántas van: un tramo por pregunta
+    const n = l.length, g = n > 1 ? .17 : .01, pol = a => (29 + 23 * Math.cos(a)).toFixed(2) + ' ' + (29 + 23 * Math.sin(a)).toFixed(2), ok = l.filter(contestada).length;
+    return '<div class="anl" aria-hidden="true"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="30"/>' + l.map((q, i) => { const a = -Math.PI / 2 + i / n * 6.2832 + g, b = -Math.PI / 2 + (i + 1) / n * 6.2832 - g; return '<path class="' + (contestada(q) ? 'ok' : '') + '" d="M' + pol(a) + 'A23 23 0 ' + (b - a > Math.PI ? 1 : 0) + ' 1 ' + pol(b) + '"/>'; }).join('') + '</svg><b>' + ok + '</b></div>';
   }
+  const vistazo = q => (contestada(q) ? unRenglon(q.texto).trim().slice(0, 90) : 'Sin contestar');
+  // Se contestó algo: aro, cuenta, lista y pie al día sin rehacer la tarjeta (se puede estar escribiendo en ella).
+  function pregAlDia() {
+    if (!V.body) return;
+    const l = activas(), ok = l.filter(contestada).length;
+    V.body.querySelectorAll('.rvp [data-h="preg"]').forEach(h => {
+      const b = h.querySelectorAll('.pqi button'); if (b.length !== l.length) return;
+      l.forEach((q, i) => { const si = contestada(q); b[i].classList.toggle('ok', si); b[i].querySelector('small').textContent = vistazo(q); const p = h.querySelectorAll('.anl path')[i]; if (p) p.classList.toggle('ok', si); });
+      h.querySelector('.anl b').textContent = ok; h.querySelector('.pqc').textContent = ok + ' de ' + l.length + ' contestadas';
+    });
+  }
+  function pregPie(t, estado) {   // el alto lo da la copia invisible del texto: la hoja crece sola, también si está en una pestaña oculta
+    const h = t.closest('.pqhoja'); if (!h) return;
+    t.parentNode.dataset.v = t.value; h.querySelector('.pal').textContent = palabras(t.value);
+    if (estado) { const g = h.querySelector('.gua'); g.textContent = estado; g.classList.toggle('esc', estado !== 'Guardado'); }
+  }
+  const pregCentrar = () => { if (V.body) V.body.querySelectorAll('.rvp .pqi .ac').forEach(b => { b.parentNode.scrollLeft = b.offsetLeft - 8; }); };   // en el celular la lista corre de costado
   function pregHtml(dir) {
     const pt = V.periodo, l = activas(), viejas = pregs().filter(q => q.quitada), propias = R().repPreguntas(config(), pt), sg = R().REP_PREGUNTAS_SUGERIDAS[pt].filter(t => !propias.some(q => norm(q.texto) === norm(t)));
-    const sugs = (n) => '<div class="sug">' + sg.slice(0, n).map(t => '<button type="button" class="rsm-chip" data-x="qs" data-t="' + esc(t) + '">+ ' + esc(t) + '</button>').join('') + '</div>', form = '<form class="rsm-add" data-q style="margin-top:12px"><input class="inp" maxlength="160" placeholder="Escribí una pregunta tuya" aria-label="Pregunta nueva"><button class="rsm-addb" aria-label="Agregar la pregunta">+</button></form>';
+    const sugs = (n, tit) => '<div class="sug' + (tit ? ' mas"><span>' + tit + '</span>' : '">') + sg.slice(0, n).map(t => '<button type="button" class="rsm-chip" data-x="qs" data-t="' + esc(t) + '">+ ' + esc(t) + '</button>').join('') + '</div>', form = '<form class="rsm-add" data-q style="margin-top:12px"><input class="inp" maxlength="160" placeholder="Escribí una pregunta tuya" aria-label="Pregunta nueva"><button class="rsm-addb" aria-label="Agregar la pregunta">+</button></form>';
     V.qi = Math.max(0, Math.min(l.length - 1, V.qi));
-    const cab = '<div class="pqh"><h4>Tus preguntas<small>' + (pt === 'anual' ? 'Las que querés contestarte todos los años' : 'Las mismas en cada revisión ' + (pt === 'semanal' ? 'de la semana' : 'del ' + NOMBRE[pt][0]) + ', para poder compararte') + '</small></h4>' + (l.length || V.edit ? '<button type="button" class="rsm-gb v" data-x="edit" aria-pressed="' + V.edit + '">' + (V.edit ? 'Listo' : 'Editar la lista') + '</button>' : '') + '</div>';
+    const cab = '<div class="pqh">' + (l.length && !V.edit ? anillo(l) : '') + '<h4>Tus preguntas<small>' + (l.length && !V.edit ? '<span class="pqc">' + hechasQ() + ' de ' + l.length + ' contestadas</span> · ' : '') + (pt === 'anual' ? (l.length && !V.edit ? 'las que querés contestarte todos los años' : 'Las que querés contestarte todos los años') : (l.length && !V.edit ? 'las mismas en cada revisión ' : 'Las mismas en cada revisión ') + (pt === 'semanal' ? 'de la semana' : 'del ' + NOMBRE[pt][0]) + ', para poder compararte') + '</small></h4>' + (l.length || V.edit ? '<button type="button" class="rsm-gb v" data-x="edit" aria-pressed="' + V.edit + '">' + (V.edit ? 'Listo' : 'Editar la lista') + '</button>' : '') + '</div>';
     let c;
     if (V.edit) c = '<div class="pqe">' + propias.map((q, i) => '<div class="f"><b>' + (i + 1) + '</b><input class="inp" data-w="qt" data-id="' + esc(q.id) + '" value="' + esc(unRenglon(q.texto)) + '" maxlength="160" aria-label="Pregunta ' + (i + 1) + '"><span class="bt"><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="-1" aria-label="Subir"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="ib" data-x="qm" data-id="' + esc(q.id) + '" data-d="1" aria-label="Bajar"' + (i < propias.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="ib x" data-x="qx" data-id="' + esc(q.id) + '" aria-label="Quitar">×</button></span></div>').join('') + '</div>' + form + (sg.length ? sugs(9) : '') + '<p class="nt">Editar o quitar una pregunta no borra lo que ya contestaste: queda guardado con la pregunta como estaba ese día.</p>';
     else if (!l.length) c = '<p class="rsm-vacio">Todavía no tenés preguntas para esta revisión. Sumá una de estas o escribí la tuya.</p>' + sugs(9) + form;
     else {
       const q = l[V.qi], ac = R().repAnterior(pt, V.clave), an = leer(pt, ac), r = an && an.respuestas && an.respuestas[q.id];
-      c = '<div class="pq1">' + anillo(l) + '<div><div class="eb">Pregunta ' + (V.qi + 1) + ' de ' + l.length + '</div><div class="pqg' + (dir ? ' e' : '') + '"><span>' + esc(unRenglon(q.ahora || q.pregunta)) + '</span></div><textarea class="ta" rows="4" data-w="qr" data-id="' + esc(q.id) + '" data-p="' + esc(unRenglon(q.ahora || q.pregunta)) + '" placeholder="Lo que te salga. No hace falta ordenarlo." aria-label="' + esc(unRenglon(q.ahora || q.pregunta)) + '">' + esc(q.texto) + '</textarea>'
-        + (q.ahora ? '<p class="antes">La contestaste cuando decía: «' + esc(unRenglon(q.pregunta)) + '»</p>' : '') + (r && String(r.texto || '').trim() ? '<div class="ayer"><b>En ' + esc(pt === 'semanal' ? 'la semana ' + +ac.slice(-2) : P().rpEtiqueta(pt, ac).toLowerCase()) + ' pusiste</b>' + esc(r.texto) + '</div>' : '')
-        + '<div class="pqn"><button type="button" class="ib" data-x="qi" data-i="' + (V.qi - 1) + '" aria-label="Pregunta anterior"' + (V.qi ? '' : ' disabled') + '>‹</button><button type="button" class="ib" data-x="qi" data-i="' + (V.qi + 1) + '" aria-label="Pregunta siguiente"' + (V.qi < l.length - 1 ? '' : ' disabled') + '>›</button><span>Se guarda solo. Podés saltear la que quieras.</span></div></div></div>' + (sg.length ? sugs(2) : '');
+      c = '<div class="pq1' + (l.length === 1 ? ' uno' : '') + '"><div class="pqi" role="group" aria-label="Tus preguntas">' + l.map((x, i) => '<button type="button" class="' + (contestada(x) ? 'ok' : '') + (i === V.qi ? ' ac" aria-current="true' : '') + '" data-x="qi" data-i="' + i + '"><b>' + (i + 1) + '</b><span><strong>' + esc(pregDe(x)) + '</strong><small>' + esc(vistazo(x)) + '</small></span></button>').join('') + '</div>'
+        + '<div class="pqd' + (dir ? ' e' : '') + '"><div class="pqg">' + esc(pregDe(q)) + '</div><div class="pqhoja"><div class="cre" data-v="' + esc(q.texto) + '"><textarea class="ta" rows="4" data-w="qr" data-id="' + esc(q.id) + '" data-p="' + esc(pregDe(q)) + '" placeholder="Lo que te salga. No hace falta ordenarlo." aria-label="' + esc(pregDe(q)) + '">\n' + esc(q.texto) + '</textarea></div><div class="pie"><span class="pal">' + palabras(q.texto) + '</span><span class="gua">' + (contestada(q) ? 'Guardado' : 'Se guarda solo') + '</span></div></div>'
+        + (q.ahora ? '<p class="antes">La contestaste cuando decía: «' + esc(unRenglon(q.pregunta)) + '»</p>' : '') + (r && String(r.texto || '').trim() ? '<div class="ayer"><b>En ' + esc(pt === 'semanal' ? 'la semana ' + +ac.slice(-2) : P().rpEtiqueta(pt, ac).toLowerCase()) + ' pusiste</b>' + esc(r.texto) + '</div>' : '') + '</div></div>' + (sg.length ? sugs(2, 'Sumar otra:') : '');
     }
     if (viejas.length) c += '<details class="pl"><summary>' + plural(viejas.length, 'respuesta', 'respuestas') + ' de preguntas que ya no hacés</summary>' + viejas.map(q => '<p class="nt"><b>' + esc(unRenglon(q.pregunta)) + '</b><br>' + esc(q.texto) + '</p>').join('') + '</details>';
     return cab + c;
@@ -732,6 +750,7 @@
       h.innerHTML = HOSTS[n](); V.sucio.delete(n);
       const f = sel && h.querySelector(sel); if (f && !f.disabled) f.focus({ preventScroll: true });
     }));
+    if ([...arguments].includes('preg')) pregCentrar();
     const b = V.body.querySelector('[data-x="apreg"]'); if (b) b.textContent = txPreg();
   }
 
@@ -888,7 +907,7 @@
     if (a === 'area') { V.area = k; repinta('area'); return; }
     if (a === 'pista') { const s = secDe(V.area), c = k === 'est' ? 'estancamientos' : 'deterioro', t = b.dataset.t; cambiar(it => { if (it[c][s].includes(t)) return false; it[c][s] = (it[c][s] ? it[c][s] + '\n' : '') + t; }); repinta('area'); return; }
     if (a === 'edit') { V.edit = !V.edit; repinta('preg', 'cierre'); return; }
-    if (a === 'qi') { V.qi = +b.dataset.i; V.body.querySelectorAll('[data-h="preg"]').forEach(h => { h.innerHTML = pregHtml(1); }); const f = V.body.querySelector('[data-h="preg"] .pqn .ib:not([disabled])'); if (f) f.focus({ preventScroll: true }); return; }
+    if (a === 'qi') { V.qi = +b.dataset.i; V.body.querySelectorAll('[data-h="preg"]').forEach(h => { h.innerHTML = pregHtml(1); }); const f = V.body.querySelector('[data-h="preg"] .pqi .ac'); if (f) f.focus({ preventScroll: true }); pregCentrar(); return; }
     if (a === 'qm') { if (R().repPreguntaMover(preguntasS(), V.periodo, id, +b.dataset.d)) { guardar(); repinta('preg'); const n = V.body.querySelector('[data-x="qm"][data-id="' + CSS.escape(id) + '"]:not([disabled])'); if (document.activeElement === document.body && n) n.focus({ preventScroll: true }); } return; }
     if (a === 'qx') { const con = ((leer() || {}).respuestas || {})[id]; if (R().repPreguntaQuitar(preguntasS(), id)) guardar(); repinta('preg', 'cierre'); if (con && String(con.texto || '').trim()) mensaje('Sacada. Tu respuesta quedó guardada'); return; }
     if (a === 'qs') return sumarPregunta(b.dataset.t);
@@ -938,6 +957,7 @@
     body.addEventListener('input', e => {
       const t = e.target; if (!mio(t) || !t.dataset.w || t.tagName === 'SELECT') return; encolar(t);
       const w = t.dataset.w;
+      if (w === 'qr') pregPie(t, 'Guardando…');
       if (w === 'ed') { const i = promesasSig().findIndex(p => p.id === t.dataset.id), s = i >= 0 && V.body.querySelectorAll('[data-h="prom"] .rsm-pl .t')[i]; if (s) s.textContent = t.value; }
       if (w === 'est' || w === 'det') { const i = V.body.querySelector('.ata .on i'); if (i) i.classList.toggle('h', [...V.body.querySelectorAll('[data-w="est"],[data-w="det"]')].some(x => x.value.trim())); }
     });
@@ -948,7 +968,7 @@
     });
     body.addEventListener('focusout', e => {
       const t = e.target; if (!mio(t) || !t.dataset.w) return; volcar();
-      setTimeout(() => { if (!V.body) return; alDia(t); [...V.sucio].forEach(n => { if (!escribiendoEn(n)) repinta(n); }); const h = document.activeElement; if (['qr', 'man', 'lmi'].includes(t.dataset.w) && !(h && h.closest && h.closest('[data-h="cierre"]'))) repinta('cierre'); if (t.dataset.w === 'qr') { const a = V.body.querySelector('.anl'); if (a) a.outerHTML = anillo(activas()); } }, 0);
+      setTimeout(() => { if (!V.body) return; alDia(t); [...V.sucio].forEach(n => { if (!escribiendoEn(n)) repinta(n); }); const h = document.activeElement; if (['qr', 'man', 'lmi'].includes(t.dataset.w) && !(h && h.closest && h.closest('[data-h="cierre"]'))) repinta('cierre'); if (t.dataset.w === 'qr') pregAlDia(); }, 0);
     });
     body.addEventListener('submit', e => {   // en captura: la semanal también escucha sus formularios en este mismo cuerpo
       const f = e.target; if (!mio(f)) return; e.preventDefault(); e.stopPropagation(); volcar();
