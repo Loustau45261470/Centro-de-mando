@@ -216,7 +216,7 @@ function _lbCards() {
   const items = _lbOrdenar(d.items.filter(l => (!_lbV.fEstado || l.estado === _lbV.fEstado) && (!_lbV.fCat || _lbCatKey(l.cat) === _lbV.fCat)));
   if (!items.length) return `<div class="nt-empty">${d.items.length ? 'No hay libros con ese filtro.' : 'Todavía no cargaste libros. Sumá el primero para guardar sus ideas, frases y lo que querés aplicar.'}</div>`;
   const entra = _lbEntrada; _lbEntrada = false;
-  return `<div class="lb-grid${entra ? ' lb-entra' : ''}">${items.map((l, i) => {
+  const rejilla = lista => `<div class="lb-grid${entra ? ' lb-entra' : ''}">${lista.map((l, i) => {
     const nf = (l.frases || []).length, na = (l.aplicar || []).filter(a => !a.ok).length;
     const cuenta = [l.cat ? _lbEsc(l.cat) : '', nf ? `${nf} frase${nf === 1 ? '' : 's'}` : '', na ? `<span class="lb-poraplicar">${na} por aplicar</span>` : ''].filter(Boolean);
     return `<button class="lb-card lb-b lb-e-${_lbEstado(l.estado)[0]}" data-act="abrir" data-id="${_lbEsc(l.id)}" style="--i:${Math.min(i, 14)}">
@@ -226,6 +226,10 @@ function _lbCards() {
       ${cuenta.length ? `<span class="lb-card-sum">${cuenta.join(' · ')}</span>` : ''}
     </button>`;
   }).join('')}</div>`;
+  // Un grupo por estado. Con filtro (estado o categoría) no se agrupa: ningún resultado puede quedar plegado.
+  const grupos = [['leyendo', 'Leyendo'], ['por_leer', 'Por leer'], ['leido', 'Leídos']].map(([k, n]) => [k, n, items.filter(l => _lbEstado(l.estado)[0] === k)]).filter(g => g[2].length);
+  if (_lbV.fEstado || _lbV.fCat || grupos.length < 2) return rejilla(items);
+  return grupos.map(([k, n, a], i) => cmGrupo('lb:' + k, n, String(a.length), a.length / items.length, i === 0, rejilla(a))).join('');
 }
 // Resultados del buscador: título/autor/categoría y el contenido de cada pestaña. Muestra el libro y dónde apareció.
 function _lbPlano(s) { return rnPlano(s).replace(/[`*#>]/g, '').replace(/\[[ xX]?\]/g, '').replace(/\s+/g, ' ').trim(); }
