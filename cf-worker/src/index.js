@@ -454,10 +454,11 @@ export class CarteraGate {
     return this.cacheado('rnd:ops:' + desde, RND_OPS_TTL_MS, async () => {
       const hasta = sumarDias(hoyAr(), 1);
       const lista = await this.iolGet(`/operaciones?filtro.estado=terminadas&filtro.fechaDesde=${desde}&filtro.fechaHasta=${hasta}&filtro.pais=argentina`);
-      const filas = Array.isArray(lista) ? lista : [];
+      // Algo que no es una lista no es «sin operaciones»: falla (502) y no se guarda.
+      if (!Array.isArray(lista)) throw new Error('IOL no devolvió la lista de operaciones');
       const operaciones = [];
       let pendientes = 0, detallesPedidos = 0;
-      for (const o of filas) {
+      for (const o of lista) {
         const op = normalizarOperacion(o);
         if (!op) continue;
         if (op.tipo === 'compra' || op.tipo === 'venta') {

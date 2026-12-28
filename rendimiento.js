@@ -110,13 +110,16 @@ const Rendimiento = (() => {
       leerIol(true),
     ]);
     for (const x of [ops, cartera]) if (x.status === 'rejected') throw x.reason;
+    // F1: un 200 con contenido roto vale lo mismo que el pedido caído.
+    if (!ops.value || !Array.isArray(ops.value.operaciones)) throw errTipado('formato', 'IOL no responde ahora.');
     if (!cartera.value || !Array.isArray(cartera.value.tenencias)) throw errTipado('formato', 'La cartera en vivo llegó con un formato inesperado.');
     const errores = {};
-    if (cierres.status === 'rejected') errores.cierres = cierres.reason && cierres.reason.message;
+    const cie = cierres.status === 'fulfilled' && cierres.value && cierres.value.cierres;
+    if (!cie) errores.cierres = 'sin cierres';
     if (mercado.status === 'rejected') errores.mercado = mercado.reason && mercado.reason.message;
     return {
       base, ops: ops.value, cartera: cartera.value,
-      cierres: cierres.status === 'fulfilled' ? (cierres.value.cierres || {}) : {},
+      cierres: cie || {},
       mercado: mercado.status === 'fulfilled' ? mercado.value : null,
       iol: iolR.status === 'fulfilled' ? iolR.value : null,
       errores, cargadoEn: new Date(), hoy: hoyLocal(),
@@ -361,8 +364,10 @@ const Rendimiento = (() => {
       await _copiaP;
       if (_datos) {
         // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar.
+        const sinOps = d.base.fecha === _datos.base.fecha && !d.ops.operaciones.length && (_datos.ops.operaciones || []).length > 0;
         const motivo = Date.parse(d.cartera.generado) < Date.parse(_datos.copia || _datos.cartera.generado) ? 'IOL respondió con datos anteriores.'
-          : !d.cartera.tenencias.length && d.cartera.portafolioOk !== true && _datos.cartera.tenencias.length ? 'IOL respondió sin posiciones y no se puede confirmar.' : null;
+          : !d.cartera.tenencias.length && d.cartera.portafolioOk !== true && _datos.cartera.tenencias.length ? 'IOL respondió sin posiciones y no se puede confirmar.'
+          : sinOps ? 'IOL respondió sin operaciones y no se puede confirmar.' : null;
         if (motivo) {
           if (_datos.copia) _aviso = motivo; else showToast('No se actualizó: ' + motivo, 5000);
           return;

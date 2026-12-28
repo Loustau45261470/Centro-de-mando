@@ -39,10 +39,11 @@ const CarteraCopia = (() => {
         && d.cierres && d.errores && d.hoy),
       vacio: d => !d.cartera.tenencias.length,
       seguro: d => d.cartera.portafolioOk === true,
+      // Las operaciones solo se acumulan: que desaparezcan todas (misma base) es una respuesta dudosa.
+      pierde: (v, n) => v.base.fecha === n.base.fecha && !n.ops.operaciones.length && v.ops.operaciones.length > 0,
       completar: (v, n) => {
         const mismaBase = v.base.fecha === n.base.fecha;
         const ops = { ...n.ops, efectivo: n.ops.efectivo || (sinCambios(v.cartera.tenencias, n.cartera.tenencias) ? v.ops.efectivo : n.ops.efectivo) };
-        if (mismaBase && !ops.operaciones.length) ops.operaciones = v.ops.operaciones;
         const cierres = mismaBase ? { ...v.cierres, ...n.cierres } : n.cierres;
         let mercado = n.mercado;
         const errores = { ...n.errores };
@@ -111,6 +112,7 @@ const CarteraCopia = (() => {
             if (!vieja) return;
             if (!t.vacio(vieja.datos)) return listo('dudosa');
           }
+          if (vieja && t.pierde && t.pierde(vieja.datos, datos)) return listo('dudosa');
           st.put({ v: FORMATO, generado, datos: vieja ? t.completar(vieja.datos, datos) : datos }, clave);
           listo('guardada');
         } catch (_) { st.transaction.abort(); }
