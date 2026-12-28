@@ -3452,6 +3452,13 @@
     "desc": "El contador Sin marca dice cuantos se ven con otros filtros y no dice Todo marcado si faltan meses anteriores",
     "file": "finanzas.js",
     "marker": "sin-marca-no-miente"
+  },
+  {
+    "id": "marca-misma-decision",
+    "fecha": "2026-12-28",
+    "desc": "Al combinar, una marca vieja reescrita al rehacer la compra no le gana a la ultima decision a mano",
+    "file": "app.js",
+    "marker": "marca-misma-decision"
   }
 ]
 }

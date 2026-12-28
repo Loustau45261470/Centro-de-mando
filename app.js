@@ -1721,7 +1721,8 @@ function _mergeSesion(b, l, c) {
 // verdictAuto: dejan de coincidir y cuenta como hecho a mano. marca-sacada-en-version-vieja
 const _marcaAuto = t => !!t && !!t.verdict && t.verdictAuto === t.verdict;
 const _marcaManual = t => !!t && !_marcaAuto(t) && (!!t.verdict || t.verdictAuto !== undefined);
-const _marcaPar = t => JSON.stringify([t.verdict || '', t.verdictAuto ?? null]);
+// Qué marca y quién la puso, no cómo quedó guardado: rehacer los gastos limpia el verdictAuto viejo y eso no es un cambio. marca-misma-decision
+const _marcaPar = t => (t.verdict || '') + (_marcaAuto(t) ? ' auto' : _marcaManual(t) ? ' mano' : '');
 function _marcasCombinar(base, local, cloud, out) {
   if (!out || !Array.isArray(out.transactions)) return out;
   const [mB, mL, mC] = [base, local, cloud].map(s => new Map(_autoLista(s && s.transactions).map(t => [t.id, t])));
@@ -1742,7 +1743,7 @@ function _marcasCombinar(base, local, cloud, out) {
       const [m, o] = ml ? [l, c] : [c, l];
       g = b && o && _marcaPar(m) === pb && _marcaPar(o) !== pb ? o : m;   // la de a mano ya estaba y el otro la cambió a propósito (aplicar al mes)
     }
-    if (_marcaPar(g) === _marcaPar(t)) return t;
+    if (g.verdict === t.verdict && g.verdictAuto === t.verdictAuto) return t;
     cambio = true;
     const q = Object.assign({}, t);
     delete q.verdict; delete q.verdictAuto;

@@ -589,6 +589,25 @@ test.describe('lo que se decidió a mano sobrevive a rehacer, convertir y combin
     await expect(b).toHaveText('✓ Todo marcado');
   });
 
+  test('la última decisión a mano gana aunque el otro equipo rehaga la compra con la marca vieja', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'now1', category: 'rico', name: 'tele' }, res = [];
+      const g = m => Object.assign({ id: 'cc:k:2026-12', date: '2026-12-01', name: 'tele', type: 'expense', amount: 300, currency: 'ARS', accountId: null, category: 'rico', cardChargeId: 'k' }, m);
+      for (const [antes, nueva] of [[{ verdict: 'good', verdictAuto: 'bad' }, 'bad'], [{ verdict: 'good', verdictAuto: 'bad' }, ''], [{ verdictAuto: 'bad' }, 'good']]) {
+        const b = BASE({ cardCharges: [ch], transactions: [g(antes)] });
+        const uno = H.equipo(b, '2026-12-15', () => _marcaAMano(S.transactions[0], nueva));
+        const otro = H.equipo(b, '2026-12-15', () => { openEditCardCharge('k'); document.getElementById('txnCategory').value = 'nada'; addTransaction(); });
+        for (const [l, n] of [[uno, otro], [otro, uno]]) {
+          const c = _mergeStates(clon(b), clon(l), clon(n)), d = _mergeStates(clon(b), clon(l), clon(c));
+          res.push([c, d].map(s => { const t = s.transactions.find(t => t.cardChargeId === 'k'); return [t.verdict || '', t.category]; }));
+        }
+      }
+      return res;
+    });
+    const q = v => [[v, 'nada'], [v, 'nada']];
+    expect(r).toEqual([q('bad'), q('bad'), q(''), q(''), q('good'), q('good')]);
+  });
+
   test('una marca automática sacada en la versión publicada (verdictAuto sin marca) cuenta como sacada a mano', async ({ cmPage: page }) => {
     const r = await page.evaluate(() => {
       window.confirm = () => true;
