@@ -435,3 +435,145 @@ test.describe('fotos', () => {
     if (movil) for (const sel of ['#txnSinMarca']) expect((await page.locator(sel).boundingBox()).height).toBeGreaterThanOrEqual(44);
   });
 });
+
+// Verificación ciega del 28/12: cinco casos en que una decisión a mano se perdía o se inventaba.
+test.describe('lo que se decidió a mano sobrevive a rehacer, convertir y combinar', () => {
+  test.beforeEach(async ({ cmPage: page }) => {
+    await preparar(page); await poner(page);
+    await page.evaluate(() => {
+      window.T = (id, extra) => Object.assign({ id, date: '2026-12-10', name: id, type: 'expense', amount: 100, currency: 'ARS', accountId: 'a', category: 'rico' }, extra);
+      window.poneren = (campos) => Object.entries(campos).forEach(([k, v]) => { const el = document.getElementById(k); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); });
+      window.editarCompra = (campos) => { openEditCardCharge(S.cardCharges[0].id); poneren(campos || {}); addTransaction(); };
+      window.cuotas = () => S.transactions.filter(t => t.cardChargeId).sort((a, b) => a.id.localeCompare(b.id));
+      window.ver = () => cuotas().map(t => [t.id.slice(-7), ...par(t)]);
+      window.dia = d => { H.fecha(d); materializeCardExpenses(); materializeRepartos(); };
+    });
+  });
+
+  test('sacada a mano (en la compra o en el historial), al pasar a gasto común sigue sacada', async ({ cmPage: page }) => {
+    const uno = async (marca, historial) => {
+      await poner(page);
+      await cargar(page, { nombre: 'x', medio: 'card:v', categoria: 'rico', marca });
+      return page.evaluate(h => {
+        if (h) toggleTxnVerdict(cuotas()[0].id, 'bad');
+        openEditCardCharge(S.cardCharges[0].id); document.getElementById('txnAccount').value = 'a'; onTxnPaymentChange(); addTransaction();
+        return [par(porNombre('x')), !!porNombre('x').cardChargeId];
+      }, historial);
+    };
+    expect(await uno(['bad'], false)).toEqual([['', false], false]);
+    expect(await uno(undefined, true)).toEqual([['', false], false]);
+  });
+
+  test('cambiar la fecha o el mes desde el que cuenta no cambia la marca puesta o sacada a mano', async ({ cmPage: page }) => {
+    for (const [v, queda] of [['good', ['good', '-']], ['bad', ['', false]]]) {
+      await poner(page);
+      await cargar(page, { nombre: 'x', medio: 'card:v', categoria: 'rico' });
+      const r = await page.evaluate(x => {
+        dia('2026-12-15');
+        toggleTxnVerdict(cuotas()[0].id, x);
+        editarCompra({ ccChDate: '2026-11-28' });
+        const antes = ver();
+        editarCompra({ ccChDate: '2026-12-15', ccChFrom: 'next' });
+        const sinMes = ver();
+        editarCompra({ txnName: 'x2' });   // otra edición mientras su mes no llegó
+        dia('2027-01-15');
+        return { antes, sinMes, despues: ver() };
+      }, v);
+      expect(r).toEqual({ antes: [['2026-11', ...queda]], sinMes: [], despues: [['2027-01', ...queda]] });
+    }
+  });
+
+  test('en cuotas la marca a mano sigue a la cuota n; las cuotas nuevas toman la de siempre', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'x', monto: '3000', medio: 'card:v', modo: 'deferred', meses: '3', categoria: 'rico' });
+    const corrida = await page.evaluate(() => {
+      dia('2027-02-15');
+      toggleTxnVerdict(cuotas()[0].id, 'good'); toggleTxnVerdict(cuotas()[1].id, 'bad');
+      editarCompra({ ccChFrom: 'next' });
+      dia('2027-03-15');
+      return ver();
+    });
+    expect(corrida).toEqual([['2027-01', 'good', '-'], ['2027-02', '', false], ['2027-03', 'bad', true]]);
+    await poner(page);
+    await cargar(page, { nombre: 'y', monto: '900', medio: 'card:v', categoria: 'rico' });
+    const mas = await page.evaluate(() => { dia('2027-02-15'); toggleTxnVerdict(cuotas()[0].id, 'good'); editarCompra({ ccChMode: 'deferred', ccChMonths: '3' }); return ver().map(x => x.slice(1)); });
+    expect(mas).toEqual([['good', '-'], ['bad', true], ['bad', true]]);
+  });
+
+  test('un ajuste de monto rehace los gastos sin perder la marca; repartos al mover el inicio también', async ({ cmPage: page }) => {
+    await cargar(page, { nombre: 'x', monto: '900', medio: 'card:v', categoria: 'rico' });
+    const ajuste = await page.evaluate(() => { dia('2026-12-15'); toggleTxnVerdict(cuotas()[0].id, 'good'); _ccRecalcCorregido(S.cardCharges[0].id); materializeCardExpenses(); return ver().map(x => x.slice(1)); });
+    expect(ajuste).toEqual([['good', '-']]);
+    await poner(page);
+    await page.evaluate(() => openModal('modal-add-txn'));
+    await page.selectOption('#txnAccount', 'a');
+    await page.fill('#txnName', 'seguro'); await page.fill('#txnAmount', '900');
+    await page.selectOption('#txnCategory', 'rico');
+    await page.check('#txnRepOn');
+    await page.fill('#txnRepMonths', '2').catch(() => {});
+    await page.click('#txnSaveBtn');
+    const r = await page.evaluate(() => {
+      const partes = () => S.transactions.filter(t => t.repartoId).sort((a, b) => a.id.localeCompare(b.id));
+      const leer = () => partes().map(t => [t.id.slice(-7), ...par(t)]);
+      const mover = mes => { openReparto(S.repartos[0].id); document.getElementById('repEdDesde').value = 'pick'; document.getElementById('repEdMes').value = mes; saveReparto(); };
+      dia('2027-01-15');
+      toggleTxnVerdict(partes()[0].id, 'good'); toggleTxnVerdict(partes()[1].id, 'bad');
+      mover('2026-11'); const atras = leer();
+      mover('2027-02'); const sin = leer();
+      dia('2027-03-15');
+      return { atras: atras.slice(0, 2), sin, despues: leer().slice(0, 2) };
+    });
+    expect(r).toEqual({ atras: [['2026-11', 'good', '-'], ['2026-12', '', false]], sin: [], despues: [['2027-02', 'good', '-'], ['2027-03', '', false]] });
+  });
+
+  test('cada equipo cambia la categoría de un gasto automático: la marca sale entera del lado que ganó la categoría', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const de = { good: 'gym', nada: 'nada', bad: 'rico' }, casos = [];
+      for (const [ini, x, y] of [['bad', 'good', 'nada'], ['good', 'bad', 'nada'], ['nada', 'good', 'bad']]) {
+        const v = k => CATS[de[k]].verdict;
+        const b = BASE({ transactions: [T('m', Object.assign({ category: de[ini] }, v(ini) ? { verdict: v(ini), verdictAuto: true } : {}))] });
+        const a = H.equipo(b, '2026-12-15', () => { S.transactions[0].category = de[x]; _marcaRecalcular(S.transactions[0]); });
+        const c = H.equipo(b, '2026-12-15', () => { S.transactions[0].category = de[y]; _marcaRecalcular(S.transactions[0]); });
+        for (const [l, n] of [[a, c], [c, a]]) {
+          const uno = _mergeStates(clon(b), clon(l), clon(n)), dos = _mergeStates(clon(b), clon(l), clon(uno));
+          [uno, dos].forEach(s => { const t = s.transactions[0], m = CATS[t.category].verdict; casos.push([t.category, JSON.stringify(par(t)) === JSON.stringify(m ? [m, true] : ['', '-']) ? 'bien' : JSON.stringify(par(t))]); });
+        }
+      }
+      return casos.filter(c => c[1] !== 'bien');
+    });
+    expect(r).toEqual([]);
+  });
+
+  test('una marca automática sacada en la versión publicada (verdictAuto sin marca) cuenta como sacada a mano', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      window.confirm = () => true;
+      const b = BASE({ transactions: [T('m', { verdict: 'bad', verdictAuto: true })] });
+      const viejo = H.equipo(b, '2026-12-15', () => { delete S.transactions[0].verdict; });   // lo que hace su botón
+      const sigue = estado => { S = clon(estado); S.transactions[0].category = 'gym'; _marcaRecalcular(S.transactions[0]); const recalculada = par(S.transactions[0]); _catOfrecerMarca('gym'); return [recalculada.slice(0, 1), par(S.transactions[0]).slice(0, 1)]; };
+      const otro = H.equipo(b, '2026-12-15', () => { S.transactions[0].category = 'gym'; _marcaRecalcular(S.transactions[0]); });
+      const combinado = [];
+      for (const [l, n] of [[viejo, otro], [otro, viejo]]) {
+        const uno = _mergeStates(clon(b), clon(l), clon(n)), dos = _mergeStates(clon(b), clon(l), clon(uno));
+        combinado.push(uno.transactions[0].verdict || '', dos.transactions[0].verdict || '');
+      }
+      return { solo: sigue(viejo), combinado };
+    });
+    expect(r).toEqual({ solo: [[''], ['']], combinado: ['', '', '', ''] });
+  });
+
+  test('«Sin marca · N» y su filtro no cuentan inversión, ingresos ni la plata que pasa a un fondo', async ({ cmPage: page }) => {
+    await preparar(page, { dobles: false });
+    await page.click('.nav-btn[data-tab="finanzas"]');
+    await page.locator('#tab-finanzas.active').waitFor();
+    await page.evaluate(() => {
+      const t = (id, name, category) => ({ id, date: '2026-12-10', name, type: 'expense', amount: 500, currency: 'ARS', accountId: 'a', category });
+      S = BASE({ transactions: [t('n1', 'Helado', 'nada'), t('i1', 'Venta GGAL', 'invest'), t('s1', 'Ajuste de sueldo', 'salary'), t('pf_f_2026-12_a', 'Fondo: Viaje', '')] });
+      _invalidateCatCache(); txnActiveMonth = '2026-12'; txnHistVerdictFilter = ''; txnHistCatFilter = ''; txnHistCardFilter = ''; renderFinanzasTab();
+      openHistorialOverlay();
+    });
+    const b = page.locator('#txnSinMarca'), filas = page.locator('#activityList .vm-r');
+    await expect(b).toHaveText('Sin marca · 1');
+    await b.click();
+    await expect(filas).toHaveCount(1);
+    await expect(filas).toContainText('Helado');
+  });
+});

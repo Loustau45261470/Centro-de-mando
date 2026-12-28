@@ -1715,7 +1715,10 @@ function _mergeSesion(b, l, c) {
 
 // 👍/👎 (verdict + verdictAuto) es una sola decisión: combinada campo por campo podía quedar la marca de un equipo con el `verdictAuto` del otro.
 // La puesta o sacada a mano gana a la recalculada por la app; marcada a mano en los dos, la que cambió (los dos: la de la nube). marcas-a-mano-al-combinar
-const _marcaManual = t => !!t && (t.verdictAuto === false || (!!t.verdict && !t.verdictAuto));
+// Automática = verdictAuto CON marca. verdictAuto true sin marca solo lo deja la versión publicada al sacarla (su botón borra verdict y
+// no conoce verdictAuto): es sacada a mano. marca-sacada-en-version-vieja
+const _marcaAuto = t => !!t && t.verdictAuto === true && !!t.verdict;
+const _marcaManual = t => !!t && (t.verdictAuto === false || (!!t.verdict && !t.verdictAuto) || (t.verdictAuto === true && !t.verdict));
 const _marcaPar = t => JSON.stringify([t.verdict || '', t.verdictAuto ?? null]);
 function _marcasCombinar(base, local, cloud, out) {
   if (!out || !Array.isArray(out.transactions)) return out;
@@ -1724,10 +1727,15 @@ function _marcasCombinar(base, local, cloud, out) {
   const txs = out.transactions.map(t => {
     if (!t || t.type !== 'expense') return t;
     const l = mL.get(t.id), c = mC.get(t.id), ml = _marcaManual(l), mc = _marcaManual(c);
-    if (!ml && !mc) return t;
     const b = mB.get(t.id), pb = b && _marcaPar(b);
     let g;
-    if (ml && mc) g = pb === _marcaPar(c) ? l : c;
+    if (!ml && !mc) {   // nadie marcó a mano: marca y origen enteros del lado que ganó la categoría
+      if (!l || !c) return t;
+      const deL = (l.category || '') === (t.category || ''), deC = (c.category || '') === (t.category || '');
+      if (!deL && !deC) return t;
+      g = deL && !deC ? l : deC && !deL ? c : pb === _marcaPar(c) ? l : c;
+    }
+    else if (ml && mc) g = pb === _marcaPar(c) ? l : c;
     else {
       const [m, o] = ml ? [l, c] : [c, l];
       g = b && o && _marcaPar(m) === pb && _marcaPar(o) !== pb ? o : m;   // la de a mano ya estaba y el otro la cambió a propósito (aplicar al mes)
@@ -1737,7 +1745,7 @@ function _marcasCombinar(base, local, cloud, out) {
     const q = Object.assign({}, t);
     delete q.verdict; delete q.verdictAuto;
     if (g.verdict) q.verdict = g.verdict;
-    if (g.verdictAuto !== undefined) q.verdictAuto = g.verdictAuto;
+    if (g.verdictAuto !== undefined) q.verdictAuto = !!g.verdictAuto && !!g.verdict;
     return q;
   });
   return cambio ? Object.assign({}, out, { transactions: txs }) : out;
@@ -2002,11 +2010,11 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
     // 👍/👎: en una compra está en sus gastos del mes; en un reparto, en cada parte.
     // Solo lo marcado a mano: la marca automática de la categoría no es algo que la persona haya hecho.
     const partes = s => new Map(_autoLista(s && s.transactions).filter(t => t.cardChargeId === id).map(t => [t.id, t])), pb = partes(base);
-    const aMano = (t, antes) => t.verdictAuto !== true && (_marcaManual(t) || _marcaManual(antes)) && _marcaPar(t) !== _marcaPar(antes || {});
+    const aMano = (t, antes) => !_marcaAuto(t) && (_marcaManual(t) || _marcaManual(antes)) && _marcaPar(t) !== _marcaPar(antes || {});
     const marcas = compra ? [...new Set([...partes(enteros[n]).values()].filter(t => aMano(t, pb.get(t.id))).map(t => nada(t.verdict)))]
       : cambioAlgo('verdict', 'verdictAuto') && aMano(o1, o0) ? [nada(o1.verdict)] : [];
     marcas.forEach((v, i) => {
-      const auto = y.verdictAuto === true;
+      const auto = _marcaAuto(y);
       const reparto = k === 'repartos' && !i && y.verdict === undefined && !!_catMarca(y.category, out.txnCategories);   // sus partes nacen con la automática
       if (v === nada(y.verdict) && !auto && !reparto) return;
       if (k === 'transactions' && !i && (!x.verdict || auto)) { if (v) { y.verdict = v; delete y.verdictAuto; } else if (auto) _marcaAMano(y, ''); }
@@ -2020,7 +2028,7 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
         ['transactions', 'cardPayments'].forEach(q => { if (Array.isArray(out[q])) out[q] = out[q].map(t => (t && t.refundOf === x.id ? Object.assign({}, t, suyo) : t)); });
       }
       out[k] = out[k].map(z => (z === x ? y : z));
-      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => { if (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7))) return t; const q = Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}); if (y.verdict !== x.verdict && q.verdictAuto === true) _marcaAMano(q, y.verdict); if (q.category !== t.category) _marcaRecalcular(q, out.txnCategories); return q; }); }
+      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => { if (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7))) return t; const q = Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}); if (y.verdict !== x.verdict && _marcaAuto(q)) _marcaAMano(q, y.verdict); if (q.category !== t.category) _marcaRecalcular(q, out.txnCategories); return q; }); }
     }
     if (perdio.length) {
       const LE = 'le habías puesto ', f = perdio.map((p, i) => (i && p[1].startsWith(LE) && perdio[i - 1][1].startsWith(LE) ? p[1].slice(LE.length) : p[1]));
@@ -2441,7 +2449,7 @@ function _autoSinTocar(base, x, otro, enNube) {
   const origen = new Map(_autoLista(x.cardCharges).concat(_autoLista(x.repartos)).map(o => [o.id, o])), calculado = ['id', 'date', 'name', 'type', 'amount', 'currency', 'accountId', 'cardChargeId', 'repartoId'];
   c.meses.forEach(t => {
     const o = origen.get(t.cardChargeId || t.repartoId), n = Object.assign({}, t);
-    calculado.concat(o && (o.category || '') === (t.category || '') ? 'category' : [], t.verdictAuto === true ? ['verdict', 'verdictAuto'] : []).forEach(k => delete n[k]);   // la marca automática la vuelve a poner la app
+    calculado.concat(o && (o.category || '') === (t.category || '') ? 'category' : [], _marcaAuto(t) ? ['verdict', 'verdictAuto'] : []).forEach(k => delete n[k]);   // la marca automática la vuelve a poner la app
     if (Object.keys(n).length) notas.push({ id: t.id, n });
   });
   if (c.fondos.length) {   // un «no cumplido» de la app se rehace siempre: se reconoce por no llevar `manual`

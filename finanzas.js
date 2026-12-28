@@ -690,7 +690,7 @@ function materializeCardExpenses() {
         name: sched.length > 1 ? `${base} (${i + 1}/${sched.length})` : base,
         type: 'expense', amount: e.amount, currency: 'ARS', accountId: null,
         category: ch.category || '', cardChargeId: ch.id,
-      }, ch));
+      }, ch, i));
       have.add(id); made++;
     });
   });
@@ -1278,7 +1278,10 @@ function _ccRecalcCorregido(chId) {
   if (!o) return;
   const d = _ccAjustesDe(chId).reduce((s, a) => s + Math.round(a.amount * 100), 0);
   if (d) o.montoCorregido = (Math.round(o.amount * 100) + d) / 100; else delete o.montoCorregido;
-  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== o.id);   // materializeCardExpenses los vuelve a crear
+  const meses = CMTarjetas.expenseSchedule(o), marcas = _marcasTomar(`cc:${o.id}:`, meses);
+  S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== o.id);
+  materializeCardExpenses();
+  _marcasReponer(marcas, o, `cc:${o.id}:`, meses);
 }
 function undoCcAjuste(id) {
   const ch = (S.cardCharges || []).find(c => c && c.id === id && c.ajuste);
@@ -2444,17 +2447,18 @@ function _saveTxnCardCharge() {
   if (!document.getElementById('modal-add-txn').classList.contains('open')) return;
   const errEl = document.getElementById('ccChErr');
   let ch = _ccReadCharge();
-  let marcaPrevia;
+  let marcaPrevia, pendPrevia;
   if (_txnEditChargeId) {   // solo lo cambiado en la ventana; lo demás, como está ahora
     const ahora = (S.cardCharges || []).find(c => c.id === _txnEditChargeId);
     if (!ahora) { showToast(_CE_BORRADA, 5000); return; }   // ventana-compra-tarjeta-solo-lo-cambiado
     ch = _ceCombinar(ahora, ch);
-    marcaPrevia = ahora.verdict;
+    marcaPrevia = ahora.verdict; pendPrevia = ahora.marcasPend;
   }
   // 👍/👎 de la compra: lo tocado en la ventana; si no se tocó, lo que ya tenía.
   const mk = _mkEstado.txn;
   if (mk && mk.modo === 'mano' && ch.mode !== 'advance' && !ch.cover) ch.verdict = mk.v;
   else if (marcaPrevia !== undefined) ch.verdict = marcaPrevia; else delete ch.verdict;
+  if (pendPrevia && !(mk && mk.modo === 'mano')) ch.marcasPend = { ...pendPrevia }; else delete ch.marcasPend;
   const error = _ccChargeError(ch);
   if (error) {
     errEl.textContent = error;
@@ -2702,7 +2706,10 @@ function openEditCardCharge(id) {
   // 👍/👎: automática en todos sus gastos → sigue a la categoría; si no, se muestra lo que tiene y no se cambia sin tocarlo.
   const suyos = (S.transactions || []).filter(t => t.cardChargeId === ch.id), marcas = new Set(suyos.map(t => t.verdict || ''));
   const comun = marcas.size === 1 ? [...marcas][0] : '';
-  if (ch.verdict === undefined && suyos.every(t => t.verdictAuto === true || (t.verdictAuto === undefined && !t.verdict && !_catMarca(t.category)))) _mkPoner('txn', 'auto', comun, suyos.length ? ch.category || '' : undefined);
+  const aMano = new Set([...suyos.filter(_marcaManual).map(t => t.verdict || ''), ...Object.values(ch.marcasPend || {})]);
+  if (!aMano.size && ch.verdict !== undefined) aMano.add(ch.verdict);
+  if (aMano.size === 1) { _mkPoner('txn', 'queda', [...aMano][0]); _mkEstado.txn.fija = true; }
+  else if (!aMano.size && suyos.every(t => _marcaAuto(t) || (t.verdictAuto === undefined && !t.verdict && !_catMarca(t.category)))) _mkPoner('txn', 'auto', comun, suyos.length ? ch.category || '' : undefined);
   else _mkPoner('txn', 'queda', ch.verdict !== undefined ? ch.verdict : comun);
   _ceEdit = { orig: JSON.parse(JSON.stringify(ch)), base: _ccReadCharge() };
 }
@@ -2724,7 +2731,7 @@ function _saveEditedCardCharge(ch) {
   if (old.cover) _coverRevert(old);   // lo que se le debía a la persona vuelve atrás; si sigue cubierta, se aplica de nuevo abajo
   S.cardCharges[idx] = ch;
   if (ch.cover) _coverApply(ch);
-  const marcas = _mkEstado.txn && _mkEstado.txn.modo === 'mano' ? new Map() : _marcasTomar(t => t.cardChargeId === old.id);
+  const marcas = _mkEstado.txn && _mkEstado.txn.modo === 'mano' ? new Map() : _marcasTomar(`cc:${old.id}:`, CMTarjetas.expenseSchedule(old));
   S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== old.id);
   _removeRefundOf(old.id);   // el reintegro viejo se revierte y, si corresponde, se aplica el nuevo (sin duplicar)
   if (ch.mode === 'advance') {
@@ -2734,7 +2741,7 @@ function _saveEditedCardCharge(ch) {
   if (ch.refund) _addRefund(ch, ch.name || 'Compra con tarjeta', ch.date);
   closeModal('modal-add-txn');
   materializeCardExpenses();
-  _marcasReponer(marcas);
+  _marcasReponer(marcas, ch, `cc:${ch.id}:`, CMTarjetas.expenseSchedule(ch));
   snapshotNW();
   saveState(); renderFinanzasTab();
   const card = S.cards.find(c => c.id === ch.cardId);
@@ -2751,13 +2758,14 @@ function _ccGuardarSoloBalance(idx, old, ch) {
   if (ch.mode === 'deferred') { nuevo.consumeMonths = ch.consumeMonths; if (ch.consumeFrom) nuevo.consumeFrom = ch.consumeFrom; }
   if (nuevo.mode === 'now1') delete nuevo.installments; else nuevo.installments = ch.mode === 'now1' ? 1 : ch.installments;
   if (ch.verdict !== undefined) nuevo.verdict = ch.verdict;
-  const marcas = _mkEstado.txn && _mkEstado.txn.modo === 'mano' ? new Map() : _marcasTomar(t => t.cardChargeId === old.id);
+  if (_mkEstado.txn && _mkEstado.txn.modo === 'mano') delete nuevo.marcasPend; else if (nuevo.marcasPend) nuevo.marcasPend = { ...nuevo.marcasPend };
+  const marcas = _mkEstado.txn && _mkEstado.txn.modo === 'mano' ? new Map() : _marcasTomar(`cc:${old.id}:`, CMTarjetas.expenseSchedule(old));
   const antes = JSON.stringify(CMTarjetas.expenseSchedule(old)), despues = JSON.stringify(CMTarjetas.expenseSchedule(nuevo));
   S.cardCharges[idx] = nuevo;
   S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== old.id);
   closeModal('modal-add-txn');
   materializeCardExpenses();
-  _marcasReponer(marcas);
+  _marcasReponer(marcas, nuevo, `cc:${nuevo.id}:`, CMTarjetas.expenseSchedule(nuevo));
   saveState(); renderFinanzasTab();
   showToast(antes !== despues ? 'Listo: cambió cuándo cuenta en el balance. La tarjeta queda igual.' : 'Compra actualizada');
 }
@@ -5641,8 +5649,9 @@ function _catMarca(cat, cats = S.txnCategories) {
   return (v === 'good' || v === 'bad') && !_BUDGET_EXCLUDED_CATS.includes(cat) ? v : '';
 }
 // La única función que marca un gasto nuevo, venga de donde venga. `origen`: la compra o el reparto del que sale.
-function marcarPorCategoria(t, origen) {
+function marcarPorCategoria(t, origen, n) {
   if (!t || t.type !== 'expense') return t;
+  if (origen && origen.marcasPend && origen.marcasPend[n] !== undefined) { _marcaAMano(t, origen.marcasPend[n]); return t; }
   if (origen && origen.verdict !== undefined) { _marcaAMano(t, origen.verdict); return t; }
   const v = _catMarca(t.category);
   if (v) { t.verdict = v; t.verdictAuto = true; }
@@ -5651,19 +5660,24 @@ function marcarPorCategoria(t, origen) {
 function _marcaAMano(t, v) { if (v) { t.verdict = v; delete t.verdictAuto; } else { delete t.verdict; t.verdictAuto = false; } }
 // Cambió la categoría de un gasto: la marca automática se recalcula; la de a mano queda.
 function _marcaRecalcular(t, cats) {
-  if (t.verdictAuto !== true) return;
+  if (!_marcaAuto(t)) return;
   const v = t.type === 'expense' ? _catMarca(t.category, cats) : '';
   if (v) t.verdict = v; else { delete t.verdict; delete t.verdictAuto; }
 }
-// Antes de rehacer los gastos de una compra o un reparto: así lo ya cargado conserva su marca.
-const _marcasTomar = filtro => new Map(S.transactions.filter(filtro).map(t => [t.id, t]));
-function _marcasReponer(antes) {
-  S.transactions.forEach(t => {
-    const o = antes.get(t.id);
-    if (!o || (o.verdictAuto === true && (o.category || '') !== (t.category || ''))) return;   // automática y cambió la categoría: queda la recalculada
+// Antes de rehacer los gastos de una compra o un reparto, los ya cargados por posición (cuota n / parte n): el id lleva el mes y se
+// corre si cambia la fecha o el inicio. `pref` = 'cc:<id>:' o 'rp:<id>:', `meses` = su calendario.
+const _marcasTomar = (pref, meses) => new Map(meses.map((m, i) => [i, S.transactions.find(t => t.id === pref + m.month)]).filter(x => x[1]));
+// Después de rehacerlos. Lo decidido a mano cuyo mes todavía no llegó queda en origen.marcasPend y lo pone marcarPorCategoria.
+function _marcasReponer(antes, origen, pref, meses) {
+  antes.forEach((o, i) => {
+    const t = meses[i] && S.transactions.find(t => t.id === pref + meses[i].month);
+    if (!t) { if (_marcaManual(o)) (origen.marcasPend || (origen.marcasPend = {}))[i] = o.verdict || ''; return; }
+    if (origen.marcasPend) delete origen.marcasPend[i];
+    if (_marcaAuto(o) && (o.category || '') !== (t.category || '')) return;   // automática y cambió la categoría: queda la recalculada
     delete t.verdict; delete t.verdictAuto;
     if (o.verdict) t.verdict = o.verdict;
-    if (o.verdictAuto !== undefined) t.verdictAuto = o.verdictAuto;
+    if (_marcaManual(o)) { if (!o.verdict) t.verdictAuto = false; }
+    else if (o.verdictAuto !== undefined) t.verdictAuto = o.verdictAuto;
   });
 }
 // Botones 👍/👎 de los formularios. modo: 'auto' sigue a la categoría · 'mano' los tocó la persona · 'queda' muestra lo que ya tiene y no lo cambia.
@@ -5689,7 +5703,7 @@ function mkMarcar(p, t) {
   if (t.type !== 'expense') return t;
   if (e.modo === 'mano') _marcaAMano(t, e.v);
   else if (e.modo === 'auto') marcarPorCategoria(t);
-  else if (e.v) _marcaAMano(t, e.v);
+  else if (e.v || e.fija) _marcaAMano(t, e.v);   // fija: sacada a mano también se conserva
   return t;
 }
 document.addEventListener('change', (e) => {
@@ -5739,7 +5753,7 @@ function setCatVerdict(v) {
 function _catOfrecerMarca(id) {
   const v = _catMarca(id), mes = txnActiveMonth || getActiveDate().slice(0, 7);
   if (!v) return;
-  const sin = (S.transactions || []).filter(t => t.type === 'expense' && t.category === id && !t.verdict && t.verdictAuto !== false && String(t.date || '').startsWith(mes));
+  const sin = (S.transactions || []).filter(t => t.type === 'expense' && t.category === id && !t.verdict && !_marcaManual(t) && String(t.date || '').startsWith(mes));
   const n = sin.length;
   if (!n || !confirm(`¿Marcar también ${n === 1 ? '1 gasto' : `${n} gastos`} sin marcar de «${S.txnCategories[id].label}» (${_ccMonthLabel(mes).toLowerCase()}) como ${v === 'bad' ? '👎 recortable' : '👍 vale la pena'}? Lo que ya tiene marca no se toca.`)) return;
   sin.forEach(t => { t.verdict = v; t.verdictAuto = true; });
@@ -6316,7 +6330,7 @@ function renderActivity() {
 
   let filteredForList = txnHistCatFilter ? filtered.filter(t => t.category === txnHistCatFilter) : filtered;
   if (txnHistVerdictFilter) filteredForList = filteredForList.filter(t => !t.preview);   // las de vista previa no tienen veredicto: quedan afuera de ese filtro
-  if (txnHistVerdictFilter === 'none') filteredForList = filteredForList.filter(t => t.type === 'expense' && !t.verdict);
+  if (txnHistVerdictFilter === 'none') filteredForList = filteredForList.filter(t => _pideMarca(t) && !t.verdict);
   else if (txnHistVerdictFilter) filteredForList = filteredForList.filter(t => t.verdict === txnHistVerdictFilter);
   const cardSel = document.getElementById('txnHistCardSel');
   const cardsAll = Array.isArray(S.cards) ? S.cards : [];
@@ -6405,10 +6419,12 @@ function _vmPrepara(host) {
   }
   const vacio = document.getElementById('activityEmpty'); if (vacio) vacio.classList.add('vm-empty');
 }
+// Los que se marcan: ni inversión o ingresos (categorías excluidas) ni la plata que pasa a un fondo.
+const _pideMarca = t => t.type === 'expense' && !_BUDGET_EXCLUDED_CATS.includes(t.category) && !String(t.id).startsWith('pf_');
 // «Sin marca · N»: los gastos del mes a la vista que faltan marcar (los mismos que deja el filtro «Sin clasificar»).
 function _vmSinMarca(mes) {
   const b = document.getElementById('txnSinMarca'); if (!b) return;
-  const gastos = mes.filter(t => t.type === 'expense' && !t.preview), n = gastos.filter(t => !t.verdict).length, txt = n ? `Sin marca · ${n}` : '✓ Todo marcado';
+  const gastos = mes.filter(t => _pideMarca(t) && !t.preview), n = gastos.filter(t => !t.verdict).length, txt = n ? `Sin marca · ${n}` : '✓ Todo marcado';
   b.style.display = gastos.length ? '' : 'none';
   b.setAttribute('aria-pressed', String(txnHistVerdictFilter === 'none'));
   b.classList.toggle('ok', !n);
@@ -6847,7 +6863,7 @@ function openEditTxn(id) {
   toggleTxnMonthField('editTxnMonth', txn.type);
   if (typeof repUiOpenEdit === 'function') repUiOpenEdit(txn);
   const esGasto = txn.type === 'expense';
-  _mkPoner('editTxn', !esGasto || txn.verdictAuto === true ? 'auto' : 'queda', txn.verdict || '', esGasto ? txn.category || '' : undefined);
+  _mkPoner('editTxn', !esGasto || _marcaAuto(txn) ? 'auto' : 'queda', txn.verdict || '', esGasto ? txn.category || '' : undefined);
   openModal('modal-edit-txn');
   _etEdit = { orig: _etDeS(txn), base: _etLeer() };
 }

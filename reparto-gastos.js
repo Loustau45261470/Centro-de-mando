@@ -52,7 +52,7 @@ function materializeRepartos() {
       S.transactions.unshift(marcarPorCategoria({
         id, date: p.month === r.date.slice(0, 7) ? r.date : `${p.month}-01`, name: _repPartName(r, p),
         type: 'expense', amount: p.amount, currency: 'ARS', accountId: null, category: r.category || '', repartoId: r.id,
-      }, r));
+      }, r, p.i - 1));
       have.add(id); made++;
     });
   });
@@ -148,6 +148,7 @@ function _repCreate(cfg) {
   const r = { id: cfg.id || uid(), date: cfg.date, name: cfg.name, amount: cfg.amount, currency: 'ARS', accountId: cfg.accountId, category: cfg.category || '', desde: cfg.desde, meses: cfg.meses };
   if (cfg.vieneDe) r.vieneDe = cfg.vieneDe;
   if (cfg.verdict !== undefined) r.verdict = cfg.verdict;   // 👍/👎 elegido a mano (marcarPorCategoria)
+  if (cfg.marcasPend) r.marcasPend = { ...cfg.marcasPend };
   S.repartos.push(r);
   const acc = _repAccount(r.accountId);
   if (acc) acc.balance = _ccRound(acc.balance - r.amount);   // sin cuenta no se debita nada
@@ -334,7 +335,7 @@ function repConvertTxn(txn, ed) {
   };
   const mk = _mkEstado.editTxn;
   if (mk && mk.modo === 'mano') cfg.verdict = mk.v;
-  else if (txn.verdictAuto === false || (txn.verdict && !txn.verdictAuto)) cfg.verdict = txn.verdict || '';
+  else if (_marcaManual(txn)) cfg.verdict = txn.verdict || '';
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
   const old = (S.accounts || []).find(a => a.id === txn.accountId);
@@ -383,10 +384,11 @@ function saveReparto() {
   if (old.verdict !== undefined) cfg.verdict = old.verdict;
   const err = _repError(cfg);
   if (err) { showToast(err, 4500); return; }
-  const marcas = _marcasTomar(t => t.repartoId === old.id);
+  const marcas = _marcasTomar(`rp:${old.id}:`, repartoSchedule(old));
+  if (old.marcasPend) cfg.marcasPend = old.marcasPend;
   _repRemove(old.id);
-  _repCreate(cfg);
-  _marcasReponer(marcas);
+  const nuevo = _repCreate(cfg);
+  _marcasReponer(marcas, nuevo, `rp:${nuevo.id}:`, repartoSchedule(nuevo));
   _repDone();
   closeModal('modal-reparto');
   showToast('Reparto actualizado');
