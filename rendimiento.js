@@ -35,6 +35,9 @@ const Rendimiento = (() => {
   let _box = null;
   let _cargando = false;
   let _estado = null;      // { tipo:'error', texto, reintentar:true } mientras no hay datos
+  let _aviso = null;       // por qué no se corrigió la copia que está en pantalla
+  let _copiaP = null;      // lectura de la copia de esta apertura (cartera-copia.js)
+  let _apertura = 0;
 
   function errTipado(tipo, mensaje) { const e = new Error(mensaje); e.tipo = tipo; return e; }
 
@@ -52,13 +55,15 @@ const Rendimiento = (() => {
     } finally { clearTimeout(timer); }
     if (res.ok) return res.json();
     const j = await res.json().catch(() => null);
-    if (!j || !j.error) throw errTipado('servidor', 'Falta publicar el servidor (Worker) con las rutas de rendimiento.');
-    throw errTipado(j.error, j.message || ('El servidor respondió ' + res.status));
+    console.warn('[rendimiento]', ruta.split('?')[0], res.status, j && (j.message || j.error));
+    if ((!j || !j.error) && (res.status === 401 || res.status === 404)) throw errTipado('servidor', 'El servidor no responde ahora.');
+    const claro = j && (j.error === 'too_soon' ? j.message : j.error === 'missing_credentials' && 'El servidor no puede entrar a tu cuenta de IOL.');
+    throw errTipado((j && j.error) || 'servidor', claro || 'IOL no responde ahora.');
   }
 
   function validarBase(b) {
     if (!b || typeof b !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.fecha || '')) || !Array.isArray(b.posiciones)) {
-      throw errTipado('base', 'El archivo del punto de partida (rendimiento-base.json) tiene un formato inesperado.');
+      throw errTipado('base', 'El punto de partida guardado tiene un formato inesperado.');
     }
     return b;
   }
@@ -89,9 +94,9 @@ const Rendimiento = (() => {
 
   async function traer() {
     const r = await CMDatos.carteraDetalle(ARCHIVO_BASE);
-    if (r.status === 404) throw errTipado('base', 'No encuentro rendimiento-base.json en el repositorio privado de datos.');
+    if (r.status === 404) throw errTipado('base', 'No encuentro el punto de partida del rendimiento entre tus datos guardados.');
     if (r.status === 403) throw errTipado('base', 'Esta cuenta no está autorizada para ver los datos privados.');
-    if (!r.data) throw errTipado('base', 'No se pudo leer el punto de partida (rendimiento-base.json). Revisá la conexión.');
+    if (!r.data) throw errTipado('base', 'No se pudo leer el punto de partida. Revisá la conexión.');
     const base = validarBase(r.data);
     const items = base.posiciones.filter(p => p && p.simbolo).map(p => encodeURIComponent(p.simbolo) + ':' + encodeURIComponent(p.mercado || 'BCBA')).join(',');
     const f = encodeURIComponent(base.fecha);
@@ -107,16 +112,19 @@ const Rendimiento = (() => {
       leerIol(true),
     ]);
     for (const x of [ops, cartera]) if (x.status === 'rejected') throw x.reason;
+    // F1: un 200 con contenido roto vale lo mismo que el pedido caído.
+    if (!ops.value || !CarteraCopia.opsOk(ops.value.operaciones)) throw errTipado('formato', 'IOL no responde ahora.');
     if (!cartera.value || !Array.isArray(cartera.value.tenencias)) throw errTipado('formato', 'La cartera en vivo llegó con un formato inesperado.');
     const errores = {};
-    if (cierres.status === 'rejected') errores.cierres = cierres.reason && cierres.reason.message;
+    const cie = cierres.status === 'fulfilled' && cierres.value && cierres.value.cierres;
+    if (!cie) errores.cierres = 'sin cierres';
     if (mercado.status === 'rejected') errores.mercado = mercado.reason && mercado.reason.message;
     return {
       base, ops: ops.value, cartera: cartera.value,
-      cierres: cierres.status === 'fulfilled' ? (cierres.value.cierres || {}) : {},
+      cierres: cie || {},
       mercado: mercado.status === 'fulfilled' ? mercado.value : null,
       iol: iolR.status === 'fulfilled' ? iolR.value : null,
-      errores, cargadoEn: new Date(),
+      errores, cargadoEn: new Date(), hoy: hoyLocal(),
     };
   }
 
@@ -130,7 +138,7 @@ const Rendimiento = (() => {
     };
     const ef = d.ops && d.ops.efectivo;
     const actual = {
-      fecha: hoyLocal(),
+      fecha: d.hoy || hoyLocal(),   // una copia se calcula a SU fecha, no a la de hoy
       posiciones: d.cartera.tenencias.map(t => ({ simbolo: t.simbolo, cantidad: t.cantidad, valorizado: t.valorizado })),
       efectivo: ef ? { ARS: ef.ARS && ef.ARS.saldo, USD: ef.USD && ef.USD.saldo } : null,
     };
@@ -253,15 +261,21 @@ const Rendimiento = (() => {
     }
     if (!_datos) return;
     let r, falla = null;
-    try { r = computar(_datos, _moneda); } catch (e) { falla = e && e.message ? e.message : String(e); }
+    try { r = computar(_datos, _moneda); } catch (e) {
+      console.warn('[rendimiento]', e);
+      falla = /^Falta el dólar MEP/.test(e && e.message) ? e.message : 'No se pudo calcular el rendimiento con estos datos.';
+    }
     const mon = _moneda;
+    const copia = _datos.copia;   // fecha de IOL de la copia guardada; sin ella, lo que se ve es en vivo
+    const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">${esc(_aviso)} Ves lo último guardado.</span>` : ''}</div>`;
+    const relleno = CarteraCopia.aviso(_datos.deCopia);
     const barra = `<div class="rnd-bar">
         <div class="ten-orden-chips rnd-mon" role="group" aria-label="Moneda">
           <button type="button" class="ten-orden-chip ${mon === 'ARS' ? 'on' : ''}" data-mon="ARS" aria-pressed="${mon === 'ARS'}">ARS</button>
           <button type="button" class="ten-orden-chip ${mon === 'USD' ? 'on' : ''}" data-mon="USD" aria-pressed="${mon === 'USD'}">USD MEP</button>
         </div>
         <button type="button" class="btn btn-ghost btn-sm rnd-act"${_cargando ? ' disabled' : ''}>${_cargando ? 'Actualizando…' : 'Actualizar'}</button>
-      </div>`;
+      </div>${marca}${relleno}`;
     if (falla) {
       _box.innerHTML = `<div class="rnd">${barra}${tarjetaAcumulado(_datos, mon)}${seccionAnio(_datos, mon)}<div class="empty-state rnd-error">${esc(falla)}</div>${seccionFlujos()}</div>`;
       return;
@@ -288,7 +302,7 @@ const Rendimiento = (() => {
       ${seccionAnio(_datos, mon)}
       <div class="rnd rnd-det">
       <div class="sec-label">Detalle desde el ${diaMes(r.desde)}</div>
-      <div class="ci-meta">${periodo} · Actualizado a las ${hora}</div>
+      <div class="ci-meta">${periodo}${copia ? '' : ` · Actualizado a las ${hora}`}</div>
       <div class="ten-hero rnd-hero">
         <div class="ten-hero-lbl">Resultado total en ${mon === 'USD' ? 'dólares MEP' : 'pesos'}</div>
         <div class="ten-hero-num mono ${cls(r.resultado)}">${dinero(r.resultado, mon)}</div>
@@ -340,20 +354,42 @@ const Rendimiento = (() => {
     render();
   }
 
+  // Repinta en el lugar (scroll, foco y formulario) cuando ya hay algo en pantalla.
+  const repintar = () => { if (_box && _datos) CarteraCopia.sinSalto(_box, render); else render(); };
+
   async function cargar() {
     if (_cargando) return;
     _cargando = true;
     _estado = null;
-    render();
+    _aviso = null;
+    repintar();
     try {
-      _datos = await traer();
+      const cuenta = CarteraCopia.cuenta();
+      const d = await traer();
+      CarteraCopia.guardar('rendimiento', d, d.cartera.generado, cuenta);
+      await _copiaP;
+      if (_datos) {
+        // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar.
+        const sinOps = d.base.fecha === _datos.base.fecha && !d.ops.operaciones.length && (_datos.ops.operaciones || []).length > 0;
+        const motivo = Date.parse(d.cartera.generado) < Date.parse(_datos.copia || _datos.cartera.generado) ? 'IOL respondió con datos anteriores.'
+          : !d.cartera.tenencias.length && d.cartera.portafolioOk !== true && _datos.cartera.tenencias.length ? 'IOL respondió sin posiciones y no se puede confirmar.'
+          : sinOps ? 'IOL respondió sin operaciones y no se puede confirmar.' : null;
+        if (motivo) {
+          if (_datos.copia) _aviso = motivo; else showToast('No se actualizó: ' + motivo, 5000);
+          return;
+        }
+      }
+      _datos = _datos ? CarteraCopia.rellenar('rendimiento', _datos, d, _datos.copia || _datos.cartera.generado) : d;
     } catch (e) {
       console.warn('[rendimiento]', e && e.message ? e.message : e);
-      if (!_datos) _estado = { tipo: 'error', texto: e && e.message ? e.message : 'No se pudo calcular el rendimiento.' };
-      else showToast('No se pudo actualizar: ' + (e && e.message ? e.message : 'error'), 5000);
+      await _copiaP;
+      const frase = e && e.tipo ? e.message : null;   // solo los textos propios; el resto queda en la consola
+      if (!_datos) _estado = { tipo: 'error', texto: frase || 'No se pudo calcular el rendimiento.' };
+      else if (_datos.copia) _aviso = 'IOL no responde ahora.';
+      else showToast(`No se pudo actualizar: ${frase || 'IOL no responde ahora.'} Ves los datos de las ${_datos.cargadoEn.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}.`, 5000);
     } finally {
       _cargando = false;
-      render();
+      repintar();
     }
   }
 
@@ -361,6 +397,13 @@ const Rendimiento = (() => {
     _box = box;
     _datos = null;
     _estado = null;
+    _aviso = null;
+    const apertura = ++_apertura;
+    _copiaP = CarteraCopia.leer('rendimiento').then(c => {
+      if (!c || apertura !== _apertura || _datos) return;
+      try { computar(c.datos, 'ARS'); _datos = { ...c.datos, copia: c.generado }; render(); }
+      catch (e) { console.warn('[rendimiento] copia ilegible:', e); _datos = null; render(); }
+    });
     box.onclick = ev => {
       const t = ev.target.closest('button');
       if (!t) return;

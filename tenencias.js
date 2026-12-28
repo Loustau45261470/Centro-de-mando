@@ -40,6 +40,9 @@ const Tenencias = (() => {
   let _actualizando = false; // hay un "Actualizar" en vuelo: el botón se pinta deshabilitado aunque se repinte la pantalla
   let _estatico = null;      // último tenencias.json que cargó (lotes e historial para completar lo que llega en vivo)
   let _errorVivo = null;     // por qué no llegó lo en vivo: se muestra DENTRO del overlay (el toast queda debajo, z-index 200 < 950)
+  let _apertura = 0;         // una respuesta de una apertura anterior no pinta en la actual
+  let _motivo = null;        // con la copia en pantalla: por qué no se corrigió (sin motivo: IOL no responde)
+  let _respaldo = null;      // { d, origen }: con la copia en pantalla, lo único con lo que se puede vender (nunca la copia)
 
   // El Worker devuelve un snapshot del portafolio: no trae lo que sale de la rutina semanal. Se completa por símbolo
   // desde el JSON estático; el valor en vivo manda si algún día el Worker lo trae. Sin estático, se muestra lo en vivo tal cual.
@@ -185,10 +188,18 @@ const Tenencias = (() => {
       </div>
       <div class="ten-precio-lbl">Precio y tus compras</div>
       <div class="ten-precio" data-simbolo="${esc(t.simbolo)}"><div class="ten-precio-skel" aria-label="Cargando la serie de precios de IOL"><i></i><i></i><i></i></div></div>
-      <div class="ten-actions"><button type="button" class="btn btn-ghost ten-venta-btn" data-simbolo="${esc(t.simbolo)}">Registrar venta</button></div>
+      <div class="ten-actions">${notaVenta(t.simbolo)}<button type="button" class="btn btn-ghost ten-venta-btn" data-simbolo="${esc(t.simbolo)}"${_ctx && _ctx.fuente === 'copia' && !paraVender(t.simbolo) ? ' disabled' : ''}>Registrar venta</button></div>
       ${historialLotes(t)}
       ${ventasParciales(t)}
     </div>`;
+  }
+
+  // Venta con la copia en pantalla: sale del respaldo (archivo semanal o una respuesta de IOL), como si no hubiera copia.
+  const paraVender = sim => _respaldo && (_respaldo.d.tenencias || []).find(x => x && x.simbolo === sim) || null;
+  const deCuando = () => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(_respaldo.d.generado || '')); return _respaldo.origen + (m ? ` del ${m[2]}/${m[1]}` : ''); };
+  function notaVenta(sim) {
+    if (!_ctx || _ctx.fuente !== 'copia') return '';
+    return `<span class="text-ter cc-nota">${paraVender(sim) ? `La venta usa ${esc(deCuando())}, no lo guardado.` : 'Para vender hace falta la respuesta de IOL.'}</span>`;
   }
 
   function fila(t, totalVal) {
@@ -237,6 +248,21 @@ const Tenencias = (() => {
     const ef = m => { const x = d && d.efectivo && d.efectivo[m] ? num(d.efectivo[m].saldo) : null; return x == null ? null : Math.round(x * 100) / 100; };
     // Efectivo de la cuenta IOL (saldo = incluye lo pendiente de liquidar); null si el Worker no lo trajo.
     return { acciones: suma(GRUPOS[0]), bonos: suma(GRUPOS[1]), efectivoARS: ef('ARS'), efectivoUSD: ef('USD') };
+  }
+  // «Vendí todo» solo vale con la prueba de que IOL contestó la lista de posiciones (`portafolioOk`): sin ella, una lista vacía puede ser
+  // una respuesta rara y no se distingue.
+  const vacioDudoso = d => Array.isArray(d.tenencias) && !d.tenencias.length && d.portafolioOk !== true;
+  // vacio-no-borra-patrimonio: ese vacío no deja en 0 una cuenta de Acciones o Bonos con saldo (mismo vínculo que finanzas.js). No se aplica
+  // nada, tampoco el efectivo: contaría la plata dos veces.
+  function frenaVacio(d) {
+    const cuentas = S.accounts || [];
+    const nombre = a => String(a.name || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const frena = vacioDudoso(d) && ['acciones', 'bonos'].some(k => {
+      const c = cuentas.find(a => a.fuente === 'cartera:' + k) || cuentas.find(a => !a.fuente && nombre(a) === k);
+      return c && +c.balance;
+    });
+    if (frena) showToast('IOL respondió sin posiciones y no se puede confirmar: Patrimonio queda como estaba.', 6000);
+    return frena;
   }
   // Efectivo en pesos (0 si no hay): suma al total de la cartera como hace IOL.
   const efectivoPesos = d => { const x = totalesPorGrupo(d).efectivoARS; return x != null && x > 0 ? x : 0; };
@@ -664,7 +690,8 @@ const Tenencias = (() => {
         dibujar(_rango);
         return;
       }
-      const msg = r.error === 'sin_serie' ? 'IOL no tiene la serie de precios de este activo.' : `No se pudo traer la serie de precios de IOL (${esc(r.error)}).`;
+      if (r.error !== 'sin_serie') console.warn('[tenencias] serie de precios:', r.error);
+      const msg = r.error === 'sin_serie' ? 'IOL no tiene la serie de precios de este activo.' : 'No llegó la serie de precios.';
       el.innerHTML = `<div class="ten-precio-msg" role="status">${msg}${compras.length && precioActual != null ? ' Abajo, tus compras contra el precio de hoy.' : ''}</div><div class="ten-precio-resp"></div>`;
       TenGraf.comprasVsHoy(el.querySelector('.ten-precio-resp'), { compras, ppc, aprox: t.ppcConfianza === 'aproximada', precioActual });
     });
@@ -689,13 +716,24 @@ const Tenencias = (() => {
     return `Último cierre · ${gen.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })} · rutina semanal IOL (lunes 8:00)`;
   }
 
-  function render(body, d, fuente) {
+  // `quieto`: repintado de corrección (copia → IOL), sin repetir las animaciones de entrada.
+  function render(body, d, fuente, quieto) {
     _ctx = { body, d, fuente };
     hudLit(body);
-    const meta = metaFuente(d, fuente || 'estatico');
-    const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">En vivo no disponible: ${esc(_errorVivo)}</div>` : '';
-    body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${esc(meta)}</div>${botonActualizar()}</div>${err}${header(d)}${donaHtml(d)}${tabla(d)}`;
+    body.classList.toggle('cc-quieto', !!quieto);
+    const meta = fuente === 'copia' ? CarteraCopia.marca(d.generado, !_errorVivo) : esc(metaFuente(d, fuente || 'estatico'));
+    const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">${esc(fuente === 'copia' ? (_motivo || 'IOL no responde ahora.') + ' Ves lo último guardado.' : 'En vivo no disponible: ' + _errorVivo)}</div>` : '';
+    body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${meta}</div>${botonActualizar()}</div>${err}${CarteraCopia.aviso(d.deCopia)}${header(d)}${donaHtml(d)}${tabla(d)}`;
     pintarDona(body, d);
+    if (window.cmSubtabs) cmSubtabs('tenencias', [
+      ['composicion', 'Composición', '#3DE8FF', [body.querySelector(':scope > .ten-dona')]],
+      ['comparativa', 'Comparativa', '#A78BFA', [...body.querySelectorAll(':scope > .ten-barras, :scope > .ten-hoy')]],
+      ['posiciones', 'Posiciones', '#22C55E', [...body.querySelectorAll(':scope > .ten-orden-bar, :scope > .ten-card:not(.ten-dona):not(.ten-barras)')]],
+    ], 'ci-body');
+    // Corrección en el lugar: la subpestaña a la vista se rehace pero no vuelve a entrar; las otras entran al tocarlas, como siempre.
+    if (quieto) body.querySelectorAll('.bsub-pane:not([hidden]), .bsub-b.on i').forEach(n => { n.style.animation = 'none'; });
+    // El gráfico de precio mide su ancho al dibujarse: si se redibujó con la pestaña oculta, se rehace al mostrarla.
+    body.querySelector('.cm-subs [data-sub="posiciones"]')?.addEventListener('click', () => pintarPrecio(body));
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));
     const toggle = sim => {
       if (_openSimbolo !== sim) _rango = 'Máx';
@@ -737,7 +775,7 @@ const Tenencias = (() => {
       x.addEventListener('mouseenter', () => luz(x.dataset.simbolo)); x.addEventListener('mouseleave', () => luz(null));
       x.addEventListener('click', () => {
         const sim = x.dataset.simbolo; if (_openSimbolo !== sim) _rango = 'Máx';
-        _openSimbolo = sim; render(body, d, fuente);
+        _openSimbolo = sim; if (window.cmSubSel) cmSubSel('tenencias', 'posiciones'); render(body, d, fuente);
         body.querySelector(`.ten-row[data-simbolo="${CSS.escape(sim)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     });
@@ -749,7 +787,8 @@ const Tenencias = (() => {
   const $ = id => document.getElementById(id);
 
   function abrirVenta(simbolo) {
-    const d = _ctx && _ctx.d;
+    const copia = !!_ctx && _ctx.fuente === 'copia';
+    const d = copia ? _respaldo && _respaldo.d : _ctx && _ctx.d;   // copia-no-mueve-plata: la venta nunca sale de la copia
     const t = d && (d.tenencias || []).find(x => x.simbolo === simbolo);
     if (!t) return;
     const accs = (S.accounts || []).filter(a => (a.currency || 'ARS') === 'ARS' && acctVisible(a));
@@ -764,7 +803,7 @@ const Tenencias = (() => {
     $('ventaFrom').innerHTML = opts(from);
     $('ventaTo').innerHTML = opts(to);
     $('ventaTitulo').textContent = 'Registrar venta · ' + t.simbolo;
-    $('ventaDisp').textContent = 'Disponibles para vender: ' + disp.toLocaleString('es-AR');
+    $('ventaDisp').textContent = 'Disponibles para vender: ' + disp.toLocaleString('es-AR') + (copia ? ' · según ' + deCuando() : '');
     $('ventaUnidades').value = '';
     $('ventaPrecio').value = num(t.precio) > 0 ? montoTxt(t.precio) : '';
     _venta = { t, generado: d.generado };
@@ -828,8 +867,8 @@ const Tenencias = (() => {
     }, OPS_TIMEOUT_MS);
     if (!res.ok) throw new Error('worker HTTP ' + res.status);
     const j = await res.json();
-    if (!j || !Array.isArray(j.operaciones)) throw new Error('formato inesperado');
-    return j.operaciones;
+    if (!j || !CarteraCopia.opsOk(j.operaciones)) throw new Error('formato inesperado');
+    return j;
   }
 
   const _dias = f => Date.parse(String(f).slice(0, 10) + 'T00:00:00Z') / 86400000;
@@ -901,12 +940,14 @@ const Tenencias = (() => {
     </div>`;
   }
 
-  // estado: 'carga' (trayendo lo de IOL) | 'ok' | 'error' (solo lo manual + aviso).
-  function pintarHistorial(box, ops, estado) {
+  // estado: 'carga' (trayendo lo de IOL) | 'ok' | 'error' (solo lo manual + aviso) | 'copia' / 'copia-error' (lo guardado en este equipo, de `generado`).
+  function pintarHistorial(box, ops, estado, generado, motivo) {
     const ventas = ventasHistorial(ops);
     const ciclos = typeof carteraCiclosCerrados === 'function' ? carteraCiclosCerrados() : [];
     const nota = estado === 'carga' ? '<div class="text-ter ten-hist-carga">Trayendo las ventas de IOL…</div>'
-      : estado === 'error' ? '<div class="move-warn ten-hist-aviso">No se pudieron traer las ventas de IOL. Se muestran solo las que registraste en la app.</div>' : '';
+      : estado === 'error' ? '<div class="move-warn ten-hist-aviso">No se pudieron traer las ventas de IOL. Se muestran solo las que registraste en la app.</div>'
+      : estado === 'copia' ? `<div class="cc-barra">${CarteraCopia.marca(generado, true)}</div>`
+      : estado === 'copia-error' ? `<div class="cc-barra">${CarteraCopia.marca(generado)}</div><div class="move-warn ten-hist-aviso">${esc(motivo || 'IOL no responde ahora.')} Ves lo último guardado.</div>` : '';
     if (!ventas.length && !ciclos.length) {
       box.innerHTML = estado === 'carga' ? `<div class="card ten-card">${nota}</div>`
         : `<div class="card ten-card">${nota}<div class="empty-state">Todavía no vendiste ningún activo.<br>
@@ -935,12 +976,33 @@ const Tenencias = (() => {
   // Pestaña "Historial": primero lo registrado a mano (al instante), después se suman las ventas de IOL; si no llegan, queda lo manual con un aviso.
   function renderHistorial(box) {
     const seq = ++_histSeq;
+    const vigente = () => seq === _histSeq && box.isConnected;
+    const cuenta = CarteraCopia.cuenta();
     pintarHistorial(box, null, 'carga');
-    fetchOperaciones().then(ops => {
-      if (seq === _histSeq && box.isConnected) pintarHistorial(box, ops, 'ok');
-    }).catch(e => {
+    let copia = null;
+    const copiaP = CarteraCopia.leer('historial').then(c => {
+      if (!c || !vigente()) return;
+      try { pintarHistorial(box, c.datos.operaciones, 'copia', c.generado); copia = c; }
+      catch (e) { console.warn('[tenencias] copia ilegible:', e); pintarHistorial(box, null, 'carga'); }
+    });
+    const pintar = (...a) => copia ? CarteraCopia.sinSalto(box, () => pintarHistorial(box, ...a)) : pintarHistorial(box, ...a);
+    fetchOperaciones().then(async j => {
+      const guardado = CarteraCopia.guardar('historial', { operaciones: j.operaciones }, j.generado, cuenta);
+      await copiaP;
+      if (!vigente()) return;
+      if (copia) {
+        const motivo = Date.parse(j.generado) < Date.parse(copia.generado) ? 'IOL respondió con datos anteriores.'
+          : !j.operaciones.length && await guardado === 'dudosa' ? 'IOL respondió sin operaciones y no se puede confirmar.' : null;
+        if (!vigente()) return;
+        if (motivo) return pintar(copia.datos.operaciones, 'copia-error', copia.generado, motivo);
+      }
+      pintar(j.operaciones, 'ok');
+    }).catch(async e => {
       console.warn('[tenencias] historial: no se pudieron traer las ventas de IOL:', e && e.message ? e.message : e);
-      if (seq === _histSeq && box.isConnected) pintarHistorial(box, null, 'error');
+      await copiaP;
+      if (!vigente()) return;
+      if (copia) pintar(copia.datos.operaciones, 'copia-error', copia.generado);
+      else pintar(null, 'error');
     });
   }
 
@@ -963,9 +1025,12 @@ const Tenencias = (() => {
       cache: 'no-store',
     }, fresh ? WORKER_FRESH_TIMEOUT_MS : WORKER_TIMEOUT_MS);
     if (!res.ok) {
-      let msg = 'worker HTTP ' + res.status;
-      try { const j = await res.json(); if (j && j.message) msg = j.message; } catch (_) { /* body no-JSON, nos quedamos con el status */ }
-      throw new Error(msg);
+      let msg = 'worker HTTP ' + res.status, simple = null;
+      try {
+        const j = await res.json();
+        if (j && j.message) { msg = j.message; if (j.error === 'too_soon') simple = j.message; else if (j.error === 'missing_credentials') simple = 'El servidor no puede entrar a tu cuenta de IOL.'; }
+      } catch (_) { /* body no-JSON, nos quedamos con el status */ }
+      throw Object.assign(new Error(msg), { simple });
     }
     const d = await res.json();
     if (d && d.generado) _ultimoGenerado = d.generado;
@@ -994,10 +1059,12 @@ const Tenencias = (() => {
     btn.textContent = _actualizando ? 'Actualizando…' : 'Actualizar';
   }
 
+  const errFormato = () => Object.assign(new Error('formato inesperado'), { simple: 'la respuesta de IOL tiene un formato inesperado.' });
+  // Lo que se le dice al usuario: una frase en castellano. El detalle técnico va solo a la consola.
   function mensajeError(e) {
     if (e && e.name === 'AbortError') return 'IOL tardó demasiado en responder. Probá de nuevo en un momento.';
     if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return 'no hay conexión con el servidor.';
-    return e && e.message ? e.message : 'error desconocido.';
+    return (e && e.simple) || 'IOL no responde ahora.';
   }
 
   // Botón "Actualizar": fuerza traer las posiciones en vivo (salta la caché del Worker). Si falla se avisa con un toast
@@ -1008,20 +1075,27 @@ const Tenencias = (() => {
     pintarBoton(body);
     try {
       const inicio = Date.now();
+      const cuenta = CarteraCopia.cuenta();
       const [d, est] = await Promise.all([
         fetchWorker({ fresh: true }),
         _estatico ? Promise.resolve(_estatico) : estaticoOpcional(leerEstatico()),
       ]);
-      if (!d || !Array.isArray(d.tenencias)) throw new Error('la respuesta de IOL tiene un formato inesperado.');
+      if (!d || !Array.isArray(d.tenencias)) throw errFormato();
       _errorVivo = null;
-      if (_ctx && _ctx.body === body) render(body, fusionarEstatico(d, est), 'live-fresh');
+      const vivo = fusionarEstatico(d, est);
+      CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);
+      if (_ctx && _ctx.body === body) {
+        const motivo = retener(vivo);
+        if (motivo) quedarse(body, motivo, vivo); else mostrar(body, conLoVisto(body, vivo), 'live-fresh');
+      }
       // Patrimonio: las cuentas vinculadas (Acciones/Bonos) toman el total real de la cartera (finanzas.js).
       try { aplicarLectura(d, inicio); } catch (e) { console.warn('[tenencias] sync patrimonio:', e); }
     } catch (e) {
       console.warn('[tenencias] No se pudo forzar la actualización:', e && e.message ? e.message : e);
       showToast('No se pudo actualizar: ' + mensajeError(e), 5000);
       _errorVivo = mensajeError(e);
-      if (_ctx && _ctx.body === body) render(body, _ctx.d, _ctx.fuente);
+      _motivo = null;
+      if (_ctx && _ctx.body === body) mostrar(body, _ctx.d, _ctx.fuente);
     } finally {
       _actualizando = false;
       pintarBoton(body);
@@ -1054,30 +1128,90 @@ const Tenencias = (() => {
   // red, Worker caído, sin credenciales configuradas, timeout, formato
   // inesperado) cae al JSON estático exactamente como funcionaba antes de
   // este endpoint — la app nunca puede quedar peor que antes por su culpa.
+  // Si lo que hay en pantalla es la copia, se corrige en el lugar (sin salto ni animación de entrada).
+  function mostrar(body, d, fuente) {
+    if (_ctx && _ctx.body === body && _ctx.fuente === 'copia') CarteraCopia.sinSalto(body, () => render(body, d, fuente, true));
+    else render(body, d, fuente);
+  }
+  // La pantalla nunca retrocede ni pierde las posiciones por un vacío que no se puede confirmar. → motivo para no pintar, o null.
+  function retener(vivo) {
+    if (Date.parse(vivo.generado) < Date.parse(_ctx.d.generado)) return 'IOL respondió con datos anteriores.';
+    if (vacioDudoso(vivo) && _ctx.d.tenencias.length) return 'IOL respondió sin posiciones y no se puede confirmar.';
+    return null;
+  }
+  // N2: sin efectivo en la respuesta, se sostiene el que se veía (solo para mostrar; Patrimonio usa la respuesta cruda).
+  const conLoVisto = (bx, vivo) => _ctx && _ctx.body === bx ? CarteraCopia.rellenar('tenencias', _ctx.d, vivo, _ctx.d.generado) : vivo;
+  function quedarse(bx, motivo, vivo) {
+    _errorVivo = _motivo = motivo;
+    // Una respuesta de IOL anterior a lo guardado no se muestra, pero sí sirve para vender (es lo que se usaría sin copia).
+    if (vivo.tenencias.length) _respaldo = { d: vivo, origen: 'la respuesta de IOL' };
+    mostrar(bx, _ctx.d, _ctx.fuente);
+  }
+
   function renderInto(bx) {
     _openSimbolo = null;
     _donaIntro = false;   // al abrir el overlay la dona vuelve a encenderse; los repintados de la misma apertura, no
     _orden = 'valorizado';
     _asc = false;
     _errorVivo = null;
+    _motivo = null;
+    _respaldo = null;
+    _ctx = null;
+    const apertura = ++_apertura;
+    const cuenta = CarteraCopia.cuenta();
     hudCarga(bx, 'Cargando tenencias…', 4);
     const estP = leerEstatico(); // en paralelo al Worker: completa lotes/semanal de lo en vivo, o es el fallback
     estP.catch(() => {});        // el error real se maneja en fetchEstatico; acá solo evita el "unhandled rejection"
+    // Primero lo guardado en este equipo (solo para mirar); IOL lo corrige después.
+    let copia = null;
+    const copiaP = CarteraCopia.leer('tenencias').then(c => {
+      if (!c || apertura !== _apertura || _ctx) return;
+      try { render(bx, c.datos, 'copia'); copia = c; }
+      catch (e) { console.warn('[tenencias] copia ilegible:', e); _ctx = null; hudCarga(bx, 'Cargando tenencias…', 4); }
+    });
+    const vivoEnPantalla = () => _ctx && _ctx.body === bx && _ctx.fuente !== 'copia' ? _ctx.d : null;
+    const fallo = async e => {
+      console.warn('[tenencias] Worker no disponible:', e && e.message ? e.message : e);
+      await copiaP;
+      if (apertura !== _apertura || vivoEnPantalla()) return;   // «Actualizar» ya trajo lo vivo
+      _errorVivo = mensajeError(e);
+      _motivo = null;
+      if (!copia) return fetchEstatico(bx, estP);
+      mostrar(bx, _ctx.d, 'copia');
+      // El archivo semanal reemplaza a la copia si es más nuevo; si no, queda disponible para vender, como siempre.
+      estP.then(est => {
+        // Un semanal vacío sin prueba no pisa lo guardado, por más nuevo que sea.
+        if (apertura !== _apertura || vivoEnPantalla() || !Array.isArray(est.tenencias) || (vacioDudoso(est) && _ctx.d.tenencias.length)) return;
+        if (Date.parse(est.generado) > Date.parse(copia.generado)) return mostrar(bx, est, 'estatico');
+        _respaldo = { d: est, origen: 'el archivo semanal' };
+        mostrar(bx, _ctx.d, 'copia');
+      }).catch(() => {});
+    };
     fetchWorker()
       .then(async d => {
         const est = await estaticoOpcional(estP);
+        const vivo = d && Array.isArray(d.tenencias) ? fusionarEstatico(d, est) : d;
+        if (vivo) CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);   // aunque ya se haya cerrado la pantalla
+        await copiaP;
+        if (apertura !== _apertura) return;
+        const antes = vivoEnPantalla();
+        if (antes && Date.parse(vivo && vivo.generado) < Date.parse(antes.generado)) return;   // respuesta vieja que llegó tarde
+        if (copia) {
+          if (!vivo || vivo.error || !Array.isArray(vivo.tenencias)) throw errFormato();
+          const motivo = retener(vivo);
+          if (motivo) return quedarse(bx, motivo, vivo);
+        }
+        _errorVivo = null;
         try {
-          render(bx, fusionarEstatico(d, est), 'live');
+          mostrar(bx, conLoVisto(bx, vivo), 'live');
         } catch (e) {
-          console.warn('[tenencias] Worker devolvió un formato inesperado, cae a estático:', e);
-          return fetchEstatico(bx, estP);
+          console.warn('[tenencias] Worker devolvió un formato inesperado:', e);
+          if (!copia) return fetchEstatico(bx, estP);
+          _errorVivo = 'la respuesta de IOL tiene un formato inesperado.';
+          render(bx, copia.datos, 'copia', true);
         }
       })
-      .catch(e => {
-        console.warn('[tenencias] Worker no disponible, cae a JSON estático:', e && e.message ? e.message : e);
-        _errorVivo = mensajeError(e);
-        return fetchEstatico(bx, estP);
-      });
+      .catch(fallo);
   }
 
   // Una vez por día (por dispositivo, en localStorage: no genera escrituras de sync) trae la cartera sin ?fresh y
@@ -1090,7 +1224,7 @@ const Tenencias = (() => {
       if (ventaPendiente()) return leerTrasVenta();   // venta sin confirmar: lectura fresca en lugar de la diaria
       if (localStorage.getItem(CLAVE_DIA) === hoy) return;
       const d = await fetchWorker();
-      if (!d || !Array.isArray(d.tenencias)) return;
+      if (!d || !Array.isArray(d.tenencias) || frenaVacio(d)) return;
       if (syncCuentasDesdeCartera(totalesPorGrupo(d), d.generado) !== false) localStorage.setItem(CLAVE_DIA, hoy);
     } catch (e) { console.warn('[tenencias] sync diario de patrimonio:', e && e.message ? e.message : e); }
   }
@@ -1116,6 +1250,7 @@ const Tenencias = (() => {
   // una cuenta de la venta no se aplica nada (quedaría a medias), y solo la confirma una lectura pedida con la caché ya vencida (o con la
   // hora guardada en el futuro: cambió el reloj), que venga de IOL, distinta de la que había al vender y con total para cada cuenta vinculada.
   function aplicarLectura(d, inicio) {
+    if (frenaVacio(d)) return;
     const v = ventaPendiente();
     const tot = totalesPorGrupo(d);
     const falta = fuente => tot[TOTAL_DE[fuente]] == null;

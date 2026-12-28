@@ -57,6 +57,13 @@ const foto = page => page.evaluate(() => Object.fromEntries(Object.entries(S).ma
 const cambios = (page, antes) => page.evaluate(a => [...new Set(Object.keys(a).concat(Object.keys(S)))].filter(k => a[k] !== JSON.stringify(S[k])), antes);   // qué partes de S cambiaron
 const item = (page, k) => page.evaluate(k => (S.reportes.items || {})[k] || null, k);
 const abrir = async (page, p, c) => { await page.evaluate(([p, c]) => RevisionPeriodo.abrir(p, c), [p, c]); await expect(page.locator((p === 'semanal' ? SEM : OV) + '.show')).toBeVisible(); };
+// En la compu se ve una parte por vez: si el campo no está a la vista, se toca la pestaña de su parte, como haría una persona.
+async function ir(page, sel) {
+  const campo = page.locator(sel).first();
+  const n = await campo.evaluate(e => e.closest('.rvp-viejos') ? '8' : ((e.closest('section[id^="rvp-s"], section[id^="rsm-s"]') || {}).id || '').slice(5));   // lo del reporte viejo va con Cierre
+  const tab = page.locator('.cm-overlay.show .rsm-toc [data-x="go"][data-k="' + n + '"], .cm-overlay.show .rsm-toc [data-rsm-go="' + n + '"]');
+  if (!(await campo.isVisible()) && await tab.isVisible()) await tab.click();
+}
 // Lo del otro equipo queda también en la nube simulada: si no, el guardado automático de acá lee una nube sin eso y lo toma por borrado (máquinas lentas).
 const remoto = (page, fn, arg) => page.evaluate(async ([f, a]) => {
   const o = JSON.parse(JSON.stringify(S)); (0, eval)('(' + f + ')')(o, a);
@@ -198,6 +205,7 @@ test.describe('Revisiones: escribir y guardar', () => {
   test('escribir, cerrar y reabrir conserva; el ítem nace recién ahí', async ({ cmPage }) => {
     await abrir(cmPage, 'trimestral', '2026-T4');
     expect(await item(cmPage, 'trimestral:2026-T4')).toBeNull();
+    await ir(cmPage, OV + ' [data-w="man"]');
     await cmPage.locator(OV + ' [data-w="man"]').fill('Buen trimestre en general');
     await cmPage.locator(OV + ' [data-w="agr"]').fill('Mi familia');
     await cmPage.keyboard.press('Escape');   // sin esperar: cerrar guarda lo tecleado
@@ -206,6 +214,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     await expect(cmPage.locator(OV + ' [data-w="man"]')).toHaveValue('Buen trimestre en general');
     await expect(cmPage.locator(OV + ' [data-w="agr"]')).toHaveValue('Mi familia');
     // las flechas no cambian de período mientras se escribe
+    await ir(cmPage, OV + ' [data-w="agr"]');
     await cmPage.locator(OV + ' [data-w="agr"]').press('ArrowLeft');
     await expect(cmPage.locator(OV + ' .cm-ov-title')).toHaveText('4.º trimestre 2026');
   });
@@ -214,6 +223,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     const antes = await foto(cmPage);
     await abrir(cmPage, 'semestral', '2026-S2');
     const c = cmPage.locator(OV + ' [data-w="agr"]');
+    await ir(cmPage, OV + ' [data-w="agr"]');
     await c.click(); await c.evaluate(e => { for (const v of ['a', 'ab', 'a', '']) { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); } });   // de una: tecla por tecla, una máquina lenta llega a autoguardar en el medio
     await cmPage.locator(OV + ' [data-w="man"]').click();
     await cmPage.keyboard.press('Escape');
@@ -225,6 +235,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     await abrir(cmPage, 'mensual', '2026-12');
     const pq = cmPage.locator(OV + ' [data-h="preg"]');
     await expect(pq.locator('.ayer')).toContainText('En noviembre 2026 pusiste'); await expect(pq.locator('.ayer')).toContainText('Aprobar');
+    await ir(cmPage, OV + ' [data-h="preg"] [data-w="qr"]');
     await pq.locator('[data-w="qr"]').fill('Terminar el curso');
     await pq.locator('.sug [data-x="qs"]').first().click();
     await expect(pq.locator('.eb')).toHaveText('Pregunta 2 de 2');
@@ -249,6 +260,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     await abrir(cmPage, 'mensual', '2026-12');
     const mcp = cmPage.locator(OV + ' [data-h="mcp"]');
     expect((await item(cmPage, 'mensual:2026-12')).mantener).toBeUndefined();
+    await ir(cmPage, OV + ' [data-h="mcp"] [data-w="ed"]');
     await mcp.locator('[data-w="ed"]').first().fill('Rezar todos los días');
     await mcp.locator('[data-x="prom"]').first().click();
     const sig = await item(cmPage, 'mensual:2027-01');
@@ -259,6 +271,7 @@ test.describe('Revisiones: escribir y guardar', () => {
     expect(await cmPage.evaluate(() => (S.goals['2027-01-04'] || []).map(g => g.text))).toContain('Rezar todos los días');
     const n = await mcp.locator('.rsm-mi').count(), saco = mcp.locator('.rsm-mi').last(); await saco.locator('[data-x="mx"]').click();
     await expect(mcp.locator('.rsm-mi')).toHaveCount(n - 1);
+    await ir(cmPage, OV + ' [data-w="lmi"]');
     await cmPage.locator(OV + ' [data-w="lmi"]').fill('Empezar bien el año');
     await cmPage.locator(OV + ' [data-x="cerrar"]').click();
     const it = await item(cmPage, 'mensual:2026-12');
@@ -277,12 +290,14 @@ test.describe('Revisiones: escribir y guardar', () => {
   test('los textos de la pantalla vieja se ven y se editan, también los semanales', async ({ cmPage }) => {
     await abrir(cmPage, 'mensual', '2026-10');
     await expect(cmPage.locator(OV + ' [data-w="agr"]')).toHaveValue('Por la salud de mi familia');
+    await ir(cmPage, OV + ' [data-x="area"][data-k="Conocimiento"]');
     await cmPage.locator(OV + ' [data-x="area"][data-k="Conocimiento"]').click();
     await expect(cmPage.locator(OV + ' [data-w="est"]')).toHaveValue('No avancé con la tesis');
     await abrir(cmPage, 'semanal', '2026-W50');
     const v = cmPage.locator(SEM + ' .rvp-viejos');
     await expect(v.locator('[data-w="agr"]')).toHaveValue('Por el viaje con amigos');
     await expect(v.locator('[data-w="apr"]').first()).toHaveValue('Dejé todo para el final');
+    await ir(cmPage, SEM + ' .rvp-viejos [data-w="agr"]');
     await v.locator('[data-w="agr"]').fill('Por el viaje'); await cmPage.keyboard.press('Escape');
     expect((await item(cmPage, 'semanal:2026-W50')).agradecimientos).toBe('Por el viaje');
     await abrir(cmPage, 'semanal', '2026-W49');
@@ -291,6 +306,7 @@ test.describe('Revisiones: escribir y guardar', () => {
 
   test('una semana elegida en el selector guarda en su lugar y no en la actual', async ({ cmPage }) => {
     await abrir(cmPage, 'semanal', '2026-W50');
+    await ir(cmPage, SEM + ' .rsm-desk .rsm-lmi');
     await cmPage.locator(SEM + ' .rsm-desk .rsm-lmi').first().fill('De la 50');
     await cmPage.locator(SEM + ' .riel > [data-x="ir"]').last().click();   // sin esperar el guardado
     await expect(cmPage.locator(SEM + ' .cm-ov-title')).toContainText('Semana 51');
@@ -300,9 +316,11 @@ test.describe('Revisiones: escribir y guardar', () => {
 
   test('año: enlaza al cierre existente y marca metas para el que viene', async ({ cmPage }) => {
     await abrir(cmPage, 'anual', '2026');
+    await ir(cmPage, OV + ' [data-x="meta"]');
     await cmPage.locator(OV + ' [data-x="meta"]').first().click();
     await expect(cmPage.locator(OV + ' [data-h="metassig"]')).toContainText('Marcaste para 2027');
     await cmPage.evaluate(() => { window.__c = 0; window.cierreAnualIr = cierreAnualIr = () => { window.__c++; }; });
+    await ir(cmPage, OV + ' .por [data-x="anual"]');
     await cmPage.locator(OV + ' .por [data-x="anual"]').click();
     expect(await cmPage.evaluate(() => window.__c)).toBe(1);
     await expect(cmPage.locator(OV + '.show')).toHaveCount(0);
@@ -313,6 +331,7 @@ test.describe('Revisiones: dos equipos', () => {
   test('campos distintos: entran los dos, sin mover el cursor ni pisar lo que se escribe', async ({ cmPage }) => {
     await abrir(cmPage, 'mensual', '2026-12');
     const man = cmPage.locator(OV + ' [data-w="man"]');
+    await ir(cmPage, OV + ' [data-w="man"]');
     await man.click(); await man.pressSequentially('Un mes');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.agradecimientos = 'Desde el otro equipo'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
     await cmPage.evaluate(() => { const t = document.querySelector('#ov-revision-periodo [data-w="man"]'); t.setSelectionRange(2, 2); });
@@ -329,8 +348,10 @@ test.describe('Revisiones: dos equipos', () => {
     await cmPage.evaluate(() => { S.reportes.items['mensual:2026-12'].probar = [{ id: 'z1', text: 'Leer antes de dormir', why: '', from: '' }]; S.reportes.items['mensual:2026-12'].agradecimientos = 'uno\ndos'; });
     await abrir(cmPage, 'mensual', '2026-12');
     const mcp = cmPage.locator(OV + ' [data-h="mcp"]'), agr = cmPage.locator(OV + ' [data-w="agr"]');
+    await ir(cmPage, OV + ' [data-w="agr"]');
     await agr.click(); await agr.press('Control+End'); await agr.pressSequentially('\ntres');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.probar.push({ id: 'z2', text: 'Del otro equipo', why: '', from: '' }); it.agradecimientos = 'cero\nuno\ndos'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
+    await ir(cmPage, OV + ' [data-h="mcp"] form[data-k="pro"] input');
     await mcp.locator('form[data-k="pro"] input').fill('De este equipo'); await mcp.locator('form[data-k="pro"] button').click();
     const it = await item(cmPage, 'mensual:2026-12');
     expect(it.probar.map(x => x.text).filter(t => /equipo|dormir/.test(t)).sort()).toEqual(['De este equipo', 'Del otro equipo', 'Leer antes de dormir']);
@@ -345,6 +366,7 @@ test.describe('Revisiones: dos equipos', () => {
   test('respuesta a una pregunta que el otro equipo sacó mientras tanto: queda guardada', async ({ cmPage }) => {
     await cmPage.evaluate(() => { S.reportes.config.preguntas = [{ id: 'q1', periodo: 'anual', texto: '¿Qué aprendí?', orden: 0 }]; });
     await abrir(cmPage, 'anual', '2026');
+    await ir(cmPage, OV + ' [data-w="qr"]');
     const c = cmPage.locator(OV + ' [data-w="qr"]'); await c.click(); await c.pressSequentially('Paciencia');
     await remoto(cmPage, o => { o.reportes.config.preguntas = []; });
     await cmPage.keyboard.press('Escape');
@@ -385,6 +407,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
     await cmPage.evaluate(() => { S.reportes.items['mensual:2026-12'].veredicto.manual = { texto: 'base', el: '2026-12-01T00:00:00Z' }; });
     // acá se vacía y allá llega editado con la ventana abierta
     await abrir(cmPage, 'mensual', '2026-12');
+    await ir(cmPage, OV + ' [data-w="man"]');
     await cmPage.locator(OV + ' [data-w="man"]').fill('');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.veredicto.manual = { texto: 'editado allá', el: 'x' }; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
     await cmPage.locator(OV + ' [data-w="agr"]').focus();
@@ -392,6 +415,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
     await cmPage.keyboard.press('Escape');
     // vaciado guardado antes de sincronizar: lo que queda en S tiene que perder contra lo editado al combinar
     await abrir(cmPage, 'mensual', '2026-12');
+    await ir(cmPage, OV + ' [data-w="man"]');
     await cmPage.locator(OV + ' [data-w="man"]').fill(''); await cmPage.keyboard.press('Escape');
     const vacio = (await item(cmPage, ITEM)).veredicto.manual;
     const r = await cmPage.evaluate(([v, K]) => {
@@ -406,6 +430,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
     await cmPage.evaluate(() => { S.reportes.items['mensual:2026-12'].mantener = [{ id: 'm1', text: 'Base', why: '', from: '' }]; });
     await abrir(cmPage, 'mensual', '2026-12');
     const c = cmPage.locator(OV + ' [data-w="ed"][data-id="m1"]');
+    await ir(cmPage, OV + ' [data-w="ed"][data-id="m1"]');
     await c.fill('MIO');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.mantener[0].text = 'DEL OTRO'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
     const txt = async () => (await item(cmPage, ITEM)).mantener[0].text;
@@ -414,6 +439,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
     await expect.poll(txt).toContain('MIO largo');
     expect((await txt()).match(/MIO/g)).toHaveLength(1); expect((await txt()).match(/DEL OTRO/g)).toHaveLength(1);
     await expect(cmPage.locator(OV + ' [data-otro]')).toBeVisible({ timeout: 8000 });
+    await ir(cmPage, OV + ' [data-w="agr"]');
     await cmPage.locator(OV + ' [data-w="agr"]').focus();
     await expect(c).toHaveValue(/MIO largo[\s\S]*DEL OTRO/);
   });
@@ -421,6 +447,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
   test('1b: ventana abierta: «Lo más importante» junta los dos en un renglón', async ({ cmPage }) => {
     await abrir(cmPage, 'mensual', '2026-12');
     const c = cmPage.locator(OV + ' [data-w="lmi"]');
+    await ir(cmPage, OV + ' [data-w="lmi"]');
     await c.fill('MIO');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.lmi = 'DEL OTRO'; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
     const txt = async () => (await item(cmPage, ITEM)).lmi;
@@ -437,6 +464,7 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
   test('1b: ventana abierta: el texto de una pregunta renombrada en los dos conserva ambos', async ({ cmPage }) => {
     await cmPage.evaluate(() => { S.reportes.config.preguntas = [{ id: 'q1', periodo: 'mensual', texto: 'Base', orden: 1 }]; });
     await abrir(cmPage, 'mensual', '2026-12');
+    await ir(cmPage, OV + ' [data-x="edit"]');
     await cmPage.locator(OV + ' [data-x="edit"]').click();
     const c = cmPage.locator(OV + ' [data-w="qt"]').first();
     await c.fill('MIA');
@@ -452,9 +480,11 @@ test.describe('Revisiones: los dos equipos tocan lo mismo', () => {
   test('1b: lo que el otro equipo sacó mientras se escribía acá vuelve con lo escrito', async ({ cmPage }) => {
     await cmPage.evaluate(() => { const it = S.reportes.items['mensual:2026-12']; it.mantener = [{ id: 'm1', text: 'Base', why: '', from: '' }]; it.aprendizajes = [{ id: 'a1', seccion: 'Salud', error: '', aprendizaje: '', propuesta: '', convertidoA: null }]; });
     await abrir(cmPage, 'mensual', '2026-12');
+    await ir(cmPage, OV + ' [data-w="ed"][data-id="m1"]');
     await cmPage.locator(OV + ' [data-w="ed"][data-id="m1"]').fill('MIO');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.mantener = []; it.editadoEn = '2027-01-03T18:00:00.000Z'; });
     await expect.poll(async () => ((await item(cmPage, ITEM)).mantener[0] || {}).text, PRONTO).toBe('MIO');
+    await ir(cmPage, OV + ' [data-w="apr"]');
     await cmPage.locator(OV + ' [data-w="apr"]').first().fill('No dormir tarde');
     await remoto(cmPage, o => { const it = o.reportes.items['mensual:2026-12']; it.aprendizajes = []; it.editadoEn = '2027-01-03T19:00:00.000Z'; });
     await expect.poll(async () => ((await item(cmPage, ITEM)).aprendizajes[0] || {}).error).toBe('No dormir tarde');

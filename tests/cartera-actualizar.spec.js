@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'cartera-tenencias.json'), 'utf8'));
 const CUENTAS = [
@@ -64,6 +65,7 @@ async function abrir(page, { estatico = FIX, normal = VIVO_NORMAL } = {}) {
     S.transactions = []; S.moves = []; S.carteraTx = [];
   }, CUENTAS);
   await page.evaluate(() => CarteraOverlay.open());
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo]').first()).toBeVisible();
   return ctl;
 }
@@ -123,8 +125,8 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
 
   test('si el Worker falla: toast con su mensaje, datos previos intactos y el botón vuelve a habilitarse', async ({ cmPage: page, consoleErrors }) => {
     const ctl = await abrir(page);
-    const msg = 'El Worker no tiene configuradas las credenciales de IOL (secrets IOL_USER / IOL_PASS).';
-    ctl.fresh = { status: 500, body: { error: 'missing_credentials', message: msg } };
+    const msg = 'El servidor no puede entrar a tu cuenta de IOL.';
+    ctl.fresh = { status: 500, body: { error: 'missing_credentials', message: 'El Worker no tiene configuradas las credenciales de IOL (secrets IOL_USER / IOL_PASS).' } };
     await fila(page, 'TESTA').click(); // dejar una fila abierta: el error no debe cerrarla ni cambiar nada
     await boton(page).click();
     await expect(page.locator('#toast.show').filter({ hasText: msg })).toBeVisible();
@@ -141,7 +143,8 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
     // Un 502 de IOL caído también deja todo como estaba y se puede reintentar.
     ctl.fresh = { status: 502, body: { error: 'iol_unavailable', message: 'No se pudo obtener la cartera desde IOL: portafolio IOL falló (HTTP 500)' } };
     await boton(page).click();
-    await expect(page.locator('#toast.show').filter({ hasText: 'portafolio IOL falló' })).toBeVisible();
+    await expect(page.locator('#toast.show')).toHaveText('No se pudo actualizar: IOL no responde ahora.');   // sin el texto técnico
+    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
     await expect(boton(page)).toBeEnabled();
     expect(await heroNum(page)).toBe('170000');
 
@@ -221,7 +224,7 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
     await page.evaluate(() => CarteraOverlay.open());
     await expect(fila(page, 'TESTA')).toBeVisible();
     await expect(meta(page)).toContainText('Último cierre');
-    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: worker HTTP 503');
+    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
     await expect(boton(page)).toBeVisible();
     await boton(page).click();
     await expect(fila(page, 'NUEVO')).toBeVisible();

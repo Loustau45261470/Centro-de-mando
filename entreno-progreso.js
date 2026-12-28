@@ -3,7 +3,7 @@
 // ENTRENO-PROGRESO — pestañas "Progreso" y "Ejercicios" del overlay de Entrenamiento (etapa 4 del rediseño).
 // Los NÚMEROS salen de la misma lógica de siempre: entStatsCalc() (rutinas.js) → sesiones, volumen, series, tiempo, músculos, récords.
 // Acá solo se arma el HTML (tarjetas HUD, barras LED, gráfico SVG con crosshair) y se conectan los botones.
-// Datos que lee (sin escribir nada): S.routineLog, S.exerciseHistory, S.exerciseLibrary, S.actividadesHechas.
+// Datos que lee (sin escribir nada): S.routineLog, S.exerciseHistory, S.exerciseLibrary, S.actividadesHechas, S.sesionesEntreno.
 // Scripts clásicos: se carga después de plan-entreno-ui.js. Prefijo CSS .prg- (bloque en styles.css).
 // ════════════════════════════════════════════════════════════════════════
 const EntrenoProg = (() => {
@@ -50,7 +50,7 @@ const EntrenoProg = (() => {
   // Actividades del plan hechas en el período + detalle (intensidad / concentración) de actividades y de sesiones de gimnasio.
   function actividades(cutoffStr) {
     const p = P(), cuenta = {}, det = { int: [], con: [] }, porClave = {};
-    Object.values(S.actividadesHechas || {}).forEach(e => {
+    Object.values(p.actividadesCon(S.actividadesHechas, S.sesionesEntreno, S.planEntreno)).forEach(e => {
       if (!e || typeof e !== 'object' || !e.fecha || e.fecha < cutoffStr) return;
       const a = p.ACTIVIDADES.find(x => x.clave === e.clave); if (!a) return;
       cuenta[a.grupo] = (cuenta[a.grupo] || 0) + 1;

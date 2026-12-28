@@ -29,6 +29,7 @@ async function sembrar(page, { vacio = false } = {}) {
 }
 async function abrir(page) {
   await page.evaluate(() => openBudgetOverlay('historial'));
+  await page.locator('#hist-tab-acumulado').click();
   await expect(page.locator('#gacc-card')).toBeVisible();
 }
 async function elegir(page, etiqueta) { await page.locator('.gacc-chip', { hasText: etiqueta }).click(); await expect(page.locator('.gacc-chip.on')).toHaveText(etiqueta); }

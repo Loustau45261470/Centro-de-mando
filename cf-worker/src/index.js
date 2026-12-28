@@ -301,6 +301,8 @@ export class CarteraGate {
       const res = await fetch(IOL_PORTAFOLIO_URL, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error('portafolio IOL falló (HTTP ' + res.status + ')');
       const raw = await res.json();
+      // Sin la lista de posiciones no es una cartera vacía: es una respuesta que no se entiende (502, como cualquier falla: la app conserva lo último que tenía).
+      if (!raw || !Array.isArray(raw.activos)) throw new Error('portafolio IOL con formato inesperado');
       const datos = transformarPortafolio(raw);
       // lotes / ppcConfianza en vivo desde las operaciones de IOL. Fail-soft: si falla, la cartera sale igual sin esos campos
       // (el front completa con el snapshot) y «Actualizar» (?fresh=1) reintenta.
@@ -452,10 +454,11 @@ export class CarteraGate {
     return this.cacheado('rnd:ops:' + desde, RND_OPS_TTL_MS, async () => {
       const hasta = sumarDias(hoyAr(), 1);
       const lista = await this.iolGet(`/operaciones?filtro.estado=terminadas&filtro.fechaDesde=${desde}&filtro.fechaHasta=${hasta}&filtro.pais=argentina`);
-      const filas = Array.isArray(lista) ? lista : [];
+      // Algo que no es una lista no es «sin operaciones»: falla (502) y no se guarda.
+      if (!Array.isArray(lista)) throw new Error('IOL no devolvió la lista de operaciones');
       const operaciones = [];
       let pendientes = 0, detallesPedidos = 0;
-      for (const o of filas) {
+      for (const o of lista) {
         const op = normalizarOperacion(o);
         if (!op) continue;
         if (op.tipo === 'compra' || op.tipo === 'venta') {
@@ -1197,6 +1200,7 @@ function transformarPortafolio(data) {
   const valorizadoTotal = tenencias.reduce((acc, t) => acc + (Number(t.valorizado) || 0), 0);
   return {
     generado: new Date().toISOString(),
+    portafolioOk: Array.isArray(data && data.activos),   // prueba de que IOL mandó la lista: la app solo acepta «sin posiciones» con esto
     tenencias,
     totales: { valorizado: valorizadoTotal, variacionPct: null },
   };

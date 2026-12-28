@@ -3431,6 +3431,20 @@
       "desc": "Año nuevo: con enero fuera del ancestro, un tope cambiado a mano se perdía si el otro equipo hacía (o deshacía) el cierre de mes. El mes armado por la app hace de ancestro.",
       "file": "app.js",
       "marker": "cierre-mes-sin-ancestro"
-    }
-  ]
+    },
+    {
+      "id": "vacio-no-borra-patrimonio",
+      "fecha": "2026-12-28",
+      "desc": "Una cartera vacía sin prueba de IOL (portafolioOk) no deja en 0 las cuentas Acciones y Bonos ni pisa la copia local",
+      "file": "tenencias.js",
+      "marker": "vacio-no-borra-patrimonio"
+    },
+  {
+    "id": "cartera-respuesta-incompleta",
+    "fecha": "2026-12-28",
+    "desc": "Operaciones rotas o vacias de IOL no reemplazan la copia de Rendimiento; el Worker responde 502 si IOL no manda una lista",
+    "file": "cf-worker/src/index.js",
+    "marker": "no es «sin operaciones»: falla (502)"
+  }
+]
 }

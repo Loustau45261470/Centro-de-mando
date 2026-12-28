@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'cartera-tenencias.json'), 'utf8'));
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' };
@@ -32,7 +33,7 @@ async function simular(page, { hora } = {}) {
     if (ctl.modo === 'iol-caido') return r.fulfill({ status: 502, contentType: 'application/json', headers: CORS, body: '{}' });
     return r.fulfill({ status: 200, contentType: 'application/json',
       headers: { ...CORS, 'access-control-expose-headers': 'x-cartera-fuente', 'x-cartera-fuente': ctl.fuente },
-      body: JSON.stringify({ generado: ctl.generado || new Date().toISOString(), tenencias: ctl.tenencias,
+      body: JSON.stringify({ generado: ctl.generado || new Date().toISOString(), portafolioOk: true, tenencias: ctl.tenencias,
         efectivo: ctl.efectivo == null ? null : { ARS: { saldo: ctl.efectivo } }, totales: { valorizado: 0, variacionPct: null } }) });
   });
   return ctl;
@@ -62,6 +63,7 @@ async function abrir(page, cuentas = CUENTAS) {
     localStorage.setItem('cdm_carteraSyncDia', getActiveDate());
     CarteraOverlay.open();
   }, cuentas);
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo="TESTA"]')).toBeVisible();
 }
 

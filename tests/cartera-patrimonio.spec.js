@@ -2,6 +2,7 @@
 // (botón Actualizar + una vez por día al arrancar). Todo mockeado: nunca se toca el Worker real ni IOL.
 'use strict';
 const { test, expect } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization', 'access-control-expose-headers': 'x-cartera-fuente' };
 const t = (simbolo, tipo, valorizado) => ({ simbolo, descripcion: simbolo, tipo, cantidad: 1, comprometido: 0, precio: valorizado, variacionDiariaPct: 0, valorizado, ppc: valorizado, rendimientoPct: 0, rendimientoMonto: 0 });
@@ -46,6 +47,7 @@ const saves = (page) => page.evaluate(() => window.__saves);
 const diario = (page) => page.evaluate(() => window.__diarioReal());
 const abrirCartera = async (page) => {
   await page.evaluate(() => CarteraOverlay.open());
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo]').first()).toBeVisible();
 };
 

@@ -21,8 +21,8 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=454">
-<link rel="stylesheet" href="finanzas-vara.css?v=13">
+<link rel="stylesheet" href="styles.css?v=457">
+<link rel="stylesheet" href="finanzas-vara.css?v=14">
 <script>try{if(localStorage.getItem('cm_rail_off')==='1')document.documentElement.classList.add('rail-off')}catch(e){}</script>
 <link rel="stylesheet" href="gamemode.css?v=2">
 <link rel="stylesheet" href="overlay-core.css?v=2">
@@ -36,12 +36,14 @@
 <link rel="stylesheet" href="vida-plan-habitos.css?v=3">
 <link rel="stylesheet" href="radar-a.css?v=4">
 <link rel="stylesheet" href="reportes.css?v=9">
-<link rel="stylesheet" href="revision-periodo.css?v=1">
+<link rel="stylesheet" href="revision-periodo.css?v=2">
 <link rel="stylesheet" href="cuotas.css?v=2">
 <link rel="stylesheet" href="objetivos-conexiones.css?v=6">
 <link rel="stylesheet" href="objetivos-panel.css?v=1">
 <link rel="stylesheet" href="cierre-anual.css?v=4">
 <link rel="stylesheet" href="notas-editor.css?v=2">
+<link rel="stylesheet" href="suplementos.css?v=2">
+<link rel="stylesheet" href="sesiones-entreno.css?v=1">
 </head>
 <body>
 
@@ -371,7 +373,7 @@
     <div id="proyectos-wrap-salud"></div>
 
 
-    <!-- 2 columnas reales (desktop; en mobile cae en columna única en este mismo orden): izquierda = Objetivos→Bienestar→Dieta, derecha = Hábitos→Entrenamiento→Recordatorios -->
+    <!-- 2 columnas reales (desktop; en mobile cae en columna única en este mismo orden): izquierda = Objetivos→Bienestar, derecha = Hábitos→Entrenamiento -->
     <div class="fin-cols">
       <div class="fin-col">
         <div id="qobj-wrap-salud"></div>
@@ -422,8 +424,6 @@
           </div>
         </div>
 
-        <!-- Dieta (antes «Semana de platos», J10 tanda 7): la pinta T7J10.render() desde renderDietaResumen; su botón abre el registro de comida (overlay) -->
-        <div class="card t7j" id="t7j10-card"></div>
       </div>
       <div class="fin-col">
         <div id="salud-habits-wrap"></div>
@@ -434,12 +434,24 @@
           <div id="entrenoResumenBody"></div>
         </div>
 
-        <div class="card rnotif-card cc-card-link" id="rnotif-card-salud" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Abrir los vencimientos"
-             onclick="if(window.openRemindersOverlay)openRemindersOverlay('salud')"
-             onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();if(window.openRemindersOverlay)openRemindersOverlay('salud')}"><div class="card-title">🔔 Vencimientos</div><div id="reminders-notif-salud"></div></div>
-        <div id="reminders-wrap-salud"></div>
       </div>
     </div>
+
+    <!-- Dieta y Suplementos a la par; Vencimientos al final, abajo de los dos -->
+    <div class="fin-cols" id="salud-fila2">
+      <div class="fin-col">
+        <!-- Dieta (antes «Semana de platos», J10 tanda 7): la pinta T7J10.render() desde renderDietaResumen; su botón abre el registro de comida (overlay) -->
+        <div class="card t7j" id="t7j10-card"></div>
+      </div>
+      <div class="fin-col">
+        <!-- Suplementos: adherencia («Matriz LED»), la pinta suplementos.js; su botón abre el registro (overlay) -->
+        <div class="card sp" id="sp-card"></div>
+      </div>
+    </div>
+    <div class="card rnotif-card cc-card-link" id="rnotif-card-salud" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Abrir los vencimientos"
+         onclick="if(window.openRemindersOverlay)openRemindersOverlay('salud')"
+         onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();if(window.openRemindersOverlay)openRemindersOverlay('salud')}"><div class="card-title">🔔 Vencimientos</div><div id="reminders-notif-salud"></div></div>
+    <div id="reminders-wrap-salud"></div>
 
     <!-- Entrenamiento completo (vive en el overlay) -->
     <div id="rutinas-wrap"></div>
@@ -447,6 +459,11 @@
     <div class="card" id="dieta-card">
       <div class="card-title">🥗 Registro de comida</div>
       <div id="dietaBody"></div>
+    </div>
+    <!-- Registro de suplementos del día · vive en el overlay -->
+    <div class="card sp" id="sp-reg-card">
+      <div class="card-title">💊 Registro de suplementos</div>
+      <div id="sp-body"></div>
     </div>
   </div>
 
@@ -2039,6 +2056,19 @@
   </div>
 </div>
 
+<!-- Suplementos: crear/editar uno de la biblioteca (las opciones las arma suplementos.js) -->
+<div class="modal-overlay" id="modal-suplemento" onclick="if(event.target===this)closeModal('modal-suplemento')">
+  <div class="modal sp" role="dialog" aria-modal="true" aria-labelledby="spTitulo">
+    <div class="sp-mt" id="spTitulo">Nuevo suplemento</div>
+    <div class="sp-fl"><label for="spNombre">Nombre</label><input class="inp" id="spNombre" maxlength="80" autocomplete="off" placeholder="Ej.: Creatina monohidrato"></div>
+    <div class="sp-fl"><span>Unidad</span><div class="sp-chips" id="spUni" role="group" aria-label="Unidad"></div></div>
+    <div class="sp-fl"><label for="spDosis">Dosis por toma</label><div class="sp-dos"><input class="inp" id="spDosis" type="text" inputmode="decimal" autocomplete="off" placeholder="5"><span class="sp-u" id="spDosisU">elegí la unidad</span></div></div>
+    <div class="sp-fl"><span>En qué momentos del día</span><div class="sp-chips" id="spMom" role="group" aria-label="Momentos del día"></div></div>
+    <div class="sp-fl"><span>Qué días <button type="button" class="sp-lnk" onclick="Suplementos.todosDias()">todos</button></span><div class="sp-chips dias" id="spDias" role="group" aria-label="Días de la semana"></div></div>
+    <div class="sp-acts"><button type="button" class="sp-btn" onclick="closeModal('modal-suplemento')">Cancelar</button><button type="button" class="sp-btn pri" onclick="Suplementos.guardar()">Guardar</button></div>
+  </div>
+</div>
+
 <!-- Budget: gasto reservado (add/edit) -->
 
 <div class="modal-overlay" id="modal-budget-reserved" onclick="if(event.target===this)closeModal('modal-budget-reserved')">
@@ -2245,9 +2275,10 @@
 <script src="ventana-unica.js?v=3"></script>
 <script src="fflate.min.js?v=1"></script>
 <script src="anual.js?v=2"></script>
-<script src="red-bajas.js?v=6"></script>
-<script src="app.js?v=346"></script>
+<script src="red-bajas.js?v=7"></script>
+<script src="app.js?v=348"></script>
 <script src="datos-privados.js?v=2"></script>
+<script src="cartera-copia.js?v=3"></script>
 <script src="sync-diagnostico.js?v=9"></script>
 <script src="perf-monitor.js?v=4"></script>
 <script src="historial-versiones.js?v=10"></script>
@@ -2256,19 +2287,21 @@
 <script src="undo.js?v=4"></script>
 <script src="workspace.js?v=202"></script>
 <script src="abogacia.js?v=19"></script>
-<script src="correlativas.js?v=13"></script>
+<script src="correlativas.js?v=14"></script>
 <script src="constelacion-materias.js?v=5"></script>
 <script src="reactor-habitos.js?v=4"></script>
 <script src="habitos.js?v=29"></script>
-<script src="rutinas.js?v=6"></script>
-<script src="plan-entreno.js?v=3"></script>
-<script src="plan-entreno-ui.js?v=6"></script>
-<script src="entreno-progreso.js?v=3"></script>
+<script src="rutinas.js?v=7"></script>
+<script src="plan-entreno.js?v=4"></script>
+<script src="plan-entreno-ui.js?v=7"></script>
+<script src="entreno-progreso.js?v=4"></script>
 <script src="entreno-historial.js?v=3"></script>
 <script src="comidas.js?v=9"></script>
+<script src="suplementos.js?v=2"></script>
+<script src="sesiones-entreno.js?v=1"></script>
 <script src="tarjetas-motor.js?v=13"></script>
 <script src="reintegros.js?v=1"></script>
-<script src="finanzas.js?v=108"></script>
+<script src="finanzas.js?v=109"></script>
 <script src="finanzas-cascada.js?v=4"></script>
 <script src="dona-holograma.js?v=3"></script>
 <script src="reparto-gastos.js?v=10"></script>
@@ -2280,14 +2313,14 @@
 <script src="foco.js?v=16"></script>
 <script src="registros.js?v=16"></script>
 <script src="sueno-stats.js?v=2"></script>
-<script src="salud-t7b.js?v=2"></script>
+<script src="salud-t7b.js?v=3"></script>
 <script src="salud-t7j10.js?v=2"></script>
 <script src="reportes.js?v=16"></script>
 <script src="reportes-vista.js?v=21"></script>
 <script src="revision-semanal-calc.js?v=4"></script>
-<script src="revision-semanal-vista.js?v=7"></script>
+<script src="revision-semanal-vista.js?v=8"></script>
 <script src="revision-periodo-calc.js?v=1"></script>
-<script src="revision-periodo-vista.js?v=1"></script>
+<script src="revision-periodo-vista.js?v=2"></script>
 <script src="consejero.js?v=3"></script>
 <script src="cursada.js?v=12"></script>
 <script src="mapa-ideas.js?v=5"></script>
@@ -2327,9 +2360,9 @@
 <script src="salud-notas.js?v=5"></script>
 <script src="holo-anillos.js?v=1"></script>
 <script src="tenencias-graficos.js?v=2"></script>
-<script src="tenencias.js?v=31"></script>
+<script src="tenencias.js?v=33"></script>
 <script src="rendimiento-calc.js?v=2"></script>
-<script src="rendimiento.js?v=5"></script>
+<script src="rendimiento.js?v=6"></script>
 <script src="radar-calc.js?v=1"></script>
 <script src="radar-vista.js?v=5"></script>
 <script src="radar-valuacion.js?v=1"></script>
@@ -2350,9 +2383,9 @@
 <script src="pomodoro.js?v=16"></script>
 <script src="finales.js?v=32"></script>
 <script src="negocios.js?v=8"></script>
-<script src="libros.js?v=12"></script>
+<script src="libros.js?v=13"></script>
 <script src="frases.js?v=3"></script>
-<script src="secciones-fab.js?v=33"></script>
+<script src="secciones-fab.js?v=35"></script>
 <script src="revision-semanal.js?v=11"></script>
 <script src="nav-rail.js?v=2"></script>
 

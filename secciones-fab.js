@@ -19,6 +19,7 @@ const _SF_ICONS = {
   principios: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>`,
   gym: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M4 9v6M20 9v6M6.5 12h11"/></svg>`,
   wellness: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 6-7 10-7 10z"/><path d="M12 12v-2"/></svg>`,
+  pastilla: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="8.4" width="18.4" height="7.2" rx="3.6" transform="rotate(-45 12 12)"/><path d="m9.5 9.5 5 5"/></svg>`,
   goals: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 11.5a1 1 0 0 1-1 .9H8a1 1 0 0 1-1-.9z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg>`,
   budget: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8 7h8"/><path d="M8 11h2M11 11h2M14 11h2M8 14.5h2M11 14.5h2M14 14.5v3"/></svg>`,
   history: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></svg>`,
@@ -62,6 +63,54 @@ function _sfBdTab(t) {
   _SF_BD_TABS.forEach(k => { const p = ov.querySelector('#bd-pane-' + k); if (p) p.hidden = k !== t; });
   if (t === 'historial' && typeof renderActivity === 'function') renderActivity();
 }
+// Subpestañas (estilo Presupuesto) sobre bloques ya dibujados: solo los reparte, no los toca por dentro. Elección solo en memoria.
+const _cmSub = {};
+function cmSubSel(id, k) { _cmSub[id] = k; }
+function cmSubtabs(id, grupos, clasePane) {
+  const g = grupos.map(x => [x[0], x[1], x[2], x[3].filter(Boolean)]).filter(x => x[3].length);
+  if (g.length < 2) return;
+  if (!g.some(x => x[0] === _cmSub[id])) _cmSub[id] = g[0][0];
+  const barra = document.createElement('div');
+  barra.className = 'bsub cm-subs'; barra.style.setProperty('--n', g.length); barra.setAttribute('role', 'tablist');
+  g[0][3][0].before(barra);
+  let antes = barra;
+  g.forEach(([k, label, color, nodos]) => {
+    const b = document.createElement('button'), p = document.createElement('div');
+    b.type = 'button'; b.className = 'bsub-b'; b.dataset.sub = k; b.setAttribute('role', 'tab'); b.style.cssText = '--ac:' + color + ';--w:100%';
+    b.innerHTML = label + '<i></i>';
+    p.className = 'bsub-pane' + (clasePane ? ' ' + clasePane : ''); p.dataset.sub = k; p.setAttribute('role', 'tabpanel');
+    antes.after(p); antes = p; p.append(...nodos); barra.append(b);
+    b.addEventListener('click', () => { _cmSub[id] = k; poner(); });
+  });
+  const paneles = []; for (let p = barra.nextElementSibling; p && paneles.length < g.length; p = p.nextElementSibling) paneles.push(p);
+  function poner() {
+    barra.querySelectorAll('.bsub-b').forEach(b => { const on = b.dataset.sub === _cmSub[id]; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    paneles.forEach(p => { p.hidden = p.dataset.sub !== _cmSub[id]; });
+  }
+  poner();
+}
+
+// Grupo plegable de una lista larga. Lo que se abre o cierra a mano se recuerda mientras la app está abierta.
+// Se anota en el click (no en "toggle", que también salta al dibujarlo abierto) y el click llega antes del cambio.
+const _cmAbiertos = new Map();
+function cmGrupoAbrir(k) { _cmAbiertos.set(k, true); }   // lo recién guardado queda a la vista
+function cmGrupoTocar(el) { _cmAbiertos.set(el.dataset.k, !el.open); }
+function cmGrupo(k, titulo, detalle, peso, abierto, cuerpo) {
+  const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const on = _cmAbiertos.has(k) ? _cmAbiertos.get(k) : abierto;
+  return '<details class="grp" data-k="' + e(k) + '"' + (on ? ' open' : '') + '><summary class="grp-hd" onclick="cmGrupoTocar(this.parentNode)"><span>' + e(titulo) + '</span><small>' + e(detalle)
+    + '</small><i style="--w:' + Math.round(peso * 100) + '%"></i></summary>' + cuerpo + '</details>';
+}
+
+// Historial en dos subpestañas (mismo estilo que las de Presupuesto). Solo en memoria.
+function _sfHistSub(k) {
+  const ov = document.getElementById('ov-budget');
+  if (!ov) return;
+  ov.querySelectorAll('#histSubs .bsub-b').forEach(b => { const on = b.dataset.sub === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  ['movimientos', 'acumulado'].forEach(x => { ov.querySelector('#hist-pane-' + x).hidden = x !== k; });
+  // el acumulado no se dibuja mientras está oculto (no tiene medidas): se dibuja al mostrarlo
+  if (k === 'acumulado' && typeof renderGastoAcumulado === 'function') renderGastoAcumulado();
+}
 function _sfBdOnClose() {
   if (typeof txnHistCatFilter === 'undefined') return;
   txnHistCatFilter = ''; txnHistSort = 'date'; txnHistVerdictFilter = ''; txnHistCardFilter = '';
@@ -85,6 +134,11 @@ function _sfEnsureBudget() {
       <div class="plov-pane cm-ov-host" id="bd-pane-presupuestos" role="tabpanel" aria-labelledby="bd-tab-presupuestos"></div>
       <div class="plov-pane cm-ov-host" id="bd-pane-fondos" role="tabpanel" aria-labelledby="bd-tab-fondos" hidden></div>
       <div class="plov-pane" id="bd-pane-historial" role="tabpanel" aria-labelledby="bd-tab-historial" hidden>
+        <div class="bsub bsub-2" id="histSubs" role="tablist" aria-label="Partes del historial">
+          <button type="button" class="bsub-b on" style="--ac:#22C55E;--w:100%" id="hist-tab-movimientos" data-sub="movimientos" role="tab" aria-selected="true" aria-controls="hist-pane-movimientos">Movimientos<i></i></button>
+          <button type="button" class="bsub-b" style="--ac:#3DE8FF;--w:100%" id="hist-tab-acumulado" data-sub="acumulado" role="tab" aria-selected="false" aria-controls="hist-pane-acumulado">Acumulado<i></i></button>
+        </div>
+        <div class="bsub-pane" id="hist-pane-acumulado" data-sub="acumulado" role="tabpanel" aria-labelledby="hist-tab-acumulado" hidden>
         <div class="gacc-card" id="gacc-card">
           <div class="gacc-head"><span class="gacc-title">Acumulado de gastos</span><span class="gacc-total" id="gaccTotal"></span></div>
           <div class="gacc-chips" id="gaccChips" role="group" aria-label="Período del acumulado"></div>
@@ -99,6 +153,8 @@ function _sfEnsureBudget() {
           <details class="gacc-sincat" id="gaccSinCat" hidden></details>
           <div class="gacc-note">Solo gastos en ARS · incluye el mes en curso · sin programados pendientes.</div>
         </div>
+        </div>
+        <div class="bsub-pane" id="hist-pane-movimientos" data-sub="movimientos" role="tabpanel" aria-labelledby="hist-tab-movimientos">
         <div class="txn-hist-filters">
           <div class="txn-month-filter" id="txnHistMonthFilter"></div>
           <select class="txn-hist-cat-filter" id="txnHistCatFilter" aria-label="Filtrar por categoría" onchange="setTxnHistCat(this.value)"></select>
@@ -116,8 +172,10 @@ function _sfEnsureBudget() {
           <span class="txn-hist-bad-total" id="txnHistBadTotal" style="display:none"></span>
         </div>
         <div class="cm-ov-host" id="ov-historial-host"></div>
+        </div>
       </div>`;
     body.querySelectorAll('.plov-tab').forEach(b => b.addEventListener('click', () => _sfBdTab(b.dataset.t)));
+    body.querySelectorAll('#histSubs .bsub-b').forEach(b => b.addEventListener('click', () => _sfHistSub(b.dataset.sub)));
     overlay._sfBuilt = true;
     _sfPopulateHistCatFilter();
     // Reubicación permanente de las piezas (viven por id; los render* no necesitan saber dónde están).
@@ -136,6 +194,7 @@ function _sfEnsureBudget() {
 function _sfOpenBudget(tab) {
   const overlay = _sfEnsureBudget();
   if (!overlay) return;
+  if (tab === 'historial') _sfHistSub('movimientos');   // entrar al historial desde afuera: siempre en Movimientos
   _sfBdTab(_SF_BD_TABS.includes(tab) ? tab : 'presupuestos');
   CMOverlay.open(overlay);
 }
@@ -329,6 +388,9 @@ function _sfMount() {
   window.openGymOverlay = openGym;
   const openDieta = R({ id: 'ov-dieta', accent: '#10E07C', eyebrow: 'Salud · Dieta', title: 'Dieta', sourceId: 'dieta-card' });
   window.openDietaOverlay = openDieta;
+  const verSupl = R({ id: 'ov-supl', accent: '#F43F5E', eyebrow: 'Salud · Suplementos', title: 'Suplementos', sourceId: 'sp-reg-card' });
+  const openSupl = () => { if (window.Suplementos) Suplementos.alAbrir(); verSupl(); };
+  window.openSuplementosOverlay = openSupl;
   // Objetivos de adquisición: se abre desde la tarjeta Top 5 de Finanzas (patrón .cc-card-link); ya no hay entrada en el abanico.
   const openGoals = R({ id: 'ov-goals', accent: '#F5A623', eyebrow: 'Finanzas · Adquisición', title: 'Objetivos de adquisición', sourceId: 'wishlist-card' });
   window.openAdquisicionOverlay = openGoals;
@@ -350,6 +412,7 @@ function _sfMount() {
       proyItem('salud'),
       { icon: _SF_ICONS.gym, label: 'Entrenamiento', accent: '#F43F5E', onClick: openGym },
       { icon: _SF_ICONS.wellness, label: 'Dieta', accent: '#10E07C', onClick: openDieta },
+      { icon: _SF_ICONS.pastilla, label: 'Suplementos', accent: '#F43F5E', onClick: openSupl },
       { icon: _SF_ICONS.history, label: 'Historial de bienestar', accent: '#7C8EE8', onClick: _sfOpenBienestarHist },
       { icon: _SF_ICONS.notas, label: 'Notas', accent: '#10E07C', onClick: () => { if (typeof saludNotasOpen === 'function') saludNotasOpen(); } },
     ] },

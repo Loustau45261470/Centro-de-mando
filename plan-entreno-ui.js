@@ -29,7 +29,11 @@ const PlanUI = (() => {
   const plan = () => { if (!S.planEntreno) S.planEntreno = P().vacio(); return S.planEntreno; };
   const registro = () => { if (!S.actividadesHechas) S.actividadesHechas = {}; return S.actividadesHechas; };
   const rutina = id => (S.routines || []).find(r => r.id === id);
-  const hechasFn = f => P().hechasDe(S.actividadesHechas, f);
+  // Lo hecho: las marcas más las sesiones registradas (se calcula, no se copia al registro). `f` acota a un día.
+  const vista = f => P().actividadesCon(S.actividadesHechas, (S.sesionesEntreno || []).filter(s => s && (!f || s.f === f)), S.planEntreno);
+  const hechasFn = f => P().hechasDe(vista(f), f);
+  const deSesion = uid => !!(vista()[uid] || {}).sesion;
+  const AVISO_SESION = 'Viene de una sesión: editala o borrala en Sesiones';
   const nombreItem = it => it.tipo === 'rutina' ? (rutina(it.id) ? rutina(it.id).name : '(rutina borrada)') : (P().nombreActividad(it.clave) || it.clave);
   const claveHecha = (f, it) => 'ah' + f + it.clave + (it.franja || 'manana');
 
@@ -51,8 +55,7 @@ const PlanUI = (() => {
   }
   function hechoItem(it, f) {
     if (it.tipo === 'rutina') return sesionDe(it.id, f);
-    const e = registro()[claveHecha(f, it)];
-    return e && typeof e === 'object' ? e : null;
+    return vista(f)[claveHecha(f, it)] || null;
   }
   const hayPlan = () => Object.values(plan().fijo || {}).some(m => m && typeof m === 'object' && Object.values(m).some(i => i && i.tipo))
     || Object.values(plan().semanas || {}).some(ex => ex && Object.keys(ex).some(d => ex[d] && typeof ex[d] === 'object' && Object.values(ex[d]).some(i => i && i.tipo)));
@@ -112,7 +115,7 @@ const PlanUI = (() => {
   function itemActividadHtml(it, f, c) {
     const e = hechoItem(it, f), uid = claveHecha(f, it);
     const grupo = (P().ACTIVIDADES.find(a => a.clave === it.clave) || {}).grupo || '';
-    const det = e && detalleUid === uid ? `<div class="pe-det">
+    const det = e && !e.sesion && detalleUid === uid ? `<div class="pe-det">
         <label>Duración (min)<input id="pe-d-dur" type="number" min="1" max="1440" inputmode="numeric" value="${e.duracionMin || ''}"></label>
         <label>Intensidad (1-10)<input id="pe-d-int" type="number" min="1" max="10" inputmode="numeric" value="${e.intensidad || ''}"></label>
         <label>Concentración (1-10)<input id="pe-d-con" type="number" min="1" max="10" inputmode="numeric" value="${e.concentracion || ''}"></label>
@@ -291,10 +294,16 @@ const PlanUI = (() => {
       S.actividadesHechas = r.registro; flashUid = r.uid;
       rer();
     },
-    desmarcar(uid) { S.actividadesHechas = P().desmarcarActividad(registro(), uid); if (detalleUid === uid) detalleUid = null; rer(); },
-    detalle(uid) { detalleUid = detalleUid === uid ? null : uid; refrescar(); },
+    desmarcar(uid) {
+      const propia = (S.actividadesHechas || {})[uid];   // sin marca propia no hay nada que sacar
+      if (!propia && deSesion(uid)) { showToast(AVISO_SESION); return; }
+      S.actividadesHechas = P().desmarcarActividad(registro(), uid); if (detalleUid === uid) detalleUid = null; rer();
+      if (deSesion(uid)) showToast(AVISO_SESION);   // salió la marca a mano, pero sigue hecha por la sesión
+    },
+    detalle(uid) { if (deSesion(uid)) { showToast(AVISO_SESION); return; } detalleUid = detalleUid === uid ? null : uid; refrescar(); },
     detalleCerrar() { detalleUid = null; refrescar(); },
     detalleGuardar(uid) {
+      if (deSesion(uid)) { detalleUid = null; refrescar(); showToast(AVISO_SESION); return; }
       const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
       const num = s => (s === '' ? null : Number(s));
       const bad = [['pe-d-int', 'Intensidad'], ['pe-d-con', 'Concentración']].find(([id]) => v(id) !== '' && P().escala10(v(id)) === null);

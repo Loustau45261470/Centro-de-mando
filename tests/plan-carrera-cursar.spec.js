@@ -11,6 +11,10 @@ async function abrir(page, aprobadas, regulares = []) {
     for (const c of regulares) Correlativas.setEstado(c, 'regular');
     Correlativas.open();
   }, { aprobadas, regulares });
+  // La lista vive en la pestaña Materias y va plegada por año: se abren todos a mano.
+  await page.locator('#cr-tab-materias').click();
+  const cerrados = page.locator('#corr-list details.corr-year-group:not([open]) > summary');
+  while (await cerrados.count()) await cerrados.first().click();
 }
 const contador = (page, label) => page.locator('#corr-counters .corr-ctr', { hasText: label }).locator('b');
 const card = (page, nombre) => page.locator('#corr-list .corr-card', { hasText: nombre }).first();

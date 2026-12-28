@@ -1035,16 +1035,17 @@ details.vy-o[open] .x1, details.vy-o:not([open]) .x2 { display: none; }
 @keyframes vy-shim250 { from { transform: translateX(-36%); } to { transform: translateX(36%); } }
 
 /* Subpestañas de Presupuestos (finanzas.js · setBudgetSub): un color por parte y un riel con su peso en el total del mes */
-#ov-budget .bsub { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 16px 0 6px; }
-#ov-budget .bsub-b { position: relative; min-width: 0; min-height: 44px; padding: 8px 4px 13px; border: 1px solid color-mix(in srgb, var(--ac) 26%, transparent); border-radius: 10px; background: rgba(2,5,8,.45); color: var(--ts); font: 600 13px/1.2 var(--sans); cursor: pointer; transition: color .2s, border-color .2s, box-shadow .2s, background .2s; }
-#ov-budget .bsub-b i { position: absolute; left: 9px; right: 9px; bottom: 6px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--ac) var(--w), color-mix(in srgb, var(--ac) 16%, transparent) var(--w)); opacity: .55; }
-#ov-budget .bsub-b:hover { color: var(--tp); border-color: color-mix(in srgb, var(--ac) 55%, transparent); }
-#ov-budget .bsub-b.on { color: #fff; border-color: var(--ac); background: linear-gradient(180deg, color-mix(in srgb, var(--ac) 30%, transparent), color-mix(in srgb, var(--ac) 9%, transparent)); box-shadow: 0 0 18px -5px var(--ac), inset 0 0 14px -8px var(--ac); }
-#ov-budget .bsub-b.on i { opacity: 1; box-shadow: 0 0 8px var(--ac); transform-origin: left; animation: bsub-riel .7s var(--ease-out-expo) both; }
-#ov-budget .bsub-b:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-#ov-budget .bsub-pane { animation: plov-pane-in var(--dur-base) var(--ease-out) both; }
-#ov-budget .bsub-pane[hidden], #ov-budget .budget-view-controls[hidden], #ov-budget .budget-view-sel[hidden] { display: none; }
+:is(#ov-budget,#ov-cartera) .bsub { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 16px 0 6px; }
+:is(#ov-budget,#ov-cartera) .bsub-b { position: relative; min-width: 0; min-height: 44px; padding: 8px 4px 13px; border: 1px solid color-mix(in srgb, var(--ac) 26%, transparent); border-radius: 10px; background: rgba(2,5,8,.45); color: var(--ts); font: 600 13px/1.2 var(--sans); cursor: pointer; transition: color .2s, border-color .2s, box-shadow .2s, background .2s; }
+:is(#ov-budget,#ov-cartera) .bsub-b i { position: absolute; left: 9px; right: 9px; bottom: 6px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--ac) var(--w), color-mix(in srgb, var(--ac) 16%, transparent) var(--w)); opacity: .55; }
+:is(#ov-budget,#ov-cartera) .bsub-b:hover { color: var(--tp); border-color: color-mix(in srgb, var(--ac) 55%, transparent); }
+:is(#ov-budget,#ov-cartera) .bsub-b.on { color: #fff; border-color: var(--ac); background: linear-gradient(180deg, color-mix(in srgb, var(--ac) 30%, transparent), color-mix(in srgb, var(--ac) 9%, transparent)); box-shadow: 0 0 18px -5px var(--ac), inset 0 0 14px -8px var(--ac); }
+:is(#ov-budget,#ov-cartera) .bsub-b.on i { opacity: 1; box-shadow: 0 0 8px var(--ac); transform-origin: left; animation: bsub-riel .7s var(--ease-out-expo) both; }
+:is(#ov-budget,#ov-cartera) .bsub-b:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+:is(#ov-budget,#ov-cartera) .bsub-pane { animation: plov-pane-in var(--dur-base) var(--ease-out) both; }
+:is(#ov-budget,#ov-cartera) .bsub-pane[hidden], #ov-budget .budget-view-controls[hidden], #ov-budget .budget-view-sel[hidden] { display: none; }
 #bd-pane-presupuestos[data-sub]:not([data-sub="resumen"]) > #bsum-trend-ov { display: none; }
 @keyframes bsub-riel { from { transform: scaleX(0); } }
-@media (max-width: 480px) { #ov-budget .bsub { gap: 4px; } #ov-budget .bsub-b { font-size: 12px; padding-inline: 2px; } }
-@media (prefers-reduced-motion: reduce) { #ov-budget .bsub-b.on i, #ov-budget .bsub-pane { animation: none; } }
+@media (max-width: 480px) { :is(#ov-budget,#ov-cartera) .bsub { gap: 4px; } :is(#ov-budget,#ov-cartera) .bsub-b { font-size: 12px; padding-inline: 2px; } }
+@media (prefers-reduced-motion: reduce) { :is(#ov-budget,#ov-cartera) .bsub-b.on i, :is(#ov-budget,#ov-cartera) .bsub-pane { animation: none; } }
+:is(#ov-budget,#ov-cartera) .bsub.cm-subs { grid-template-columns: repeat(var(--n), 1fr); margin: 14px 0 12px; }

@@ -41,7 +41,7 @@ test.describe('Rituales en la campanita', () => {
     await item(cmPage, 'Cerrá la semana').locator('.pr-btn-p').click();
     await expect(cmPage.locator('#ov-revision-semana.show')).toBeVisible();   // la campanita abre la revisión nueva (T3b), no el ritual de 4 pasos
     await expect(cmPage.locator('#ov-revision-semanal')).toHaveCount(0);
-    if (await cmPage.locator('#ov-revision-semana .rsm-phone').isVisible()) await cmPage.locator('#ov-revision-semana [data-rsm-tab="c"]').click();   // en el celular «Cerrar la semana» está en la pestaña Próxima
+    await cmPage.locator('#ov-revision-semana').locator('[data-rsm-tab="c"], [data-rsm-go="8"]').filter({ visible: true }).click();   // «Cerrar la semana» está en la pestaña Próxima (celular) o en la parte 8 (compu)
     await cmPage.locator('#ov-revision-semana [data-a="cerrar"]:visible').click();
     await expect(cmPage.locator('#pr-avisos .pr-bell-n')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
