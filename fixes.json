@@ -3195,6 +3195,27 @@
       "marker": "vuelve-con-su-reintegro"
     },
     {
+      "id": "reemplazo-una-sola-vez",
+      "fecha": "2026-12-27",
+      "desc": "Compra sacada de la tarjeta, o gasto repartido, en un equipo y editado en el otro: se cobraba dos veces",
+      "file": "app.js",
+      "marker": "reemplazo-una-sola-vez"
+    },
+    {
+      "id": "sacar-anota-su-origen",
+      "fecha": "2026-12-27",
+      "desc": "El gasto que sale de sacar una compra de la tarjeta anota de qué compra viene, para no cobrarla dos veces al combinar",
+      "file": "finanzas.js",
+      "marker": "sacar-anota-su-origen"
+    },
+    {
+      "id": "repartir-anota-su-origen",
+      "fecha": "2026-12-27",
+      "desc": "El reparto anota de qué gasto viene, para no descontarlo dos veces al combinar",
+      "file": "reparto-gastos.js",
+      "marker": "repartir-anota-su-origen"
+    },
+    {
       "id": "reintegro-pago-suelto",
       "fecha": "2026-12-27",
       "desc": "Borrar una compra cuyo reintegro a la tarjeta había quedado sin su ingreso dejaba el pago suelto: plata a favor sin compra",
@@ -3298,6 +3319,34 @@
       "desc": "Decisiones a mano opuestas sobre el mismo fondo y mes en dos equipos dejaban un gasto sin su crédito en el fondo (o al revés)",
       "file": "app.js",
       "marker": "fondo-decision-entera"
+    },
+    {
+      "id": "conversion-suma-lo-editado",
+      "fecha": "2026-12-27",
+      "desc": "Sacar una compra de la tarjeta o repartir un gasto, con el original editado en el otro equipo: queda lo convertido con lo que el otro editó, y avisa solo lo que no se pudo pasar",
+      "file": "app.js",
+      "marker": "conversion-suma-lo-editado"
+    },
+    {
+      "id": "conversion-ancestro",
+      "fecha": "2026-12-27",
+      "desc": "Combinar de nuevo con una copia vieja del gasto sacado o del reparto deshacía lo que ya se le había pasado del otro equipo",
+      "file": "app.js",
+      "marker": "conversion-ancestro"
+    },
+    {
+      "id": "aviso-de-la-combinacion",
+      "fecha": "2026-12-27",
+      "desc": "El aviso de un dato descartado al combinar se perdía si se combinaba al cerrar la app: queda guardado y sale al abrir, una vez",
+      "file": "app.js",
+      "marker": "aviso-de-la-combinacion"
+    },
+    {
+      "id": "conversion-solo-lo-atado-a-esa-compra",
+      "fecha": "2026-12-27",
+      "desc": "Al sacar una compra de la tarjeta en un equipo y editarla en el otro, el reintegro de OTRA compra o un pago a cuenta de la tarjeta contaba como pagado sobre ella: la conversión se deshacía y el aviso daba un motivo falso. Solo frena lo atado por id a esa compra.",
+      "file": "app.js",
+      "marker": "c.ajuste === 'compra' && c.ref === id) && !_autoLista(lado.cardPayments).some(p => p.kind !== 'refund' && p.compra === id)"
     }
   ]
 }
