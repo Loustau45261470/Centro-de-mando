@@ -702,3 +702,148 @@ test.describe('Patrimonio ante una cartera vacía', () => {
     await expect.poll(() => saldos(page)).toEqual([0, 0, 900000]);
   });
 });
+
+// Casos de la verificación ciega: respuestas rotas, vacíos sin prueba, datos que faltan, textos y el formulario a medio escribir.
+test.describe('Cartera ante respuestas incompletas', () => {
+  const G3 = '2026-12-22T18:30:00Z';
+  const hero = (page) => rnd(page).locator('.rnd-det .ten-hero-num');
+  const conEfectivo = (generado, lista, saldo) => ({ ...operaciones(generado, lista), efectivo: saldo == null ? null : { ARS: { saldo }, USD: { saldo: 0 } } });
+  // Primera visita: deja las copias de Mis tenencias y Rendimiento. → el resultado que se ve.
+  async function visita(page, ctl) {
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await generadoCopia(page, 'rendimiento').toBe(ctl.cartera.body.generado);
+    await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
+    const total = await hero(page).textContent();
+    await cerrar(page);
+    return total;
+  }
+
+  test('F1 · operaciones con contenido roto o vacías: sigue la copia, con su fecha y el aviso', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    const total = await visita(page, ctl);
+    ctl.cartera = { body: rndCartera(G2, 60000) };
+    const sinRespuesta = 'IOL no responde ahora. Ves lo último guardado.';
+    for (const [ops, aviso] of [[{ raw: 'null' }, sinRespuesta], [{ body: {} }, sinRespuesta],
+      [{ body: operaciones(G2, []) }, 'IOL respondió sin operaciones y no se puede confirmar. Ves lo último guardado.']]) {
+      ctl.ops = ops;
+      await abrir(page);
+      await pestana(page, 'rendimiento');
+      await expect(rnd(page).locator('.cc-aviso')).toHaveText(aviso);
+      await expect(marca(rnd(page))).toHaveText(MARCA1);
+      await expect(hero(page)).toHaveText(total);
+      await cerrar(page);
+      const c = await copia(page, 'rendimiento');
+      expect([c.generado, c.datos.ops.operaciones.length]).toEqual([G1, 1]);
+    }
+  });
+
+  test('F2 · /cartera caído y archivo semanal más nuevo pero vacío: sigue la copia', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { status: 502, body: { error: 'iol' } };
+    ctl.ten = { body: cartera(G3, [], null) };
+    await abrir(page);
+    await expect.poll(() => ctl.llamadas.includes('GET /datos/tenencias.json')).toBe(true);
+    await expect(ten(page).locator('.ten-act-err')).toBeVisible();
+    await page.waitForTimeout(800);   // que se procese el archivo semanal: no tiene que cambiar nada
+    await expect(marca(ten(page))).toHaveText(MARCA1);
+    await expect(fila(page, 'TESTA')).toContainText('$100.000');
+  });
+
+  test('F3 · llega la respuesta mientras se escribe: el formulario no se toca y se repinta al salir', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    await visita(page, ctl);
+    const form = rnd(page).locator('.rnd-form'), fecha = form.locator('.rnd-f-fecha'), monto = form.locator('.rnd-f-monto');
+    // control: lo que queda al teclear sin que llegue nada en el medio
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
+    await fecha.focus();
+    await page.keyboard.type('0310');
+    const esperada = await fecha.inputValue();
+    await cerrar(page);
+
+    let valor = 60000;
+    for (const campo of ['fecha', 'monto', 'tipo']) {
+      await abrir(page);
+      await expect(fila(page, 'TESTA')).toBeVisible();
+      ctl.cartera = { body: rndCartera(G3, valor += 5000) };
+      const soltar = ctl.frenar('/cartera');
+      await pestana(page, 'rendimiento');
+      await expect(marca(rnd(page))).toBeVisible();
+      await form.evaluate(n => { n.dataset.previo = '1'; });
+      if (campo === 'fecha') { await fecha.focus(); await page.keyboard.type('03'); }
+      else if (campo === 'monto') { await monto.click(); await page.keyboard.type('125'); await page.keyboard.press('ArrowLeft'); }
+      else { await monto.fill('77'); await form.locator('.rnd-f-tipo').selectOption('retiro'); await form.locator('.rnd-f-tipo').focus(); }
+      soltar();
+      await expect(marca(rnd(page))).toHaveCount(0);                 // lo de alrededor ya es lo nuevo
+      await expect(hero(page)).not.toHaveText('$10.000');
+      await expect(form).toHaveAttribute('data-previo', '1');        // el mismo formulario
+      if (campo === 'fecha') { await page.keyboard.type('10'); await expect(fecha).toHaveValue(esperada); }
+      if (campo === 'monto') { await page.keyboard.type('9'); await expect(monto).toHaveValue('1295'); }
+      await rnd(page).locator('.rnd-det .sec-label').first().click();   // sale del formulario
+      await expect(form).not.toHaveAttribute('data-previo', '1');
+      if (campo === 'fecha') await expect(fecha).toHaveValue(esperada);
+      if (campo === 'monto') await expect(monto).toHaveValue('1295');
+      if (campo === 'tipo') { await expect(form.locator('.rnd-f-tipo')).toHaveValue('retiro'); await expect(monto).toHaveValue('77'); }
+      await cerrar(page);
+    }
+  });
+
+  test('F4 · los errores se dicen en una frase, sin códigos ni inglés', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    const tecnico = { status: 502, body: { error: 'iol_unavailable', message: 'No se pudo consultar IOL: portafolio IOL falló (HTTP 500)' } };
+    ctl.ten = { body: VIEJA };
+    ctl.cartera = { status: 502, body: {} };
+    await abrir(page);
+    await expect(ten(page).locator('.ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
+    ctl.cartera = tecnico;
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(page.locator('#toast')).toHaveText('No se pudo actualizar: IOL no responde ahora.');
+    await expect(ten(page).locator('.ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
+    await page.route('**/cartera/serie**', r => r.abort());
+    await fila(page, 'TESTA').click();
+    await expect(ten(page).locator('.ten-precio-msg')).toContainText('No llegó la serie de precios.');
+    await expect(ten(page).locator('.ten-precio-msg')).not.toContainText('fetch');
+    ctl.ops = tecnico;
+    await pestana(page, 'rendimiento');
+    await expect(rnd(page).locator('.rnd-error')).toContainText('IOL no responde ahora.');
+    await expect(rnd(page).locator('.rnd-error')).not.toContainText('HTTP');
+  });
+
+  test('N2 · sin efectivo en la respuesta: el total no baja, lo dice y Patrimonio no cambia', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    const total = ten(page).locator('.ten-hero-num');
+    await abrir(page);
+    await expect(fila(page, 'TESTA')).toBeVisible();
+    const antes = await total.textContent();
+    ctl.cartera = { body: cartera(G2, VIEJA.tenencias, null) };
+    await ten(page).locator('.ten-act-btn').click();
+    await expect(ten(page).locator('.cc-relleno')).toHaveText('Esta vez no llegó el efectivo: se usa lo guardado del 20/12 14:05.');
+    await expect(total).toHaveText(antes);
+    await cerrar(page);
+    await abrir(page);   // también al reabrir, desde la copia
+    await expect(total).toHaveText(antes);
+    await expect(ten(page).locator('.cc-relleno')).toContainText('el efectivo');
+  });
+
+  test('N2 · Rendimiento sin efectivo ni S&P: el total no baja y lo dice', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    ctl.cartera = { body: rndCartera(G1, 60000) };
+    ctl.ops = { body: conEfectivo(G1, [venta(1, 'VENDA')], 8000) };
+    const total = await visita(page, ctl);
+    ctl.cartera = { body: rndCartera(G2, 60000) };
+    ctl.ops = { body: conEfectivo(G2, [venta(1, 'VENDA')], null) };
+    ctl.mercado = { body: { ...MERCADO, spy: null } };
+    await abrir(page);
+    await pestana(page, 'rendimiento');
+    await expect(marca(rnd(page))).toHaveCount(0);
+    await expect(rnd(page).locator('.cc-relleno')).toHaveText('Esta vez no llegó el efectivo ni el S&P 500: se usa lo guardado del 20/12 14:05.');
+    await expect(hero(page)).toHaveText(total);
+    await expect(rnd(page)).not.toContainText('No llegó la cotización del S&P 500');
+  });
+});

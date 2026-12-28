@@ -51,7 +51,8 @@ return { worker: __worker, CarteraGate };`;
   const gate = new CarteraGate({ storage }, env);
   env.CARTERA = { idFromName: (n) => n, get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }) };
   const pedir = (qs = '') => worker.fetch(new Request(`${ORIGEN}/cartera${qs}`, { headers: { Authorization: 'Bearer tok-owner' } }), env);
-  return { pedir, iol, almacen, env };
+  const ruta = (e, r) => worker.fetch(new Request(ORIGEN + r, { headers: { Authorization: 'Bearer tok-owner' } }), e);
+  return { pedir, iol, almacen, env, ruta };
 }
 
 // Una posición del portafolio de IOL (solo los campos que usa el Worker).
@@ -262,4 +263,19 @@ test('sin posiciones: la lista vacía de IOL sale con la prueba; una respuesta s
     const r = await x.pedir();
     assert.equal(r.status, 502); assert.equal(x.almacen.has('portafolio'), false);
   }
+});
+
+test('/rendimiento/operaciones: una respuesta de IOL que no es lista da 502 y no se guarda; una lista vacía de verdad sale bien', async () => {
+  const { iol, env, ruta } = armar();
+  const pedirOps = () => ruta(env, '/rendimiento/operaciones?desde=2026-11-04');
+  for (const rara of [{}, null, { mensaje: 'x' }]) {
+    iol.lista = rara;
+    const r = await pedirOps();
+    assert.equal(r.status, 502);
+    assert.equal((await r.json()).operaciones, undefined);
+  }
+  iol.lista = [];
+  const r = await pedirOps();
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).operaciones, []);
 });
