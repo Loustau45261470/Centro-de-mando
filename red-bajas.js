@@ -26,11 +26,12 @@ const CMRedBajas = (() => {
     'frasesPropias', 'registros', 'registroRespuestas', 'aprendizajes', 'wishlist', 'fichero', 'lawPlan', 'reminders', 'habitTrackers',
     'annualGoals', 'routineLog', 'libros', 'librosNotas', 'librosFrases', 'librosAplicar', 'negociosSueltas', 'negociosNotas',
     'principios', 'principiosObjetivos', 'finales', 'ideas', 'goals', 'proyectos', 'monthlyGoals', 'qPeriodos', 'quarterlyObjectives',
-    'seasonals', 'routines', 'alimentos', 'capturas', 'jarvisMemory']);   // red-bajas-jarvis: dejaron de tener tope (T47)
+    'seasonals', 'routines', 'alimentos', 'suplementos', 'capturas', 'jarvisMemory', 'sesionesEntreno']);   // red-bajas-jarvis: dejaron de tener tope (T47)
   // Listas que no cuelgan de la raíz con el nombre de su clave.
   const RUTAS = { libros: ['libros', 'items'], negocios: ['negocios', 'items'], negociosSueltas: ['negocios', 'sueltas'],
     principios: ['principios', 'principios'], principiosObjetivos: ['principios', 'objetivos'], finales: ['sgc', 'finales'], ideas: ['mapaIdeas', 'notes'],
-    qPeriodos: ['quarterlyObjectives', 'periods'], alimentos: ['comidas', 'alimentos'] };
+    qPeriodos: ['quarterlyObjectives', 'periods'], alimentos: ['comidas', 'alimentos'],
+    suplementos: ['suplementos', 'items'] };
   // Listas de adentro de cada registro, { campo: clave }. PADRE es lo mismo al revés.
   const HIJAS = { libros: { notas: 'librosNotas', frases: 'librosFrases', aplicar: 'librosAplicar' }, negocios: { notas: 'negociosNotas', eco: 'negociosEco' },
     qPeriodos: { objectives: 'quarterlyObjectives' } };
@@ -70,8 +71,9 @@ const CMRedBajas = (() => {
     quarterlyObjectives: ['meta trimestral', 'metas trimestrales'],
     purchaseFunds: ['fondo de compra', 'fondos de compra'], purchaseFundSpends: ['compra de un fondo', 'compras de fondos'],
     rendimientoFlujos: ['aporte, retiro o cobro de inversiones', 'aportes, retiros o cobros de inversiones'],
-    seasonals: ['gasto estacional', 'gastos estacionales'], routines: ['rutina', 'rutinas'], alimentos: ['alimento', 'alimentos'],
+    seasonals: ['gasto estacional', 'gastos estacionales'], routines: ['rutina', 'rutinas'], alimentos: ['alimento', 'alimentos'], suplementos: ['suplemento', 'suplementos'],
     capturas: ['idea capturada con JARVIS', 'ideas capturadas con JARVIS'], jarvisMemory: ['recuerdo de JARVIS', 'recuerdos de JARVIS'],
+    sesionesEntreno: ['registro de entrenamiento', 'registros de entrenamiento'],
   };
   const DIAS_LIBRO = 30;
 

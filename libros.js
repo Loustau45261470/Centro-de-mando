@@ -216,7 +216,7 @@ function _lbCards() {
   const items = _lbOrdenar(d.items.filter(l => (!_lbV.fEstado || l.estado === _lbV.fEstado) && (!_lbV.fCat || _lbCatKey(l.cat) === _lbV.fCat)));
   if (!items.length) return `<div class="nt-empty">${d.items.length ? 'No hay libros con ese filtro.' : 'Todavía no cargaste libros. Sumá el primero para guardar sus ideas, frases y lo que querés aplicar.'}</div>`;
   const entra = _lbEntrada; _lbEntrada = false;
-  return `<div class="lb-grid${entra ? ' lb-entra' : ''}">${items.map((l, i) => {
+  const rejilla = lista => `<div class="lb-grid${entra ? ' lb-entra' : ''}">${lista.map((l, i) => {
     const nf = (l.frases || []).length, na = (l.aplicar || []).filter(a => !a.ok).length;
     const cuenta = [l.cat ? _lbEsc(l.cat) : '', nf ? `${nf} frase${nf === 1 ? '' : 's'}` : '', na ? `<span class="lb-poraplicar">${na} por aplicar</span>` : ''].filter(Boolean);
     return `<button class="lb-card lb-b lb-e-${_lbEstado(l.estado)[0]}" data-act="abrir" data-id="${_lbEsc(l.id)}" style="--i:${Math.min(i, 14)}">
@@ -226,6 +226,10 @@ function _lbCards() {
       ${cuenta.length ? `<span class="lb-card-sum">${cuenta.join(' · ')}</span>` : ''}
     </button>`;
   }).join('')}</div>`;
+  // Un grupo por estado. Con filtro (estado o categoría) no se agrupa: ningún resultado puede quedar plegado.
+  const grupos = [['leyendo', 'Leyendo'], ['por_leer', 'Por leer'], ['leido', 'Leídos']].map(([k, n]) => [k, n, items.filter(l => _lbEstado(l.estado)[0] === k)]).filter(g => g[2].length);
+  if (_lbV.fEstado || _lbV.fCat || grupos.length < 2) return rejilla(items);
+  return grupos.map(([k, n, a], i) => cmGrupo('lb:' + k, n, String(a.length), a.length / items.length, i === 0, rejilla(a))).join('');
 }
 // Resultados del buscador: título/autor/categoría y el contenido de cada pestaña. Muestra el libro y dónde apareció.
 function _lbPlano(s) { return rnPlano(s).replace(/[`*#>]/g, '').replace(/\[[ xX]?\]/g, '').replace(/\s+/g, ' ').trim(); }
@@ -543,7 +547,7 @@ function _lbChg(what, el) {
   else if (what === 'ini' || what === 'fin') l[what] = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : '';
   else if (what === 'estado') {
     if (!LB_ESTADOS.some(e => e[0] === el.value)) return;
-    l.estado = el.value; el.style.setProperty('--c', _lbEstado(l.estado)[2]);
+    l.estado = el.value; cmGrupoAbrir('lb:' + l.estado); el.style.setProperty('--c', _lbEstado(l.estado)[2]);
     // Al pasar a "Leyendo" / "Leído" se completa la fecha si estaba vacía (se puede cambiar a mano).
     const hoy = _lbToday();
     if (l.estado !== 'por_leer' && !l.ini) { l.ini = hoy; const i = document.getElementById('lb-ini'); if (i) i.value = hoy; }
@@ -570,6 +574,7 @@ function _lbAct(a, el) {
       const estado = LB_ESTADOS.some(e => e[0] === est) ? est : 'por_leer';
       const nuevo = { id: _lbUid(), titulo, autor: _lbVal('lb-nuevo-autor'), estado, ini: estado === 'por_leer' ? '' : hoy, fin: estado === 'leido' ? hoy : '', pt: 0, cat: _lbVal('lb-nuevo-cat'), creado: Date.now(), notas: [], frases: [], aplicar: [] };
       d.items.push(nuevo);
+      cmGrupoAbrir('lb:' + estado);
       _lbSave();
       _lbV = Object.assign(_lbViewNew(), { screen: 'libro', id: nuevo.id, tab: 'ideas' }); _lbRender(); break;
     }

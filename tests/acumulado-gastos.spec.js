@@ -16,6 +16,7 @@ test('acumulado de gastos: períodos, categorías, donut y barras', async ({ cmP
     tx('usd', 0, 999, CA, { currency: 'USD' }), tx('pend', -1, 777, CA, { pending: true }),   // programado a futuro (el mes que viene): si su fecha ya pasó la app lo aplica solo
   ]);
   await page.evaluate(() => openBudgetOverlay('historial'));
+  await page.locator('#hist-tab-acumulado').click();
   await expect(page.locator('#gacc-card')).toBeVisible();
   const total = await page.evaluate(() => [...document.querySelectorAll('#gaccTable .va-r.tt .cv')].map((c) => +c.dataset.v));
   const esperado = [3000, 7000, 15000, 31000];   // 3M, 6M, 9M, 12M (YTD depende de la fecha de hoy)
@@ -36,6 +37,7 @@ test('sin categoría se agrupa y se lista; el selector Mes/Año solo ofrece mese
     { ...tx('vieja', 0, 50, CA), date: '2024-05-10' },
   ]);
   await page.evaluate(() => openBudgetOverlay('historial'));
+  await page.locator('#hist-tab-acumulado').click();
   const filas = await page.evaluate(() => [...document.querySelectorAll('#gaccTable .va-r:not(.hd) .cn')].map((c) => c.textContent.trim()));
   expect(filas.filter((f) => f.includes('Sin categoría')).length).toBe(1);
   await expect(page.locator('#gaccSinCat summary')).toContainText('Sin categoría');

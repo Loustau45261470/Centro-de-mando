@@ -704,13 +704,22 @@
     pintar('cierre'); mensaje('Revisión semanal guardada');
   }
 
+  function irParte(n) {
+    const desk = _ovBody.querySelector('.rsm-desk'), s = desk && desk.querySelector('#rsm-s' + n); if (!s) return;
+    _parte = n; desk.dataset.parte = n;
+    desk.querySelectorAll('[data-rsm-go]').forEach(b => { const on = +b.dataset.rsmGo === n; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    desk.querySelectorAll('[data-s]').forEach(x => { x.hidden = +x.dataset.s !== n; });
+    // el índice sigue a la vista: si se venía desde más abajo, se vuelve al comienzo de la parte
+    const d = s.getBoundingClientRect().top - desk.querySelector('.rsm-toc').getBoundingClientRect().bottom - 8;
+    if (d < 0) _ovBody.scrollTop += d;
+  }
   function enlazar() {
     const body = _ovBody;
     body.querySelectorAll('[data-rsm-tab]').forEach(b => b.addEventListener('click', () => {
       body.querySelectorAll('[data-rsm-tab]').forEach(x => { const on = x.dataset.rsmTab === b.dataset.rsmTab; x.classList.toggle('on', on); x.setAttribute('aria-selected', String(on)); });
       body.querySelectorAll('.rsm-pane').forEach(p => { p.hidden = p.dataset.pane !== b.dataset.rsmTab; });
     }));
-    body.querySelectorAll('[data-rsm-go]').forEach(b => b.addEventListener('click', () => { const t = body.querySelector('#rsm-s' + b.dataset.rsmGo); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+    body.querySelectorAll('[data-rsm-go]').forEach(b => b.addEventListener('click', () => irParte(+b.dataset.rsmGo)));
     sumUpdate();
   }
   function eventos(body) {
@@ -740,7 +749,9 @@
   }
   // ── Armado ──
   const NUM = { 1: '01', 2: '02', 3: '03', 4: '04', 5: '05', 6: '06', 7: '07', 8: '08' };   // la numeración es la de la maqueta
-  const sec = (n, titulo, sub, cuerpo) => '<section class="rsm-sec" id="rsm-s' + n + '" data-s="' + n + '"><div class="rsm-sh"><span class="sn">' + NUM[n] + '</span><h3>' + titulo + '</h3><small>' + sub + '</small></div>' + cuerpo + '</section>';
+  // En la compu el índice son pestañas: se ve una parte por vez. La elegida queda en memoria mientras la ventana sigue en la misma semana.
+  let _parte = 1;
+  const sec = (n, titulo, sub, cuerpo) => '<section class="rsm-sec" id="rsm-s' + n + '" data-s="' + n + '" role="tabpanel" aria-labelledby="rsm-t' + n + '"' + (n === _parte ? '' : ' hidden') + '><div class="rsm-sh"><span class="sn">' + NUM[n] + '</span><h3>' + titulo + '</h3><small>' + sub + '</small></div>' + cuerpo + '</section>';
   function render(M) {
     if (!X || X.sem.desde !== M.sem.desde) crearX(M); else X.M = M;
     const s = M.sem, G = gastoBloque(M);
@@ -758,8 +769,8 @@
       + (G ? '<div class="rsm-card flat"><div class="rsm-ch">Gasto<small>sin cuotas del día 1</small></div>' + graficoGasto(G, s) + tablaCategorias(G, s) + (G.cuotas ? '<p class="rsm-note">Las cuotas de tarjeta del día 1 (' + esc(money(G.cuotas)) + ') no están en estos números.</p>' : '') + '</div>' : '')
       + '</div><div class="rsm-pane" data-pane="b" role="tabpanel" hidden>' + host('pp') + '<div class="rsm-card r"><div class="rsm-ch">Se repitió</div>' + host('hot') + '</div>' + host('deb') + host('sin') + host('temasp') + sueloCmp(M)
       + '</div><div class="rsm-pane" data-pane="c" role="tabpanel" hidden>' + host('mcp') + host('prom') + host('objp') + host('lmi') + host('preg') + host('cierre') + '</div></div>';
-    const desk = '<div class="rsm-desk">'
-      + '<nav class="rsm-toc" aria-label="Secciones de la revisión">' + [[1, 'Resumen'], [2, 'Indicadores'], [3, 'Día por día'], [4, 'Compromisos'], [5, 'Energía y foco'], [6, 'Aprendizajes'], [7, 'Mantener y cambiar'], [8, 'Cierre']].map(([n, l]) => '<button type="button" data-rsm-go="' + n + '"><b>' + NUM[n] + '</b>' + l + '</button>').join('') + '</nav>'
+    const desk = '<div class="rsm-desk" data-parte="' + _parte + '">'
+      + '<nav class="rsm-toc" role="tablist" aria-label="Secciones de la revisión">' + [[1, 'Resumen'], [2, 'Indicadores'], [3, 'Día por día'], [4, 'Compromisos'], [5, 'Energía y foco'], [6, 'Aprendizajes'], [7, 'Mantener y cambiar'], [8, 'Cierre']].map(([n, l]) => '<button type="button" role="tab" id="rsm-t' + n + '" aria-controls="rsm-s' + n + '" aria-selected="' + (n === _parte) + '" class="' + (n === _parte ? 'on' : '') + '" data-rsm-go="' + n + '"><b>' + NUM[n] + '</b>' + l + '</button>').join('') + '</nav>'
       + sec(1, 'Resumen ejecutivo', 'Si leés una sola cosa, que sea esta', '<div class="rsm-exec"><div class="rsm-hallc"><div class="rsm-eb">El hallazgo de la semana</div><h4 class="rsm-hall">' + esc(hallazgo(M)) + '</h4>' + bullets(M) + '</div>' + indiceCard(M) + '</div>')
       + sec(2, 'Indicadores por área', 'Semana · contra la anterior · contra tu promedio de 4 semanas', tablaIndicadores(M)
         + '<div class="rsm-two">' + (G ? '<div class="rsm-card"><div class="rsm-ch">Gasto por día<small>esta semana contra la anterior, en miles de pesos</small></div>' + graficoGasto(G, s)
@@ -772,7 +783,7 @@
         + '<div class="rsm-card r"><div class="rsm-ch">Se repitió aunque no querías<small>2 veces o más esta semana</small></div>' + host('hot') + '</div>' + host('temas') + '<p class="rsm-note">Agrupa por las etiquetas de tus aprendizajes y por frases parecidas: puede juntar de más o de menos.</p>')
       + sec(7, 'Mantener, cambiar, probar', 'Sugeridos desde tus datos. Editalos, borralos o sumá los tuyos', host('mcp') + host('prom'))
       + sec(8, 'Cierre', 'Una pregunta y una línea', '<div class="rsm-two" style="margin-top:0">' + host('preg') + host('lmi') + '</div>' + host('cierre'))
-      + '<div class="rsm-notas"><h4>Notas de cómo se calcula</h4><ol>'
+      + '<div class="rsm-notas" data-s="2"' + (_parte === 2 ? '' : ' hidden') + '><h4>Notas de cómo se calcula</h4><ol>'
       + '<li><b>Promedio de 4 semanas</b>: las cuatro anteriores a la semana anterior (' + dm(s.previas[0].desde) + ' al ' + dm(s.previas[3].hasta) + '). Si un dato no existía en alguna de ellas, no se promedia y aparece «—».</li>'
       + '<li><b>Domingo en curso</b>: hábitos, metas, DEBO, comida sana, atención y energía del domingo entran cuando cierres el día. Esas tasas van de lunes a sábado en todas las semanas que se comparan. Estudio, gasto, entrenos y sueño ya registrado incluyen el domingo hasta ahora.</li>'
       + '<li><b>Hábitos</b>: parcial vale medio punto; los días de descanso no cuentan como posibles, y un hábito cuenta desde su primer registro.</li>'
@@ -805,7 +816,7 @@
     if (typeof CMOverlay === 'undefined' || !window.CMRevSem || !window.CMReportes) { if (typeof showToast === 'function') showToast('La revisión semanal no está disponible'); return; }
     const hoy = typeof getActiveDate === 'function' ? getActiveDate() : R().repFecha(new Date());
     if (_tmr) guardar();   // al pasar a otra semana, lo que se estaba escribiendo se guarda en la suya
-    X = null; const pedida = typeof clave === 'string' ? clave : '', abierta = enCursoConTexto(hoy, pedida); clave = abierta ? pedida : semanaDe(hoy, pedida).clave;
+    X = null; _parte = 1; const pedida = typeof clave === 'string' ? clave : '', abierta = enCursoConTexto(hoy, pedida); clave = abierta ? pedida : semanaDe(hoy, pedida).clave;
     const { overlay, body } = CMOverlay.build({ id: 'ov-revision-semana', accent: '#00D4FF', onClose: ov => { if (_tmr) guardar(); RevisionPeriodo.alCerrar(ov); } });
     _ov = overlay; _ovBody = body;
     let html;

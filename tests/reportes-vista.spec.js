@@ -50,6 +50,13 @@ async function sembrar(page) {
 }
 const OV = '#ov-revision-periodo';
 const ver = async (page, periodo, clave) => { await page.evaluate(([p, c]) => ReportesVista.ver(p, c), [periodo, clave]); await expect(page.locator(OV + '.show')).toBeVisible(); };
+// En la compu se ve una parte por vez: si el campo no está a la vista, se toca la pestaña de su parte, como haría una persona.
+async function ir(page, sel) {
+  const campo = page.locator(sel).first();
+  const n = await campo.evaluate((e) => ((e.closest('section[id^="rvp-s"]') || {}).id || '').slice(5));
+  const tab = page.locator(OV + ' .rsm-toc.nv [data-x="go"][data-k="' + n + '"]');
+  if (!(await campo.isVisible()) && await tab.isVisible()) await tab.click();
+}
 
 test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); });   // vista de compu; la de celular va en revisiones-vista.spec.js
 test.describe('Reportes: ahora viven en la pantalla de revisiones', () => {
@@ -96,6 +103,7 @@ test.describe('Reportes: ahora viven en la pantalla de revisiones', () => {
     await expect(chk).toHaveCount(1);   // solo cuentas en pesos que no son efectivo/banco/préstamo
     await expect(cmPage.locator(OV + ' label.ck')).toContainText('Bonos');
     const antes = await liquidos();
+    await ir(cmPage, OV + ' [data-liq]');
     await chk.evaluate(e => { e.closest('details').open = true; }); await chk.check();
     expect(await cmPage.evaluate(() => S.reportes.config.cuentasLiquidas)).toEqual(['acc-bonos']);
     expect(await liquidos()).not.toBe(antes);
@@ -108,6 +116,7 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
   const items = (page) => page.evaluate(() => (S.reportes && S.reportes.items) || {});
   const cerrar = (page) => page.evaluate(() => CMOverlay.close('ov-revision-periodo'));
   const fila = async (page, i, e, a, p) => {
+    await ir(page, OV + ' [data-x="apr+"]');
     await page.locator(OV + ' [data-x="apr+"]').click();
     const f = page.locator(OV + ' .fch').nth(i);
     await f.locator('[data-k="error"]').fill(e); await f.locator('[data-k="aprendizaje"]').fill(a); await f.locator('[data-k="propuesta"]').fill(p);
@@ -119,6 +128,7 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
     await ver(cmPage, 'mensual', '2026-11');
     expect(Object.keys(await items(cmPage))).toHaveLength(0);
     const area = k => cmPage.locator(OV + ' [data-x="area"][data-k="' + k + '"]').click(), est = cmPage.locator(OV + ' [data-w="est"]');
+    await ir(cmPage, OV + ' [data-w="est"]');
     await area('Vida'); await est.fill('Me estanqué con la lectura');
     await area('Salud'); await expect(est).toHaveValue(''); await area('Vida');
     await expect(est).toHaveValue('Me estanqué con la lectura');
@@ -127,7 +137,7 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
     const it = (await items(cmPage))['mensual:2026-11'];
     expect(it.estancamientos.Vida).toBe('Me estanqué con la lectura y el inglés');
     expect(it).toMatchObject({ periodo: 'mensual', clave: '2026-11', desde: '2026-11-01', hasta: '2026-11-30' }); expect(it.editadoEn).toBeTruthy();
-    await ver(cmPage, 'mensual', '2026-11'); await area('Vida');
+    await ver(cmPage, 'mensual', '2026-11'); await ir(cmPage, OV + ' [data-w="est"]'); await area('Vida');
     await expect(est).toHaveValue('Me estanqué con la lectura y el inglés');
   });
 
@@ -147,6 +157,7 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
     await cerrar(cmPage);
     await cmPage.evaluate(() => { S.reportes.items['mensual:2026-11'].aprendizajes[0].convertidoA = null; });
     await ver(cmPage, 'mensual', '2026-11');
+    await ir(cmPage, OV + ' [data-x="apr+"]');
     await f0.locator('[data-x="conv"][data-k="principio"]').click(); await expect(f0.locator('.conf')).toContainText('principio');
     const cuantos = () => cmPage.evaluate(() => [S.principios.principios.filter((x) => x.origen && x.origen.reporte).length, S.principios.objetivos.filter((x) => x.origen && x.origen.reporte).length]);
     expect(await cuantos()).toEqual([1, 1]);
@@ -172,12 +183,14 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
     await ver(cmPage, 'mensual', '2026-11');
     await expect(cmPage.locator(OV + ' [data-h="ia"]')).toContainText('Todavía no lo pediste');
     await expect(cmPage.locator(OV + ' [data-x="conf"]')).toHaveCount(0);
+    await ir(cmPage, OV + ' [data-w="man"]');
     await cmPage.locator(OV + ' [data-w="man"]').fill('Mes parejo, bien en salud');
     await cerrar(cmPage);
     expect((await items(cmPage))['mensual:2026-11'].veredicto).toMatchObject({ manual: { texto: 'Mes parejo, bien en salud' }, conformidad: null });
     await cmPage.evaluate(() => { const i = S.reportes.items['mensual:2026-11']; i.veredicto.ia = { estado: 'listo', texto: 'Buen mes en general.', el: new Date().toISOString() }; });
     await ver(cmPage, 'mensual', '2026-11');
     await expect(cmPage.locator(OV + ' [data-h="ia"]')).toContainText('Buen mes en general.');
+    await ir(cmPage, OV + ' [data-x="conf"]');
     await cmPage.locator(OV + ' [data-x="conf"]').click();
     await expect(cmPage.locator(OV + ' [data-h="ia"] .conf')).toContainText('Estás de acuerdo');
     await expect(cmPage.locator(OV + ' [data-x="ia"]')).toHaveCount(0);   // de acuerdo: no se vuelve a pedir
@@ -188,9 +201,9 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
 
   test('«Hechas» lista lo que tiene algo escrito, lo último primero, y abre sus textos', async ({ cmPage }) => {
     await sembrar(cmPage);
-    await ver(cmPage, 'mensual', '2026-11'); await cmPage.locator(OV + ' [data-w="man"]').fill('Mi veredicto'); await cerrar(cmPage);
+    await ver(cmPage, 'mensual', '2026-11'); await ir(cmPage, OV + ' [data-w="man"]'); await cmPage.locator(OV + ' [data-w="man"]').fill('Mi veredicto'); await cerrar(cmPage);
     await cmPage.clock.setFixedTime(new Date(2026, 10, 13, 12, 1));
-    await ver(cmPage, 'mensual', '2026-10'); await cmPage.locator(OV + ' [data-w="agr"]').fill('Por la salud'); await cerrar(cmPage);
+    await ver(cmPage, 'mensual', '2026-10'); await ir(cmPage, OV + ' [data-w="agr"]'); await cmPage.locator(OV + ' [data-w="agr"]').fill('Por la salud'); await cerrar(cmPage);
     await ver(cmPage, 'mensual', '2026-11'); await cmPage.locator(OV + ' [data-x="hist"]').click();
     const h = cmPage.locator(OV + ' .hr');
     await expect(h).toHaveCount(2);
@@ -203,6 +216,7 @@ test.describe('Reportes: textos, aprendizajes, veredicto e historial', () => {
     await sembrar(cmPage);
     await ver(cmPage, 'mensual', '2026-11');
     const agr = cmPage.locator(OV + ' [data-w="agr"]'), aviso = cmPage.locator(OV + ' [data-otro]');
+    await ir(cmPage, OV + ' [data-w="agr"]');
     await agr.fill('primera'); await agr.blur(); await expect.poll(async () => !!(await items(cmPage))['mensual:2026-11']).toBe(true);
     await expect(aviso).toBeHidden();
     await agr.focus();

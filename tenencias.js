@@ -725,6 +725,13 @@ const Tenencias = (() => {
     const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">${esc(fuente === 'copia' ? (_motivo || 'IOL no responde ahora.') + ' Ves lo último guardado.' : 'En vivo no disponible: ' + _errorVivo)}</div>` : '';
     body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${meta}</div>${botonActualizar()}</div>${err}${CarteraCopia.aviso(d.deCopia)}${header(d)}${donaHtml(d)}${tabla(d)}`;
     pintarDona(body, d);
+    if (window.cmSubtabs) cmSubtabs('tenencias', [
+      ['composicion', 'Composición', '#3DE8FF', [body.querySelector(':scope > .ten-dona')]],
+      ['comparativa', 'Comparativa', '#A78BFA', [...body.querySelectorAll(':scope > .ten-barras, :scope > .ten-hoy')]],
+      ['posiciones', 'Posiciones', '#22C55E', [...body.querySelectorAll(':scope > .ten-orden-bar, :scope > .ten-card:not(.ten-dona):not(.ten-barras)')]],
+    ], 'ci-body');
+    // El gráfico de precio mide su ancho al dibujarse: si se redibujó con la pestaña oculta, se rehace al mostrarla.
+    body.querySelector('.cm-subs [data-sub="posiciones"]')?.addEventListener('click', () => pintarPrecio(body));
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));
     const toggle = sim => {
       if (_openSimbolo !== sim) _rango = 'Máx';
@@ -766,7 +773,7 @@ const Tenencias = (() => {
       x.addEventListener('mouseenter', () => luz(x.dataset.simbolo)); x.addEventListener('mouseleave', () => luz(null));
       x.addEventListener('click', () => {
         const sim = x.dataset.simbolo; if (_openSimbolo !== sim) _rango = 'Máx';
-        _openSimbolo = sim; render(body, d, fuente);
+        _openSimbolo = sim; if (window.cmSubSel) cmSubSel('tenencias', 'posiciones'); render(body, d, fuente);
         body.querySelector(`.ten-row[data-simbolo="${CSS.escape(sim)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     });

@@ -201,11 +201,20 @@ test.describe('Consejero', () => {
   });
 });
 
+// En la compu se ve una parte por vez: se toca la pestaña de la parte del veredicto, como haría una persona.
+async function tocarParteVeredicto(page) {
+  const boton = page.locator('#ov-revision-periodo [data-x="ia"]');
+  const n = await boton.evaluate((e) => ((e.closest('section[id^="rvp-s"]') || {}).id || '').slice(5));
+  const tab = page.locator('#ov-revision-periodo .rsm-toc.nv [data-x="go"][data-k="' + n + '"]');
+  if (!(await boton.isVisible()) && await tab.isVisible()) await tab.click();
+}
+
 test.describe('Consejero: veredicto del reporte', () => {
   test.beforeEach(async ({ cmPage }) => { await cmPage.setViewportSize({ width: 1280, height: 900 }); });   // vista de compu; la de celular va en revisiones-vista.spec.js
   const irAlVeredicto = async (page) => {
     await page.evaluate(() => ReportesVista.ver('mensual', '2026-11'));
     await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
+    await tocarParteVeredicto(page);
   };
   const item = (page) => page.evaluate(() => (S.reportes && S.reportes.items && S.reportes.items['mensual:2026-11']) || null);
 
@@ -281,6 +290,7 @@ test.describe('Consejero: ajustes de review', () => {
   const irA = async (page, clave) => {
     await page.evaluate((c) => ReportesVista.ver('mensual', c), clave);
     await expect(page.locator('#ov-revision-periodo.show')).toBeVisible();
+    await tocarParteVeredicto(page);
   };
 
   test('veredicto de un mes pasado: sin cierres fuera del rango ni objetivos de hoy', async ({ cmPage }) => {

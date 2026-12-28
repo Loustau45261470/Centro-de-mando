@@ -1,7 +1,7 @@
 'use strict';
 // ════════════════════════════════════════════════════════════════════════
 // SALUD · TANDA 7 B — J2 «La semana de entrenamiento en una card» y J7 «Tus noches, de la hora de acostarte a la de levantarte».
-// Solo LEE (S.routineLog, S.actividadesHechas, S.planEntreno, S.routines, S.sleepLog, S.habitTrackers): nada se escribe en S.
+// Solo LEE (S.routineLog, S.actividadesHechas, S.sesionesEntreno, S.planEntreno, S.routines, S.sleepLog, S.habitTrackers): nada se escribe en S.
 // Métricas honestas: un dato que no está cargado se dice en pantalla, nunca se completa con un cero ni con una estimación.
 // Scripts clásicos: se carga después de sueno-stats.js. Prefijo CSS .t7b- (bloque al final de styles.css).
 // J2 lo pinta renderRutinas (rutinas.js) arriba de la pestaña Progreso del overlay de Entrenamiento, en #t7b-semana-card (desde 2026-12-07; antes era una card suelta de Salud); J7 lo pinta _renderWellnessStrips (app.js).
@@ -42,8 +42,8 @@ const T7B = (() => {
       const rt = (S.routines || []).find(r => r.id === rid);
       out.push({ tipo: 'rutina', id: rid, nombre: rt ? rt.name : 'Rutina', min: minSesion(e), cumplido: ['si', 'medias', 'no'].includes(e.cumplido) ? e.cumplido : null, prop: e.proposito || null });
     }));
-    Object.values(S.actividadesHechas || {}).forEach(e => {
-      if (!e || typeof e !== 'object' || e.fecha !== f || !e.clave) return;
+    Object.values(P().actividadesCon(S.actividadesHechas, (S.sesionesEntreno || []).filter(s => s && s.f === f), S.planEntreno)).forEach(e => {
+      if (e.fecha !== f || !e.clave) return;
       out.push({ tipo: 'actividad', id: e.clave, nombre: P().nombreActividad(e.clave) || e.clave, min: e.duracionMin > 0 ? Math.round(e.duracionMin) : null, cumplido: null, prop: e.proposito || null });
     });
     return out;

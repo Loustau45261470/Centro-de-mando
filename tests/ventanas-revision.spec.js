@@ -27,10 +27,16 @@ const llega = (page, cambio) => page.evaluate((f) => {
 }, String(cambio));
 const ent = (page, k = '2026-W50') => page.evaluate((c) => JSON.parse(JSON.stringify(S.revisionSemanal[c] || null)), k);
 const textos = (l) => (l || []).map((x) => x.text);
-// En el celular la vista son 3 pestañas: se abre la que corresponde y se toca lo que se ve.
+// En el celular la vista son 3 pestañas; en la compu se ve una parte por vez. Se toca la pestaña que corresponde y después lo que se ve.
 async function en(page, pestana, sel) {
   const tab = page.locator(`#ov-revision-semana [data-rsm-tab="${pestana}"]`);
   if (await tab.isVisible()) await tab.click();
+  else {
+    const campo = page.locator('#ov-revision-semana .rsm-desk').locator(sel).first();
+    const n = await campo.evaluate((e) => ((e.closest('section[id^="rsm-s"]') || {}).id || '').slice(5));
+    const parte = page.locator(`#ov-revision-semana .rsm-toc [data-rsm-go="${n}"]`);
+    if (!(await campo.isVisible()) && await parte.isVisible()) await parte.click();
+  }
   return page.locator('#ov-revision-semana').locator(sel).filter({ visible: true }).first();
 }
 const escribir = async (page, sel, texto) => (await en(page, 'c', sel)).fill(texto);

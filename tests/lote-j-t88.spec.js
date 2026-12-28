@@ -8,6 +8,7 @@ async function abrir(page, marcada) {
     Correlativas.open();
     return /setEstado\('([^']+)'/.exec(document.querySelector('.corr-btn').getAttribute('onclick'))[1];
   });
+  await page.locator('#cr-tab-materias').click();   // la lista vive en la pestaña Materias
   if (marcada) await page.evaluate((c) => Correlativas.setEstado(c, 'regular'), code);
   const btn = page.locator(`.corr-btn[onclick*="setEstado('${code}','regular'"]`);
   await expect(btn).toHaveAttribute('aria-pressed', String(!!marcada));

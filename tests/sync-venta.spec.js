@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect, completeLoginOverlay, waitForBoot } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'cartera-tenencias.json'), 'utf8'));
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' };
@@ -62,6 +63,7 @@ async function abrir(page, cuentas = CUENTAS) {
     localStorage.setItem('cdm_carteraSyncDia', getActiveDate());
     CarteraOverlay.open();
   }, cuentas);
+  await subpestana(page, 'posiciones');
   await expect(page.locator('#cov-pane-tenencias .ten-row[data-simbolo="TESTA"]')).toBeVisible();
 }
 
