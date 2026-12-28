@@ -26,7 +26,7 @@
 .sp-big { display: block; font-size: 38px; font-weight: 700; letter-spacing: -.025em; line-height: 1; color: #fff; text-shadow: 0 0 14px var(--sc-a55); }
 .sp-big small { font-size: 17px; color: var(--ts); text-shadow: none; letter-spacing: 0; margin-left: 3px; font-weight: 600; }
 .sp-sub2 { font-size: 13px; color: var(--ts); }
-.sp-lec { flex: 1 1 240px; max-width: 340px; font-size: 13.5px; line-height: 1.45; color: var(--ts); }
+.sp-lec { flex: 1 1 240px; max-width: 340px; font-size: 13.5px; line-height: 1.45; color: var(--ts); overflow-wrap: anywhere; min-width: 0; }
 .sp-lec b { color: #fff; font-weight: 600; }
 .sp-led { display: inline-grid; grid-auto-flow: column; justify-content: start; gap: 2px; align-items: center; }
 .sp-led i { width: 4px; height: 12px; border-radius: 1px; background: var(--off); }
