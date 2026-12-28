@@ -3375,6 +3375,20 @@
       "desc": "Con dos equipos, si uno quita o mueve el reintegro y el otro cambia el monto de la compra y lo vuelve atrás, no queda un pago de reintegro suelto en la tarjeta.",
       "file": "app.js",
       "marker": "reintegro-pago-suelto"
+    },
+    {
+      "id": "monto-del-gasto-de-fondo",
+      "fecha": "2026-12-28",
+      "desc": "Cambiar desde Movimientos el monto del gasto que registró un fondo no cambiaba lo acreditado en el fondo: quedaba plata de más o de menos.",
+      "file": "finanzas.js",
+      "marker": "monto-del-gasto-de-fondo"
+    },
+    {
+      "id": "compra-pagada-con-saldo-a-favor",
+      "fecha": "2026-12-28",
+      "desc": "Al borrar una compra que pagó el saldo a favor de la tarjeta, la ventana decía «ya pagaste» y destacaba devolver a una cuenta plata que nunca salió.",
+      "file": "finanzas.js",
+      "marker": "compra-pagada-con-saldo-a-favor"
     }
   ]
 }

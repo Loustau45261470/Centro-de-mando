@@ -2852,7 +2852,14 @@ function _ccAskDeletePaid(ch, msg, lib) {
   const card = (S.cards || []).find(c => c.id === ch.cardId);
   const nombre = card ? card.name : 'la tarjeta';
   const lista = [...porCuenta].map(([a, c]) => `${_ccPesos(c / 100)} a "${a.name}"`).join(' y ');
-  const txt = [msg.replace(/^¿Borrar la compra/, 'Vas a borrar la compra').replace(/\? Se quitan/, '. Se quitan'),
+  // ¿La pagó solo plata que la tarjeta ya tenía a favor (de antes de la compra, marcada «a favor» o de reintegros)? Entonces por esta compra no
+  // salió nada de una cuenta: lo que corresponde es que vuelva a quedar a favor. compra-pagada-con-saldo-a-favor
+  const deFavor = plan.every(x => x.p.favor === true || (!String(x.p.key || '').startsWith('auto:') && x.p.date < ch.date));
+  const cab = msg.replace(/^¿Borrar la compra/, 'Vas a borrar la compra').replace(/\? Se quitan/, '. Se quitan');
+  const txt = deFavor ? [cab,
+    `Esta compra la pagó el saldo a favor que ya tenías en ${nombre}: por ella no salió plata de tus cuentas.`,
+    `• Queda a favor: ${nombre} recupera esos ${_ccPesos(lib.total)} a favor, como antes de la compra.`,
+    ...(vuelve > 0 ? [`• Vuelve a la cuenta: solo si el banco te devolvió esa plata. Suma ${lista} y lo descuenta del saldo a favor.`] : [])] : [cab,
     `De esta compra ya pagaste ${_ccPesos(lib.total)}. ¿Qué hacemos con esa plata?`,
     vuelve > 0
       ? `• Vuelve a la cuenta: ${lista}.${queda > 0 ? ` Los otros ${_ccPesos(queda)} no salieron de una cuenta que exista (reintegro o cuenta borrada): quedan a favor en ${nombre}.` : ''}`
@@ -2861,6 +2868,7 @@ function _ccAskDeletePaid(ch, msg, lib) {
   _ccDelPend = ch.id;
   document.getElementById('ccDelTxt').innerHTML = txt.map(t => `<p>${escHtml(t).replace(/\n/g, '<br>')}</p>`).join('');
   document.getElementById('ccDelCuenta').style.display = vuelve > 0 ? '' : 'none';
+  [['ccDelFavor', deFavor], ['ccDelCuenta', !deFavor]].forEach(([b, si]) => { const c = document.getElementById(b).classList; c.toggle('btn-primary', si); c.toggle('btn-ghost', !si); });   // se destaca el que corresponde
   openModal('modal-cc-borrar');
 }
 
@@ -6712,7 +6720,12 @@ function saveEditTxn() {
   if (txn.repartoId) { closeModal('modal-edit-txn'); openReparto(txn.repartoId); return; }
   // Solo lo cambiado en la ventana; lo demás, como está ahora. El saldo se revierte y se aplica con el registro de ahora.
   const ed = _combinarEdicion(_etEdit.orig, _etDeS(txn), _etEdit.base, _etLeer());
-  if (typeof repUiOn === 'function' && repUiOn('editRep')) return repConvertTxn(txn, ed);   // "Repartir en meses": reemplaza el gasto por un reparto
+  // Gasto que registró un fondo: es la misma plata que lo acreditado. El monto cambia en los dos; lo que los separaría no se cambia desde acá. monto-del-gasto-de-fondo
+  const deFondo = _pfDeGasto(id), repartir = typeof repUiOn === 'function' && repUiOn('editRep');
+  if (deFondo && (repartir || ed.type !== txn.type || ed.currency !== txn.currency || (txn.date && ed.month && ed.month !== txn.date.slice(0,7)))) {
+    showToast(`Este gasto es lo acreditado en el fondo "${deFondo.fund.name}": desde acá solo se cambian el nombre, el monto, la categoría y la cuenta. Para sacarlo, anulá la acreditación en el fondo.`, 6500); return;
+  }
+  if (repartir) return repConvertTxn(txn, ed);   // "Repartir en meses": reemplaza el gasto por un reparto
   // Un gasto con reintegro no cambia de monto, tipo ni mes (el reintegro quedaría descuadrado): se borra y se carga de nuevo.
   if (txn.refund && (ed.type !== txn.type
       || (ed.amount || txn.amount) !== txn.amount
@@ -6736,6 +6749,11 @@ function saveEditTxn() {
   const curErr = _txnCurrencyErr(newAccountId, ed.currency);
   if (curErr) { showToast(curErr, 5000); return; }
 
+  const montoFondo = deFondo && (ed.amount || txn.amount) !== txn.amount ? _ccRound(ed.amount) : null;
+  if (montoFondo !== null && _ccRound(pfAccumulated(deFondo.fund.id) - (+deFondo.e.credited) + montoFondo) < 0) {
+    showToast(`No se puede bajar a ${_ccPesos(montoFondo)}: parte de esa plata ya se gastó del fondo "${deFondo.fund.name}".`, 5000); return;
+  }
+
   // Reverse original account impact — solo si ya estaba aplicado (un movimiento "pending"
   // nunca llegó a debitar la cuenta, así que no hay nada que revertir).
   if (!txn.pending && txn.accountId) {
@@ -6748,6 +6766,7 @@ function saveEditTxn() {
   // El monto editado es el final: no reaplica descuento. Si cambia, el "total y descuento" de referencia ya no vale.
   if (newAmount !== txn.amount) { delete txn.discountPct; delete txn.amountOriginal; }
   txn.amount   = newAmount;
+  if (montoFondo !== null) Object.assign(_pfLog(deFondo.fund.id)[deFondo.mk], { credited: montoFondo, manual: true, manualTs: Date.now() });
   txn.currency = ed.currency;
   txn.category = ed.category;
   txn.accountId= newAccountId;
@@ -6769,7 +6788,7 @@ function saveEditTxn() {
     if (acc) acc.balance += txn.type==='income' ? txn.amount : -txn.amount;
   }
   snapshotNW(); saveState(); renderFinanzasTab(); closeModal('modal-edit-txn');
-  showToast('Movimiento actualizado');
+  showToast(montoFondo !== null ? `Movimiento actualizado. En el fondo "${deFondo.fund.name}" ese mes queda en ${_ccPesos(montoFondo)}.` : 'Movimiento actualizado', montoFondo !== null ? 4500 : undefined);
 }
 
 function deleteTransaction(id) {
