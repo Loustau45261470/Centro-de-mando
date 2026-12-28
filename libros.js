@@ -9,6 +9,7 @@
 //     items: [{
 //       id, titulo, autor, estado: 'por_leer'|'leyendo'|'leido', ini, fin,    // ini/fin: 'YYYY-MM-DD' o ''
 //       pt: 0..5 (0 = sin puntaje), cat (texto libre; la lista sugerida es solo ayuda), creado (ms),
+//       sim?, col? (símbolo y color de la portada elegidos a mano; sin ellos salen solos del título o la categoría),
 //       notas:   [{ id, cat: 'ideas'|'filo'|'resumen', titulo, texto, fecha }],     // texto = formato de rich-notes.js
 //       frases:  [{ id, texto, pag?, fav? }],                                       // pag y fav solo si tienen valor
 //       aplicar: [{ id, texto, ok?, hab?, tar? }]                                   // hab = 'seccion|idHabito', tar = 'seccion|idTarea'
@@ -42,7 +43,7 @@ const _LB_IC = {
 };
 
 // ── Estado de la vista (solo en memoria) ───────────────────────────────────
-function _lbViewNew() { return { screen: 'list', id: null, tab: 'ideas', fEstado: '', fCat: '', orden: 'recientes', q: '', nuevo: false, nota: null, frase: null, fp: null, aplEd: null, conv: null }; }
+function _lbViewNew() { return { screen: 'list', id: null, tab: 'ideas', fEstado: '', fCat: '', orden: 'recientes', q: '', nuevo: false, nota: null, frase: null, fp: null, aplEd: null, conv: null, portada: false }; }
 let _lbV = _lbViewNew();
 
 // ── Datos ──────────────────────────────────────────────────────────────────
@@ -92,6 +93,7 @@ function librosOpen(opts) {
     _lbV.screen = 'libro'; _lbV.id = opts.id;
     _lbV.tab = LB_TABS.some(t => t[0] === opts.tab) ? opts.tab : 'ideas';
   }
+  _lbEntrada = true;
   _lbRender();
   CMOverlay.open(overlay);
 }
@@ -132,6 +134,74 @@ function _lbCatsUsadas(items) {
   return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
 }
 
+// ── Portadas ───────────────────────────────────────────────────────────────
+// Dos estilos (holograma / clásico) para toda la biblioteca; la elección se recuerda en cada equipo. El símbolo y el color salen
+// solos del título o de la categoría; si se eligen a mano quedan en el libro: sim (clave de LB_SIM) y col (clave de LB_COL).
+const LB_ESTILOS = [['holo', 'Holograma'], ['cla', 'Clásico']];
+const LB_COL = {   // [nombre, luz del holograma, cuero del clásico]
+  ambar: ['Ámbar', '#F5B942', '#5a3512'], verde: ['Verde', '#2EE59D', '#0f4029'], oro: ['Oro y bordó', '#FFE08A', '#5b1019'], fuego: ['Fuego', '#FF7A45', '#6a2410'],
+  azul: ['Azul', '#7FA8FF', '#17274f'], celeste: ['Celeste', '#5CC8FF', '#123f52'], violeta: ['Violeta', '#C28BFF', '#3a1c52'], rosa: ['Rosa', '#FF7FB2', '#57183a'],
+};
+const LB_SIM = {   // [nombre, color propio, dibujo 100×100, palabras del título, palabras de la categoría]
+  mente: ['Mente', 'ambar', '<path d="M66 88V72c10-6 15-16 15-29C81 25 67 13 49 13S20 26 20 43l-7 13c-1 2 0 3 2 3h6v10c0 4 3 6 6 6h9v13"/><path d="M50 26l15 14-15 20-15-20z"/><path d="M35 40h30M50 26l-5 14 5 20 5-20z"/>', /\bmente\b|\bcerebro/, /mental|psico/],
+  dinero: ['Dinero', 'verde', '<ellipse cx="50" cy="42" rx="28" ry="10"/><path d="M22 42v13c0 6 13 10 28 10s28-4 28-10V42"/><path d="M22 55v13c0 6 13 10 28 10s28-4 28-10V55"/><path d="M22 68v13c0 6 13 10 28 10s28-4 28-10V68"/><path d="M50 40V18"/><path d="M50 26c-9 0-14-5-14-13 9 0 14 5 14 13zM50 21c0-8 5-13 14-13 0 8-5 13-14 13z"/>', /diner|\brico|riqueza|inver[st]|ahorr/, /finan|invers|econom/],
+  cruz: ['Fe', 'oro', '<path d="M50 12v50M35 27h30"/><path d="M50 72c-10-8-24-9-38-5v19c14-4 28-3 38 5 10-8 24-9 38-5V67c-14-4-28-3-38 5z"/><path d="M50 72v19"/><path d="M28 12l6 6M72 12l-6 6M20 30h7M80 30h-7M28 50l6-6M72 50l-6-6"/>', /biblia|evangelio|\bdios\b|\bcristo/, /^fe\b|relig|espirit/],
+  fenix: ['Fénix', 'fuego', '<path d="M50 90C47 70 22 66 8 28c14 10 26 12 34 17-3-13 0-22 8-33 8 11 11 20 8 33 8-5 20-7 34-17C78 66 53 70 50 90z"/><path d="M50 74c-3-10-14-14-22-24M50 74c3-10 14-14 22-24"/><path d="M50 30v26"/>', /\bfenix/, null],
+  sistema: ['Sistema', 'azul', '<circle cx="50" cy="17" r="8"/><circle cx="25" cy="50" r="8"/><circle cx="75" cy="50" r="8"/><circle cx="12" cy="83" r="6"/><circle cx="38" cy="83" r="6"/><circle cx="62" cy="83" r="6"/><circle cx="88" cy="83" r="6"/><path d="M45 23L30 44M55 23l15 21M22 57l-8 20M28 57l8 20M72 57l-8 20M78 57l8 20"/>', /principios/, /product|organiz/],
+  amanecer: ['Amanecer', 'celeste', '<path d="M27 63a23 23 0 0 1 46 0"/><path d="M8 63h84M20 74h60M33 85h34"/><path d="M50 30V16M27 40L17 30M73 40l10-10M18 55H7M82 55h11"/>', /\b5 ?a\.?m\b|manana|habito/, /habito/],
+  montana: ['Montaña', 'violeta', '<path d="M5 84l32-50 17 26 12-16 29 40z"/><path d="M27 50l7 6 5-5 7 5"/><circle cx="72" cy="22" r="10"/><path d="M14 92h72"/>', /monje|montana|camino/, null],
+  columna: ['Columna', 'celeste', '<path d="M24 28h52M30 28c-9 0-12-5-10-10 2-4 9-4 9 1M70 28c9 0 12-5 10-10-2-4-9-4-9 1M29 14h42"/><path d="M34 28v48M44 28v48M56 28v48M66 28v48"/><path d="M28 76h44M22 84h56M16 92h68"/>', null, /filoso/],
+  pesa: ['Pesa', 'fuego', '<path d="M36 50h28"/><path d="M28 28h8v44h-8zM64 28h8v44h-8z"/><path d="M19 35h9v30h-9zM72 35h9v30h-9z"/><path d="M19 50H9M81 50h10"/>', null, /deport|entren|salud/],
+  grafico: ['Negocios', 'azul', '<path d="M12 88h76"/><path d="M20 88V64h12v24M44 88V50h12v38M68 88V34h12v54"/><path d="M14 48l22-16 14 8 32-26"/><path d="M68 13l14 1-2 14"/>', null, /negoc|empres|market|venta/],
+  balanza: ['Balanza', 'violeta', '<path d="M50 14v72M32 88h36M18 28h64"/><circle cx="50" cy="12" r="4"/><path d="M22 28L10 58h24zM78 28L66 58h24z"/><path d="M10 58c2 9 22 9 24 0M66 58c2 9 22 9 24 0"/>', null, /derecho|ley|justicia|abogac/],
+  reloj: ['Reloj de arena', 'ambar', '<path d="M24 10h52M24 90h52"/><path d="M30 10v14c0 12 14 18 20 26 6-8 20-14 20-26V10"/><path d="M30 90V76c0-12 14-18 20-26 6 8 20 14 20 26v14"/><path d="M38 28h24M36 82c4-9 24-9 28 0M50 54v14"/>', null, /historia/],
+  planeta: ['Planeta', 'violeta', '<circle cx="50" cy="50" r="22"/><path d="M31 61C14 71 5 78 9 83c5 7 32-5 55-22s34-34 29-41c-4-5-14-2-26 5"/><path d="M34 42c8 4 18 4 28-1"/><path d="M18 16v10M13 21h10M82 74v10M77 79h10"/>', null, /ficci|novela|fantas/],
+  persona: ['Persona', 'rosa', '<circle cx="50" cy="32" r="17"/><path d="M18 86c2-20 14-30 32-30s30 10 32 30z"/><path d="M50 62l-6 8 6 14 6-14z"/>', null, /biogra|memoria/],
+  libro: ['Libro', '', '<path d="M50 28c-10-9-25-11-40-7v55c15-4 30-2 40 7 10-9 25-11 40-7V21c-15-4-30-2-40 7z"/><path d="M50 28v55"/><path d="M20 35c8-1 15 0 21 4M20 49c8-1 15 0 21 4M80 35c-8-1-15 0-21 4M80 49c-8-1-15 0-21 4"/>', null, null],
+};
+const LB_MARCO = '<svg class="lb-ma" viewBox="0 0 100 150" fill="none" stroke="currentColor" aria-hidden="true"><rect x="8" y="6" width="86" height="138" stroke-width="1.1"/><rect x="11" y="9" width="80" height="132" stroke-width=".4"/>'+[[11,9,1,1],[91,9,-1,1],[11,141,1,-1],[91,141,-1,-1]].map(([x,y,a,b])=>`<g transform="translate(${x} ${y}) scale(${a} ${b})" stroke-width=".7"><path d="M0 16C9 15 15 9 16 0M0 11c6 0 11-5 11-11"/><circle cx="5" cy="5" r="1.7" fill="currentColor"/></g>`).join('')+'<path d="M32 70h12M56 70h12" stroke-width=".6"/><path d="M50 67l3 3-3 3-3-3z" fill="currentColor"/></svg>';
+const LB_ANILLO = '<svg class="lb-an" viewBox="0 0 100 100" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="50" cy="50" r="47" stroke-width="3" stroke-dasharray="1 3.1" opacity=".75"/><circle cx="50" cy="50" r="41" stroke-width=".7" stroke-dasharray="60 18" /><circle cx="50" cy="50" r="36" stroke-width="1.6" stroke-dasharray="26 200"/></svg>';
+let _lbEntrada = true;   // las tapas entran con movimiento solo al abrir, volver o cambiar de estilo
+function _lbEstilo() { let v = ''; try { v = localStorage.getItem('cm_libros_estilo'); } catch (e) {} return v === 'cla' ? 'cla' : 'holo'; }
+function _lbTapa(l) {
+  const t = _lbNorm(l.titulo), c = _lbCatKey(l.cat), ks = Object.keys(LB_SIM);
+  const auto = ks.find(k => LB_SIM[k][3] && LB_SIM[k][3].test(t)) || ks.find(k => c && LB_SIM[k][4] && LB_SIM[k][4].test(c)) || 'libro';
+  const sim = Object.hasOwn(LB_SIM, l.sim) ? l.sim : auto, cols = Object.keys(LB_COL);
+  return { sim, col: Object.hasOwn(LB_COL, l.col) ? l.col : LB_SIM[sim][1] || cols[_lbHash(String(l.id)) % cols.length] };
+}
+// Tamaño del título: baja con el largo y nunca deja una palabra más ancha que la tapa.
+function _lbLetra(t) {
+  const n = t.length, w = Math.max(1, ...t.split(/\s+/).map(x => x.length));
+  const k = n <= 10 ? 1.3 : n <= 21 ? 1.08 : n <= 26 ? .98 : n <= 32 ? .93 : n <= 42 ? .77 : n <= 60 ? .7 : n <= 90 ? .58 : .5;
+  return Math.max(.42, Math.min(k, 11.3 / w)).toFixed(2);
+}
+function _lbDibujo(sim, w) {
+  return `<svg class="lb-mo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LB_SIM[sim][2]}</svg>`;
+}
+function _lbPortada(l) {
+  const est = _lbEstilo(), t = l.titulo || '(sin título)', { sim, col } = _lbTapa(l);
+  const ttl = `<span class="lb-card-ttl">${_lbEsc(t)}</span>`, aut = l.autor ? `<span class="lb-card-aut">${_lbEsc(l.autor)}</span>` : '';
+  return `<span class="lb-cv lb-${est}" style="--c:${LB_COL[col][1]};--cu:${LB_COL[col][2]};--k:${_lbLetra(t)}">${est === 'cla'
+    ? `<span class="lb-cu"></span>${LB_MARCO}${ttl}${_lbDibujo(sim, 3)}${aut}<span class="lb-oro"></span><span class="lb-lomo"></span>`
+    : `<span class="lb-red"></span>${LB_ANILLO}${_lbDibujo(sim, 2.4)}<span class="lb-scan"></span><span class="lb-hud"></span>${ttl}${aut}`}</span>`;
+}
+function _lbEstiloBtns() {
+  const act = _lbEstilo();
+  return `<div class="lb-estilo" role="group" aria-label="Estilo de las portadas">${LB_ESTILOS.map(e => `<button class="nt-tagchip${act === e[0] ? ' on' : ''}" data-act="estilo" data-v="${e[0]}" aria-pressed="${act === e[0]}">${e[1]}</button>`).join('')}</div>`;
+}
+// Elegir símbolo y color, dentro del libro.
+function _lbPortadaBox(l) {
+  const { sim, col } = _lbTapa(l), on = _lbV.portada;
+  const op = (campo, v, sel, nombre, dentro, st) => `<button class="lb-op lb-op-${campo}${sel ? ' on' : ''}" data-act="tapa" data-k="${campo}" data-v="${v}" aria-pressed="${sel}" aria-label="${nombre}" title="${nombre}"${st || ''}>${dentro}</button>`;
+  return `<div class="lb-b lb-e-${_lbEstado(l.estado)[0]}">${_lbPortada(l)}</div>
+    <button class="nt-btn lb-mini" data-act="portada" aria-expanded="${!!on}">${on ? 'Listo' : 'Cambiar portada'}</button>
+    ${on ? `<div class="lb-elegir" style="--c:${LB_COL[col][1]}">
+      <div class="nt-flbl">Símbolo</div><div class="lb-ops" role="group" aria-label="Símbolo">${op('sim', '', !Object.hasOwn(LB_SIM, l.sim), 'Automático', 'Auto')}${Object.keys(LB_SIM).map(k => op('sim', k, l.sim === k, LB_SIM[k][0], _lbDibujo(k, 5))).join('')}</div>
+      <div class="nt-flbl">Color</div><div class="lb-ops" role="group" aria-label="Color">${op('col', '', !Object.hasOwn(LB_COL, l.col), 'Automático', 'Auto')}${Object.keys(LB_COL).map(k => op('col', k, l.col === k, LB_COL[k][0], '', ` style="--c:${LB_COL[k][1]}"`)).join('')}</div>
+    </div>` : ''}`;
+}
+function _lbRefrescarPortada() { const l = _lbCur(), box = document.getElementById('lb-portada'); if (l && box) box.innerHTML = _lbPortadaBox(l); }
+
 // ── Lista de libros ────────────────────────────────────────────────────────
 function _lbOrdenar(items) {
   const arr = items.slice();
@@ -144,14 +214,15 @@ function _lbCards() {
   const d = _lbData();
   const items = _lbOrdenar(d.items.filter(l => (!_lbV.fEstado || l.estado === _lbV.fEstado) && (!_lbV.fCat || _lbCatKey(l.cat) === _lbV.fCat)));
   if (!items.length) return `<div class="nt-empty">${d.items.length ? 'No hay libros con ese filtro.' : 'Todavía no cargaste libros. Sumá el primero para guardar sus ideas, frases y lo que querés aplicar.'}</div>`;
-  return `<div class="lb-grid">${items.map(l => {
-    const meta = [l.autor, l.cat].filter(Boolean);
-    const cuenta = [(l.frases || []).length ? `${l.frases.length} frase${l.frases.length === 1 ? '' : 's'}` : '', (l.aplicar || []).length ? `${l.aplicar.filter(a => !a.ok).length} por aplicar` : ''].filter(Boolean);
-    return `<button class="lb-card" data-act="abrir" data-id="${_lbEsc(l.id)}">
-      <span class="lb-card-top"><span class="lb-card-ttl">${_lbEsc(l.titulo || '(sin título)')}</span>${_lbChip(l.estado)}</span>
-      ${l.autor ? `<span class="lb-card-aut">${_lbEsc(l.autor)}</span>` : ''}
-      <span class="lb-card-foot">${l.pt ? _lbStars(l.pt) : '<span class="lb-muted">Sin puntaje</span>'}${l.cat ? `<span class="lb-cat">${_lbEsc(l.cat)}</span>` : ''}</span>
-      ${cuenta.length ? `<span class="lb-card-sum">${_lbEsc(cuenta.join(' · '))}</span>` : ''}
+  const entra = _lbEntrada; _lbEntrada = false;
+  return `<div class="lb-grid${entra ? ' lb-entra' : ''}">${items.map((l, i) => {
+    const nf = (l.frases || []).length, na = (l.aplicar || []).filter(a => !a.ok).length;
+    const cuenta = [l.cat ? _lbEsc(l.cat) : '', nf ? `${nf} frase${nf === 1 ? '' : 's'}` : '', na ? `<span class="lb-poraplicar">${na} por aplicar</span>` : ''].filter(Boolean);
+    return `<button class="lb-card lb-b lb-e-${_lbEstado(l.estado)[0]}" data-act="abrir" data-id="${_lbEsc(l.id)}" style="--i:${Math.min(i, 14)}">
+      ${_lbPortada(l)}
+      <span class="lb-card-foot">${_lbChip(l.estado)}${l.pt ? _lbStars(l.pt) : ''}</span>
+      ${nf ? `<span class="lb-led" aria-hidden="true">${Array.from({ length: Math.min(nf, 24) }, (_, n) => `<i style="--n:${n}"></i>`).join('')}</span>` : ''}
+      ${cuenta.length ? `<span class="lb-card-sum">${cuenta.join(' · ')}</span>` : ''}
     </button>`;
   }).join('')}</div>`;
 }
@@ -223,7 +294,7 @@ function _lbList() {
       <button class="nt-btn nt-add lb-addbtn" data-act="nuevo"><span class="nt-add-plus">+</span> Libro</button>
     </div>
     ${form}
-    <div class="lb-filtrosw" id="lb-filtros"${buscando ? ' hidden' : ''}>${chips}${selects}</div>
+    <div class="lb-filtrosw" id="lb-filtros"${buscando ? ' hidden' : ''}>${chips}${d.items.length ? _lbEstiloBtns() : ''}${selects}</div>
     <div id="lb-lista">${_lbResultados()}</div>
     ${_lbSueltas()}`;
 }
@@ -278,6 +349,7 @@ function _lbLibro(l) {
   return `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Libros</div></div>
     <button class="nt-btn lb-back" data-act="volver">‹ Libros</button>
     <datalist id="lb-cats">${_lbCatSugeridas().map(c => `<option value="${_lbEsc(c)}"></option>`).join('')}</datalist>
+    <div class="lb-fichatop"><div class="lb-portada" id="lb-portada">${_lbPortadaBox(l)}</div><div>
     <div class="lb-titlerow">
       <input class="nt-input lb-name" id="lb-titulo" type="text" maxlength="120" value="${_lbEsc(l.titulo)}" data-chg="titulo" aria-label="Título del libro">
       <select class="nt-input lb-estado-sel" id="lb-estado" data-chg="estado" aria-label="Estado del libro" style="--c:${_lbEstado(l.estado)[2]}">${LB_ESTADOS.map(e => `<option value="${e[0]}"${l.estado === e[0] ? ' selected' : ''}>${_lbEsc(e[1])}</option>`).join('')}</select>
@@ -289,6 +361,7 @@ function _lbLibro(l) {
       <div class="lb-f"><label class="nt-flbl" for="lb-fin">Terminé</label><input class="nt-input" id="lb-fin" type="date" value="${_lbEsc(l.fin)}" data-chg="fin"></div>
       <div class="lb-f lb-f-pt"><span class="nt-flbl">Puntaje</span><div class="lb-pt" role="group" aria-label="Puntaje del libro">${stars}</div></div>
     </div>
+    </div></div>
     <div class="plov-tabs lb-tabs" role="tablist" aria-label="Secciones del libro">${tabs}</div>
     <div class="plov-pane lb-pane" id="lb-pane" role="tabpanel" aria-labelledby="lb-tab-${_lbV.tab}">${pane}</div>
     <div class="lb-foot"><button class="nt-btn lb-borrar" data-act="borrar-libro">Borrar este libro</button></div>`;
@@ -476,6 +549,9 @@ function _lbChg(what, el) {
     if (l.estado === 'leido' && !l.fin) { l.fin = hoy; const f = document.getElementById('lb-fin'); if (f) f.value = hoy; }
   } else return;
   _lbSave();
+  // Solo la tapa: si se rehiciera también el botón, el toque que saca el foco del campo se perdería.
+  const tapa = document.querySelector('#lb-portada > .lb-b');
+  if (tapa && what !== 'ini' && what !== 'fin') { tapa.className = 'lb-b lb-e-' + _lbEstado(l.estado)[0]; tapa.innerHTML = _lbPortada(l); }
 }
 function _lbRefrescarLista() {
   const lista = document.getElementById('lb-lista'); if (lista) lista.innerHTML = _lbResultados();
@@ -502,8 +578,23 @@ function _lbAct(a, el) {
       _lbV = Object.assign(_lbViewNew(), { screen: 'libro', id: el.dataset.id, tab: LB_TABS.some(t => t[0] === el.dataset.t) ? el.dataset.t : 'ideas', q });
       _lbRender(); break;
     }
+    case 'estilo':
+      try { localStorage.setItem('cm_libros_estilo', el.dataset.v); } catch (e) {}
+      _lbEntrada = true; _lbRefrescarLista();
+      el.parentElement.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', String(b === el)); });
+      break;
     // Libro
-    case 'volver': { const keep = { q: _lbV.q, fEstado: _lbV.fEstado, fCat: _lbV.fCat, orden: _lbV.orden }; _lbV = Object.assign(_lbViewNew(), keep); _lbRender(); break; }
+    case 'portada': _lbV.portada = !_lbV.portada; _lbRefrescarPortada(); { const b = document.querySelector('#lb-portada [data-act="portada"]'); if (b) b.focus(); } break;
+    case 'tapa': {
+      if (!l) return;
+      const k = el.dataset.k, v = el.dataset.v;
+      if (k !== 'sim' && k !== 'col') return;
+      if ((l[k] || '') !== v) { if (v) l[k] = v; else delete l[k]; _lbSave(); }
+      _lbRefrescarPortada();
+      const b = document.querySelector(`#lb-portada .lb-op-${k}[data-v="${v}"]`); if (b) b.focus();
+      break;
+    }
+    case 'volver': { _lbEntrada = true; const keep = { q: _lbV.q, fEstado: _lbV.fEstado, fCat: _lbV.fCat, orden: _lbV.orden }; _lbV = Object.assign(_lbViewNew(), keep); _lbRender(); break; }
     case 'tab': _lbV.tab = el.dataset.t; _lbV.nota = null; _lbV.frase = null; _lbV.aplEd = null; _lbV.conv = null; _lbRender(); break;
     case 'pt': {
       if (!l) return;
