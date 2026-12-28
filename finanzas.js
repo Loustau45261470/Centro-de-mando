@@ -6424,6 +6424,7 @@ function _vmPrepara(host) {
     const s = document.createElement('button'); s.type = 'button'; s.id = 'txnSinMarca'; s.className = 'vm-sm'; s.title = 'Ver los gastos sin marca de este mes'; s.style.display = 'none';
     s.addEventListener('click', () => {
       if (txnHistVerdictFilter !== 'none' && s.classList.contains('ok')) return;   // no falta ninguno
+      if (txnHistVerdictFilter !== 'none') txnHistCatFilter = txnHistCardFilter = '';   // con otro filtro puesto quedarían sin marca escondidos
       setTxnHistVerdict(txnHistVerdictFilter === 'none' ? '' : 'none'); if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter();
     });
     b.before(s);
