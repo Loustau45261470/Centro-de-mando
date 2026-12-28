@@ -994,6 +994,15 @@ function _ccCuotasAccesoHtml() {
     <span class="cco-l">Cuotas</span><span class="cco-v">${txt}</span><span class="cco-go" aria-hidden="true">›</span></button>`;
 }
 
+// Compras agrupadas por mes: abierto el actual (o el último anterior con compras), el resto plegado. Vienen ya ordenadas por fecha.
+function _ccComprasPorMes(charges, today) {
+  const meses = new Map();
+  charges.forEach(ch => { const m = String(ch.date || '').slice(0, 7); if (!meses.has(m)) meses.set(m, []); meses.get(m).push(ch); });
+  const claves = [...meses.keys()], actual = claves.find(m => m <= today.slice(0, 7)) ?? claves[0];
+  const max = Math.max(...[...meses.values()].map(a => a.length));
+  return [...meses].map(([m, a]) => cmGrupo('compras:' + m, m ? new Date(m + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }) : 'Sin fecha',
+    a.length + (a.length === 1 ? ' compra' : ' compras'), a.length / max, m === actual, a.map(ch => _ccChargeHtml(ch)).join(''))).join('');
+}
 // Filtro por tarjeta de Compras y Calendario ('' = todas). Lo comparten las dos pestañas.
 let _ccCardFilter = '';
 function setCcCardFilter(id) { _ccCardFilter = id; renderCardsOverlay(); }
@@ -1019,7 +1028,7 @@ function renderCardsOverlay() {
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.id < b.id ? 1 : -1)));
   const billetera = _vtjWalletHtml(cards, today);
   pCompras.innerHTML = billetera + `<div class="cc-pane-bar"><button class="btn btn-primary btn-sm" onclick="openTxnCardForm()">+ Compra con tarjeta</button>${filterHtml}</div>
-    <div id="cardChargeList">${charges.length ? charges.map(_ccChargeHtml).join('') : `<p class="cc-hint">${_ccCardFilter ? 'Esta tarjeta no tiene compras cargadas.' : 'Todavía no cargaste compras con tarjeta.'}</p>`}</div>`;
+    <div id="cardChargeList">${charges.length ? _ccComprasPorMes(charges, today) : `<p class="cc-hint">${_ccCardFilter ? 'Esta tarjeta no tiene compras cargadas.' : 'Todavía no cargaste compras con tarjeta.'}</p>`}</div>`;
 
   // Calendario: lo que se paga en cada tarjeta (ya descontado lo que adelantaste) y los 12 meses
   const dueCards = shown.map(c => {

@@ -90,6 +90,17 @@ function cmSubtabs(id, grupos, clasePane) {
   poner();
 }
 
+// Grupo plegable de una lista larga. Lo que se abre o cierra a mano se recuerda mientras la app está abierta.
+// Se anota en el click (no en "toggle", que también salta al dibujarlo abierto) y el click llega antes del cambio.
+const _cmAbiertos = new Map();
+function cmGrupoTocar(el) { _cmAbiertos.set(el.dataset.k, !el.open); }
+function cmGrupo(k, titulo, detalle, peso, abierto, cuerpo) {
+  const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const on = _cmAbiertos.has(k) ? _cmAbiertos.get(k) : abierto;
+  return '<details class="grp" data-k="' + e(k) + '"' + (on ? ' open' : '') + '><summary class="grp-hd" onclick="cmGrupoTocar(this.parentNode)"><span>' + e(titulo) + '</span><small>' + e(detalle)
+    + '</small><i style="--w:' + Math.round(peso * 100) + '%"></i></summary>' + cuerpo + '</details>';
+}
+
 // Historial en dos subpestañas (mismo estilo que las de Presupuesto). Solo en memoria.
 function _sfHistSub(k) {
   const ov = document.getElementById('ov-budget');
