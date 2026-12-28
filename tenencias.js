@@ -696,7 +696,7 @@ const Tenencias = (() => {
     hudLit(body);
     body.classList.toggle('cc-quieto', !!quieto);
     const meta = fuente === 'copia' ? CarteraCopia.marca(d.generado, !_errorVivo) : esc(metaFuente(d, fuente || 'estatico'));
-    const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">En vivo no disponible: ${esc(_errorVivo)}${fuente === 'copia' ? ' Ves lo guardado.' : ''}</div>` : '';
+    const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">En vivo no disponible: ${esc(fuente === 'copia' ? _errorVivo.replace(/\.$/, '') + '. Ves lo guardado.' : _errorVivo)}</div>` : '';
     body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${meta}</div>${botonActualizar()}</div>${err}${header(d)}${donaHtml(d)}${tabla(d)}`;
     pintarDona(body, d);
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));

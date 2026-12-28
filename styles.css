@@ -10002,6 +10002,7 @@ rect.nwb-u { fill: rgba(139,165,192,.28); stroke: #8BA5C0; stroke-width: 1.2; st
 .cc-espera > i { animation: cc-late 1.2s ease-in-out infinite; }
 @keyframes cc-late { 0%, 100% { opacity: .35; transform: scale(.75); } 50% { opacity: 1; transform: scale(1.15); } }
 .cc-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0; }
+.ten-card .cc-barra, .ten-card > .ten-hist-aviso { margin-left: 14px; margin-right: 14px; }
 .cc-aviso { font-size: var(--fs-12); overflow-wrap: anywhere; }
 .cc-nota { display: block; margin-bottom: 6px; font-size: var(--fs-12); }
 .cc-quieto .ten-detail-grid, .cc-quieto .ten-lotes { animation: none; }

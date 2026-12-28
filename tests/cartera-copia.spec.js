@@ -33,7 +33,7 @@ async function mockear(page) {
   const frenos = new Map();
   const ctl = {
     cartera: { body: VIEJA }, ten: { status: 503, body: {} }, ops: { body: operaciones(G1, [venta(1, 'VENDA')]) },
-    base: { body: BASE_JSON }, caido: false, llamadas: [],
+    base: { body: BASE_JSON }, mercado: { body: MERCADO }, caido: false, llamadas: [],
     frenar(ruta) { let soltar; const p = new Promise(r => { soltar = r; }); const cola = frenos.get(ruta) || []; cola.push(p); frenos.set(ruta, cola); return soltar; },
   };
   await page.route('**/cdm-push-worker.tobiasloustau11.workers.dev/**', async (r) => {
@@ -42,7 +42,7 @@ async function mockear(page) {
     const u = new URL(req.url());
     ctl.llamadas.push(req.method() + ' ' + u.pathname);
     const tabla = { '/cartera': ctl.cartera, '/datos/tenencias.json': ctl.ten, '/rendimiento/operaciones': ctl.ops, '/datos/rendimiento-base.json': ctl.base,
-      '/rendimiento/cierres': { body: { cierres: { TESTA: 5000 } } }, '/rendimiento/mercado': { body: MERCADO } };
+      '/rendimiento/cierres': { body: { cierres: { TESTA: 5000 } } }, '/rendimiento/mercado': ctl.mercado };
     // La respuesta se fija al llegar el pedido: así un pedido frenado puede volver con datos más viejos que uno posterior.
     const x = ctl.caido ? { status: 503, body: {} } : (tabla[u.pathname] || { status: 404, body: { error: 'not_found' } });
     const cola = frenos.get(u.pathname);
@@ -380,12 +380,14 @@ test.describe('Rendimiento e Historial con copia local', () => {
     await expect(marca(rnd(page))).toHaveCount(0);
     await expect(rnd(page).locator('[data-mon="USD"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(rnd(page).locator('.rnd-f-monto')).toHaveValue('1234');
+    await expect(rnd(page).locator('.rnd-f-monto')).toBeFocused();
+    await expect(rnd(page).locator('.rnd-f-fecha')).not.toHaveValue('');
     await expect(rnd(page).locator('.rnd-det .ci-meta')).toContainText('Actualizado a las');
     await generadoCopia(page, 'rendimiento').toBe(G2);
     limpios(consoleErrors);
   });
 
-  test('Rendimiento: sin internet quedan los guardados con aviso; una respuesta vacía o sin precios no pisa la copia', async ({ cmPage: page }) => {
+  test('Rendimiento: sin internet quedan los guardados con aviso; una respuesta vacía o parcial no pisa la copia', async ({ cmPage: page }) => {
     const ctl = await preparar(page);
     await rendimientoBueno(page, ctl);
     ctl.caido = true;
@@ -400,6 +402,13 @@ test.describe('Rendimiento e Historial con copia local', () => {
     await rnd(page).locator('.rnd-act').click();
     await expect(rnd(page).locator('.rnd-act')).toHaveText('Actualizar');
     await expect(hero(page)).toHaveText('$10.000');
+    expect((await copia(page, 'rendimiento')).generado).toBe(G1);
+    // Parcial (no llegó el mercado): se muestra lo vivo, pero la copia completa queda.
+    ctl.cartera = { body: rndCartera(G2, 75000) };
+    ctl.mercado = { status: 502, body: { error: 'iol' } };
+    await rnd(page).locator('.rnd-act').click();
+    await expect(hero(page)).toHaveText('$25.000');
+    await page.waitForTimeout(200);
     expect((await copia(page, 'rendimiento')).generado).toBe(G1);
   });
 

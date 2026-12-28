@@ -97,7 +97,8 @@ const CarteraCopia = (() => {
     const top = s ? s.scrollTop : 0;
     const sel = n => {
       const datos = ['data-simbolo', 'data-orden', 'data-mon'].filter(a => n.hasAttribute(a)).map(a => `[${a}="${CSS.escape(n.getAttribute(a))}"]`).join('');
-      return n.classList.length ? '.' + CSS.escape(n.classList[0]) + datos : null;
+      const clase = [...n.classList].find(c => /^(ten|rnd)-/.test(c));   // la propia: «inp» y «btn» las comparten varios
+      return clase ? '.' + CSS.escape(clase) + datos : null;
     };
     const foco = el.contains(document.activeElement) ? sel(document.activeElement) : null;
     const campos = [...el.querySelectorAll('form input, form select')].map(n => [sel(n), n.value]);
