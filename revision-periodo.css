@@ -480,3 +480,15 @@
   .rvp .rsm-x::after,.rvp .rsm-tg::after{content:"";position:absolute;inset:-8px}
   #ov-revision-periodo .cm-ov-close::after,#ov-revision-semana .cm-ov-close::after{content:"";position:absolute;inset:-4px}
 }
+
+/* ── Compu: el índice numerado son pestañas, una parte por vez (mes a año: .ver; semana: hidden) ── */
+.rsm-toc button{transition:color .2s,border-color .2s,background .2s,box-shadow .25s}
+.rsm-desk .rsm-toc button.on{color:var(--tp);border-color:rgba(0,212,255,.6);background:rgba(0,212,255,.13);box-shadow:0 0 14px -4px rgba(0,212,255,.8)}
+.rsm-toc button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.rsm-desk .rsm-sec:not([hidden]),.rsm-desk .rsm-notas:not([hidden]){animation:plov-pane-in var(--dur-base) var(--ease-out) both}
+@media not all and (max-width:760px){
+  .rvp .rsm-sec[data-t]:not(.ver){display:none}
+  .rvp .rsm-sec.ver{animation:plov-pane-in var(--dur-base) var(--ease-out) both}
+  .rsm-desk:not([data-parte="8"]) ~ .rvp-viejos{display:none}   /* lo escrito en el viejo reporte va con Cierre */
+}
+@media (prefers-reduced-motion:reduce){.rsm-toc button{transition:none}.rsm-desk .rsm-sec:not([hidden]),.rsm-desk .rsm-notas:not([hidden]),.rvp .rsm-sec.ver{animation:none}}

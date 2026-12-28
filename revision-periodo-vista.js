@@ -77,7 +77,7 @@
   }
 
   // ════ Estado de la pantalla (nada de esto se guarda) ════
-  const V = { periodo: 'mensual', clave: '', met: 'idx', area: 'Vida', qi: 0, edit: false, hist: false, tab: 'a', M: null, paran: [], ov: null, body: null, firma: '', timer: 0, foco: null, iaBusy: false, iaErr: '', listas: {}, toque: false, propio: false, ajeno: false, sucio: new Set(), ultimaIA: '' };
+  const V = { periodo: 'mensual', clave: '', parte: 1, met: 'idx', area: 'Vida', qi: 0, edit: false, hist: false, tab: 'a', M: null, paran: [], ov: null, body: null, firma: '', timer: 0, foco: null, iaBusy: false, iaErr: '', listas: {}, toque: false, propio: false, ajeno: false, sucio: new Set(), ultimaIA: '' };
   const esPeriodo = p => p !== 'semanal';
 
   // ── cálculo ──
@@ -765,8 +765,9 @@
     const ex = M.resumen.finales.filter(f => f.rendido).length, exA = finalesDe(M.comparaCon.rango), an = M.periodo === 'anual';
     const pil = '<span class="rsm-pill' + (cur ? ' live' : '') + '">' + (cur ? 'En curso · van ' + n + ' de ' + M.diasTotales + ' días' : (an ? 'Año cerrado' : 'Período cerrado') + ' · ' + M.diasTotales + ' días') + '</span>' + (ex !== exA && !an ? '<span class="rsm-pill w">' + (ex ? plural(ex, 'final', 'finales') : 'Sin finales') + ' contra ' + exA + ' en ' + antC(M) + ': no son períodos iguales</span>' : '') + bPreg() + (puertaAnual() ? '<button type="button" class="rsm-gb l" data-x="anual" style="border-radius:99px">Cerrar el año y armar el siguiente</button>' : '');
     const sub = subDe(M), ss = SEC.map(s => [s, s[4](M)]).filter(x => x[1]);
-    return head(M, pil) + '<nav class="rsm-toc nv" aria-label="Secciones de la revisión">' + ss.map(([s]) => '<button type="button" data-x="go" data-k="' + s[0] + '"><b>0' + s[0] + '</b>' + s[1] + '</button>').join('') + '</nav><div class="rsm-tabs tabsm" role="tablist" aria-label="Partes de la revisión">' + [['a', 'Números'], ['b', 'Aprendido'], ['c', 'Lo que sigue']].map(t => '<button type="button" role="tab" class="' + (V.tab === t[0] ? 'on' : '') + '" aria-selected="' + (V.tab === t[0]) + '" data-x="tab" data-k="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>'
-      + ss.map(([s, h]) => '<section class="rsm-sec' + (V.tab === s[3] ? ' vis' : '') + '" data-t="' + s[3] + '" id="rvp-s' + s[0] + '"><div class="rsm-sh"><span class="sn">0' + s[0] + '</span><h3>' + s[2] + '</h3><small>' + esc(sub[s[0]]) + '</small></div><div data-s="' + s[0] + '">' + h + '</div></section>').join('');
+    if (!ss.some(([s]) => s[0] === V.parte)) V.parte = 1;
+    return head(M, pil) + '<nav class="rsm-toc nv" role="tablist" aria-label="Secciones de la revisión">' + ss.map(([s]) => '<button type="button" role="tab" id="rvp-t' + s[0] + '" aria-controls="rvp-s' + s[0] + '" aria-selected="' + (V.parte === s[0]) + '" class="' + (V.parte === s[0] ? 'on' : '') + '" data-x="go" data-k="' + s[0] + '"><b>0' + s[0] + '</b>' + s[1] + '</button>').join('') + '</nav><div class="rsm-tabs tabsm" role="tablist" aria-label="Partes de la revisión">' + [['a', 'Números'], ['b', 'Aprendido'], ['c', 'Lo que sigue']].map(t => '<button type="button" role="tab" class="' + (V.tab === t[0] ? 'on' : '') + '" aria-selected="' + (V.tab === t[0]) + '" data-x="tab" data-k="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>'
+      + ss.map(([s, h]) => '<section class="rsm-sec' + (V.tab === s[3] ? ' vis' : '') + (V.parte === s[0] ? ' ver' : '') + '" data-t="' + s[3] + '" id="rvp-s' + s[0] + '" role="tabpanel" aria-labelledby="rvp-t' + s[0] + '"><div class="rsm-sh"><span class="sn">0' + s[0] + '</span><h3>' + s[2] + '</h3><small>' + esc(sub[s[0]]) + '</small></div><div data-s="' + s[0] + '">' + h + '</div></section>').join('');
   }
   const finalesDe = rg => ((S.sgc && S.sgc.finales) || []).filter(f => f && f.done && f.fecha >= rg.desde && f.fecha <= rg.hasta).length;
   function pintar(quietoTop) {
@@ -774,7 +775,7 @@
     let h;
     try { V.M = modelo(V.periodo, V.clave); h = cuerpo(V.M); } catch (e) { console.error('[revision-periodo-vista]', e); V.M = null; h = '<div class="hx in"><p class="rsm-vacio">No se pudo armar la revisión. Probá de nuevo más tarde.</p></div>'; }
     V.body.innerHTML = cabecera(V.periodo, V.clave) + '<div class="rvp' + (quietoTop ? '' : ' cambia') + '">' + h + '</div>';
-    centrarRiel(V.body); observar(V.body); reactores(); linea(); espia();
+    centrarRiel(V.body); observar(V.body); reactores(); linea();
     V.body.scrollTop = quietoTop ? top : 0; V.firma = firma(); V.ajeno = V.propio = false;
   }
   function seccion(n) {   // vuelve a armar una sección con los números de ahora, sin mover el resto
@@ -826,12 +827,17 @@
     const mv = e => { const b = sv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, q = pt.reduce((m, z) => (Math.abs(z[0] - x) < Math.abs(m[0] - x) ? z : m)); g.style.opacity = 1; ln.setAttribute('x1', q[0]); ln.setAttribute('x2', q[0]); ci.setAttribute('cx', q[0]); ci.setAttribute('cy', q[1]); tip.innerHTML = '<b>' + f(q[2].v) + '</b>' + q[2].l; tip.style.opacity = 1; const px = q[0] / W * b.width; tip.style.transform = 'translate(' + Math.max(0, Math.min(b.width - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px,' + Math.max(0, q[1] / W * b.width - 66) + 'px)'; };
     sv.onpointermove = mv; sv.onpointerdown = mv; sv.onpointerleave = () => { g.style.opacity = 0; tip.style.opacity = 0; };
   }
-  function espia() {   // en escritorio, el índice de arriba marca dónde estás
-    const bs = [...V.body.querySelectorAll('.rsm-toc.nv button')], b = V.body; if (!bs.length) return;
-    const f = () => { const y0 = b.getBoundingClientRect().top; let k = +bs[0].dataset.k; bs.forEach(x => { const e = b.querySelector('#rvp-s' + x.dataset.k); if (e && e.offsetParent && e.getBoundingClientRect().top - y0 < 140) k = +x.dataset.k; }); if (b.scrollTop + b.clientHeight > b.scrollHeight - 40) k = +bs[bs.length - 1].dataset.k; bs.forEach(x => x.classList.toggle('on', +x.dataset.k === k)); };
-    b.addEventListener('scroll', f, { passive: true }); V.paran.push(() => b.removeEventListener('scroll', f)); f();
+  // En la compu el índice numerado son pestañas: se ve una parte por vez (el celular usa sus tres pestañas, .tabsm).
+  function irParte(n) {
+    const sec = V.body.querySelector('#rvp-s' + n), toc = V.body.querySelector('.rsm-toc.nv'); if (!sec || !toc) return;
+    V.parte = n;
+    toc.querySelectorAll('button').forEach(z => { const on = +z.dataset.k === n; z.classList.toggle('on', on); z.setAttribute('aria-selected', String(on)); });
+    V.body.querySelectorAll('.rsm-sec[data-t]').forEach(s => s.classList.toggle('ver', s === sec));
+    letras(sec);   // oculta no tenía medidas: la letra de los gráficos se ajusta al mostrarla
+    // el índice sigue a la vista: si se venía desde más abajo, se vuelve al comienzo de la parte
+    const d = sec.getBoundingClientRect().top - toc.getBoundingClientRect().bottom - 8;
+    if (toc.offsetParent && d < 0) V.body.scrollTop += d;
   }
-  const irA = e => { if (e) e.scrollIntoView({ behavior: quieto() ? 'auto' : 'smooth', block: 'start' }); };
   const mensaje = t => { if (typeof showToast === 'function') showToast(t); };
 
   // ════ Acciones ════
@@ -839,10 +845,10 @@
   function accion(b) {
     const a = b.dataset.x, k = b.dataset.k, id = b.dataset.id;
     if (a === 'mas') { const d = b.previousElementSibling, ab = d.hidden; d.hidden = !ab; b.setAttribute('aria-expanded', ab); b.textContent = ab ? 'Ver menos' : '+ ' + d.children.length + ' más: ' + b.dataset.n; return; }
-    if (a === 'go') return irA(V.body.querySelector('#rvp-s' + k));
+    if (a === 'go') return irParte(+k);
     if (a === 'hist') { const h = V.body.querySelector('.hist'), ab = !h.classList.contains('ab'); if (ab) h.firstElementChild.innerHTML = histHtml(); h.classList.toggle('ab', ab); b.setAttribute('aria-expanded', ab); if (!ab) setTimeout(() => { if (!h.classList.contains('ab')) h.firstElementChild.innerHTML = ''; }, 450); return; }
     if (a === 'tab') { V.tab = k; V.body.querySelectorAll('.tabsm button').forEach(z => { z.classList.toggle('on', z === b); z.setAttribute('aria-selected', z === b); }); V.body.querySelectorAll('.rsm-sec[data-t]').forEach(s => s.classList.toggle('vis', s.dataset.t === k)); letras(V.body); const t = V.body.querySelector('.tabsm'), v = V.body.querySelector('.rsm-sec.vis'), y0 = V.body.getBoundingClientRect().top; if (v && t.getBoundingClientRect().top - y0 < 12) V.body.scrollTop += v.getBoundingClientRect().top - y0 - 74; return; }
-    if (a === 'apreg') { const t = V.body.querySelector('.tabsm [data-k="c"]'); if (chico() && t) accion(t); const p = V.body.querySelector('[data-h="preg"]'); if (p) p.scrollIntoView({ behavior: quieto() ? 'auto' : 'smooth', block: 'center' }); return; }
+    if (a === 'apreg') { const t = V.body.querySelector('.tabsm [data-k="c"]'); if (chico() && t) accion(t); else irParte(8); const p = V.body.querySelector('[data-h="preg"]'); if (p) p.scrollIntoView({ behavior: quieto() ? 'auto' : 'smooth', block: 'center' }); return; }
     if (a === 'met') { V.met = k; V.body.querySelectorAll('.chs button').forEach(z => { z.classList.toggle('on', z === b); z.setAttribute('aria-pressed', z === b); }); const c = V.body.querySelector('.lin'), h = c.closest('.hx'); c.innerHTML = lineaSvg(V.M); h.classList.remove('in'); void h.offsetWidth; h.classList.add('in'); linea(); return; }
     volcar();   // lo que se estaba escribiendo se guarda antes de cualquier cambio
     if (a === 'tipo') return abrir(k, null, true);
@@ -967,7 +973,7 @@
     const hoy = hoyF(), act = R().repClaveDe(p, hoy), rg = R().repRango(p, act); if (R().repDiasEntre(rg.desde, hoy) + 1 >= 10 || rg.hasta === hoy) return act;
     const ant = R().repAnterior(p, act); return periodosDe(p).some(x => x.clave === ant) ? ant : act;
   }
-  function reset(p, c) { V.periodo = p; V.clave = c; V.qi = 0; V.edit = false; V.iaErr = ''; V.toque = false; V.sucio.clear(); }
+  function reset(p, c) { V.periodo = p; V.clave = c; V.parte = 1; V.qi = 0; V.edit = false; V.iaErr = ''; V.toque = false; V.sucio.clear(); }
   function vigilar() { clearInterval(V.timer); V.timer = setInterval(mirarOtroEquipo, 2000); }
   function abrir(p, c, desdeAca) {
     if (typeof CMOverlay === 'undefined' || !P() || !R()) return mensaje('Las revisiones no están disponibles');

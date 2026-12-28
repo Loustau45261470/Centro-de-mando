@@ -63,6 +63,15 @@ function _sfBdTab(t) {
   _SF_BD_TABS.forEach(k => { const p = ov.querySelector('#bd-pane-' + k); if (p) p.hidden = k !== t; });
   if (t === 'historial' && typeof renderActivity === 'function') renderActivity();
 }
+// Historial en dos subpestañas (mismo estilo que las de Presupuesto). Solo en memoria.
+function _sfHistSub(k) {
+  const ov = document.getElementById('ov-budget');
+  if (!ov) return;
+  ov.querySelectorAll('#histSubs .bsub-b').forEach(b => { const on = b.dataset.sub === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  ['movimientos', 'acumulado'].forEach(x => { ov.querySelector('#hist-pane-' + x).hidden = x !== k; });
+  // el acumulado no se dibuja mientras está oculto (no tiene medidas): se dibuja al mostrarlo
+  if (k === 'acumulado' && typeof renderGastoAcumulado === 'function') renderGastoAcumulado();
+}
 function _sfBdOnClose() {
   if (typeof txnHistCatFilter === 'undefined') return;
   txnHistCatFilter = ''; txnHistSort = 'date'; txnHistVerdictFilter = ''; txnHistCardFilter = '';
@@ -86,6 +95,11 @@ function _sfEnsureBudget() {
       <div class="plov-pane cm-ov-host" id="bd-pane-presupuestos" role="tabpanel" aria-labelledby="bd-tab-presupuestos"></div>
       <div class="plov-pane cm-ov-host" id="bd-pane-fondos" role="tabpanel" aria-labelledby="bd-tab-fondos" hidden></div>
       <div class="plov-pane" id="bd-pane-historial" role="tabpanel" aria-labelledby="bd-tab-historial" hidden>
+        <div class="bsub bsub-2" id="histSubs" role="tablist" aria-label="Partes del historial">
+          <button type="button" class="bsub-b on" style="--ac:#22C55E;--w:100%" id="hist-tab-movimientos" data-sub="movimientos" role="tab" aria-selected="true" aria-controls="hist-pane-movimientos">Movimientos<i></i></button>
+          <button type="button" class="bsub-b" style="--ac:#3DE8FF;--w:100%" id="hist-tab-acumulado" data-sub="acumulado" role="tab" aria-selected="false" aria-controls="hist-pane-acumulado">Acumulado<i></i></button>
+        </div>
+        <div class="bsub-pane" id="hist-pane-acumulado" data-sub="acumulado" role="tabpanel" aria-labelledby="hist-tab-acumulado" hidden>
         <div class="gacc-card" id="gacc-card">
           <div class="gacc-head"><span class="gacc-title">Acumulado de gastos</span><span class="gacc-total" id="gaccTotal"></span></div>
           <div class="gacc-chips" id="gaccChips" role="group" aria-label="Período del acumulado"></div>
@@ -100,6 +114,8 @@ function _sfEnsureBudget() {
           <details class="gacc-sincat" id="gaccSinCat" hidden></details>
           <div class="gacc-note">Solo gastos en ARS · incluye el mes en curso · sin programados pendientes.</div>
         </div>
+        </div>
+        <div class="bsub-pane" id="hist-pane-movimientos" data-sub="movimientos" role="tabpanel" aria-labelledby="hist-tab-movimientos">
         <div class="txn-hist-filters">
           <div class="txn-month-filter" id="txnHistMonthFilter"></div>
           <select class="txn-hist-cat-filter" id="txnHistCatFilter" aria-label="Filtrar por categoría" onchange="setTxnHistCat(this.value)"></select>
@@ -117,8 +133,10 @@ function _sfEnsureBudget() {
           <span class="txn-hist-bad-total" id="txnHistBadTotal" style="display:none"></span>
         </div>
         <div class="cm-ov-host" id="ov-historial-host"></div>
+        </div>
       </div>`;
     body.querySelectorAll('.plov-tab').forEach(b => b.addEventListener('click', () => _sfBdTab(b.dataset.t)));
+    body.querySelectorAll('#histSubs .bsub-b').forEach(b => b.addEventListener('click', () => _sfHistSub(b.dataset.sub)));
     overlay._sfBuilt = true;
     _sfPopulateHistCatFilter();
     // Reubicación permanente de las piezas (viven por id; los render* no necesitan saber dónde están).
@@ -137,6 +155,7 @@ function _sfEnsureBudget() {
 function _sfOpenBudget(tab) {
   const overlay = _sfEnsureBudget();
   if (!overlay) return;
+  if (tab === 'historial') _sfHistSub('movimientos');   // entrar al historial desde afuera: siempre en Movimientos
   _sfBdTab(_SF_BD_TABS.includes(tab) ? tab : 'presupuestos');
   CMOverlay.open(overlay);
 }
