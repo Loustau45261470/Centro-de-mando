@@ -3389,6 +3389,13 @@
       "desc": "Al borrar una compra que pagó el saldo a favor de la tarjeta, la ventana decía «ya pagaste» y destacaba devolver a una cuenta plata que nunca salió.",
       "file": "finanzas.js",
       "marker": "compra-pagada-con-saldo-a-favor"
+    },
+    {
+      "id": "cierre-de-mes-entero",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, el cierre de mes y los topes que rebajó se combinan como una sola pieza: ya no queda el tope rebajado con el cierre deshecho ni se rebaja dos veces, y un tope cambiado a mano se respeta.",
+      "file": "app.js",
+      "marker": "cierre-de-mes-entero"
     }
   ]
 }

@@ -1,0 +1,104 @@
+// Dos equipos sin verse: cierre de mes, cuenta borrada que vuelve, fondo borrado que vuelve y piezas que se combinan enteras.
+// Cada caso se combina en los dos sentidos, otra vez con cada copia vieja contra el resultado, y se abre la app encima: siempre lo mismo.
+'use strict';
+const { test, expect, waitForBoot } = require('./support/fixtures');
+const { ayudas } = require('./support/plata');
+
+const preparar = async (page, y, m, d) => {
+  await page.clock.install({ time: new Date(y, m, d, 9, 0, 0) });
+  await page.reload(); await waitForBoot(page);
+  await page.evaluate(ayudas);
+  await page.evaluate(() => {
+    window.clon = o => JSON.parse(JSON.stringify(o)); window.FAB = clon(S);
+    window.renderQuarterlyObjectives = window.renderHabitsCard = window.renderBudget = window.renderFundDetail = window.renderCierreMes = window.renderBudgetSummary = () => {};
+    window.B0 = x => Object.assign(clon(FAB), H.base(x));
+    // Resultados distintos (sin repetir) de todas las formas de combinar; lo correcto es que quede uno solo.
+    window.TODAS = (b, a, c, leer, seguir) => {
+      const m = (x, y) => _mergeStates(clon(b), clon(x), clon(y)), [ab, ba] = H.dos(b, a, c);
+      const abrir = s => { S = clon(s); cardsCatchUp(); pfCatchUp(); rollBudgets(); if (seguir) seguir(); return JSON.stringify(leer(S)); };
+      return [...new Set([ab, ba, m(a, ab), m(ab, a), m(c, ab), m(ab, c), m(a, ba), m(ba, c), m(c, ba), m(ab, ba)].map(abrir))].map(x => JSON.parse(x));
+    };
+  });
+};
+
+// ── Cierre de mes ──
+test.describe('cierre de mes en los dos equipos', () => {
+  test.beforeEach(async ({ cmPage: page }) => {
+    await preparar(page, 2027, 0, 3);
+    await page.evaluate(() => {
+      const F = '2027-01-03';
+      const tx = (id, category, amount, verdict) => ({ id, date: '2026-12-10', name: id, type: 'expense', amount, currency: 'ARS', accountId: 'a', category, verdict });
+      const b = B0({ transactions: [{ id: 'su', date: '2026-12-05', name: 'Sueldo', type: 'income', amount: 1000000, currency: 'ARS', accountId: 'a' }, tx('t1', 'delivery', 60000, 'good'), tx('t2', 'delivery', 30000, 'bad'), tx('t3', 'delivery', 10000),
+        tx('t4', 'subs', 20000, 'good'), tx('t5', 'subs', 10000, 'bad')],
+        budgets: { '2026-12': { fixed: [{ id: 'f1', name: 'Subs', category: 'subs', unit: 'u', v1: 40000, v2: 1, v3: 1 }], reserved: [{ id: 'r1', name: 'Delivery', category: 'delivery', amount: 100000 }], touched: true } },
+        monthClosings: {}, seasonals: [], purchaseFunds: [], purchaseFundLog: {}, purchaseFundSpends: [] });
+      b.txnCategories = Object.assign({}, FAB.txnCategories, { delivery: { label: 'Delivery', icon: 'x', color: '#38BDF8' }, subs: { label: 'Subs', icon: 'x', color: '#38BDF8' } });
+      S = clon(b); H.fecha(F); rollBudgets();
+      window.SIN_ENERO = b; window.ENERO = clon(S);
+      const aLas = (hora, f) => { const iso = Date.prototype.toISOString; Date.prototype.toISOString = () => `2027-01-03T${hora}:00.000Z`; try { f(); } finally { Date.prototype.toISOString = iso; } };
+      // solo: categorías tildadas (sin decir nada, solo delivery)
+      window.cerrar = (hora, solo = ['delivery']) => aLas(hora, () => {
+        rollBudgets(); _cmcDraft = null; _cmcM = _cmcModelo(cierreMesVentana()); const sel = _cmcSel(_cmcM);
+        Object.keys(sel).forEach(k => { sel[k] = solo.includes(k); }); cierreMesCerrar();
+      });
+      window.deshacer = hora => aLas(hora, cierreMesDeshacer);
+      window.aMano = n => { const e = S.budgets['2027-01']; e.reserved[0].amount = n; _touchBudget(e); };
+      window.E = f => H.equipo(ENERO, F, f);
+      window.ver = s => { const c = (s.monthClosings || {})['2026-12'], e = s.budgets['2027-01']; return { delivery: e.reserved.map(x => x.amount), subs: e.fixed.map(x => x.v1), cerrado: !!(c && !c.deshechoAt), topes: c && !c.deshechoAt ? c.topes.map(t => `${t.cat} ${t.antes}>${t.despues}`).sort() : [] }; };
+      window.verFijo = s => Object.assign(ver(s), { deLaPersona: !!s.budgets['2027-01'].touched && !s.budgets['2027-01'].auto });
+      window.conDeshacer = (b, a, c) => ({ queda: TODAS(b, a, c, ver), deshecho: TODAS(b, a, c, ver, () => { if (_cmcCierre('2026-12')) deshacer('11:00'); }) });
+    });
+  });
+  const ABIERTO = { delivery: [100000], subs: [40000], cerrado: false, topes: [] };
+  const CERRADO = { delivery: [70000], subs: [40000], cerrado: true, topes: ['delivery 100000>70000'] };
+
+  test('uno lo cierra y lo deshace, el otro lo cierra: queda el más nuevo, con su tope', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const A = E(() => { cerrar('10:00'); deshacer('10:05'); }), antes = E(() => cerrar('10:02')), despues = E(() => cerrar('10:10'));
+      // enero todavía sin armar en el ancestro
+      const F = '2027-01-03', A2 = H.equipo(SIN_ENERO, F, () => { cerrar('10:00'); deshacer('10:05'); }), B2 = t => H.equipo(SIN_ENERO, F, () => cerrar(t));
+      return { deshecho: conDeshacer(ENERO, A, antes), cerrado: conDeshacer(ENERO, A, despues), otraVez: TODAS(ENERO, A, antes, ver, () => cerrar('12:00')),
+        sinEnero: [conDeshacer(SIN_ENERO, A2, B2('10:02')), conDeshacer(SIN_ENERO, A2, B2('10:10'))] };
+    });
+    expect.soft(r.deshecho).toEqual({ queda: [ABIERTO], deshecho: [ABIERTO] });
+    expect.soft(r.cerrado).toEqual({ queda: [CERRADO], deshecho: [ABIERTO] });
+    expect.soft(r.otraVez).toEqual([CERRADO]);
+    expect.soft(r.sinEnero[0]).toEqual({ queda: [ABIERTO], deshecho: [ABIERTO] });
+    expect.soft(r.sinEnero[1]).toEqual({ queda: [CERRADO], deshecho: [ABIERTO] });
+  });
+
+  test('los dos lo cierran: se rebaja una vez; cada uno otra categoría: quedan las dos', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const uno = t => E(() => cerrar(t));
+      const masMarcado = E(() => { S.transactions.find(t => t.id === 't3').verdict = 'bad'; cerrar('10:05'); });
+      return { igual: conDeshacer(ENERO, uno('10:00'), uno('10:05')), distinto: conDeshacer(ENERO, uno('10:00'), masMarcado), cats: conDeshacer(ENERO, uno('10:00'), E(() => cerrar('10:05', ['subs']))),
+        masDeUna: conDeshacer(ENERO, uno('10:05'), E(() => cerrar('10:00', ['subs', 'delivery']))) };
+    });
+    expect.soft(r.igual).toEqual({ queda: [CERRADO], deshecho: [ABIERTO] });
+    expect.soft(r.distinto).toEqual({ queda: [Object.assign({}, CERRADO, { delivery: [60000], topes: ['delivery 100000>60000'] })], deshecho: [ABIERTO] });
+    const dos = Object.assign({}, CERRADO, { subs: [30000], topes: ['delivery 100000>70000', 'subs 40000>30000'] });
+    expect.soft(r.cats).toEqual({ queda: [dos], deshecho: [ABIERTO] });
+    expect.soft(r.masDeUna).toEqual({ queda: [dos], deshecho: [ABIERTO] });
+  });
+
+  test('el tope cambiado a mano no se pierde ni se rebaja dos veces', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      const CERRADO0 = E(() => cerrar('10:00')), F = '2027-01-03', C = f => H.equipo(CERRADO0, F, f);
+      const subs = () => { const e = S.budgets['2027-01']; e.fixed[0].v1 = 45000; _touchBudget(e); };
+      return {
+        deshecho: TODAS(CERRADO0, C(() => deshacer('10:05')), C(() => aMano(80000)), verFijo),
+        deshechoOtraLinea: TODAS(CERRADO0, C(() => deshacer('10:05')), C(subs), verFijo),
+        cierraVsMano: conDeshacer(ENERO, E(() => cerrar('10:00')), E(() => aMano(120000))),
+        manoYCierra: ['10:05', '09:55'].map(t => conDeshacer(ENERO, E(() => cerrar('10:00')), E(() => { aMano(120000); cerrar(t); }))),
+        cierraYVuelveAMano: TODAS(ENERO, E(() => cerrar('10:05')), E(() => { cerrar('10:00'); aMano(100000); }), ver),
+        otraLinea: conDeshacer(ENERO, E(() => cerrar('10:00')), E(subs)),
+      };
+    });
+    expect.soft(r.deshecho).toEqual([Object.assign({}, ABIERTO, { delivery: [80000], deLaPersona: true })]);
+    expect.soft(r.deshechoOtraLinea).toEqual([Object.assign({}, ABIERTO, { subs: [45000], deLaPersona: true })]);
+    expect.soft(r.cierraVsMano).toEqual({ queda: [Object.assign({}, CERRADO, { delivery: [120000] })], deshecho: [Object.assign({}, ABIERTO, { delivery: [120000] })] });
+    r.manoYCierra.forEach(x => expect.soft(x).toEqual({ queda: [Object.assign({}, CERRADO, { delivery: [90000], topes: ['delivery 120000>90000'] })], deshecho: [Object.assign({}, ABIERTO, { delivery: [120000] })] }));
+    expect.soft(r.cierraYVuelveAMano).toEqual([Object.assign({}, CERRADO, { delivery: [100000] })]);
+    expect.soft(r.otraLinea).toEqual({ queda: [Object.assign({}, CERRADO, { subs: [45000] })], deshecho: [Object.assign({}, ABIERTO, { subs: [45000] })] });
+  });
+});
