@@ -578,16 +578,18 @@ function renderRutinas() {
   if (_tab === 'progreso') _bodyHtml = '<div class="card t7b t7b-j2c" id="t7b-semana-card"></div>' + (window.EntrenoProg ? EntrenoProg.progresoHtml(entStatsCalc()) : '');
   else if (_tab === 'ejercicios') _bodyHtml = window.EntrenoProg ? EntrenoProg.ejerciciosHtml() : '';
   else if (_tab === 'historial') _bodyHtml = window.EntrenoHist ? EntrenoHist.html() : '';
+  else if (_tab === 'sesiones') _bodyHtml = window.SesionesUI ? SesionesUI.html() : '';
   else _bodyHtml = window.PlanUI ? PlanUI.html(_accRutinas, cards) : _accRutinas;
   const _tabBtn = (id, label) => `<button type="button" role="tab" aria-selected="${_tab === id}" class="pe-tab${_tab === id ? ' pe-tab-on' : ''}" onclick="setEntTab('${id}')">${label}</button>`;
 
   wrap.innerHTML = `
     <div class="card pe-root">
-      <div class="pe-main${_tab === 'progreso' ? ' prg-wide' : ''}">${_bodyHtml}</div>
-      <nav class="pe-tabbar" role="tablist" aria-label="Secciones de Entrenamiento">${_tabBtn('plan', 'Plan')}${_tabBtn('progreso', 'Progreso')}${_tabBtn('ejercicios', 'Ejercicios')}${_tabBtn('historial', 'Historial')}</nav>
+      <div class="pe-main${_tab === 'progreso' ? ' prg-wide' : _tab === 'sesiones' ? ' stx-wide' : ''}">${_bodyHtml}</div>
+      <nav class="pe-tabbar" role="tablist" aria-label="Secciones de Entrenamiento">${_tabBtn('plan', 'Plan')}${_tabBtn('sesiones', 'Sesiones')}${_tabBtn('progreso', 'Progreso')}${_tabBtn('ejercicios', 'Ejercicios')}${_tabBtn('historial', 'Historial')}</nav>
     </div>`;
   initScanner();
   if (_tab === 'plan' && window.PlanUI) PlanUI.post();
+  else if (_tab === 'sesiones' && window.SesionesUI) SesionesUI.post();
   else if (window.EntrenoProg) EntrenoProg.post(_tab);
   if (_tab === 'progreso' && window.T7B) T7B.renderSemana();
 }
@@ -1205,8 +1207,8 @@ function openExHistByLib(libId) {
 
 // ── Session ──
 let _rtnSections = new Set();   // acordeón "Mis rutinas" cerrado por defecto (el Inicio es el plan semanal)
-let _entTab = 'plan';          // pestañas de la sección: plan | progreso | ejercicios | historial
-function setEntTab(t) { _entTab = t; if (t === 'plan' && window.PlanUI) PlanUI.entrar(); else if (t === 'historial' && window.EntrenoHist) EntrenoHist.entrar(); else if (window.EntrenoProg) EntrenoProg.entrar(); renderRutinas(); }
+let _entTab = 'plan';          // pestañas de la sección: plan | sesiones | progreso | ejercicios | historial
+function setEntTab(t) { _entTab = t; if (t === 'plan' && window.PlanUI) PlanUI.entrar(); else if (t === 'historial' && window.EntrenoHist) EntrenoHist.entrar(); else if (t === 'sesiones' && window.SesionesUI) SesionesUI.entrar(); else if (window.EntrenoProg) EntrenoProg.entrar(); renderRutinas(); }
 let _statsPeriod = 'mes';
 
 function toggleRtnSection(name) {

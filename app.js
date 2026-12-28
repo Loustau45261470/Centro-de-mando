@@ -27,6 +27,7 @@ const DEFAULT_STATE = {
   activeRtnSession: null, // { routineId, startedAt, exSets:{exId:[{weight,reps}]} }
   planEntreno: { fijo: {}, semanas: {}, corridas: {}, pendientes: {} }, // plan semanal (plan-entreno.js). fijo{dia 0=lun..6:{uid:item}}; semanas{'AAAA-Www':{dia:{uid:item}, descanso?}} (excepción de esa semana); corridas{uid:{desde,anulada?}} (desplazamiento en cadena); pendientes{fecha:'corrida'|'seguir'|'reset'}; item={uid,o,franja:'manana'|'tarde'|'noche',tipo:'rutina',id}|{...,tipo:'actividad',clave}. Cada día es OBJETO {uid:item} (no array) para que el merge no pierda altas; quitar = null en el uid, deshacer = anulada:true; NUNCA borrar claves ni pre-llenar con null (el rescate sin ancestro pisaría ediciones locales)
   actividadesHechas: {}, // { uid: {fecha, clave, franja, duracionMin?, intensidad?(1-10), concentracion?(1-10), proposito?} } — actividades marcadas hechas (plan-entreno.js); desmarcar = null en el uid
+  sesionesEntreno: [], // [{ id, f, t, nom?, min, prop, c:'si'|'medias'|'no', cal, int, conc, sens, apr:[{id,x,fijo}], uid?, crea?, rl? }] — registro de sesiones (sesiones-entreno.js)
   bodyWeight: [],   // [{ id, date, value, unit }]
   photos: [],       // [{ id, date, weight, src }]
   // Finance

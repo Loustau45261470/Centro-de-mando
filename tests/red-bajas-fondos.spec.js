@@ -10,10 +10,10 @@ const ids = (l) => (l || []).map((x) => x.id);
 const claves = (f) => f.map((x) => x.k).sort();
 
 // [clave, cómo leer la lista, raíz del estado con esos tres registros]
-const LISTAS = ['purchaseFunds', 'purchaseFundSpends', 'rendimientoFlujos', 'seasonals', 'routines', 'alimentos', 'suplementos'];
+const LISTAS = ['purchaseFunds', 'purchaseFundSpends', 'rendimientoFlujos', 'seasonals', 'routines', 'alimentos', 'suplementos', 'sesionesEntreno'];
 const leer = (st, k) => (k === 'alimentos' ? (st.comidas || {}).alimentos : k === 'suplementos' ? (st.suplementos || {}).items : st[k]);
 const UNO = { purchaseFunds: '1 fondo de compra', purchaseFundSpends: '1 compra de un fondo', rendimientoFlujos: '1 aporte, retiro o cobro de inversiones',
-  seasonals: '1 gasto estacional', routines: '1 rutina', alimentos: '1 alimento', suplementos: '1 suplemento' };
+  seasonals: '1 gasto estacional', routines: '1 rutina', alimentos: '1 alimento', suplementos: '1 suplemento', sesionesEntreno: '1 registro de entrenamiento' };
 const armarEstado = (k, l) => (k === 'alimentos' ? { comidas: { alimentos: l, registro: { '2026-12-01': {} } } } : k === 'suplementos' ? { suplementos: { items: l, registro: {} } } : { [k]: l });
 
 test.describe('puro', () => {
