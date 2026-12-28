@@ -126,3 +126,40 @@ test('fondo borrado en uno y editado en el otro: vuelve con sus compras y sus me
   expect.soft(r.editaYBorraCompra).toEqual([Object.assign({}, vuelve, { fondos: ['Botas:120', 'o:170'], compras: ['s2', 'so'] })]);
   expect.soft(r.sinTocar).toEqual([{ fondos: ['Otro:170'], compras: ['so'], meses: [], a: 1000, tx: 4 }]);
 });
+
+// ── Condición de un fondo y enlaces de metas: una pieza entera ──
+test('condición del fondo y enlaces de metas cambiados en los dos: queda uno entero, nunca una mezcla', async ({ cmPage: page }) => {
+  await preparar(page, 2026, 11, 28);
+  const r = await page.evaluate(() => {
+    const F = '2026-12-28', out = {}, hab = id => ({ id, name: id, days: {} });
+    const viejo = { type: 'habit', section: 'vida', habitId: 'h1', target: 80 };
+    const b = B0({ habitTrackers: { vida: [hab('h1'), hab('h2')], finanzas: [], salud: [], conocimiento: [], ia: [] }, purchaseFundLog: {}, purchaseFundSpends: [],
+      purchaseFunds: [{ id: 'f', name: 'F', emoji: '', monthlyAmount: 100, accountId: 'a', createdMonth: '2026-12', condition: { type: 'habito', section: 'vida', habitId: 'h1', threshold: 75 } }],
+      annualGoals: { 2026: [{ id: 'an1', text: 'x', area: 'vida', done: false, milestones: [], link: viejo, links: [Object.assign({ id: 'm1' }, viejo)] }] },
+      quarterlyObjectives: { activePeriod: 't4-2026', periods: [{ id: 't4-2026', label: 'T4 2026', flat: false, note: null, objectives: [{ id: 5, text: 'q', done: false, category: 'Vida', link: viejo }] }] },
+      monthlyGoals: { vida: { '2026-12': [{ id: 9, text: 'm', done: false, link: viejo }] } } });
+    // Las piezas de cada estado; `de`: de quién quedó cada una en cada sentido
+    const piezas = s => ({ fondo: { c: s.purchaseFunds[0].condition, n: s.purchaseFunds[0].monthlyAmount }, anual: s.annualGoals[2026][0].link, medicion: s.annualGoals[2026][0].links, trimestre: s.quarterlyObjectives.periods[0].objectives[0].link, mes: s.monthlyGoals.vida['2026-12'][0].link });
+    const igual = (x, y) => _autoTexto(x) === _autoTexto(y);
+    const cruzar = (A, B) => H.dos(b, A, B).map(s => { const p = piezas(s), a = piezas(A), c = piezas(B); return Object.keys(p).map(k => k + ':' + (igual(p[k], a[k]) ? 'A' : igual(p[k], c[k]) ? 'B' : 'mezcla')).join(' '); });
+    const poner = (cond, n, link) => H.equipo(b, F, () => {
+      Object.assign(S.purchaseFunds[0], { condition: cond, monthlyAmount: n });
+      const g = S.annualGoals[2026][0]; g.link = clon(link); g.links = [Object.assign({ id: 'm1' }, link)];
+      S.quarterlyObjectives.periods[0].objectives[0].link = clon(link); S.monthlyGoals.vida['2026-12'][0].link = clon(link);
+    });
+    const A = poner({ type: 'objetivo', scope: 'trimestral', periodKey: 't4-2026', goalId: '5' }, 100, { type: 'finance', metric: 'ahorro', target: 500000 });
+    const B = poner({ type: 'diario', section: 'vida', habitId: 'h2', perDay: 50, milestones: [] }, 0, { type: 'habit', section: 'vida', habitId: 'h1', target: 60 });
+    const otraCosa = H.equipo(b, F, () => { S.purchaseFunds[0].name = 'G'; S.annualGoals[2026][0].text = 'y'; S.quarterlyObjectives.periods[0].objectives[0].text = 'y'; S.monthlyGoals.vida['2026-12'][0].text = 'y'; });
+    out.losDos = cruzar(A, B);
+    out.unoSolo = [cruzar(A, otraCosa), cruzar(B, otraCosa)];
+    // Otra vez con la copia vieja contra el resultado: la pieza sigue entera
+    const [ab, ba] = H.dos(b, A, B);
+    out.otraVez = [[A, ab], [B, ab], [A, ba], [B, ba]].flatMap(([v, n]) => [_mergeStates(clon(b), clon(v), clon(n)), _mergeStates(clon(b), clon(n), clon(v))])
+      .map(s => { const p = piezas(s); return Object.keys(p).every(k => igual(p[k], piezas(A)[k]) || igual(p[k], piezas(B)[k])); });
+    return out;
+  });
+  const todas = x => ['fondo', 'anual', 'medicion', 'trimestre', 'mes'].map(k => k + ':' + x).join(' ');
+  expect.soft(r.losDos).toEqual([todas('B'), todas('A')]);   // cambiaron los dos: la de la nube, entera
+  expect.soft(r.unoSolo).toEqual([[todas('A'), todas('A')], [todas('A'), todas('A')]]);
+  expect.soft(r.otraVez).toEqual(Array(8).fill(true));
+});

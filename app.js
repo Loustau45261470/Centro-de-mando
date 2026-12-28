@@ -1614,10 +1614,14 @@ function _soloTocado(base, v, niveles) {
   return Object.keys(out).length ? out : undefined;
 }
 
+// La condición de un fondo y el enlace de una meta, un objetivo o una medición dicen una sola cosa entre todos sus campos: mezclados daban una
+// regla que nadie eligió. Si los cambiaron los dos, queda la de la nube entera. pieza-entera-al-combinar
+const _PIEZA_ENTERA = /^(purchaseFunds\.[^.]+\.condition|(annualGoals|quarterlyObjectives|monthlyGoals)\..+\.(link|links\.[^.]+))$/;
 function _merge3(base, local, cloud, ruta) {
   if (_eq(local, cloud)) return cloud;
   if (_eq(local, base)) return cloud;
   if (_eq(cloud, base)) return local;
+  if (_esObj(local) && _esObj(cloud) && ruta !== undefined && _PIEZA_ENTERA.test(ruta)) { if (_confColl) _confColl.push(ruta); return cloud; }
   if ((local === undefined || cloud === undefined) && ruta !== undefined && _DIA_QUE_SE_VACIA.test(ruta)) {
     const queda = local === undefined ? cloud : local;
     return ruta.startsWith('dayPlan') && _aniosFuera.has(ruta.slice(8, 12)) ? queda : _soloTocado(base, queda, ruta.startsWith('dayPlan') ? 2 : 5 - ruta.split('.').length);
@@ -2805,6 +2809,18 @@ function _fondosQueVuelven(base, local, cloud, out) {
   });
 }
 
+// El monto mensual de un fondo depende de su condición («por día» lleva 0; las demás, uno mayor): si la condición y el monto quedaron de equipos
+// distintos y no se corresponden, el monto es el del equipo de la condición. monto-del-fondo-con-su-condicion
+function _fondosMontoCondicion(base, local, cloud, out) {
+  if (!local || !cloud || !Array.isArray(out.purchaseFunds)) return;
+  const porDia = f => !!f.condition && f.condition.type === 'diario', mal = f => porDia(f) === (+f.monthlyAmount > 0);
+  out.purchaseFunds = out.purchaseFunds.map(f => {
+    if (!f || !mal(f)) return f;
+    const de = [cloud, local].map(s => _autoLista(s.purchaseFunds).find(x => x.id === f.id)).find(x => x && _eq(x.condition || null, f.condition || null) && !mal(x));
+    return de ? Object.assign({}, f, { monthlyAmount: de.monthlyAmount }) : f;
+  });
+}
+
 function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   // enteros: los dos equipos con sus automáticos, si se los apartó
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -2831,6 +2847,7 @@ function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   //
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   try { _cierresCombinar(base, local, cloud, out, enteros); } catch (e) { console.warn('[sync] cierre de mes:', e && e.message); _syncEv('cierre-mes-error', { msg: String((e && e.name) || 'Error') }); }
+  _fondosMontoCondicion(base, local, cloud, out);
   _fondosQueVuelven(base, local, cloud, out);
   const conFondos = _fondosCombinar(base, local, cloud, out);   // antes de los saldos: se calculan sobre los movimientos que quedaron
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, conFondos), enteros)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
