@@ -3968,11 +3968,21 @@ function pfForceCredit(fundId, mk) {
   saveState(); renderFinanzasTab(); renderFundDetail();
   showToast('Acreditación forzada');
 }
+const _PF_YA_GASTADO = 'No se puede anular: esa plata ya se gastó del fondo';
+// Acreditación (fondo y mes) que registró ese gasto, si sigue vigente. null si el movimiento no es de un fondo.
+function _pfDeGasto(txnId) {
+  _pfEnsure();
+  for (const fund of S.purchaseFunds) {
+    const mk = Object.keys(_pfLog(fund.id)).find(k => { const e = _pfLog(fund.id)[k]; return e && e.txnId === txnId && +e.credited > 0; });
+    if (mk) return { fund, mk, e: _pfLog(fund.id)[mk] };
+  }
+  return null;
+}
 function pfCancelCredit(fundId, mk) {
   const log = _pfLog(fundId), e = log[mk];
   if (!e || !(+e.credited > 0)) return;
   if (pfAccumulated(fundId) - (+e.credited) < 0) {
-    showToast('No se puede anular: esa plata ya se gastó del fondo', 3500); return;
+    showToast(_PF_YA_GASTADO, 3500); return;
   }
   if (e.txnId) {
     const i = S.transactions.findIndex(t => t.id === e.txnId);
@@ -6768,8 +6778,12 @@ function deleteTransaction(id) {
   if (linked && linked.type === 'cover') { _deleteCoverTxn(id); return; }
   if (linked && linked.refundOf) { _openRefundOrigin(linked); return; }   // el reintegro se quita desde su compra o gasto
   if (linked && linked.repartoId) { closeModal('modal-edit-txn'); openReparto(linked.repartoId); return; }   // una parte se borra borrando el reparto
-  const rfNote = _refundNote(id);
+  // Gasto que registró un fondo: borrarlo es anular esa acreditación. Si no, la plata volvía a la cuenta y seguía en el fondo. borrar-gasto-de-fondo
+  const deFondo = linked && _pfDeGasto(id);
+  if (deFondo && pfAccumulated(deFondo.fund.id) - (+deFondo.e.credited) < 0) { showToast(_PF_YA_GASTADO, 3500); return; }
+  const rfNote = deFondo ? `También se anula lo acreditado en el fondo "${deFondo.fund.name}": ${_ccPesos(+deFondo.e.credited)}.` : _refundNote(id);
   if (!confirm('¿Eliminar este movimiento?' + (rfNote ? `\n\n${rfNote}` : ''))) return;
+  if (deFondo) _pfLog(deFondo.fund.id)[deFondo.mk] = { credited: 0, met: false, manual: true, manualTs: Date.now() };
   const orden = S.transactions.map(t => t.id);   // para que el deshacer deje la lista como estaba
   const removedRefunds = _removeRefundOf(id);   // antes de ubicar el gasto: así el índice del deshacer es el real
   const idx = S.transactions.findIndex(t=>t.id===id);
@@ -6788,6 +6802,12 @@ function deleteTransaction(id) {
       // combinar los equipos el saldo ya lo cuenta (_saldosCombinar) (borrar-deshacer-ya-volvio).
       const txs = S.transactions || (S.transactions = []);
       let hecho = false;
+      if (deFondo && _pfFund(deFondo.fund.id)) {   // el crédito vuelve con su gasto, como decisión a mano: si el borrado ya se subió, al combinar gana esto
+        const log = _pfLog(deFondo.fund.id), ya = log[deFondo.mk];
+        if (ya && +ya.credited > 0) return false;   // ese mes ya se volvió a acreditar: no se debita otra vez
+        log[deFondo.mk] = Object.assign({}, deFondo.e, { manual: true, manualTs: Date.now() });
+        hecho = true;
+      }
       const suyos = [txn, ...removedRefunds].map(orig => {
         const i = txs.findIndex(x => x.id === orig.id);
         if (i > -1) return txs.splice(i, 1)[0];

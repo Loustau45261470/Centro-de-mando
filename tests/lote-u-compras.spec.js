@@ -85,3 +85,46 @@ test('pasar el reintegro de la tarjeta a la cuenta contra cambiar el monto: cuen
   });
   r.forEach(x => expect(x).toMatchObject({ saldo: 1200, usado: 1000, pagos: [], compras: ['c0 Otra 200 2 0', 'c1 Tele 800 1 200'] }));
 });
+
+// ── Borrar desde Movimientos el gasto que registró un fondo = anular esa acreditación ──
+const fondo = () => {
+  const G = 'pf_f_2026-10_a';
+  window.V = {
+    G,
+    base: gastado => H.base({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 700, currency: 'ARS' }], purchaseFunds: [{ id: 'f', name: 'Viaje', emoji: '', monthlyAmount: 300, accountId: 'a', createdMonth: '2026-10' }],
+      purchaseFundLog: { f: { '2026-10': { credited: 300, met: true, txnId: G, manual: false } } }, purchaseFundSpends: gastado ? [{ id: 's1', fundId: 'f', desc: 'Pasaje', amount: gastado, date: '2026-11-03' }] : [],
+      transactions: [{ id: G, date: '2026-10-31', name: 'Fondo: Viaje', type: 'expense', amount: 300, currency: 'ARS', accountId: 'a' }] }),
+    ver: s => ({ saldo: H.saldo(s), credito: s.purchaseFundLog.f['2026-10'].credited, gastos: s.transactions.filter(t => t.id === G).length }),
+  };
+};
+const CON = { saldo: 700, credito: 300, gastos: 1 }, SIN = { saldo: 1000, credito: 0, gastos: 0 };
+
+test('borrar el gasto de un fondo anula su crédito, y «Deshacer» devuelve los dos', async ({ cmPage: p }) => {
+  await p.evaluate(fondo);
+  const r = await p.evaluate(() => {
+    let aviso = ''; window.confirm = t => { aviso = t; return true; };
+    const b = V.base(), A = H.equipo(b, U.F, () => deleteTransaction(V.G)), D = H.equipo(b, U.F, () => { deleteTransaction(V.G); CMUndo.deshacerUltimo(); });
+    const otraVez = H.equipo(b, U.F, () => { deleteTransaction(V.G); pfForceCredit('f', '2026-10'); CMUndo.deshacerUltimo(); });
+    return { aviso, b: V.ver(b), A: V.ver(A), D: V.ver(D), otraVez: V.ver(otraVez) };
+  });
+  expect(r).toMatchObject({ b: CON, A: SIN, D: CON, otraVez: CON });
+  expect(r.aviso).toContain('También se anula lo acreditado en el fondo "Viaje": $300.');
+});
+
+test('si la plata del fondo ya se gastó, el gasto no se borra', async ({ cmPage: p }) => {
+  await p.evaluate(fondo);
+  expect(await p.evaluate(() => V.ver(H.equipo(V.base(200), U.F, () => deleteTransaction(V.G))))).toEqual(CON);
+});
+
+test('borrar el gasto de un fondo contra tocarlo en el otro equipo: crédito, gasto y saldo quedan juntos', async ({ cmPage: p }) => {
+  await p.evaluate(fondo);
+  const r = await p.evaluate(() => {
+    const b = V.base(), A = H.equipo(b, U.F, () => deleteTransaction(V.G)), otro = () => { S.transactions.unshift({ id: 'z1', date: U.F, name: 'Otro', type: 'expense', amount: 0, currency: 'ARS', accountId: 'a', category: '' }); };
+    const nombre = H.equipo(b, U.F, () => { S.transactions[0].name = 'Ahorro'; }), anulo = H.equipo(b, U.F, () => pfCancelCredit('f', '2026-10'));
+    // Borrado ya subido, deshecho acá y con otra novedad del otro equipo en la nube.
+    const D = H.equipo(b, U.F, () => { deleteTransaction(V.G); window.subido = JSON.parse(JSON.stringify(S)); CMUndo.deshacerUltimo(); });
+    return { nombre: U.todos(b, A, nombre).map(V.ver), anulo: U.todos(b, A, anulo).map(V.ver), deshecho: U.todos(subido, D, H.equipo(subido, U.F, otro)).map(V.ver) };
+  });
+  r.nombre.concat(r.anulo).forEach(x => expect(x).toEqual(SIN));
+  r.deshecho.forEach(x => expect(x).toEqual(CON));
+});

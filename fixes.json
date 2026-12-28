@@ -3354,6 +3354,13 @@
       "desc": "Quitar el reintegro de una compra en un equipo y editarla (monto o cuotas) en el otro: el reintegro volvía, o quedaba suelto según el orden. Y pasarlo a otro destino con la compra editada en el otro equipo lo contaba dos veces",
       "file": "app.js",
       "marker": "reintegro-quitado-no-vuelve"
+    },
+    {
+      "id": "borrar-gasto-de-fondo",
+      "fecha": "2026-12-27",
+      "desc": "Borrar desde Movimientos el gasto que registró un fondo devolvía la plata a la cuenta y el fondo conservaba el crédito: plata duplicada. Ahora anula esa acreditación, y «Deshacer» devuelve los dos",
+      "file": "finanzas.js",
+      "marker": "borrar-gasto-de-fondo"
     }
   ]
 }
