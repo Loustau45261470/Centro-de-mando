@@ -1820,9 +1820,8 @@ function _saldosCombinar(base, local, cloud, out) {
       if (ef.some(e => e.mal.has(m.id)) || ![b, lado, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
       const cents = (a, k) => Math.round(a.balance * 100) - (ef[k].suma.get(m.id) || 0);
       const rb = cents(b, 0), rv = cents(lado, j), ro = cents({ balance: 0 }, 3 - j);
-      const corregida = !!lado.ajusteTs && lado.ajusteTs !== b.ajusteTs;   // el que la conservó corrigió el saldo a mano: vale lo que puso
-      // Puesta en 0 a mano antes de borrarla (sin pasar la plata): vale ese 0. Uno de los dos restos, nunca la suma: al combinar otra vez da lo mismo.
-      const saldo = (rv === rb && !corregida ? ro : rv) + (ef[3].suma.get(m.id) || 0);
+      if (ro !== rb) return;   // sus movimientos no explican ese 0 (editado a mano, o la cuenta desapareció sin borrarla): no se toca la plata
+      const saldo = rv + (ef[3].suma.get(m.id) || 0);
       if (saldo === Math.round(m.balance * 100)) return;
       cuentas = cuentas || out.accounts.slice();
       cuentas[i] = Object.assign({}, m, { balance: saldo / 100 });
@@ -2805,11 +2804,11 @@ function _cierresCombinar(base, local, cloud, out, enteros) {
       if (recs[i].flagsAntes && s.touched) { delete s.auto; delete s.touched; Object.assign(s, _autoCopia(recs[i].flagsAntes)); }
       return s;
     });
-    // Sin el mes en el ancestro (recién empieza el año) ganaba la nube en todo: si un lado lo tiene como lo armó la app y en el otro lo tocó la
-    // persona, el de la app es el ancestro y vale lo que cambió la persona. cierre-mes-sin-ancestro
-    const deApp = m => !!m && m.auto !== undefined && !m.touched && !(m.skipSeasonal || []).length && !(m.seasonal || []).some(l => l && l.adjusted);   // igual que _autoSinTocar
-    const anc = sin[0] || [1, 2].filter(i => deApp(sin[i]) && sin[3 - i] && !deApp(sin[3 - i])).map(i => sin[i])[0];
-    let r = gana, mes = _merge3(anc, sin[1], sin[2], 'budgets.' + nuevoMes);
+    // Sin el mes en el ancestro (recién empieza el año) ganaba la nube en todo. El ancestro es el mes como lo arma la app desde el ancestro: lo que
+    // difiere en cada equipo lo cambió la persona, antes o después de cerrar. cierre-mes-sin-ancestro
+    const anc = sin[0] || autoPresupuesto(Object.assign({}, base, { budgets: _autoCopia(base.budgets || {}), seasonals: _autoCopia(base.seasonals || []) }), [nuevoMes], nuevoMes).budgets[nuevoMes];
+    const entero = i => (sin[0] ? sin[i] : sin[i] || (completos[i].budgets || {})[nuevoMes] || anc);   // el que se apartó no es un mes borrado
+    let r = gana, mes = _merge3(anc, entero(1), entero(2), 'budgets.' + nuevoMes);
     if (mes) {
       mes = _autoCopia(mes);
       // Además del cierre, alguien cambió algo del mes: es de la persona y la app no lo rearma.
