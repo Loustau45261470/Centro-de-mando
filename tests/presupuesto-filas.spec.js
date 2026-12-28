@@ -47,7 +47,9 @@ async function abrir(page, { vacio = false } = {}) {
     renderFinanzasTab();
     openBudgetOverlay('presupuestos');
   }, { RES, MES, vacio });
+  await page.evaluate(() => setBudgetSub('fijos'));
   await expect(page.locator('#ov-budget #vxFijo')).toBeVisible();
+  await page.evaluate(() => setBudgetSub('reservados'));
 }
 const money = (page, n) => page.evaluate((v) => fmtMoney(v, 'ARS'), n);
 const sinScrollH = (page) => page.evaluate(() => [document.documentElement, document.querySelector('#ov-budget .cm-ov-body')].every((e) => !e || e.scrollWidth <= e.clientWidth + 1));
@@ -175,6 +177,7 @@ test.describe('Presupuesto: reservados y estacionales como gastos fijos', () => 
     await mes.locator('[data-seasonal-line="l2"]').getByRole('button', { name: 'Quitar de este mes' }).click();
     await expect(mes.locator('[data-seasonal-line="l2"]')).toHaveCount(0);
 
+    await page.evaluate(() => setBudgetSub('estacionales'));
     await anio.getByRole('button', { name: '+ Estacional' }).click();
     await expect(page.locator('#seasonalTitle')).toHaveText('Nuevo estacional');
     await page.evaluate(() => closeModal('modal-seasonal'));

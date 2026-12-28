@@ -4906,6 +4906,13 @@ function setBudgetYear(y) {
 // Controles de vista del presupuesto (no se persisten: son de lectura del mes).
 let budgetSort = 'manual';   // 'manual' | 'amount' (mayor a menor)
 let budgetCatFilter = '';    // '' = todas
+// Subpestañas de Presupuestos (en memoria): arriba quedan siempre mes, total y avisos; abajo, una parte por vez.
+let _budgetSub = 'resumen';
+const _BUD_SUBS = [['resumen', 'Resumen', '#22C55E'], ['fijos', 'Fijos', '#FBBF24'], ['reservados', 'Reservados', '#3DE8FF'], ['estacionales', 'Estacionales', '#8C7BFF']];
+function setBudgetSub(v) {
+  _budgetSub = v; renderBudget();
+  const b = document.querySelector('#budgetSubs .on'); if (b) b.focus({ preventScroll: true });
+}
 function setBudgetSort(v) { budgetSort = v; renderBudget(); }
 function setBudgetCatFilter(v) { budgetCatFilter = v; renderBudget(); }
 
@@ -5272,8 +5279,8 @@ function renderBudget() {
     const ci = getCatInfo(c, 'expense');
     return `<option value="${escHtml(c)}" ${c === budgetCatFilter ? 'selected' : ''}>${escHtml(ci.icon)} ${escHtml(ci.label) || escHtml(c)}</option>`;
   }).join('');
-  const controls = `<div class="budget-view-controls">
-    <select class="inp budget-view-sel" id="budgetSortSel" aria-label="Ordenar ítems del presupuesto" onchange="setBudgetSort(this.value)">
+  const controls = `<div class="budget-view-controls"${_budgetSub === 'estacionales' ? ' hidden' : ''}>
+    <select class="inp budget-view-sel"${_budgetSub === 'resumen' ? ' hidden' : ''} id="budgetSortSel" aria-label="Ordenar ítems del presupuesto" onchange="setBudgetSort(this.value)">
       <option value="manual" ${budgetSort === 'manual' ? 'selected' : ''}>Orden de carga</option>
       <option value="amount" ${budgetSort === 'amount' ? 'selected' : ''}>Monto: mayor a menor</option>
     </select>
@@ -5283,6 +5290,13 @@ function renderBudget() {
   </div>`;
 
   const fijo = _vxFijo(budgetActiveMonth, b, fixedView, totalFijo, totalRes + totalSeas);
+  // Riel de cada subpestaña: Resumen = gastado del plan; las demás, su parte del total del mes (Estacionales, meses del año con alguno).
+  const gastado = Object.values(realByCat).reduce((s, n) => s + n, 0);
+  const parte = { resumen: totalMes ? gastado / totalMes : 0, fijos: totalMes ? totalFijo / totalMes : 0, reservados: totalMes ? (totalRes + totalSeas) / totalMes : 0, estacionales: conGasto.size / 12 };
+  const subs = `<div class="bsub" id="budgetSubs" role="group" aria-label="Partes del presupuesto">${_BUD_SUBS.map(([k, l, c]) =>
+    `<button type="button" class="bsub-b${k === _budgetSub ? ' on' : ''}" style="--ac:${c};--w:${Math.round(Math.min(1, Math.max(0, parte[k])) * 100)}%" data-sub="${k}" aria-pressed="${k === _budgetSub}" onclick="setBudgetSub('${k}')">${l}<i></i></button>`).join('')}</div>`;
+  const pane = (k, html) => `<div class="bsub-pane" data-sub="${k}"${k === _budgetSub ? '' : ' hidden'}>${html}</div>`;
+  const paneOv = document.getElementById('bd-pane-presupuestos'); if (paneOv) paneOv.dataset.sub = _budgetSub;   // la tendencia de 6 meses va solo con Resumen
   body.innerHTML = `
     ${noticeBox}
     <div class="budget-totals">
@@ -5297,13 +5311,12 @@ function renderBudget() {
       </div>
     </div>
     ${provNote}
+    ${subs}
     ${controls}
-    ${fijo.html}
-    ${resBlock}
-    ${seasBlock}
-    ${seasBaseBlock}
-    <div class="budget-block-hdr"><span>Plan vs. real · ${monthLabel}</span></div>
-    ${comparison}`;
+    ${pane('resumen', `<div class="budget-block-hdr"><span>Plan vs. real · ${monthLabel}</span></div>${comparison}`)}
+    ${pane('fijos', fijo.html)}
+    ${pane('reservados', resBlock + seasBlock)}
+    ${pane('estacionales', seasBaseBlock)}`;
   _vxMontar(body, fijo.ring);
   if (typeof renderBudgetSummary === 'function') renderBudgetSummary();
 }
