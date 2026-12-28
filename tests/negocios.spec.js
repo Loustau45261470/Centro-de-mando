@@ -145,6 +145,7 @@ test('notas con formato en Ideas, Plan, Marketing y Otros: crear, editar, tildar
     await expect(page.locator(`${NEG} .nt-empty`)).toBeVisible();
     await page.locator(`${NEG} [data-act="nota-nueva"]`).click();
     await page.fill('#ng-n-titulo', 'Nota de ' + cat);
+    await page.locator(`${NEG} .ne-modo`).click();
     await page.fill('#ng-n-texto', TEXTO);
     await page.locator(`${NEG} [data-act="nota-preview"]`).click();
     await expect(page.locator('#ng-n-prev .rn-h1')).toHaveText('Título grande');
@@ -426,6 +427,7 @@ test('los datos se guardan en S y en localStorage y se vuelven a mostrar al arra
   await abrirNeg(page, 'Negocio persistente');
   await page.locator(`${NEG} [data-act="nota-nueva"]`).click();
   await page.fill('#ng-n-titulo', 'Nota que persiste');
+  await page.locator(`${NEG} .ne-modo`).click();
   await page.fill('#ng-n-texto', '- uno\n- dos');
   await page.locator(`${NEG} [data-act="nota-guardar"]`).click();
   await irTab(page, 'economia');

@@ -90,6 +90,7 @@ test.describe('libros: puntuar no borra lo escrito', () => {
     await libros(cmPage, 'ideas');
     await cmPage.locator(`${LIB} [data-act="nota-nueva"]`).click();
     await cmPage.fill('#lb-n-titulo', 'Título a medias');
+    await cmPage.locator(`${LIB} .ne-modo`).click();
     await cmPage.fill('#lb-n-texto', 'Texto largo a medias');
     await estrella(cmPage).click();
     await expect(cmPage.locator('#lb-n-titulo')).toHaveValue('Título a medias');
