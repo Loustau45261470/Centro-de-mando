@@ -73,6 +73,7 @@ test('#9 lo mismo desde el Plan de carrera: el botón de aprobada pide confirmac
     saveState();
   });
   await cmPage.evaluate(() => Correlativas.open());
+  await cmPage.locator('#cr-tab-materias').click();
   const btn = cmPage.locator("#corr-list button[onclick*=\"'5-100','aprobada'\"]");
   await btn.click();                                   // toggle a «No cursada»: pregunta
   await modalAbierto(cmPage);

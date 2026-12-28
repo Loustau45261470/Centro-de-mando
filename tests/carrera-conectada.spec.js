@@ -78,6 +78,7 @@ test('aprobar desde Progreso: guarda doneAt, cierra el final, la fila sale del P
 test('aprobar desde el Plan de carrera hace lo mismo y desmarcar reactiva el final', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage);
   await cmPage.evaluate(() => Correlativas.open());
+  await cmPage.locator('#cr-tab-materias').click();
   await cmPage.locator("#corr-list button[onclick*=\"'5-100','aprobada'\"]").click();
   expect(await sub(cmPage, 's1_1')).toMatchObject({ done: true, doneAt: await hoy(cmPage) });
   expect(await fin(cmPage, 'f1')).toEqual({ done: true, doneEl: await hoy(cmPage), aprobo: true });

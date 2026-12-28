@@ -120,6 +120,10 @@ const Correlativas = (() => {
   let _filtAnio = 'todos';
   let _filtEstado = 'todas';
   let _search = '';
+  // Ventana «Plan de carrera»: pestaña elegida y años abiertos a mano. Solo en memoria, no se guarda.
+  let _tab = 'mapa', _defAnio = null;
+  const _manual = {};        // año → abierto, sin filtro
+  let _manualFiltro = {};    // ídem con filtro o búsqueda: se olvida al cambiarlos
 
   // ══════════ Estado (fuente única: S.lawProgress[..].done + S.carrera.regular) ══════════
   const _norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').trim();
@@ -483,8 +487,15 @@ const Correlativas = (() => {
     const { overlay, body } = CMOverlay.build({ id: 'ov-carrera', accent: '#3B82F6' });
     if (!overlay._crBuilt) {
       body.innerHTML = `<div class="cm-ov-head"><div class="cm-ov-eyebrow">Conocimiento · Carrera</div><div class="cm-ov-title">Plan de carrera</div></div>
-        <div class="cm-ov-host">
+        <div class="plov-tabs" data-on="mapa" role="tablist" aria-label="Partes del plan de carrera">
+          <button type="button" class="plov-tab on" id="cr-tab-mapa" data-t="mapa" role="tab" aria-selected="true" aria-controls="cr-pane-mapa">Mapa</button>
+          <button type="button" class="plov-tab" id="cr-tab-materias" data-t="materias" role="tab" aria-selected="false" aria-controls="cr-pane-materias">Materias</button>
+          <span class="plov-tab-ink"></span>
+        </div>
+        <div class="plov-pane cm-ov-host" id="cr-pane-mapa" role="tabpanel" aria-labelledby="cr-tab-mapa">
           <div id="constelacion-wrap"></div>
+        </div>
+        <div class="plov-pane cm-ov-host" id="cr-pane-materias" role="tabpanel" aria-labelledby="cr-tab-materias" hidden>
           <div class="corr-sticky">
             <div class="corr-counters" id="corr-counters"></div>
             <div class="corr-filters">
@@ -495,22 +506,39 @@ const Correlativas = (() => {
           </div>
           <div id="corr-list"></div>
         </div>`;
+      body.querySelectorAll('.plov-tab').forEach(b => b.addEventListener('click', () => ponerTab(b.dataset.t)));
+      // abrir o cerrar un año a mano (clic o teclado): queda así al repintar
+      body.querySelector('#corr-list').addEventListener('click', e => {
+        const s = e.target.closest('summary.corr-year-hd'); if (!s) return;
+        const d = s.parentElement; (d.dataset.filtro ? _manualFiltro : _manual)[d.dataset.anio] = !d.open;
+      });
       overlay._crBuilt = true;
     }
     return overlay;
   }
 
+  function ponerTab(t) {
+    const ov = document.getElementById('ov-carrera'); if (!ov) return;
+    _tab = t;
+    ov.querySelectorAll('.plov-tab').forEach(b => { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    ov.querySelector('.plov-tabs').dataset.on = t;
+    ['mapa', 'materias'].forEach(k => { ov.querySelector('#cr-pane-' + k).hidden = k !== t; });
+    if (t === 'mapa' && window.Constelacion) Constelacion.render();   // oculto no tiene ancho: se arma al mostrarlo
+  }
+
   function open() {
     ensureCarrera();
     const ov = ensureOverlay(); if (!ov) return;
+    _defAnio = null;
+    ponerTab(_tab);
     render();
     CMOverlay.open(ov);
     if (window.Constelacion) Constelacion.render();   // mapa de la carrera: se dibuja recién al abrir esta vista
   }
 
-  function setFiltroAnio(v) { _filtAnio = v; render(); }
-  function setFiltroEstado(v) { _filtEstado = v; render(); }
-  function setSearch(v) { _search = v; render(); }
+  function setFiltroAnio(v) { _filtAnio = v; _manualFiltro = {}; render(); }
+  function setFiltroEstado(v) { _filtEstado = v; _manualFiltro = {}; render(); }
+  function setSearch(v) { _search = v; _manualFiltro = {}; render(); }
 
   function _reqCumple(tipo, code) {
     return (tipo === 'Aprobada' || tipo === 'Aprobada-OR')
@@ -617,9 +645,18 @@ const Correlativas = (() => {
     const byYear = {};
     filtered.forEach(item => { (byYear[item.subj.anio] = byYear[item.subj.anio] || []).push(item); });
     let idx = 0;
+    // Años plegables. Sin filtro: abierto solo el primero con algo en curso o para cursar (se fija al abrir la ventana, así no
+    // se cierra bajo el dedo al marcar una materia). Con filtro o búsqueda: abiertos todos los que tienen resultados.
+    const conFiltro = !!q || _filtAnio !== 'todos' || _filtEstado !== 'todas', manual = conFiltro ? _manualFiltro : _manual;
+    if (_defAnio === null) {
+      const enJuego = all.filter(({ subj, status }) => status === 'cursar' || estado(subj.code) === 'regular');
+      _defAnio = Math.min(...(enJuego.length ? enJuego : all).map(x => x.subj.anio));
+    }
     listEl.innerHTML = Object.keys(byYear).sort((a, b) => a - b).map(anio => {
       const rows = byYear[anio].map(item => _cardHTML(item.subj, item.status, idx++)).join('');
-      return `<div class="corr-year-group"><div class="corr-year-hd">${anio}° año</div>${rows}</div>`;
+      const del = all.filter(x => x.subj.anio === Number(anio)), ap = del.filter(x => x.status === 'aprobada').length;
+      const abierto = manual[anio] !== undefined ? manual[anio] : (conFiltro || Number(anio) === _defAnio);
+      return `<details class="corr-year-group" data-anio="${anio}"${conFiltro ? ' data-filtro="1"' : ''}${abierto ? ' open' : ''}><summary class="corr-year-hd"><span>${anio}° año</span><small>${ap} de ${del.length} aprobadas</small><i style="--w:${Math.round(ap / del.length * 100)}%" aria-hidden="true"></i></summary>${rows}</details>`;
     }).join('');
   }
 
