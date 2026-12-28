@@ -93,6 +93,7 @@ function cmSubtabs(id, grupos, clasePane) {
 // Grupo plegable de una lista larga. Lo que se abre o cierra a mano se recuerda mientras la app está abierta.
 // Se anota en el click (no en "toggle", que también salta al dibujarlo abierto) y el click llega antes del cambio.
 const _cmAbiertos = new Map();
+function cmGrupoAbrir(k) { _cmAbiertos.set(k, true); }   // lo recién guardado queda a la vista
 function cmGrupoTocar(el) { _cmAbiertos.set(el.dataset.k, !el.open); }
 function cmGrupo(k, titulo, detalle, peso, abierto, cuerpo) {
   const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

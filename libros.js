@@ -547,7 +547,7 @@ function _lbChg(what, el) {
   else if (what === 'ini' || what === 'fin') l[what] = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : '';
   else if (what === 'estado') {
     if (!LB_ESTADOS.some(e => e[0] === el.value)) return;
-    l.estado = el.value; el.style.setProperty('--c', _lbEstado(l.estado)[2]);
+    l.estado = el.value; cmGrupoAbrir('lb:' + l.estado); el.style.setProperty('--c', _lbEstado(l.estado)[2]);
     // Al pasar a "Leyendo" / "Leído" se completa la fecha si estaba vacía (se puede cambiar a mano).
     const hoy = _lbToday();
     if (l.estado !== 'por_leer' && !l.ini) { l.ini = hoy; const i = document.getElementById('lb-ini'); if (i) i.value = hoy; }
@@ -574,6 +574,7 @@ function _lbAct(a, el) {
       const estado = LB_ESTADOS.some(e => e[0] === est) ? est : 'por_leer';
       const nuevo = { id: _lbUid(), titulo, autor: _lbVal('lb-nuevo-autor'), estado, ini: estado === 'por_leer' ? '' : hoy, fin: estado === 'leido' ? hoy : '', pt: 0, cat: _lbVal('lb-nuevo-cat'), creado: Date.now(), notas: [], frases: [], aplicar: [] };
       d.items.push(nuevo);
+      cmGrupoAbrir('lb:' + estado);
       _lbSave();
       _lbV = Object.assign(_lbViewNew(), { screen: 'libro', id: nuevo.id, tab: 'ideas' }); _lbRender(); break;
     }

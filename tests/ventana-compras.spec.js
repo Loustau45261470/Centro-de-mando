@@ -68,3 +68,14 @@ test('sin compras este mes se abre el último mes anterior', async ({ cmPage: pa
   await preparar(page, CARGOS.filter((x) => !x.date.startsWith('2026-10')));
   expect(await abiertos(page)).toEqual(['2026-09']);
 });
+
+test('una compra a la que se le cambia la fecha queda a la vista en su mes', async ({ cmPage: page }) => {
+  await preparar(page);
+  await page.locator('.cc-chg[data-charge-id="o1"]').getByRole('button', { name: /editar/i }).first().click();
+  await expect(page.locator('#modal-add-txn')).toHaveClass(/open/);
+  await page.fill('#ccChDate', '2026-09-10');
+  await page.click('#txnSaveBtn');
+  await expect(page.locator('#modal-add-txn')).not.toHaveClass(/open/);
+  await expect(grupo(page, '2026-09').locator('.cc-chg[data-charge-id="o1"]')).toBeVisible();
+  expect(await abiertos(page)).toEqual(['2026-10', '2026-09']);
+});

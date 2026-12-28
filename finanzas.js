@@ -2470,6 +2470,7 @@ function _saveTxnCardCharge() {
   if (ch.mode === 'now1') delete ch.installments;
   if (!Array.isArray(S.cardCharges)) S.cardCharges = [];
   S.cardCharges.push(ch);
+  cmGrupoAbrir('compras:' + String(ch.date || '').slice(0, 7));
   if (ch.mode === 'advance') {
     const acc = S.accounts.find(a => a.id === ch.toAccountId);
     acc.balance = _ccRound(acc.balance + ch.amount);
@@ -2719,6 +2720,7 @@ function _saveEditedCardCharge(ch) {
   if (oldAcc) oldAcc.balance = _ccRound(oldAcc.balance - old.amount);
   if (old.cover) _coverRevert(old);   // lo que se le debía a la persona vuelve atrás; si sigue cubierta, se aplica de nuevo abajo
   S.cardCharges[idx] = ch;
+  cmGrupoAbrir('compras:' + String(ch.date || '').slice(0, 7));
   if (ch.cover) _coverApply(ch);
   S.transactions = (S.transactions || []).filter(t => t.cardChargeId !== old.id);
   _removeRefundOf(old.id);   // el reintegro viejo se revierte y, si corresponde, se aplica el nuevo (sin duplicar)

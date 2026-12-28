@@ -34,7 +34,11 @@ async function crearLibro(page, { titulo, autor, estado, cat }) {
 }
 const irTab = (page, t) => page.locator(`#lb-tab-${t}`).click();
 const volver = (page) => page.locator(`${LIB} [data-act="volver"]`).click();
-const abrirLib = (page, titulo) => page.locator(`${LIB} .lb-card`, { hasText: titulo }).click();
+const abrirLib = async (page, titulo) => {   // si está en un grupo plegado, primero se abre
+  const card = page.locator(`${LIB} .lb-card`, { hasText: titulo }), plegado = page.locator(`${LIB} details.grp:not([open])`).filter({ has: page.locator('.lb-card', { hasText: titulo }) });
+  if (await plegado.count()) await plegado.locator('> summary').click();
+  await card.click();
+};
 const dato = (page) => page.evaluate(() => JSON.parse(JSON.stringify(S.libros)));
 
 // Datos de ejemplo para capturas, filtros y pruebas de celular.

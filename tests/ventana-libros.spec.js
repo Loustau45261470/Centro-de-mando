@@ -72,3 +72,18 @@ test('sin nada en Leyendo se abre el primer grupo con libros; con un solo estado
   await expect(page.locator('#lb-lista > details.grp')).toHaveCount(0);
   await expect(visibles(page)).toHaveCount(2);
 });
+
+test('un libro nuevo o que cambia de estado queda a la vista al volver', async ({ cmPage: page }) => {
+  await abrir(page);
+  await page.locator(`${LIB} .lb-addbtn`).click();
+  await page.fill('#lb-nuevo-titulo', 'Recién sumado');
+  await page.selectOption('#lb-nuevo-estado', 'por_leer');
+  await page.locator(`${LIB} [data-act="crear"]`).click();
+  await expect(page.locator('#lb-titulo')).toHaveValue('Recién sumado');
+  await page.locator(`${LIB} [data-act="volver"]`).click();
+  await expect(page.locator(`${LIB} .lb-card`, { hasText: 'Recién sumado' })).toBeVisible();
+  await page.locator(`${LIB} .lb-card`, { hasText: 'Recién sumado' }).click();
+  await page.selectOption('#lb-estado', 'leido');
+  await page.locator(`${LIB} [data-act="volver"]`).click();
+  await expect(grupo(page, 'leido').locator('.lb-card', { hasText: 'Recién sumado' })).toBeVisible();
+});
