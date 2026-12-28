@@ -242,8 +242,8 @@ const SesionesUI = (() => {
     box.innerHTML = `<p class="stx-evo-key"><span><span class="stx-dot st-si"></span>propósito cumplido</span><span><span class="stx-dot st-medias"></span>a medias</span><span><span class="stx-dot st-no"></span>no</span><span>· tocá una sesión para ver el detalle</span></p>
       <div class="stx-evo-wrap"><svg class="stx-evo-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Evolución de las últimas ${n} sesiones">
         <defs><linearGradient id="stx-arG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F43F5E" stop-opacity=".26"/><stop offset="1" stop-color="#F43F5E" stop-opacity="0"/></linearGradient>
-        <linearGradient id="stx-scG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F43F5E" stop-opacity="0"/><stop offset=".8" stop-color="#F43F5E" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".18"/></linearGradient></defs>
-        ${g}<rect class="scan" x="0" y="${T}" width="80" height="${B - T}" style="--w:${W}px"/>${lines}${pr}${dt}${heads}
+        <clipPath id="stx-scC"><rect x="0" y="0" width="${W}" height="${B}"/></clipPath><linearGradient id="stx-scG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F43F5E" stop-opacity="0"/><stop offset=".8" stop-color="#F43F5E" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".18"/></linearGradient></defs>
+        ${g}<g clip-path="url(#stx-scC)"><rect class="scan" x="0" y="${T}" width="80" height="${B - T}" style="--w:${W}px"/></g>${lines}${pr}${dt}${heads}
         <line class="cross" x1="0" x2="0" y1="${T - 6}" y2="${PY + 8}" visibility="hidden"/><g class="hl"></g>${hits}</svg>
         <div class="stx-tt" hidden></div></div>
       <div class="stx-leg">${legHTML()}</div>`;
