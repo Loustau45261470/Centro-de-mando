@@ -7144,6 +7144,7 @@ body:has(> .cm-overlay.show, > #notas-overlay.show) > :is(.cm-overlay.show, #not
 .corr-year-hd:hover { border-color: color-mix(in srgb, var(--c-conocimiento) 60%, transparent); }
 .corr-year-group[open] > .corr-year-hd { border-color: var(--c-conocimiento); box-shadow: 0 0 18px -7px var(--c-conocimiento), inset 0 0 14px -9px var(--c-conocimiento); }
 .corr-year-group[open] > .corr-year-hd::before { transform: rotate(90deg); }
+#ov-budget .bsub.bsub-2 { grid-template-columns: repeat(2, 1fr); margin: 0 0 12px; }   /* Historial: Movimientos · Acumulado */
 #ov-carrera .plov-tab { min-height: 44px; }
 #ov-carrera .plov-tabs[data-on="materias"] .plov-tab-ink { left: 50%; }
 @media (prefers-reduced-motion: reduce) { .corr-year-hd, .corr-year-hd::before { transition: none; } .corr-year-hd i { animation: none; } }
