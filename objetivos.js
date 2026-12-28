@@ -669,7 +669,15 @@ function navQPeriod(dir) {
   if (!qo || !Array.isArray(qo.periods) || !qo.periods.length) return;
   const current = qo.periods.find(p => p.id === qo.activePeriod) || qo.periods[0];
   const adj = _adjacentQuarterId(current.id, dir);
-  if (!adj) return;
+  if (adj) _qobjIrA(adj);
+}
+// Al trimestre de hoy (lo crea si falta). En enero la pantalla sigue en el último trimestre que se miró: sin esto una meta nueva iba al año viejo. meta-anual-en-el-anio-de-hoy
+function irAlTrimestreDeHoy() {
+  const [yr, m] = getActiveDate().split('-').map(Number), q = Math.ceil(m / 3);
+  if (S.quarterlyObjectives && Array.isArray(S.quarterlyObjectives.periods)) _qobjIrA({ id: `t${q}-${yr}`, q, yr });
+}
+function _qobjIrA(adj) {
+  const qo = S.quarterlyObjectives;
   let period = qo.periods.find(p => p.id === adj.id);
   if (!period) {
     period = { id: adj.id, label: _quarterLabel(adj.q, adj.yr), flat: false, note: null, objectives: [] };
@@ -854,7 +862,8 @@ function renderQObjForTab(tabName) {
   if (activeView === 'anio') {
     const year = _annYearOfPeriod(period.id);
     const metas = getAnnualGoals(year).filter(g => _annDeSeccion(g, tabName));
-    const add = `<div class="ma-add-row"><button class="btn btn-ghost btn-sm ma-add" onclick="openAddAnnualGoal('${tabName}')">＋ Meta del año</button></div>`;
+    const hoyAnio = getActiveDate().slice(0, 4), viejo = year < hoyAnio;   // mirando un año que ya pasó: se dice, y se ofrece ir al actual
+    const add = `<div class="ma-add-row">${viejo ? `<span class="ma-otro">Estás viendo ${year}</span><button class="btn btn-primary btn-sm ma-ir" onclick="irAlTrimestreDeHoy()">Ir a ${hoyAnio} ›</button>` : ''}<button class="btn btn-ghost btn-sm ma-add" onclick="openAddAnnualGoal('${tabName}')">＋ Meta del año${viejo ? ' ' + year : ''}</button></div>`;
     const bloques = metas.length
       ? metas.map(g => `<div class="ma-grupo">${_annBlockHTML(year, g)}</div>`).join('')
       : `<div class="empty-state ma-vacio">Sin metas del año para ${year} en esta sección</div>`;
