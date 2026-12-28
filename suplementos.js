@@ -313,7 +313,6 @@ const Suplementos = (() => {
     pastilleroVivo(ds);
     $('sp-dia').textContent = diaTxt(ds);
     if (usado(id)) body.querySelectorAll(`.sp-bib-row[data-id="${CSS.escape(id)}"] button[title="Borrar"]`).forEach(b => b.remove());
-    dibujado = hoy();
     renderCard();
   }
   function cant(el, final) {

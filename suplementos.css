@@ -26,7 +26,7 @@
 .sp-big { display: block; font-size: 38px; font-weight: 700; letter-spacing: -.025em; line-height: 1; color: #fff; text-shadow: 0 0 14px var(--sc-a55); }
 .sp-big small { font-size: 17px; color: var(--ts); text-shadow: none; letter-spacing: 0; margin-left: 3px; font-weight: 600; }
 .sp-sub2 { font-size: 13px; color: var(--ts); }
-.sp-lec { max-width: 340px; font-size: 13.5px; line-height: 1.45; color: var(--ts); }
+.sp-lec { flex: 1 1 240px; max-width: 340px; font-size: 13.5px; line-height: 1.45; color: var(--ts); }
 .sp-lec b { color: #fff; font-weight: 600; }
 .sp-led { display: inline-grid; grid-auto-flow: column; justify-content: start; gap: 2px; align-items: center; }
 .sp-led i { width: 4px; height: 12px; border-radius: 1px; background: var(--off); }
@@ -177,7 +177,9 @@
 
 /* ── ventana de alta / edición (centrada, con esquinas HUD) ── */
 #modal-suplemento { align-items: center; justify-content: center; padding: 16px; }
-#modal-suplemento .modal { --accent: var(--c-salud); width: min(460px, 100%); border-radius: 6px; padding: 18px; border-color: color-mix(in srgb, var(--sc) 34%, var(--border)); box-shadow: 0 0 34px var(--sc-a16), 0 24px 48px rgba(0,0,0,.6); }
+#modal-suplemento .modal { --accent: var(--c-salud); width: min(460px, 100%); border-radius: 6px; padding: 18px; border-color: color-mix(in srgb, var(--sc) 34%, var(--border));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sc) 8%, transparent), transparent 46%), linear-gradient(rgba(120,180,235,.028) 1px, transparent 1px) 0 0/26px 26px, linear-gradient(90deg, rgba(120,180,235,.028) 1px, transparent 1px) 0 0/26px 26px, #080A0C;
+  box-shadow: 0 0 34px var(--sc-a16), 0 24px 48px rgba(0,0,0,.6); }
 #modal-suplemento .modal::after { content: ''; position: absolute; inset: 5px; pointer-events: none; opacity: .6;
   background:
     linear-gradient(var(--sc),var(--sc)) 0 0/11px 1.5px no-repeat, linear-gradient(var(--sc),var(--sc)) 0 0/1.5px 11px no-repeat,
@@ -187,7 +189,7 @@
 .sp-mt { font-size: 14px; font-weight: 700; color: var(--sc); text-shadow: 0 0 12px var(--sc-a30); margin-bottom: 14px; }
 .sp-fl { margin-bottom: 16px; }
 .sp-fl > label, .sp-fl > span { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-12-5); font-weight: 600; color: var(--ts); margin-bottom: 7px; }
-.sp .sp-fl .inp { width: 100%; font-size: 15px; }
+.sp .sp-fl .inp { width: 100%; font-size: 15px; background: rgba(0,0,0,.35); border-radius: 7px; }
 .sp .sp-fl .inp:focus { border-color: var(--sc); box-shadow: 0 0 0 3px var(--sc-a16), 0 0 12px var(--sc-a30); }
 .sp-dos { display: flex; align-items: center; gap: 10px; }
 .sp .sp-dos .inp { width: 130px; text-align: right; }
