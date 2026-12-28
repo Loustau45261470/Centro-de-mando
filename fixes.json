@@ -3389,6 +3389,13 @@
       "desc": "Al borrar una compra que pagó el saldo a favor de la tarjeta, la ventana decía «ya pagaste» y destacaba devolver a una cuenta plata que nunca salió.",
       "file": "finanzas.js",
       "marker": "compra-pagada-con-saldo-a-favor"
+    },
+    {
+      "id": "meta-anual-en-el-anio-de-hoy",
+      "fecha": "2026-12-28",
+      "desc": "En enero, una meta anual nueva se guardaba en el año anterior porque la pantalla seguía en el último trimestre mirado, sin avisar.",
+      "file": "objetivos.js",
+      "marker": "meta-anual-en-el-anio-de-hoy"
     }
   ]
 }
