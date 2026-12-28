@@ -1163,7 +1163,8 @@ const Tenencias = (() => {
       mostrar(bx, _ctx.d, 'copia');
       // El archivo semanal reemplaza a la copia si es más nuevo; si no, queda disponible para vender, como siempre.
       estP.then(est => {
-        if (apertura !== _apertura || vivoEnPantalla() || !Array.isArray(est.tenencias)) return;
+        // Un semanal vacío sin prueba no pisa lo guardado, por más nuevo que sea.
+        if (apertura !== _apertura || vivoEnPantalla() || !Array.isArray(est.tenencias) || (vacioDudoso(est) && _ctx.d.tenencias.length)) return;
         if (Date.parse(est.generado) > Date.parse(copia.generado)) return mostrar(bx, est, 'estatico');
         _respaldo = { d: est, origen: 'el archivo semanal' };
         mostrar(bx, _ctx.d, 'copia');
