@@ -2002,12 +2002,15 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
     // 👍/👎: en una compra está en sus gastos del mes; en un reparto, en cada parte.
     // Solo lo marcado a mano: la marca automática de la categoría no es algo que la persona haya hecho.
     const partes = s => new Map(_autoLista(s && s.transactions).filter(t => t.cardChargeId === id).map(t => [t.id, t])), pb = partes(base);
-    const marcas = compra ? [...new Set([...partes(enteros[n]).values()].filter(t => t.verdictAuto !== true && nada(t.verdict) !== nada((pb.get(t.id) || {}).verdict)).map(t => nada(t.verdict)))]
-      : cambioAlgo('verdict') && o1.verdictAuto !== true ? [nada(o1.verdict)] : [];
+    const aMano = (t, antes) => t.verdictAuto !== true && (_marcaManual(t) || _marcaManual(antes)) && _marcaPar(t) !== _marcaPar(antes || {});
+    const marcas = compra ? [...new Set([...partes(enteros[n]).values()].filter(t => aMano(t, pb.get(t.id))).map(t => nada(t.verdict)))]
+      : cambioAlgo('verdict', 'verdictAuto') && aMano(o1, o0) ? [nada(o1.verdict)] : [];
     marcas.forEach((v, i) => {
       const auto = y.verdictAuto === true;
-      if (v === nada(y.verdict) && !auto) return;
+      const reparto = k === 'repartos' && !i && y.verdict === undefined && !!_catMarca(y.category, out.txnCategories);   // sus partes nacen con la automática
+      if (v === nada(y.verdict) && !auto && !reparto) return;
       if (k === 'transactions' && !i && (!x.verdict || auto)) { if (v) { y.verdict = v; delete y.verdictAuto; } else if (auto) _marcaAMano(y, ''); }
+      else if (reparto) y.verdict = v;   // gana la de a mano
       else if (v || x.verdict) perdio.push(['verdict', `lo habías ${v ? 'marcado ' + marca(v) : 'dejado sin marcar'}`]);
     });
     if (!_autoMismo(x, y)) {
@@ -2017,7 +2020,7 @@ function _convertidoCombinar(base, local, cloud, out, enteros) {
         ['transactions', 'cardPayments'].forEach(q => { if (Array.isArray(out[q])) out[q] = out[q].map(t => (t && t.refundOf === x.id ? Object.assign({}, t, suyo) : t)); });
       }
       out[k] = out[k].map(z => (z === x ? y : z));
-      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => { if (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7))) return t; const q = Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}); if (q.category !== t.category) _marcaRecalcular(q, out.txnCategories); return q; }); }
+      if (k === 'repartos' && _repValid(y)) { const deMes = new Map(repartoSchedule(y).map(p => [p.month, p])); out.transactions = _autoLista(out.transactions).map(t => { if (t.repartoId !== x.id || !deMes.has(String(t.id).slice(-7))) return t; const q = Object.assign({}, t, { name: _repPartName(y, deMes.get(String(t.id).slice(-7))) }, nada(t.category) === nada(x.category) ? { category: y.category || '' } : {}); if (y.verdict !== x.verdict && q.verdictAuto === true) _marcaAMano(q, y.verdict); if (q.category !== t.category) _marcaRecalcular(q, out.txnCategories); return q; }); }
     }
     if (perdio.length) {
       const LE = 'le habías puesto ', f = perdio.map((p, i) => (i && p[1].startsWith(LE) && perdio[i - 1][1].startsWith(LE) ? p[1].slice(LE.length) : p[1]));

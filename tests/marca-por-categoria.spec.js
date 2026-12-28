@@ -17,7 +17,7 @@ const preparar = async (page, { dobles = true } = {}) => {
   if (dobles) await page.evaluate(ayudas);
   await page.evaluate(() => {
     window.clon = o => JSON.parse(JSON.stringify(o));
-    window.getActiveDate = () => '2026-12-15';
+    if (window.H) H.fecha('2026-12-15'); else window.getActiveDate = () => '2026-12-15';
     window.CATS = {
       rico: { label: 'Delivery', icon: '🍕', color: '#F43F5E', section: 'vida', verdict: 'bad' },
       gym: { label: 'Gimnasio', icon: '🏋️', color: '#16B364', section: 'salud', verdict: 'good' },
@@ -36,15 +36,16 @@ const preparar = async (page, { dobles = true } = {}) => {
     window.porNombre = n => S.transactions.find(t => t.name === n);
   });
 };
-const poner = (page, extra) => page.evaluate(e => { S = BASE(e); _invalidateCatCache(); txnActiveMonth = '2026-12'; }, extra || {});
+const poner = (page, extra) => page.evaluate(e => { S = BASE(e); _invalidateCatCache(); txnActiveMonth = '2026-12'; fillTxnCategorySelect('txnCategory', ''); }, extra || {});
 
 // Carga un gasto por el formulario real.
-async function cargar(page, { nombre, monto = '1000', categoria, medio, modo, marca, cubierta }) {
+async function cargar(page, { nombre, monto = '1000', categoria, medio, modo, marca, cubierta, meses }) {
   await page.evaluate(() => openModal('modal-add-txn'));
   if (medio) await page.selectOption('#txnAccount', medio);
   await page.fill('#txnName', nombre);
   await page.fill('#txnAmount', monto);
   if (modo) await page.selectOption('#ccChMode', modo);
+  if (meses) await page.fill('#ccChMonths', meses);   // uso diferido: un gasto por mes
   if (categoria !== undefined) await page.selectOption('#txnCategory', categoria);
   if (marca) for (const m of marca) await page.click(`#txnVerdictRow button[data-v="${m}"]`);
   if (cubierta) await page.check('#ccChCover');
@@ -96,7 +97,6 @@ test.describe('gastos nuevos', () => {
     await expect(page.locator('#txnVerdictRow')).toBeHidden();
     await page.selectOption('#txnType', 'expense');
     await expect(page.locator('#txnVerdictRow')).toBeVisible();
-    await page.check('#ccChCover').catch(() => {});
   });
 
   test('a mano: automática, elegida, sacada; ingresos e inversión sin marca', async ({ cmPage: page }) => {
@@ -115,8 +115,8 @@ test.describe('gastos nuevos', () => {
   });
 
   test('compra con tarjeta: cada cuota lleva la marca; la elegida en la compra vale para las que vienen', async ({ cmPage: page }) => {
-    await cargar(page, { nombre: 'auto', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico' });
-    await cargar(page, { nombre: 'mano', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico', marca: ['good'] });
+    await cargar(page, { nombre: 'auto', monto: '3000', medio: 'card:v', modo: 'deferred', meses: '3', categoria: 'rico' });
+    await cargar(page, { nombre: 'mano', monto: '3000', medio: 'card:v', modo: 'deferred', meses: '3', categoria: 'rico', marca: ['good'] });
     await cargar(page, { nombre: 'tercero', monto: '500', medio: 'card:v', modo: 'now1', categoria: 'rico', cubierta: true });
     const r = await page.evaluate(() => {
       window.getActiveDate = () => '2027-02-15'; materializeCardExpenses();
@@ -148,21 +148,18 @@ test.describe('gastos nuevos', () => {
 
   test('JARVIS (por voz y por el cerebro) usa la misma marca', async ({ cmPage: page }) => {
     const r = await page.evaluate(async () => {
-      await JARVIS_AGENT.executeTool('add_transaction', { monto: 10, descripcion: 'voz', categoria: 'Delivery', cuenta: 'Banco', confirm: true });
-      return par(porNombre('voz'));
-    }).catch(e => String(e));
-    const fuente = require('fs').readFileSync(require('path').join(__dirname, '..', 'jarvis-brain.js'), 'utf8');
-    expect(fuente).toContain('marcarPorCategoria(nt)');
-    const voz = fs.readFileSync(path.join(__dirname, '..', 'jarvis-agent.js'), 'utf8');
-    expect(voz).toContain('marcarPorCategoria(txn)');
-    if (Array.isArray(r)) expect(r).toEqual(['bad', true]);
+      await JARVIS_AGENT.exec('add_transaction', { monto: 10, descripcion: 'voz', categoria: 'Delivery', cuenta: 'Banco', confirm: true });
+      await JARVIS_BRAIN.execute('add_transaction', { name: 'cerebro', amount: 10, type: 'expense', category: 'Gimnasio', account: 'Banco' });
+      return ['voz', 'cerebro'].map(n => par(porNombre(n)));
+    });
+    expect(r).toEqual([['bad', true], ['good', true]]);
   });
 
   test('saldos, usado de la tarjeta y totales: idénticos con y sin marcas', async ({ cmPage: page }) => {
     const correr = async cats => {
       await page.evaluate(c => { S = BASE({ txnCategories: c }); _invalidateCatCache(); window.getActiveDate = () => '2026-12-15'; }, cats);
       await cargar(page, { nombre: 'x', monto: '1000', medio: 'a', categoria: 'rico' });
-      await cargar(page, { nombre: 'y', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'gym' });
+      await cargar(page, { nombre: 'y', monto: '3000', medio: 'card:v', modo: 'deferred', meses: '3', categoria: 'gym' });
       return page.evaluate(() => {
         window.getActiveDate = () => '2027-02-20'; cardsCatchUp();
         return { saldo: H.saldo(S), usado: cardUsed(S.cards[0]), movs: S.transactions.map(t => t.name + ' ' + t.amount + ' ' + t.date).sort(), pagos: S.cardPayments.map(p => p.key + ' ' + p.amount).sort() };
@@ -206,7 +203,7 @@ test.describe('lo marcado a mano no se pisa', () => {
   });
 
   test('editar la compra con tarjeta conserva la marca puesta a mano en una cuota', async ({ cmPage: page }) => {
-    await cargar(page, { nombre: 'tele', monto: '3000', medio: 'card:v', modo: 'nowInst', categoria: 'rico' });
+    await cargar(page, { nombre: 'tele', monto: '3000', medio: 'card:v', modo: 'deferred', meses: '3', categoria: 'rico' });
     const r = await page.evaluate(() => {
       window.getActiveDate = () => '2027-02-15'; materializeCardExpenses();
       const ids = () => S.transactions.filter(t => t.cardChargeId).map(t => t.id).sort(), marcas = () => ids().map(i => par(tx(i)));
@@ -258,18 +255,19 @@ test.describe('dos equipos', () => {
 
   test('la compra que arman los dos al abrir queda igual, una sola vez y sin mover plata; a mano gana', async ({ cmPage: page }) => {
     const r = await page.evaluate(() => {
-      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'nowInst', installments: 3, category: 'rico', name: 'tele' };
+      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'deferred', consumeMonths: 3, installments: 3, category: 'rico', name: 'tele' };
       const b = BASE({ cardCharges: [ch] });
-      const abrir = f => H.equipo(b, '2027-01-15', () => { materializeCardExpenses(); if (f) f(); });
+      const abrir = f => H.equipo(b, '2027-01-15', () => { cardsCatchUp(); if (f) f(); });   // como al abrir: gastos del mes y pago vencido
       const a = abrir(), c = abrir(), igual = JSON.stringify(a.transactions) === JSON.stringify(c.transactions);
       const marcada = abrir(() => toggleTxnVerdict('cc:k:2026-12', 'good')), sacada = abrir(() => toggleTxnVerdict('cc:k:2027-01', 'bad'));
       const leer = s => ({ n: s.transactions.length, saldo: H.saldo(s), m: s.transactions.slice().sort((x, y) => x.id.localeCompare(y.id)).map(par) });
       // versión vieja: armó sin marca
       const vieja = abrir(() => S.transactions.forEach(t => { delete t.verdict; delete t.verdictAuto; }));
-      return { igual, iguales: ambos(b, a, c, leer), marcada: ambos(b, marcada, c, leer), sacada: ambos(b, a, sacada, leer), dos: ambos(b, marcada, sacada, leer), vieja: ambos(b, vieja, a, leer).map(x => [x.n, x.saldo]), saldo: H.saldo(b) };
+      return { igual, iguales: ambos(b, a, c, leer), marcada: ambos(b, marcada, c, leer), sacada: ambos(b, a, sacada, leer), dos: ambos(b, marcada, sacada, leer), vieja: ambos(b, vieja, a, leer).map(x => [x.n, x.saldo]), saldo: H.saldo(a), antes: H.saldo(b) };
     });
     const auto = ['bad', true], con = m => ({ n: 2, saldo: r.saldo, m });
     expect(r.igual).toBe(true);
+    expect(r.saldo).toBe(r.antes - 100);   // la cuota vencida, pagada una sola vez
     expect(r.iguales).toEqual([con([auto, auto]), con([auto, auto])]);
     expect(r.marcada).toEqual([con([['good', '-'], auto]), con([['good', '-'], auto])]);
     expect(r.sacada).toEqual([con([auto, ['', false]]), con([auto, ['', false]])]);
@@ -284,6 +282,54 @@ test.describe('dos equipos', () => {
       return ambos(b, abrir(), abrir(), s => [s.transactions.length, H.saldo(s), par(s.transactions[0]), !!s.transactions[0].pending]);
     });
     expect(r).toEqual([[1, 99900, ['bad', true], false], [1, 99900, ['bad', true], false]]);
+  });
+
+  test('sacada a mano no vuelve la automática y la puesta a mano no se pisa, en los dos órdenes y contra copias viejas', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      window.confirm = () => true;
+      // Todas las formas de combinar, también cada copia vieja contra lo ya combinado y abriendo la app encima: valores distintos que salen.
+      const todas = (b, a, c, id) => {
+        const m = (x, y) => _mergeStates(clon(b), clon(x), clon(y)), [ab, ba] = H.dos(b, a, c);
+        const abrir = s => { S = clon(s); cardsCatchUp(); return JSON.stringify(par(S.transactions.find(t => t.id === id))); };
+        return [...new Set([ab, ba, m(a, ab), m(ab, a), m(c, ab), m(ab, c), m(a, ba), m(ba, c)].map(abrir))];
+      };
+      const eq = (b, f) => H.equipo(b, '2026-12-15', f);
+      const mover = cat => () => { const t = tx('m'); t.category = cat; _marcaRecalcular(t); };
+      const alMes = () => { S.txnCategories.rico.verdict = 'bad'; _catOfrecerMarca('rico'); };
+      const auto = BASE({ transactions: [T('m', { verdict: 'bad', verdictAuto: true })] });
+      const sacada = eq(auto, () => toggleTxnVerdict('m', 'bad')), puesta = eq(auto, () => toggleTxnVerdict('m', 'good'));
+      const nunca = BASE({ transactions: [T('m')] });
+      const probada = eq(nunca, () => { toggleTxnVerdict('m', 'good'); toggleTxnVerdict('m', 'good'); }), aplicada = eq(nunca, () => { txnActiveMonth = '2026-12'; alMes(); });
+      const sinBase = (a, c) => [...new Set([_rescueLocal(clon(a), clon(c)), _rescueLocal(clon(c), clon(a))].map(s => JSON.stringify(par(s.transactions.find(t => t.id === 'm')))))];
+      return {
+        aplicada: par(aplicada.transactions[0]),
+        sacada: [todas(auto, sacada, eq(auto, mover('gym')), 'm'), todas(auto, sacada, eq(auto, mover('nada')), 'm'), todas(auto, sacada, eq(auto, () => { tx('m').name = 'otro'; }), 'm'), todas(nunca, probada, aplicada, 'm'), sinBase(sacada, auto)],
+        puesta: [todas(auto, puesta, eq(auto, mover('gym')), 'm'), todas(auto, puesta, eq(auto, mover('nada')), 'm'), todas(nunca, eq(nunca, () => toggleTxnVerdict('m', 'good')), aplicada, 'm'), sinBase(puesta, auto)],
+      };
+    });
+    expect(r.aplicada).toEqual(['bad', true]);
+    expect(r.sacada).toEqual(Array(5).fill(['["",false]']));
+    expect(r.puesta).toEqual(Array(4).fill(['["good","-"]']));
+  });
+
+  test('sacada a mano mientras el otro equipo saca la compra de la tarjeta o reparte el gasto: sigue sin marca (o con la de a mano)', async ({ cmPage: page }) => {
+    const r = await page.evaluate(() => {
+      window.confirm = () => true;
+      const eq = (b, f) => H.equipo(b, '2026-12-15', f);
+      const ch = { id: 'k', cardId: 'v', date: '2026-12-01', amount: 300, mode: 'now1', category: 'rico', name: 'tele' };
+      const cuota = { id: 'cc:k:2026-12', date: '2026-12-01', name: 'tele', type: 'expense', amount: 300, currency: 'ARS', accountId: null, category: 'rico', cardChargeId: 'k', verdict: 'bad', verdictAuto: true };
+      const sacarDeTarjeta = () => { openEditCardCharge('k'); document.getElementById('txnAccount').value = 'a'; onTxnPaymentChange(); addTransaction(); closeModal('modal-add-txn'); };
+      const leer = s => [s.cardCharges.length, s.transactions.map(par), H.saldo(s)];
+      const conBase = BASE({ cardCharges: [ch], transactions: [cuota] }), sinCuota = BASE({ cardCharges: [ch] });
+      const tarjeta = [conBase, sinCuota].map(b => H.dos(b, eq(b, () => { materializeCardExpenses(); toggleTxnVerdict('cc:k:2026-12', 'bad'); }), eq(b, () => { materializeCardExpenses(); sacarDeTarjeta(); })).map(leer));
+      const g = BASE({ transactions: [T('g', { amount: 900, verdict: 'bad', verdictAuto: true })] });
+      const repartir = () => { openEditTxn('g'); document.getElementById('editRepOn').checked = true; repUiSync('editRep'); saveEditTxn(); };
+      const reparto = ['bad', 'good'].map(v => H.dos(g, eq(g, () => toggleTxnVerdict('g', v)), eq(g, repartir)).map(s => [s.repartos.length, s.transactions.map(par)]));
+      return { tarjeta, reparto };
+    });
+    const sinMarca = [0, [['', false]], 99700];
+    expect(r.tarjeta).toEqual([[sinMarca, sinMarca], [sinMarca, sinMarca]]);
+    expect(r.reparto).toEqual([Array(2).fill([1, [['', false]]]), Array(2).fill([1, [['good', '-']]])]);
   });
 
   test('lo marcado a mano en una compra que el otro equipo saca de la tarjeta pasa al gasto', async ({ cmPage: page }) => {
@@ -324,7 +370,7 @@ test.describe('historial y aplicar a lo ya cargado', () => {
     await expect(b).toHaveText('Sin marca · 1');
     await expect(filas).toHaveCount(1);
     await filas.first().locator('.vm-vd .b').click();
-    await expect(b).toHaveText('Todo marcado');
+    await expect(b).toHaveText('✓ Todo marcado');
     await b.click();
     await expect(filas).toHaveCount(3);
     await expect(b).toHaveAttribute('aria-pressed', 'false');
