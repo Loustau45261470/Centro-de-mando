@@ -3396,6 +3396,41 @@
       "desc": "En enero, una meta anual nueva se guardaba en el año anterior porque la pantalla seguía en el último trimestre mirado, sin avisar.",
       "file": "objetivos.js",
       "marker": "meta-anual-en-el-anio-de-hoy"
+    },
+    {
+      "id": "cierre-de-mes-entero",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, el cierre de mes y los topes que rebajó se combinan como una sola pieza: ya no queda el tope rebajado con el cierre deshecho ni se rebaja dos veces, y un tope cambiado a mano se respeta.",
+      "file": "app.js",
+      "marker": "cierre-de-mes-entero"
+    },
+    {
+      "id": "fondo-borrado-que-vuelve",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, un fondo borrado en uno y editado en el otro vuelve con sus compras y sus meses, y el disponible es el correcto.",
+      "file": "app.js",
+      "marker": "fondo-borrado-que-vuelve"
+    },
+    {
+      "id": "pieza-entera-al-combinar",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, la condición de un fondo y el enlace de metas, objetivos y mediciones se combinan enteros: ya no queda una mezcla de las dos versiones.",
+      "file": "app.js",
+      "marker": "pieza-entera-al-combinar"
+    },
+    {
+      "id": "cuenta-borrada-que-vuelve",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, una cuenta borrada en uno (con su saldo ya pasado a otra) y tocada en el otro vuelve con el saldo que corresponde, sin contar dos veces la misma plata.",
+      "file": "app.js",
+      "marker": "cuenta-borrada-que-vuelve"
+    },
+    {
+      "id": "cierre-mes-sin-ancestro",
+      "fecha": "2026-12-28",
+      "desc": "Año nuevo: con enero fuera del ancestro, un tope cambiado a mano se perdía si el otro equipo hacía (o deshacía) el cierre de mes. El mes armado por la app hace de ancestro.",
+      "file": "app.js",
+      "marker": "cierre-mes-sin-ancestro"
     }
   ]
 }
