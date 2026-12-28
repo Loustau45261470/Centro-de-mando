@@ -2769,13 +2769,17 @@ function _cierresCombinar(base, local, cloud, out, enteros) {
       if (recs[i].flagsAntes && s.touched) { delete s.auto; delete s.touched; Object.assign(s, _autoCopia(recs[i].flagsAntes)); }
       return s;
     });
-    let r = gana, mes = _merge3(sin[0], sin[1], sin[2], 'budgets.' + nuevoMes);
+    // Sin el mes en el ancestro (recién empieza el año) ganaba la nube en todo: si un lado lo tiene como lo armó la app y en el otro lo tocó la
+    // persona, el de la app es el ancestro y vale lo que cambió la persona. cierre-mes-sin-ancestro
+    const deApp = m => !!m && m.auto !== undefined && !m.touched && !(m.skipSeasonal || []).length && !(m.seasonal || []).some(l => l && l.adjusted);   // igual que _autoSinTocar
+    const anc = sin[0] || [1, 2].filter(i => deApp(sin[i]) && sin[3 - i] && !deApp(sin[3 - i])).map(i => sin[i])[0];
+    let r = gana, mes = _merge3(anc, sin[1], sin[2], 'budgets.' + nuevoMes);
     if (mes) {
       mes = _autoCopia(mes);
       // Además del cierre, alguien cambió algo del mes: es de la persona y la app no lo rearma.
       const cuerpo = b => b && ['fixed', 'reserved', 'seasonal', 'skipSeasonal'].map(k => b[k] || []);
       const tocar = () => { mes.touched = true; delete mes.auto; };
-      if ([1, 2].some(i => sin[i] !== meses[i] && !_eq(cuerpo(sin[i]), cuerpo(sin[0] || sin[3 - i])))) tocar();
+      if ([1, 2].some(i => sin[i] !== meses[i] && !_eq(cuerpo(sin[i]), cuerpo(anc || sin[3 - i])))) tocar();
       const porCat = q => cambiosDe(q).reduce((n, x) => {
         const it = [mes].concat(sin).map(m => linea(m, x)).find(Boolean), k = it ? String(it.category) : '?' + clave(x);
         return n.set(k, (n.get(k) || []).concat(x));
@@ -2821,7 +2825,7 @@ function _fondosQueVuelven(base, local, cloud, out) {
     const s = tiene(local, id) ? local : cloud, log = (s.purchaseFundLog || {})[id], hay = new Set(_autoLista(out.purchaseFundSpends).map(x => x.id));
     if (log) out.purchaseFundLog = Object.assign({}, out.purchaseFundLog, { [id]: log });
     const faltan = _autoLista(s.purchaseFundSpends).filter(x => x.fundId === id && !hay.has(x.id));
-    if (faltan.length) out.purchaseFundSpends = (out.purchaseFundSpends || []).concat(faltan);
+    if (faltan.length) out.purchaseFundSpends = _autoLista(out.purchaseFundSpends).concat(faltan);
   });
 }
 
@@ -2863,8 +2867,7 @@ function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   //
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   try { _cierresCombinar(base, local, cloud, out, enteros); } catch (e) { console.warn('[sync] cierre de mes:', e && e.message); _syncEv('cierre-mes-error', { msg: String((e && e.name) || 'Error') }); }
-  _fondosMontoCondicion(base, local, cloud, out);
-  _fondosQueVuelven(base, local, cloud, out);
+  try { _fondosMontoCondicion(base, local, cloud, out); _fondosQueVuelven(base, local, cloud, out); } catch (e) { console.warn('[sync] fondos:', e && e.message); _syncEv('fondos-error', { msg: String((e && e.name) || 'Error') }); }
   const conFondos = _fondosCombinar(base, local, cloud, out);   // antes de los saldos: se calculan sobre los movimientos que quedaron
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, conFondos), enteros)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }

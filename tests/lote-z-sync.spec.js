@@ -22,33 +22,33 @@ const preparar = async (page, y, m, d) => {
 };
 
 // ── Cierre de mes ──
-test.describe('cierre de mes en los dos equipos', () => {
-  test.beforeEach(async ({ cmPage: page }) => {
-    await preparar(page, 2027, 0, 3);
-    await page.evaluate(() => {
-      const F = '2027-01-03';
-      const tx = (id, category, amount, verdict) => ({ id, date: '2026-12-10', name: id, type: 'expense', amount, currency: 'ARS', accountId: 'a', category, verdict });
-      const b = B0({ transactions: [{ id: 'su', date: '2026-12-05', name: 'Sueldo', type: 'income', amount: 1000000, currency: 'ARS', accountId: 'a' }, tx('t1', 'delivery', 60000, 'good'), tx('t2', 'delivery', 30000, 'bad'), tx('t3', 'delivery', 10000),
-        tx('t4', 'subs', 20000, 'good'), tx('t5', 'subs', 10000, 'bad')],
-        budgets: { '2026-12': { fixed: [{ id: 'f1', name: 'Subs', category: 'subs', unit: 'u', v1: 40000, v2: 1, v3: 1 }], reserved: [{ id: 'r1', name: 'Delivery', category: 'delivery', amount: 100000 }], touched: true } },
-        monthClosings: {}, seasonals: [], purchaseFunds: [], purchaseFundLog: {}, purchaseFundSpends: [] });
-      b.txnCategories = Object.assign({}, FAB.txnCategories, { delivery: { label: 'Delivery', icon: 'x', color: '#38BDF8' }, subs: { label: 'Subs', icon: 'x', color: '#38BDF8' } });
-      S = clon(b); H.fecha(F); rollBudgets();
-      window.SIN_ENERO = b; window.ENERO = clon(S);
-      const aLas = (hora, f) => { const iso = Date.prototype.toISOString; Date.prototype.toISOString = () => `2027-01-03T${hora}:00.000Z`; try { f(); } finally { Date.prototype.toISOString = iso; } };
-      // solo: categorías tildadas (sin decir nada, solo delivery)
-      window.cerrar = (hora, solo = ['delivery']) => aLas(hora, () => {
-        rollBudgets(); _cmcDraft = null; _cmcM = _cmcModelo(cierreMesVentana()); const sel = _cmcSel(_cmcM);
-        Object.keys(sel).forEach(k => { sel[k] = solo.includes(k); }); cierreMesCerrar();
-      });
-      window.deshacer = hora => aLas(hora, cierreMesDeshacer);
-      window.aMano = n => { const e = S.budgets['2027-01']; e.reserved[0].amount = n; _touchBudget(e); };
-      window.E = f => H.equipo(ENERO, F, f);
-      window.ver = s => { const c = (s.monthClosings || {})['2026-12'], e = s.budgets['2027-01']; return { delivery: e.reserved.map(x => x.amount), subs: e.fixed.map(x => x.v1), cerrado: !!(c && !c.deshechoAt), topes: c && !c.deshechoAt ? c.topes.map(t => `${t.cat} ${t.antes}>${t.despues}`).sort() : [] }; };
-      window.verFijo = s => Object.assign(ver(s), { deLaPersona: !!s.budgets['2027-01'].touched && !s.budgets['2027-01'].auto });
-      window.conDeshacer = (b, a, c) => ({ queda: TODAS(b, a, c, ver), deshecho: TODAS(b, a, c, ver, () => { if (_cmcCierre('2026-12')) deshacer('11:00'); }) });
+const armarCierre = async page => {
+  await page.evaluate(() => {
+    const F = '2027-01-03';
+    const tx = (id, category, amount, verdict) => ({ id, date: '2026-12-10', name: id, type: 'expense', amount, currency: 'ARS', accountId: 'a', category, verdict });
+    const b = B0({ transactions: [{ id: 'su', date: '2026-12-05', name: 'Sueldo', type: 'income', amount: 1000000, currency: 'ARS', accountId: 'a' }, tx('t1', 'delivery', 60000, 'good'), tx('t2', 'delivery', 30000, 'bad'), tx('t3', 'delivery', 10000),
+      tx('t4', 'subs', 20000, 'good'), tx('t5', 'subs', 10000, 'bad')],
+      budgets: { '2026-12': { fixed: [{ id: 'f1', name: 'Subs', category: 'subs', unit: 'u', v1: 40000, v2: 1, v3: 1 }], reserved: [{ id: 'r1', name: 'Delivery', category: 'delivery', amount: 100000 }], touched: true } },
+      monthClosings: {}, seasonals: [], purchaseFunds: [], purchaseFundLog: {}, purchaseFundSpends: [] });
+    b.txnCategories = Object.assign({}, FAB.txnCategories, { delivery: { label: 'Delivery', icon: 'x', color: '#38BDF8' }, subs: { label: 'Subs', icon: 'x', color: '#38BDF8' } });
+    S = clon(b); H.fecha(F); rollBudgets();
+    window.SIN_ENERO = b; window.ENERO = clon(S);
+    const aLas = (hora, f) => { const iso = Date.prototype.toISOString; Date.prototype.toISOString = () => `2027-01-03T${hora}:00.000Z`; try { f(); } finally { Date.prototype.toISOString = iso; } };
+    // solo: categorías tildadas (sin decir nada, solo delivery)
+    window.cerrar = (hora, solo = ['delivery']) => aLas(hora, () => {
+      rollBudgets(); _cmcDraft = null; _cmcM = _cmcModelo(cierreMesVentana()); const sel = _cmcSel(_cmcM);
+      Object.keys(sel).forEach(k => { sel[k] = solo.includes(k); }); cierreMesCerrar();
     });
+    window.deshacer = hora => aLas(hora, cierreMesDeshacer);
+    window.aMano = n => { const e = S.budgets['2027-01']; e.reserved[0].amount = n; _touchBudget(e); };
+    window.E = f => H.equipo(ENERO, F, f);
+    window.ver = s => { const c = (s.monthClosings || {})['2026-12'], e = s.budgets['2027-01']; return { delivery: e.reserved.map(x => x.amount), subs: e.fixed.map(x => x.v1), cerrado: !!(c && !c.deshechoAt), topes: c && !c.deshechoAt ? c.topes.map(t => `${t.cat} ${t.antes}>${t.despues}`).sort() : [] }; };
+    window.verFijo = s => Object.assign(ver(s), { deLaPersona: !!s.budgets['2027-01'].touched && !s.budgets['2027-01'].auto });
+    window.conDeshacer = (b, a, c) => ({ queda: TODAS(b, a, c, ver), deshecho: TODAS(b, a, c, ver, () => { if (_cmcCierre('2026-12')) deshacer('11:00'); }) });
   });
+};
+test.describe('cierre de mes en los dos equipos', () => {
+  test.beforeEach(async ({ cmPage: page }) => { await preparar(page, 2027, 0, 3); await armarCierre(page); });
   const ABIERTO = { delivery: [100000], subs: [40000], cerrado: false, topes: [] };
   const CERRADO = { delivery: [70000], subs: [40000], cerrado: true, topes: ['delivery 100000>70000'] };
 
@@ -100,6 +100,28 @@ test.describe('cierre de mes en los dos equipos', () => {
     r.manoYCierra.forEach(x => expect.soft(x).toEqual({ queda: [Object.assign({}, CERRADO, { delivery: [90000], topes: ['delivery 120000>90000'] })], deshecho: [Object.assign({}, ABIERTO, { delivery: [120000] })] }));
     expect.soft(r.cierraYVuelveAMano).toEqual([Object.assign({}, CERRADO, { delivery: [100000] })]);
     expect.soft(r.otraLinea).toEqual({ queda: [Object.assign({}, CERRADO, { subs: [45000] })], deshecho: [Object.assign({}, ABIERTO, { subs: [45000] })] });
+  });
+});
+
+// Recién empezado el año: enero no está en el ancestro, uno cierra (y quizás deshace) y el otro cambia topes a mano. Lo hecho a mano queda, en los dos sentidos.
+test('enero sin armar en el ancestro: el tope cambiado a mano sobrevive al cierre del otro equipo', async ({ cmPage: page }) => {
+  await preparar(page, 2027, 0, 3); await armarCierre(page);
+  const r = await page.evaluate(() => {
+    const F = '2027-01-03', Q = f => H.equipo(SIN_ENERO, F, f), out = {};
+    const subs = Q(() => { rollBudgets(); const e = S.budgets['2027-01']; e.fixed[0].v1 = 46000; _touchBudget(e); }), delivery = Q(() => { rollBudgets(); aMano(120000); });
+    const linea = Q(() => { rollBudgets(); const e = S.budgets['2027-01']; e.reserved.push({ id: 'n', name: 'n', category: 'food', amount: 500 }); _touchBudget(e); });
+    [['delivery'], ['subs'], ['delivery', 'subs']].forEach(cats => [true, false].forEach(des => {
+      const c = Q(() => { cerrar('10:00', cats); if (des) deshacer('10:05'); });
+      out[cats.join('+') + (des ? ' deshecho' : '')] = [subs, delivery, linea].map(m => TODAS(SIN_ENERO, c, m, verFijo).map(v => [v.delivery.join(), v.subs.join(), v.cerrado, v.deLaPersona].join(' ')));
+    }));
+    return out;
+  });
+  const abierto = [['100000 46000 false true'], ['120000 40000 false true'], ['100000,500 40000 false true']];
+  expect(r).toEqual({
+    'delivery deshecho': abierto, 'subs deshecho': abierto, 'delivery+subs deshecho': abierto,
+    delivery: [['70000 46000 true true'], ['120000 40000 true true'], ['70000,500 40000 true true']],
+    subs: [['100000 46000 true true'], ['120000 30000 true true'], ['100000,500 30000 true true']],
+    'delivery+subs': [['70000 46000 true true'], ['120000 30000 true true'], ['70000,500 30000 true true']],
   });
 });
 
