@@ -101,6 +101,22 @@ for (const [de, a, pct, reint] of [['acc', 'acc', 10, 80], ['acc', 'card', 10, 8
   });
 }
 
+// En uno el monto va y vuelve (la compra queda igual pero su pago de reintegro es otro); en el otro el reintegro se quita o pasa a la cuenta.
+for (const a of ['quitarlo', 'pasarlo a la cuenta']) {
+  test(`reintegro de la tarjeta: ${a} contra cambiar el monto y volverlo atrás: no queda un pago suelto`, async ({ cmPage: p }) => {
+    const r = await p.evaluate(quita => {
+      const base = U.base({ dest: 'card' }), A = H.equipo(base, U.F, () => U.editar({ refund: quita ? undefined : { pct: 25, amount: 100, accountId: 'a', txnId: '' } }));
+      const monto = (n, x) => U.editar(o => ({ amount: n, refund: Object.assign({}, o.refund, { amount: x }) }));
+      const B = H.equipo(base, U.F, () => { monto(800, 200); monto(400, 100); });
+      const pago = s => s.cardPayments.find(x => x.refundOf === 'c1').id;
+      return { otroPago: pago(B) !== pago(base), solo: U.ver(A), todos: U.todos(base, A, B).map(U.ver) };
+    }, a === 'quitarlo');
+    expect(r.otroPago).toBe(true);
+    expect(r.solo).toMatchObject({ usado: 600, pagos: [], saldo: a === 'quitarlo' ? 1000 : 1100 });
+    r.todos.forEach(x => expect(x).toEqual(r.solo));
+  });
+}
+
 // ── Borrar desde Movimientos el gasto que registró un fondo = anular esa acreditación ──
 const fondo = () => {
   const G = 'pf_f_2026-10_a';

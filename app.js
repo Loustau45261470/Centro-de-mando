@@ -2022,6 +2022,7 @@ function _reintegroCombinar(base, local, cloud, out) {
   const cual = r => [r.pct, r.accountId || '', r.cardId || ''];
   // Uno cambió el reintegro y el otro el monto: el reintegro se vuelve a calcular (misma cuenta que el formulario) sobre el monto que quedó. reintegro-sobre-monto-final
   const alMonto = (x, r, lados) => {
+    if (r && r.cardId && r.accountId) r = Object.assign({}, r, { accountId: '' });   // uno eligió cuenta y el otro tarjeta: cuenta en la tarjeta
     if (!r || !(r.pct > 0)) return r;
     const igual = lados.find(s => s && s.refund && s.amount === x.amount && s.refund.pct === r.pct);
     const amount = igual ? igual.refund.amount : _ccRound(x.amount - _discountFinal(x.amount, r.pct));
@@ -2029,7 +2030,13 @@ function _reintegroCombinar(base, local, cloud, out) {
   };
   const compras = _autoLista(out.cardCharges).map(x => {
     const [b, l, c] = porId.map(m => m.get(x.id));
-    if (!b || !l || !c || _eq(l, b) || _eq(c, b) || !(b.refund || x.refund) || _aniosFuera.has(String(x.date).slice(0, 4))) return x;
+    if (!b || !l || !c || !(b.refund || x.refund) || _aniosFuera.has(String(x.date).slice(0, 4))) return x;
+    if (_eq(l, b) || _eq(c, b)) {
+      // Un solo lado cambió la compra, pero el otro pudo rehacer su ingreso o su pago (monto ida y vuelta): si el reintegro cambió, los dos lo siguen. reintegro-pago-suelto
+      const v = x.refund, w = b.refund;
+      if (!v !== !w || (v && !_autoMismo([...cual(v), v.amount], [...cual(w), w.amount]))) quedo.set(x.id, v);
+      return x;
+    }
     const suyo = l.refund || c.refund, r = alMonto(x, !b.refund || !l.refund === !c.refund ? x.refund : _autoMismo(cual(suyo), cual(b.refund)) ? undefined : suyo, [l, c]);
     quedo.set(x.id, r);
     if (r === x.refund) return x;

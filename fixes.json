@@ -3368,6 +3368,13 @@
       "desc": "Con dos equipos, si uno cambia el porcentaje o el destino del reintegro y el otro el monto de la compra, el reintegro, su ingreso y su pago se calculan sobre el monto que quedó.",
       "file": "app.js",
       "marker": "reintegro-sobre-monto-final"
+    },
+    {
+      "id": "reintegro-pago-suelto",
+      "fecha": "2026-12-27",
+      "desc": "Con dos equipos, si uno quita o mueve el reintegro y el otro cambia el monto de la compra y lo vuelve atrás, no queda un pago de reintegro suelto en la tarjeta.",
+      "file": "app.js",
+      "marker": "reintegro-pago-suelto"
     }
   ]
 }
