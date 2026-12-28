@@ -128,6 +128,45 @@ const CarteraCopia = (() => {
     return `<span class="cc-marca${esperando ? ' cc-espera' : ''}" role="status"><i aria-hidden="true"></i>Datos del ${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}</span>`;
   }
 
+  const HTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+
+  // Con el foco en un formulario, ni él ni sus padres se tocan: se cambia todo lo de alrededor. → false si la forma no encaja.
+  function alrededor(el, html, form) {
+    const t = document.createElement('template');
+    t.innerHTML = html;
+    const nuevo = t.content.querySelector('form.' + CSS.escape(form.classList[0] || ''));
+    const pares = [];
+    let v = form, n = nuevo;
+    while (v && v !== el && n && n !== t.content) { pares.push([v, n]); v = v.parentNode; n = n.parentNode; }
+    if (v !== el || n !== t.content) return false;
+    pares.forEach(([viejo, nue]) => {
+      const hermanos = [...nue.parentNode.childNodes], i = hermanos.indexOf(nue);
+      [...viejo.parentNode.childNodes].forEach(x => { if (x !== viejo) x.remove(); });
+      viejo.before(...hermanos.slice(0, i));
+      viejo.after(...hermanos.slice(i + 1));
+    });
+    alSalir(form, nuevo);
+    return true;
+  }
+
+  // El formulario repintado se pone recién cuando se toca o enfoca OTRA cosa, con lo que se haya escrito. No en el blur: en iPhone el
+  // botón no toma foco y reemplazarlo ahí se comería el toque en «Agregar».
+  function alSalir(form, nuevo) {
+    if (form._ccSalir) form._ccSalir();
+    const avisos = ['pointerdown', 'focusin'];
+    const fin = () => { avisos.forEach(a => document.removeEventListener(a, salir, true)); form._ccSalir = null; };
+    const salir = ev => {
+      if (form.isConnected && form.contains(ev.target)) return;
+      fin();
+      if (!form.isConnected) return;
+      const campos = nuevo.querySelectorAll('input, select');
+      form.querySelectorAll('input, select').forEach((c, i) => { if (campos[i]) campos[i].value = c.value; });
+      form.replaceWith(nuevo);
+    };
+    avisos.forEach(a => document.addEventListener(a, salir, true));
+    form._ccSalir = fin;
+  }
+
   // Repinta `el` sin que la pantalla salte: conserva scroll, foco y lo que se estaba escribiendo en los campos.
   function sinSalto(el, pintar) {
     let s = el;
@@ -143,9 +182,15 @@ const CarteraCopia = (() => {
     const cursor = activo && activo.selectionStart != null ? [activo.selectionStart, activo.selectionEnd] : null;
     const campos = [...el.querySelectorAll('form input, form select')].map(n => [sel(n), n.value]);
     el.style.minHeight = el.offsetHeight + 'px';   // mientras se repinta no se achica (el navegador recortaría el scroll)
-    pintar();
-    campos.forEach(([q, v]) => { const n = q && el.querySelector(q); if (n) n.value = v; });
-    const nuevo = foco && el.querySelector(foco);
+    // `pintar` escribe el.innerHTML: con el foco en un formulario, esa escritura se desvía para no tocarlo.
+    const form = activo && activo.closest('form');
+    const enForm = !!form && form !== el && el.contains(form);
+    let intacto = false;
+    if (enForm) Object.defineProperty(el, 'innerHTML', { configurable: true, get: () => HTML.get.call(el),
+      set: h => { intacto = alrededor(el, h, form); if (!intacto) HTML.set.call(el, h); } });
+    try { pintar(); } finally { if (enForm) delete el.innerHTML; }
+    if (!intacto) campos.forEach(([q, v]) => { const n = q && el.querySelector(q); if (n) n.value = v; });
+    const nuevo = !intacto && foco && el.querySelector(foco);
     if (nuevo) {
       nuevo.focus({ preventScroll: true });
       if (cursor && nuevo.setSelectionRange) nuevo.setSelectionRange(...cursor);
