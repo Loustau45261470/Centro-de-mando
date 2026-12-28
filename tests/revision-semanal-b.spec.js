@@ -96,7 +96,6 @@ test.describe('revision-semanal-calc.js T3b (puro, Node)', () => {
 });
 
 // ════════ Escritorio ════════
-const ir = (desk, n) => desk.locator('.rsm-toc [data-rsm-go="' + n + '"]').click();   // en la compu se ve una parte por vez
 test.describe('Revisión semanal T3b: escritorio', () => {
   test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'chromium-desktop', 'usa el viewport de escritorio'); });
 
@@ -130,7 +129,7 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await expect(desk.locator('#rsm-s8 .rsm-pq [data-pq]')).not.toBeEmpty();
     await expect(desk.locator('#rsm-s8 [data-sum="prom"]')).toHaveText('0 de 3');
     expect(await sinScrollH(cmPage)).toBe(true);
-    if (CAPS) { for (const n of [4, 6, 7, 8]) { await ir(desk, n); await foto(desk.locator('#rsm-s' + n), 'semana-b-s0' + n + '-1280.png'); } }
+    if (CAPS) { for (const n of [4, 6, 7, 8]) await foto(desk.locator('#rsm-s' + n), 'semana-b-s0' + n + '-1280.png'); }
     expect(consoleErrors).toEqual([]);
   });
 
@@ -139,42 +138,30 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await sembrar(cmPage); await abrir(cmPage);
     const desk = cmPage.locator('#ov-revision-semana .rsm-desk');
     // marcar la primera promesa de la semana pasada
-    await ir(desk, 4);
     await desk.locator('#rsm-s4 .rsm-tg').first().click();
     await expect(desk.locator('#rsm-s4 .rsm-tg').first()).toHaveClass(/ok/);
     await expect(desk.locator('#rsm-s4 .rsm-ch', { hasText: 'Promesas de la semana pasada' })).toContainText('1 de 2 cumplidas');
     // dos promesas elegidas de las listas + una propia en Probar
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.g .rsm-gb[data-a="prom"]').first().click();
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.r .rsm-gb[data-a="prom"]').first().click();
-    await ir(desk, 7);
     await desk.locator('form.rsm-add[data-k="pro"] input').fill('Simulacro del final el lunes');
-    await ir(desk, 7);
     await desk.locator('form.rsm-add[data-k="pro"] input').press('Enter');
     await expect(desk.locator('#rsm-s7 .rsm-card.v .rsm-ed')).toHaveValue('Simulacro del final el lunes');
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.v .rsm-gb[data-a="prom"]').first().click();
     await expect(desk.locator('#rsm-s7 .rsm-pl:not(.pe)')).toHaveCount(3);
     await expect(desk.locator('#rsm-s7 .rsm-card.v .rsm-gb[data-a="prom"]')).toHaveCount(0);   // una vez promesa, el botón cambia
     // editar un ítem se refleja en la promesa
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.r .rsm-ed').fill('Celular cargando en el living al llegar del gym');
     await expect(desk.locator('#rsm-s7 .rsm-pl .t', { hasText: 'al llegar del gym' })).toHaveCount(1);
     // «Meta del lunes» sin hacerla promesa
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.g .rsm-gb[data-a="lun"]').first().click();
     await expect(desk.locator('#rsm-s7 .rsm-card.g .rsm-gb', { hasText: 'En el lunes' })).toBeDisabled();
-    await ir(desk, 8);
     await desk.locator('#rsm-s8 .rsm-lmi').fill('Rendir bien el final');
-    await ir(desk, 8);
     await desk.locator('#rsm-s8 .rsm-nota').fill('Lo que más me costó fue arrancar');
     await expect(desk.locator('#rsm-s8 [data-sum="prom"]')).toHaveText('3 de 3');
     await expect(desk.locator('#rsm-s8 [data-sum="lun"]')).toHaveText('1');
-    await ir(desk, 8);
     await desk.locator('#rsm-s8 [data-a="cerrar"]').click();
     await expect(desk.locator('#rsm-s8 .rsm-done.show')).toContainText('Semana cerrada · 21:15');
-    await ir(desk, 8);
     await foto(desk.locator('#rsm-s8'), 'semana-b-s08-cerrada-1280.png');
     const e1 = await ent(cmPage);
     expect(e1.hechaEl).toBe('2026-12-06');
@@ -195,9 +182,7 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await expect(d2.locator('#rsm-s7 .rsm-card.g .rsm-gb', { hasText: 'En el lunes' })).toBeDisabled();
     await expect(d2.locator('#rsm-s4 .rsm-tg').first()).toHaveClass(/ok/);
     // editar y volver a cerrar no duplica nada
-    await ir(d2, 7);
     await d2.locator('#rsm-s7 .rsm-card.v .rsm-ed').fill('Simulacro del final el martes');
-    await ir(d2, 8);
     await d2.locator('#rsm-s8 [data-a="cerrar"]').click();
     const e2 = await ent(cmPage);
     expect(e2.promesas).toHaveLength(3);
@@ -205,7 +190,6 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     expect(e2.promesas.map((p) => p.id)).toEqual(e1.promesas.map((p) => p.id));
     expect(e2.promesas[2].text).toBe('Simulacro del final el martes');
     expect(await cmPage.evaluate(() => S.goals['2026-12-07'].length)).toBe(1);
-    await ir(d2, 7);
     await d2.locator('#rsm-s7 .rsm-card.g .rsm-gb[data-a="unprom"]').first().click();     // sacar una promesa
     await cerrarOv(cmPage);
     expect((await ent(cmPage)).promesas).toHaveLength(2);
@@ -216,10 +200,8 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await cmPage.setViewportSize({ width: 1280, height: 900 });
     await sembrar(cmPage); await abrir(cmPage);
     const desk = cmPage.locator('#ov-revision-semana .rsm-desk');
-    await ir(desk, 4);
     await desk.locator('#rsm-s4 .rsm-mh', { hasText: 'Pagar la luz' }).locator('[data-a="mover"]').click();
     await expect(desk.locator('#rsm-s4 .rsm-mh')).toHaveCount(3);
-    await ir(desk, 4);
     await desk.locator('#rsm-s4 .rsm-mh', { hasText: 'Llamar al contador' }).first().locator('[data-a="archivar"]').click();
     await expect(desk.locator('#rsm-s4 .rsm-mh')).toHaveCount(2);
     const e = await ent(cmPage);
@@ -234,7 +216,6 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await cmPage.setViewportSize({ width: 1280, height: 900 });
     await sembrar(cmPage); await abrir(cmPage);
     const desk = cmPage.locator('#ov-revision-semana .rsm-desk');
-    await ir(desk, 4);
     await desk.locator('#rsm-s4 [data-a="carry"][data-k="lun"]').click();
     await expect(desk.locator('#rsm-s4 .rsm-mem .rsm-gb')).toHaveText('Va como DEBO del lunes');
     expect(await cmPage.evaluate(() => S.goals['2026-12-07'].filter((g) => g.debo).map((g) => g.text))).toEqual(['Llamar al contador']);
@@ -247,11 +228,8 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await cmPage.setViewportSize({ width: 1280, height: 900 });
     await sembrar(cmPage); await abrir(cmPage);
     const desk = cmPage.locator('#ov-revision-semana .rsm-desk');
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.g .rsm-gb[data-a="prom"]').first().click();
-    await ir(desk, 7);
     await desk.locator('#rsm-s7 .rsm-card.r .rsm-gb[data-a="prom"]').first().click();
-    await ir(desk, 8);
     await desk.locator('#rsm-s8 [data-a="cerrar"]').click();
     await cerrarOv(cmPage);
     // el domingo mismo todavía es la semana 49: en Inicio siguen las promesas de esa semana, no las nuevas
@@ -277,7 +255,6 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     const d2 = cmPage.locator('#ov-revision-semana .rsm-desk');
     await expect(d2.locator('#rsm-s4 .rsm-pr')).toHaveCount(2);
     await expect(d2.locator('#rsm-s4 .rsm-pr').first()).toContainText('Estudiar con el celular en otra pieza');
-    await ir(d2, 4);
     await d2.locator('#rsm-s4 .rsm-tg').first().click();
     await expect(d2.locator('#rsm-s4 .rsm-ch', { hasText: 'Promesas de la semana pasada' })).toContainText('1 de 2 cumplidas');
     await expect(d2.locator('.rsm-kt tr[data-k="promesas"]')).toContainText('50%');
@@ -316,7 +293,6 @@ test.describe('Revisión semanal T3b: escritorio', () => {
     await expect(desk.locator('#rsm-s4')).toContainText('No hay objetivos en el período en curso');
     await expect(desk.locator('#rsm-s6')).toContainText('Todavía no hay cierres del día');
     await expect(desk.locator('#rsm-s7 .rsm-mi')).toHaveCount(0);
-    await ir(desk, 8);
     await desk.locator('#rsm-s8 [data-a="cerrar"]').click();            // se puede cerrar sin nada
     await expect(desk.locator('#rsm-s8 .rsm-done.show')).toBeVisible();
     expect(consoleErrors).toEqual([]);
