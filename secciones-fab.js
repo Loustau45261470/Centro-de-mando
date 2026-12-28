@@ -344,6 +344,7 @@ function _sfMount() {
       proyItem('vida'),
       { icon: _SF_ICONS.fichero, label: 'Fichero', accent: '#5EEAD4', onClick: () => { if (typeof ficheroOpen === 'function') ficheroOpen(); } },
       { icon: _SF_ICONS.principios, label: 'Principios', accent: '#6B8EFF', onClick: () => { if (window.Principios) Principios.abrir(); } },
+      { icon: _SF_ICONS.history, label: 'Revisiones', accent: '#38BDF8', onClick: () => { if (window.ReportesVista) ReportesVista.abrir(); } },
     ] },
     { tab: 'salud', accent: '#F43F5E', icon: _SF_ICONS.salud, name: 'Salud', items: [
       proyItem('salud'),

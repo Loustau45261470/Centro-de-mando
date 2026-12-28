@@ -209,3 +209,13 @@ for (const ancho of [1280, 1920]) {
     expect(m.h).toBeGreaterThan(420);                // el caso de pantalla ancha: el gráfico pasa del viejo tope
   });
 }
+
+test('Vida: «Revisiones» se abre directo desde el botón flotante', async ({ cmPage: page }, testInfo) => {
+  await page.evaluate(() => switchTab('vida', document.querySelector('.nav-btn[data-tab="vida"]')));
+  await page.locator('#sd-vida .cm-sd-fab, #sd-vida .cm-sd-main').first().click();
+  const it = page.locator('#sd-vida .cm-sd-item[aria-label="Revisiones"]');
+  await expect(it).toBeVisible();
+  if (process.env.CAP) { await page.waitForTimeout(700); await page.screenshot({ path: process.env.CAP + '/fab-' + testInfo.project.name + '.png' }); }
+  await it.click();
+  await expect(page.locator('#ov-revision-periodo')).toHaveClass(/show/);
+});
