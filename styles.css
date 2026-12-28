@@ -1583,7 +1583,8 @@ button.goal-hora.tl-hr-fr { color: var(--mrd-accent); opacity: 1; }
 .pcal-compact .pcal-del { font-size: var(--fs-12-5); }
 
 /* ── Botón ＋ Actividad en los subtítulos del overlay de planificación ── */
-.plov-sub-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.plov-sub-row { display: flex; align-items: center; gap: 4px; }
+.plov-sub-row > .plov-add { margin-left: auto; }
 .plov-add {
   font-family: var(--mono); font-size: var(--fs-12-5); font-weight: 700; letter-spacing: .03em; white-space: nowrap;
   color: var(--cm-accent, var(--accent)); background: color-mix(in srgb, var(--cm-accent, var(--accent)) 14%, transparent);
