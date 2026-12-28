@@ -125,6 +125,22 @@ test('enero sin armar en el ancestro: el tope cambiado a mano sobrevive al cierr
   });
 });
 
+test('enero sin armar en el ancestro: lo que se edita DESPUÉS de cerrar, en el mismo equipo, tampoco se pierde', async ({ cmPage: page }) => {
+  await preparar(page, 2027, 0, 3); await armarCierre(page);
+  const r = await page.evaluate(() => {
+    const F = '2027-01-03', Q = f => H.equipo(SIN_ENERO, F, f), ene = () => S.budgets['2027-01'];
+    const subs = n => { rollBudgets(); ene().fixed[0].v1 = n; _touchBudget(ene()); };
+    const luego = { linea: () => ene().reserved.push({ id: 'n', name: 'n', category: 'food', amount: 7 }), tope: () => { ene().fixed[0].v1 = 45000; }, borra: () => { ene().fixed = []; } };
+    const B = Q(() => subs(46000)), D = Q(() => { rollBudgets(); aMano(120000); }), leer = s => [verFijo(s)].map(v => [v.delivery.join(), v.subs.join(), v.cerrado, v.deLaPersona].join(' '))[0];
+    const A = (k, des) => Q(() => { cerrar('10:00'); if (des) deshacer('10:05'); luego[k](); _touchBudget(ene()); });
+    return [false, true].map(des => [TODAS(SIN_ENERO, A('linea', des), B, leer), TODAS(SIN_ENERO, A('tope', des), D, leer), TODAS(SIN_ENERO, A('borra', des), D, leer)]);
+  });
+  expect(r).toEqual([
+    [['70000,7 46000 true true'], ['120000 45000 true true'], ['120000  true true']],
+    [['100000,7 46000 false true'], ['120000 45000 false true'], ['120000  false true']],
+  ]);
+});
+
 // ── Cuenta borrada en uno y tocada en el otro ──
 // En una cuenta borrada el saldo era 0 (la app no deja borrarla con plata): el total es el de hacer las dos cosas, una después de la otra.
 test('cuenta borrada en uno y tocada en el otro: vuelve sin inventar plata', async ({ cmPage: page }) => {
