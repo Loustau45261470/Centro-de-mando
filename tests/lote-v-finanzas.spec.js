@@ -43,6 +43,18 @@ test('no baja de lo ya gastado, y tipo, mes o repartir no se cambian desde acá'
   for (const k of ['tipo', 'mes']) { expect(r[k]).toMatchObject(igual); expect(r[k].aviso).toContain('anulá la acreditación en el fondo'); }
 });
 
+test('fondo pasado de lo acreditado: subir se puede; con tres decimales gasto y fondo guardan lo mismo; en dólares lo dice', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const e = (b, m) => { window.__avisos.length = 0; return { ...V.ver(H.equipo(b, V.F, () => V.editar({ Amount: m }))), aviso: window.__avisos.join(' ') }; };
+    const usd = V.base(0, { currency: 'USD' }); usd.accounts[0].currency = 'USD'; usd.purchaseFunds[0].currency = 'USD';
+    return { sube: e(V.base(320), '310'), baja: e(V.base(320), '290'), dec: e(V.base(), '100,555'), usd: e(usd, '120') };
+  });
+  expect(r.sube).toMatchObject({ saldos: '690 500', credito: 310, gasto: '310' });
+  expect(r.baja).toMatchObject({ saldos: '700 500', credito: 300, gasto: '300' }); expect(r.baja.aviso).toContain('No se puede bajar a $290');
+  expect(String(r.dec.credito)).toBe(r.dec.gasto); expect(r.dec.credito * 100 % 1).toBeCloseTo(0, 6);
+  expect(r.usd).toMatchObject({ saldos: '880 500', credito: 120, gasto: '120' }); expect(r.usd.aviso).toContain('queda en US$120.');
+});
+
 test('gasto y fondo que ya venían distintos: al cambiar el monto quedan iguales', async ({ cmPage: p }) => {
   const r = await p.evaluate(() => { const b = V.base(0, { amount: 100 }); b.accounts[0].balance = 900; return V.ver(H.equipo(b, V.F, () => V.editar({ Amount: '250' }))); });
   expect(r).toEqual({ saldos: '750 500', credito: 250, gasto: '250' });
@@ -98,3 +110,33 @@ test('la compra pagada después desde una cuenta sigue ofreciendo devolverla pri
   expect(r.txt).toContain('De esta compra ya pagaste $1.000. ¿Qué hacemos con esa plata?');
   expect(r.cuenta).toContain('btn-primary'); expect(r.favor).toContain('btn-ghost'); expect(r.favor).not.toContain('btn-primary');
 });
+
+// Lo que se afirma tiene que ser cierto: solo si había saldo a favor justo antes de la compra.
+const HISTORIAS = {
+  'pagada con otra desde la cuenta; la otra se borró a favor': [[['B', '20', 1000], ['C', '20', 1000]], [['21', 2000]], 'C', 'cuenta'],
+  'pagada desde la cuenta y después entró plata a favor': [[['B', '20', 1000]], [['21', 1000], ['25', 1000, true]], '', 'cuenta'],
+  'un pago anterior que era de otra compra': [[['A', '01', 3000, 3], ['B', '20', 1000]], [['05', 3000]], '', 'cuenta'],
+  'mismo día: pagada desde la cuenta y otra borrada a favor': [[['B', '20', 1000], ['C', '20', 1000]], [['20', 1000], ['20', 1000, true]], 'nada', 'cuenta'],
+  'a favor del mismo día, antes de comprar': [[['B', '20', 1000]], [['20', 3000, true]], '', 'favor'],
+  'el saldo a favor pagó una parte': [[['B', '20', 1000]], [['05', 600, true]], '', 'parte'],
+};
+for (const [nombre, [compras, pagos, borrar, espera]] of Object.entries(HISTORIAS)) for (const arranque of [false, true]) {
+  test(`borrar: ${nombre} (${arranque ? 'con' : 'sin'} arranque)`, async ({ cmPage: p }) => {
+    await p.evaluate(compra);
+    const r = await p.evaluate(([compras, pagos, borrar, arranque]) => {
+      const s = H.base({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 5000, currency: 'ARS' }] });
+      if (arranque) Object.assign(s.cards[0], { resetAt: Date.parse('2026-08-01T12:00:00Z'), resetDay: '2026-08-01' });
+      const st = H.equipo(s, '2026-11-24', () => {
+        compras.forEach(([id, d, amount, n]) => S.cardCharges.push({ id, cardId: 'v', date: '2026-11-' + d, amount, category: '', name: id, ...(n ? { mode: 'nowInst', installments: n } : { mode: 'now1' }) }));
+        pagos.forEach(([d, amount, favor], i) => S.cardPayments.push({ id: 'p' + i, key: 'manual:p' + i, cardId: 'v', date: '2026-11-' + d, amount, accountId: 'a', kind: 'manual', ...(favor ? { favor: true } : {}) }));
+        if (borrar === 'C') { deleteCardCharge('C'); confirmDeleteCardCharge('favor'); }
+      });
+      S = JSON.parse(JSON.stringify(st)); H.fecha('2026-11-26'); deleteCardCharge('B');
+      return B.leer();
+    }, [compras, pagos, borrar, arranque]);
+    expect(r.abierta).toBe(true);
+    if (espera === 'cuenta') { expect(r.txt).not.toContain('saldo a favor que ya tenías'); expect(r.cuenta).toContain('btn-primary'); expect(r.favor).not.toContain('btn-primary'); return; }
+    expect(r.txt).toContain(espera === 'parte' ? 'El saldo a favor que ya tenías en Visa pagó $600 de esta compra' : 'Esta compra la pagó el saldo a favor que ya tenías en Visa');
+    expect(r.favor).toContain('btn-primary'); expect(r.cuenta).not.toContain('btn-primary');
+  });
+}
