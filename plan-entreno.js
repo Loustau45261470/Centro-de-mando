@@ -312,6 +312,51 @@ const PlanEntreno = (() => {
     return s;
   }
 
+  // ── Lo hecho = marcas del registro + sesiones registradas (S.sesionesEntreno), calculado al leer ──
+  // La sesión no se copia al registro: dos copias se combinaban por separado y se desincronizaban entre equipos.
+  const CLAVE_TIPO = { boxeo: 'boxeo', bjj: 'jiujitsu', sprints: 'sprint' };
+  const sinAcentos = t => String(t || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // Actividad que cubre una sesión; pesas (cuenta por la rutina) y los nombres libres no cubren ninguna.
+  function claveDeSesion(s) {
+    if (!esObj(s)) return null;
+    if (has(CLAVE_TIPO, s.t)) return CLAVE_TIPO[s.t];
+    const a = s.t === 'otro' && ACTIVIDADES.find(x => sinAcentos(x.nombre) === sinAcentos(s.nom));
+    return a ? a.clave : null;
+  }
+  // Vista {uid: entrada} sin escribir nada. Por fecha y clave cada sesión cubre una marca (manda el detalle de la sesión,
+  // queda `sesion` con su id) y las que sobran se suman: el total es el mayor entre marcas y sesiones, nunca la suma.
+  // Orden fijo (franjas del plan primero, sesiones por id): da lo mismo en los dos equipos.
+  function actividadesCon(registro, sesiones, plan) {
+    const vista = {}, grupos = {};
+    const grupo = (f, c) => grupos[f + c] || (grupos[f + c] = { f, c, marcas: [], ses: [] });
+    if (esObj(registro)) Object.keys(registro).forEach(u => {
+      const e = registro[u]; if (!esObj(e)) return;
+      vista[u] = { ...e };
+      if (e.fecha && e.clave) grupo(e.fecha, e.clave).marcas.push(u);
+    });
+    (Array.isArray(sesiones) ? sesiones : []).forEach(s => {
+      const c = claveDeSesion(s);
+      if (c && s.id && /^\d{4}-\d{2}-\d{2}$/.test(s.f)) grupo(s.f, c).ses.push(s);
+    });
+    Object.values(grupos).forEach(g => {
+      if (!g.ses.length) return;
+      const delPlan = plan ? itemsDelDia(plan, g.f).filter(i => i.tipo === 'actividad' && i.clave === g.c).map(i => franjaOk(i.franja)) : [];
+      const orden = [...new Set([...delPlan, ...FRANJAS])], idx = u => orden.indexOf(franjaOk(vista[u].franja));
+      g.marcas.sort((a, b) => idx(a) - idx(b) || (a < b ? -1 : 1));
+      const libres = orden.filter(fr => !g.marcas.includes('ah' + g.f + g.c + fr));
+      g.ses.sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1)).forEach((s, i) => {
+        let u = g.marcas[i];
+        if (!u) {
+          const fr = libres.shift();   // sin tope: pasadas las tres franjas, la entrada lleva el id de la sesión
+          u = 'ah' + g.f + g.c + (fr || 'x' + s.id);
+          vista[u] = { fecha: g.f, clave: g.c, franja: fr || 'noche' };
+        }
+        Object.assign(vista[u], { sesion: String(s.id), duracionMin: s.min, intensidad: s.int, concentracion: s.conc * 2 }, s.prop ? { proposito: s.prop } : {});
+      });
+    });
+    return vista;
+  }
+
   // ── Edición del plan por borrador (UI "Editar plan") ──
   // Plan BASE de una semana (fijo + excepciones, SIN corridas): es sobre lo que opera "Editar plan".
   const planBaseDeSemana = (plan, semanaKey) => { const p = norm(plan), l = lunesDeSemana(semanaKey); return DIAS.map(d => baseDelDia(p, sumarDias(l, +d))); };
@@ -340,7 +385,7 @@ const PlanEntreno = (() => {
   return { vacio, norm, ACTIVIDADES, FRANJAS, nombreActividad, semanaISO, lunesDeSemana, diaDeSemana, fechaLocal, sumarDias, fechaDeDia,
            planDeSemana, itemsDelDia, rutinasDelDia, desfase, sesiones, pendienteDe, aplicarCorrida, resolverSeguir, resetear,
            cambiarPermanente, cambiarSoloSemana, descansarSemana, usaRutina, limpiarRutinaBorrada, mismoItem,
-           marcarActividad, desmarcarActividad, detalleActividad, hechasDe, escala10,
+           marcarActividad, desmarcarActividad, detalleActividad, hechasDe, claveDeSesion, actividadesCon, escala10,
            planBaseDeSemana, nuevoItem, accionesDeDiff, aplicarAcciones };
 })();
 

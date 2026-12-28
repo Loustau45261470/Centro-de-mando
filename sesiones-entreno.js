@@ -2,19 +2,18 @@
 // ════════════════════════════════════════════════════════════════════════
 // SESIONES (Salud · Entrenamiento) — registro de cualquier entrenamiento con su propósito: pestaña «Sesiones» del overlay.
 // Estado: S.sesionesEntreno = [{ id, f, t:'boxeo'|'bjj'|'sprints'|'pesas'|'otro', nom?, min, prop, c:'si'|'medias'|'no',
-//   cal(1-5), int(1-10), conc(1-5), sens(1-5), apr:[{id,x,fijo}], uid? (entrada de S.actividadesHechas), crea? (esa entrada
-//   la creó la sesión: se desmarca al borrarla), rl? (sesión de rutina de S.routineLog) }]
-// Progreso y Semana cuentan actividadesHechas + routineLog: la sesión se cuenta UNA vez porque se refleja en la misma
-// entrada del plan (boxeo, BJJ, sprints y las actividades de «otro»); las pesas ya cuentan por su rutina.
+//   cal(1-5), int(1-10), conc(1-5), sens(1-5), apr:[{id,x,fijo}], rl? (sesión de rutina de S.routineLog) }]
+// Plan, Progreso y Semana la cuentan con PlanEntreno.actividadesCon (marcas + sesiones, calculado al leer): acá no se
+// escribe en S.actividadesHechas (boxeo, BJJ, sprints y las actividades de «otro»); las pesas ya cuentan por su rutina.
 // La sesión en curso (borrador) vive en localStorage de este equipo, no va a la nube. Abrir y dibujar no escribe en S.
 // Script clásico; prefijo CSS .stx- (sesiones-entreno.css). rutinas.js llama html() y post().
 // ════════════════════════════════════════════════════════════════════════
 const SesionesUI = (() => {
   const LS = 'cm_sesion_borrador';
   const TIPOS = {
-    boxeo: { n: 'Boxeo', col: '#F43F5E', min: 60, clave: 'boxeo' },
-    bjj: { n: 'BJJ', col: '#FF7A93', min: 90, clave: 'jiujitsu' },
-    sprints: { n: 'Sprints', col: '#FFB3C1', min: 40, clave: 'sprint' },
+    boxeo: { n: 'Boxeo', col: '#F43F5E', min: 60 },
+    bjj: { n: 'BJJ', col: '#FF7A93', min: 90 },
+    sprints: { n: 'Sprints', col: '#FFB3C1', min: 40 },
     pesas: { n: 'Pesas', col: '#E0244C', min: 70 },
     otro: { n: 'Otro', col: '#FDA4AF', min: 45 },
   };
@@ -64,10 +63,7 @@ const SesionesUI = (() => {
   const ult12 = () => lista().slice(0, 12).reverse();
   const otras = id => todas().filter(s => String(s.id) !== String(id));
   const claveDe = s => {
-    if (TIPOS[s.t].clave) return TIPOS[s.t].clave;
-    if (s.t !== 'otro' || !P()) return null;
-    const a = P().ACTIVIDADES.find(x => norm(x.nombre) === norm(s.nom));
-    return a ? a.clave : null;
+    return P() ? P().claveDeSesion(s) : null;
   };
   // Sesiones de rutina de ese día que todavía no tienen una sesión asociada.
   function rutinasDe(f, propia) {
@@ -96,9 +92,9 @@ const SesionesUI = (() => {
     }
     const clave = claveDe(d);
     if (!clave) return '';
-    const usados = new Set(todas().map(s => s.uid).filter(Boolean)), reg = S.actividadesHechas || {};
-    const u = Object.keys(reg).find(k => reg[k] && reg[k].fecha === f && reg[k].clave === clave && reg[k].proposito && !usados.has(k));
-    return u ? String(reg[u].proposito) : '';
+    // Solo marcas que ninguna sesión cubre todavía.
+    const e = Object.values(P().actividadesCon(S.actividadesHechas, todas(), S.planEntreno)).find(x => x.fecha === f && x.clave === clave && x.proposito && !x.sesion);
+    return e ? String(e.proposito) : '';
   }
 
   // ── Estado de la pantalla (no se guarda en S) ──
@@ -417,38 +413,6 @@ const SesionesUI = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && visible) alDia(); reloj(); });
 
   // ══ guardar / editar / borrar ══
-  // Refleja la sesión en la entrada del plan (S.actividadesHechas) para que Progreso y Semana la cuenten una sola vez.
-  function espejar(s, prev) {
-    const p = P();
-    if (!p) return;
-    let reg = S.actividadesHechas || {};
-    const clave = claveDe(s);
-    if (prev && prev.uid && (claveDe(prev) !== clave || prev.f !== s.f)) {
-      if (prev.crea && reg[prev.uid] && !otras(s.id).some(o => o.uid === prev.uid)) reg = p.desmarcarActividad(reg, prev.uid);
-      delete s.uid; delete s.crea;
-    }
-    if (clave) {
-      let u = s.uid;
-      if (!u) {
-        const usados = new Set(otras(s.id).map(o => o.uid).filter(Boolean));
-        u = Object.keys(reg).find(k => reg[k] && reg[k].fecha === s.f && reg[k].clave === clave && !usados.has(k));
-        if (!u) {
-          const plan = p.itemsDelDia(S.planEntreno, s.f).filter(i => i.tipo === 'actividad' && i.clave === clave).map(i => i.franja);
-          const franja = [...plan, ...p.FRANJAS].find(f => !usados.has('ah' + s.f + clave + f));
-          if (franja) { const r = p.marcarActividad(reg, { fecha: s.f, clave, franja }); reg = r.registro; u = r.uid; s.crea = true; }
-        }
-        if (u) s.uid = u;
-      }
-      // Si se desmarcó a mano en el plan, se respeta: la sesión queda y la casilla no vuelve sola.
-      if (u && reg[u]) {
-        const det = { duracionMin: s.min, intensidad: s.int, concentracion: s.conc * 2 };
-        if (s.prop) det.proposito = s.prop;
-        else if (prev && prev.prop && reg[u].proposito === prev.prop) det.proposito = null;
-        reg = p.detalleActividad(reg, u, det);
-      }
-    }
-    if (reg !== S.actividadesHechas && (S.actividadesHechas || Object.keys(reg).length)) S.actividadesHechas = reg;
-  }
   // La sesión en la forma que muestra el formulario (lo que se combina al editar).
   const forma = d => ({ f: d.f, t: d.t, nom: d.t === 'otro' ? (d.nom || '').trim() : '', min: d.min, prop: (d.prop || '').trim(), c: d.c, cal: d.cal, int: d.int, conc: d.conc, sens: d.sens,
     apr: (d.apr || []).filter(a => a && String(a.x || '').trim()).map(a => ({ id: a.id, x: String(a.x).trim(), fijo: !!a.fijo })), rl: d.rl || null });
@@ -488,15 +452,12 @@ const SesionesUI = (() => {
       const a = byId(E.id);
       if (!a) { showToast('Esta sesión se borró en el otro equipo', 5000); return; }
       // Sobre la sesión de ahora va solo lo que se cambió en el formulario (lo del otro equipo no se pisa).
-      const prev = clon(a), c = _combinarEdicion(E.orig, forma(a), E.base, v);
-      s = armar(clon(a), c);
-      espejar(s, prev);
+      s = armar(clon(a), _combinarEdicion(E.orig, forma(a), E.base, v));
       S.sesionesEntreno = S.sesionesEntreno.map(x => x && String(x.id) === E.id ? s : x);
       E = null;
       ABIERTA = String(s.id);
     } else {
       s = armar({ id: uid() }, v);
-      espejar(s, null);
       S.sesionesEntreno = [...(Array.isArray(S.sesionesEntreno) ? S.sesionesEntreno : []), s];
       Object.assign(N, vacio(), { t: N.t, nom: N.nom, min: N.min });
       try { localStorage.removeItem(LS); } catch (e) {}
@@ -520,7 +481,6 @@ const SesionesUI = (() => {
   function borrar(id) {
     const a = byId(id);
     if (!a || !confirm('¿Borrar esta sesión? Se van sus datos y sus aprendizajes.')) return;
-    if (a.uid && a.crea && P() && !otras(a.id).some(o => o.uid === a.uid)) S.actividadesHechas = P().desmarcarActividad(S.actividadesHechas, a.uid);
     S.sesionesEntreno = S.sesionesEntreno.filter(x => !x || String(x.id) !== String(a.id));
     if (E && E.id === String(a.id)) E = null;
     ABIERTA = null;

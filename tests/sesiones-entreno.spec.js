@@ -23,7 +23,9 @@ async function preparar(page, datos = {}, hoy = HOY) {
 }
 const irTab = (page, t) => page.locator('#rutinas-wrap .pe-tab', { hasText: t }).click();
 const L = page => page.evaluate(() => JSON.parse(JSON.stringify(S.sesionesEntreno)));
-const hechas = page => page.evaluate(() => Object.values(S.actividadesHechas || {}).filter(Boolean));
+// lo que ven Plan, Progreso y Semana (marcas + sesiones) y lo que hay de verdad guardado como marca
+const hechas = page => page.evaluate(() => Object.values(PlanEntreno.actividadesCon(S.actividadesHechas, S.sesionesEntreno, S.planEntreno)));
+const hechasRaw = page => page.evaluate(() => JSON.parse(JSON.stringify(S.actividadesHechas || {})));
 const tipo = (page, t) => page.click(`.stx-tp[data-t="${t}"]`);
 const escala = (page, k, v) => page.click(`.stx-esc[data-k="${k}"] button[data-v="${v}"]`);
 async function resultado(page, { c = 'si', cal = 4, int = 8, conc = 5, sens = 4 } = {}) {
@@ -131,8 +133,8 @@ test('actividad planificada queda hecha y Progreso y Semana la cuentan una vez',
   await resultado(cmPage);
   await guardar(cmPage);
   const h = await hechas(cmPage), s = (await L(cmPage))[0];
-  expect(h).toEqual([{ fecha: HOY, clave: 'boxeo', franja: 'tarde', duracionMin: 60, intensidad: 8, concentracion: 10, proposito: 'Entrar y salir' }]);
-  expect(s.uid).toBe('ah' + HOY + 'boxeotarde');
+  expect(h).toEqual([{ fecha: HOY, clave: 'boxeo', franja: 'tarde', duracionMin: 60, intensidad: 8, concentracion: 10, proposito: 'Entrar y salir', sesion: s.id }]);
+  expect(await hechasRaw(cmPage)).toEqual({});   // la sesión no escribe marcas
   await irTab(cmPage, 'Progreso');
   await expect(cmPage.locator('#prg-actividades .prg-rec', { hasText: 'Boxeo' })).toContainText('1 vez');
   await expect(cmPage.locator('#t7b-k [data-hechos="1"]')).toBeVisible();
@@ -142,16 +144,16 @@ test('actividad planificada queda hecha y Progreso y Semana la cuentan una vez',
   expect(consoleErrors).toEqual([]);
 });
 
-test('ya estaba hecha en el plan: se completa sin duplicar y al borrar la sesión la marca queda', async ({ cmPage, consoleErrors }) => {
+test('ya estaba hecha en el plan: la sesión la completa sin duplicar ni tocarla y al borrarla la marca queda', async ({ cmPage, consoleErrors }) => {
   const uid = 'ah' + HOY + 'jiujitsutarde';
   await preparar(cmPage, { planEntreno: planCon('jiujitsu'), actividadesHechas: { [uid]: { fecha: HOY, clave: 'jiujitsu', franja: 'tarde', proposito: 'Del plan' } } });
   await expect(cmPage.locator('.stx-prop')).toHaveValue('Del plan');
   await cmPage.click('.stx-ya');
   await resultado(cmPage);
   await guardar(cmPage);
-  expect(await hechas(cmPage)).toEqual([{ fecha: HOY, clave: 'jiujitsu', franja: 'tarde', duracionMin: 90, intensidad: 8, concentracion: 10, proposito: 'Del plan' }]);
+  expect(await hechas(cmPage)).toEqual([{ fecha: HOY, clave: 'jiujitsu', franja: 'tarde', duracionMin: 90, intensidad: 8, concentracion: 10, proposito: 'Del plan', sesion: (await L(cmPage))[0].id }]);
   const s = (await L(cmPage))[0];
-  expect(s.uid).toBe(uid);
+  expect(await hechasRaw(cmPage)).toEqual({ [uid]: { fecha: HOY, clave: 'jiujitsu', franja: 'tarde', proposito: 'Del plan' } });
   await abrirFila(cmPage, s.id);
   cmPage.once('dialog', d => d.accept());
   await fila(cmPage, s.id).locator('.stx-borrar').click();
@@ -160,7 +162,7 @@ test('ya estaba hecha en el plan: se completa sin duplicar y al borrar la sesió
   expect(consoleErrors).toEqual([]);
 });
 
-test('sin plan se registra como actividad hecha fuera del plan; dos el mismo día son dos; desmarcar en el plan no borra la sesión', async ({ cmPage, consoleErrors }) => {
+test('sin plan se registra como actividad hecha fuera del plan; dos el mismo día son dos; desmarcar en el plan no las toca', async ({ cmPage, consoleErrors }) => {
   await preparar(cmPage);
   for (let i = 0; i < 2; i++) {
     await tipo(cmPage, 'otro');
@@ -172,15 +174,16 @@ test('sin plan se registra como actividad hecha fuera del plan; dos el mismo dí
   }
   expect((await hechas(cmPage)).map(e => [e.clave, e.franja])).toEqual([['futbol', 'manana'], ['futbol', 'tarde']]);
   const s = (await L(cmPage))[0];
-  await cmPage.evaluate(u => PlanUI.desmarcar(u), s.uid);
+  await cmPage.evaluate(u => PlanUI.desmarcar(u), 'ah' + HOY + 'futbolmanana');
   await irTab(cmPage, 'Plan'); await irTab(cmPage, 'Sesiones');
   expect(await L(cmPage)).toHaveLength(2);
-  // editarla no vuelve a tildar lo que se destildó a mano
+  // editarla tampoco la duplica
   await abrirFila(cmPage, s.id);
   await fila(cmPage, s.id).locator('.stx-editar').click();
   await escala(cmPage, 'int', 5);
   await guardar(cmPage);
-  expect(await hechas(cmPage)).toHaveLength(1);
+  expect(await hechas(cmPage)).toHaveLength(2);
+  expect(await hechasRaw(cmPage)).toEqual({});
   expect(consoleErrors).toEqual([]);
 });
 
@@ -208,7 +211,7 @@ test('pesas: se ofrece la rutina del día, trae propósito, cumplido y duración
   expect(consoleErrors).toEqual([]);
 });
 
-test('editar y borrar: la marca del plan sigue a la sesión', async ({ cmPage, consoleErrors }) => {
+test('editar y borrar: lo hecho sigue a la sesión', async ({ cmPage, consoleErrors }) => {
   await preparar(cmPage);
   await tipo(cmPage, 'boxeo');
   await cmPage.click('.stx-ya');
@@ -379,4 +382,151 @@ test('390 px: entran las cinco pestañas, sin desborde, casillas a la derecha y 
   expect(await cmPage.locator('.stx-dial .rot').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   expect(await cmPage.locator('.stx-rel-bar i').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   expect(consoleErrors).toEqual([]);
+});
+
+// ── Lo hecho se calcula al leer: la sesión no escribe en S.actividadesHechas (no hay dos copias que combinar) ──
+const ayudas = page => page.evaluate(() => {
+  window.confirm = () => true;
+  const q = s => document.querySelector('#stx-root ' + s), ck = s => q(s).click();
+  const copia = o => JSON.parse(JSON.stringify(o));
+  window.H = {
+    nueva(t, prop, int) {
+      ck('.stx-fases button[data-f="antes"]'); ck('.stx-tp[data-t="' + t + '"]');
+      const i = q('.stx-prop'); i.value = prop; i.dispatchEvent(new Event('input', { bubbles: true }));
+      ck('.stx-ya'); ck('.stx-cm button[data-c="si"]');
+      ['cal', 'conc'].forEach(k => ck('.stx-esc[data-k="' + k + '"] button[data-v="4"]'));
+      ck('.stx-esc[data-k="int"] button[data-v="' + int + '"]'); ck('.stx-sn button[data-v="3"]'); ck('.stx-guardar');
+      return S.sesionesEntreno[S.sesionesEntreno.length - 1].id;
+    },
+    editar(id, { t, int }) { q('.stx-hs[data-id="' + id + '"] .stx-editar').click(); if (t) ck('.stx-tp[data-t="' + t + '"]'); if (int) ck('.stx-esc[data-k="int"] button[data-v="' + int + '"]'); ck('.stx-guardar'); },
+    borrar(id) { q('.stx-hs[data-id="' + id + '"] .stx-borrar').click(); },
+    foto: () => copia(S),
+    pone(st) { S.sesionesEntreno = copia(st.sesionesEntreno || []); S.actividadesHechas = copia(st.actividadesHechas || {}); renderRutinas(); },
+    // en los dos sentidos y combinando otra vez: todas tienen que dar lo mismo
+    juntar(base, a, b) { const ab = _mergeStates(base, a, b); return [ab, _mergeStates(base, b, a), _mergeStates(base, ab, b), _mergeStates(b, ab, ab), _mergeStates(base, a, ab)]; },
+  };
+});
+// cuántas actividades cuenta Progreso (lector real de la app)
+async function cuenta(page) {
+  await page.evaluate(() => setEntTab('progreso'));
+  await expect(page.locator('#prg-actividades')).toBeAttached();
+  const n = await page.locator('#prg-actividades .prg-rec').evaluateAll(l => l.reduce((a, e) => a + +((e.textContent.match(/(\d+)\s*ve(z|ces)/) || [0, 0])[1]), 0));
+  await page.evaluate(() => setEntTab('sesiones'));
+  return n;
+}
+const poner = (page, st) => page.evaluate(st => H.pone(st), st);
+async function armar(page, datos) { await preparar(page, datos); await ayudas(page); }
+
+test('borrar una sesión no saca una marca puesta a mano', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, { planEntreno: planCon('boxeo') });
+  const id = await cmPage.evaluate(() => H.nueva('boxeo', 'x', 8));
+  await cmPage.evaluate(([u, f]) => { PlanUI.desmarcar(u); PlanUI.marcar(f, 'u0'); setEntTab('sesiones'); }, ['ah' + HOY + 'boxeotarde', HOY]);
+  await cmPage.evaluate(id => H.borrar(id), id);
+  expect(await L(cmPage)).toEqual([]);
+  expect(await cuenta(cmPage)).toBe(1);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dos equipos: editada en uno y borrada en el otro, queda y se cuenta una vez', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage);
+  const r = await cmPage.evaluate(() => {
+    const id = H.nueva('bjj', 'A', 6), base = H.foto();
+    H.editar(id, { int: 8 }); const a = H.foto();
+    H.pone(base); H.borrar(id); const b = H.foto();
+    return H.juntar(base, a, b);
+  });
+  for (const st of r) {
+    expect(st.sesionesEntreno).toHaveLength(1);
+    await poner(cmPage, st);
+    expect(await cuenta(cmPage)).toBe(1);
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dos equipos: tipo cambiado distinto en cada uno, se cuenta una sola vez', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage);
+  const r = await cmPage.evaluate(() => {
+    const id = H.nueva('bjj', 'A', 6), base = H.foto();
+    H.editar(id, { t: 'boxeo' }); const a = H.foto();
+    H.pone(base); H.editar(id, { t: 'sprints' }); const b = H.foto();
+    return H.juntar(base, a, b);
+  });
+  for (const st of r) {
+    expect(st.sesionesEntreno).toHaveLength(1);
+    await poner(cmPage, st);
+    expect(await cuenta(cmPage)).toBe(1);
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dos equipos: mismo tipo y día cargado en los dos, son dos y no se mezclan', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage);
+  const r = await cmPage.evaluate(() => {
+    const base = H.foto();
+    H.nueva('bjj', 'De A', 6); const a = H.foto();
+    H.pone(base); H.nueva('bjj', 'De B', 8); const b = H.foto();
+    return H.juntar(base, a, b);
+  });
+  for (const st of r) {
+    expect(st.sesionesEntreno).toHaveLength(2);
+    await poner(cmPage, st);
+    expect(await cuenta(cmPage)).toBe(2);
+    const v = await cmPage.evaluate(() => Object.values(PlanEntreno.actividadesCon(S.actividadesHechas, S.sesionesEntreno, S.planEntreno)).map(e => e.proposito + ' ' + e.intensidad).sort());
+    expect(v).toEqual(['De A 6', 'De B 8']);
+  }
+  expect(consoleErrors).toEqual([]);
+});
+
+test('vista de lo hecho: el mayor entre marcas y sesiones, sin tope, mismo resultado en cualquier orden y sin mutar', async ({ cmPage }) => {
+  const r = await cmPage.evaluate(([f, plan, l]) => {
+    const marca = fr => ({ ['ah' + f + 'jiujitsu' + fr]: { fecha: f, clave: 'jiujitsu', franja: fr, proposito: 'mano ' + fr } });
+    const ver = (reg, ses) => Object.entries(PlanEntreno.actividadesCon(reg, ses, plan)).sort(([x], [y]) => (x < y ? -1 : 1));
+    const reg = { ...marca('manana'), ...marca('tarde'), borrada: null }, antes = JSON.stringify([reg, l, plan]);
+    return {
+      cuatro: ver({}, l).length, unaMarca: ver(marca('manana'), l.slice(0, 2)).length,
+      unaSes: ver(reg, l.slice(0, 1)).map(([, e]) => [e.franja, e.sesion || null, e.proposito]),
+      orden: JSON.stringify(ver(reg, l)) === JSON.stringify(ver(reg, [...l].reverse())),
+      pura: antes === JSON.stringify([reg, l, plan]),
+      sinClave: ver({}, [{ ...l[0], t: 'pesas' }, { ...l[1], t: 'otro', nom: 'Natación' }]).length,
+    };
+  }, [HOY, planCon('jiujitsu'), ['d', 'b', 'a', 'c'].map(i => ses(i, { prop: i === 'a' ? '' : 'P' + i }))]);
+  expect(r).toEqual({ cuatro: 4, unaMarca: 2, unaSes: [['manana', null, 'mano manana'], ['tarde', 'd', 'Pd']], orden: true, pura: true, sinClave: 0 });
+});
+
+test('en el Plan lo hecho por una sesión se ve tildado y no se destilda ahí; la marca a mano sí', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, { planEntreno: planCon('boxeo', 'futbol') });
+  await cmPage.evaluate(() => H.nueva('boxeo', 'x', 8));
+  await irTab(cmPage, 'Plan');
+  const dia = cmPage.locator('.pe-day[data-f="' + HOY + '"]'), box = dia.locator('.pe-act', { hasText: 'Boxeo' }), fut = dia.locator('.pe-act', { hasText: 'Fútbol' });
+  await expect(box).toContainText('Hecha');
+  await box.locator('.pe-ck-on').click();
+  await expect(cmPage.getByText('Viene de una sesión: editala o borrala en Sesiones').first()).toBeVisible();
+  await box.locator('.pe-lnk').click();
+  await expect(box.locator('.pe-det')).toHaveCount(0);
+  await expect(box).toContainText('Hecha');
+  expect(await hechasRaw(cmPage)).toEqual({});
+  await fut.locator('.pe-ck').click();
+  await expect(fut).toContainText('Hecha');
+  await fut.locator('.pe-ck-on').click();
+  await expect(fut).not.toContainText('Hecha');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dibujar Plan, Sesiones y Progreso con sesiones no escribe en S', async ({ cmPage, consoleErrors }) => {
+  await armar(cmPage, { planEntreno: planCon('jiujitsu'), sesionesEntreno: [ses('a'), ses('b', { t: 'boxeo' })] });
+  const foto = () => cmPage.evaluate(() => JSON.stringify([S.actividadesHechas, S.sesionesEntreno, S.planEntreno]));
+  const antes = await foto();
+  for (const t of ['plan', 'progreso', 'sesiones']) await cmPage.evaluate(t => { setEntTab(t); renderEntrenamientoResumen(); }, t);
+  expect(await foto()).toBe(antes);
+  expect(consoleErrors).toEqual([]);
+});
+test('el barrido de luz de la evolución queda recortado dentro del gráfico', async ({ cmPage }) => {
+  await preparar(cmPage, { sesionesEntreno: [ses('a'), ses('b', { f: AYER })] });
+  const r = await cmPage.locator('.stx-evo-svg .scan').evaluate(e => {
+    const g = e.parentNode, m = (g.getAttribute('clip-path') || '').match(/#([\w-]+)/), c = m && document.getElementById(m[1]).querySelector('rect');
+    return c && { x: +c.getAttribute('x'), w: +c.getAttribute('width'), svg: +e.ownerSVGElement.getAttribute('width') };
+  });
+  expect(r).toBeTruthy();
+  expect(r.x).toBe(0);
+  expect(r.w).toBe(r.svg);
 });
