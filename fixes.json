@@ -3396,6 +3396,13 @@
       "desc": "Con dos equipos, el cierre de mes y los topes que rebajó se combinan como una sola pieza: ya no queda el tope rebajado con el cierre deshecho ni se rebaja dos veces, y un tope cambiado a mano se respeta.",
       "file": "app.js",
       "marker": "cierre-de-mes-entero"
+    },
+    {
+      "id": "fondo-borrado-que-vuelve",
+      "fecha": "2026-12-28",
+      "desc": "Con dos equipos, un fondo borrado en uno y editado en el otro vuelve con sus compras y sus meses, y el disponible es el correcto.",
+      "file": "app.js",
+      "marker": "fondo-borrado-que-vuelve"
     }
   ]
 }

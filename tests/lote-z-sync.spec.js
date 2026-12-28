@@ -102,3 +102,27 @@ test.describe('cierre de mes en los dos equipos', () => {
     expect.soft(r.otraLinea).toEqual({ queda: [Object.assign({}, CERRADO, { subs: [45000] })], deshecho: [Object.assign({}, ABIERTO, { subs: [45000] })] });
   });
 });
+
+// ── Fondo borrado en uno y editado en el otro ──
+test('fondo borrado en uno y editado en el otro: vuelve con sus compras y sus meses', async ({ cmPage: page }) => {
+  await preparar(page, 2026, 11, 28);
+  const r = await page.evaluate(() => {
+    const F = '2026-12-28', out = {};
+    const b = B0({ purchaseFunds: ['f', 'o'].map(id => ({ id, name: id, emoji: '', monthlyAmount: 100, accountId: 'a', createdMonth: '2026-10', condition: null })),
+      purchaseFundLog: Object.fromEntries(['f', 'o'].map(id => [id, Object.fromEntries(['2026-10', '2026-11'].map(m => [m, { credited: 100, met: true, txnId: `pf_${id}_${m}_a`, manual: false }]))])),
+      purchaseFundSpends: [{ id: 's1', fundId: 'f', date: '2026-12-01', desc: 'z', amount: 100 }, { id: 'so', fundId: 'o', date: '2026-12-01', desc: 'o', amount: 30 }, { id: 's2', fundId: 'f', date: '2026-12-02', desc: 'z', amount: 80 }],
+      transactions: ['f', 'o'].flatMap(id => ['2026-10', '2026-11'].map(m => ({ id: `pf_${id}_${m}_a`, date: m + '-28', name: 'Fondo', type: 'expense', amount: 100, currency: 'ARS', accountId: 'a' }))) });
+    const leer = s => ({ fondos: s.purchaseFunds.map(f => f.name + ':' + pfAccumulated(f.id)).sort(), compras: s.purchaseFundSpends.map(x => x.id).sort(), meses: Object.keys(s.purchaseFundLog.f || {}).sort(), a: s.accounts[0].balance, tx: s.transactions.length });
+    const borrar = H.equipo(b, F, () => deleteFund('f')), con = f => TODAS(b, borrar, H.equipo(b, F, f), leer);
+    out.renombre = con(() => { S.purchaseFunds[0].name = 'Botas'; });
+    out.editaYCompra = con(() => { S.purchaseFunds[0].name = 'Botas'; S.purchaseFundSpends.push({ id: 's3', fundId: 'f', date: F, desc: 'y', amount: 5 }); });
+    out.editaYBorraCompra = con(() => { S.purchaseFunds[0].name = 'Botas'; S.purchaseFundSpends = S.purchaseFundSpends.filter(x => x.id !== 's1'); });
+    out.sinTocar = con(() => { S.purchaseFunds[1].name = 'Otro'; });
+    return out;
+  });
+  const vuelve = { fondos: ['Botas:20', 'o:170'], compras: ['s1', 's2', 'so'], meses: ['2026-10', '2026-11'], a: 1000, tx: 4 };
+  expect.soft(r.renombre).toEqual([vuelve]);
+  expect.soft(r.editaYCompra).toEqual([Object.assign({}, vuelve, { fondos: ['Botas:15', 'o:170'], compras: ['s1', 's2', 's3', 'so'] })]);
+  expect.soft(r.editaYBorraCompra).toEqual([Object.assign({}, vuelve, { fondos: ['Botas:120', 'o:170'], compras: ['s2', 'so'] })]);
+  expect.soft(r.sinTocar).toEqual([{ fondos: ['Otro:170'], compras: ['so'], meses: [], a: 1000, tx: 4 }]);
+});

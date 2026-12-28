@@ -2791,6 +2791,20 @@ function _cierresCombinar(base, local, cloud, out, enteros) {
   return out;
 }
 
+// Fondo borrado en un equipo y editado en el otro: gana lo editado y vuelve. Sus meses y sus compras son listas aparte y no volvían con él
+// (plata disponible de más, y los meses rearmados con los datos de hoy): salen del equipo que lo conservó. fondo-borrado-que-vuelve
+function _fondosQueVuelven(base, local, cloud, out) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud) return;
+  const tiene = (s, id) => _autoLista(s.purchaseFunds).some(f => f.id === id);
+  _autoLista(out.purchaseFunds).forEach(({ id }) => {
+    if (!tiene(base, id) || tiene(local, id) === tiene(cloud, id)) return;
+    const s = tiene(local, id) ? local : cloud, log = (s.purchaseFundLog || {})[id], hay = new Set(_autoLista(out.purchaseFundSpends).map(x => x.id));
+    if (log) out.purchaseFundLog = Object.assign({}, out.purchaseFundLog, { [id]: log });
+    const faltan = _autoLista(s.purchaseFundSpends).filter(x => x.fundId === id && !hay.has(x.id));
+    if (faltan.length) out.purchaseFundSpends = (out.purchaseFundSpends || []).concat(faltan);
+  });
+}
+
 function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   // enteros: los dos equipos con sus automáticos, si se los apartó
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -2817,6 +2831,7 @@ function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   //
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
   try { _cierresCombinar(base, local, cloud, out, enteros); } catch (e) { console.warn('[sync] cierre de mes:', e && e.message); _syncEv('cierre-mes-error', { msg: String((e && e.name) || 'Error') }); }
+  _fondosQueVuelven(base, local, cloud, out);
   const conFondos = _fondosCombinar(base, local, cloud, out);   // antes de los saldos: se calculan sobre los movimientos que quedaron
   return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _origenCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, conFondos), enteros)));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
