@@ -3445,6 +3445,13 @@
     "desc": "Operaciones rotas o vacias de IOL no reemplazan la copia de Rendimiento; el Worker responde 502 si IOL no manda una lista",
     "file": "cf-worker/src/index.js",
     "marker": "no es «sin operaciones»: falla (502)"
+  },
+  {
+    "id": "sin-marca-no-miente",
+    "fecha": "2026-12-28",
+    "desc": "El contador Sin marca dice cuantos se ven con otros filtros y no dice Todo marcado si faltan meses anteriores",
+    "file": "finanzas.js",
+    "marker": "sin-marca-no-miente"
   }
 ]
 }

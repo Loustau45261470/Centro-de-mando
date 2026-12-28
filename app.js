@@ -1717,10 +1717,10 @@ function _mergeSesion(b, l, c) {
 
 // 👍/👎 (verdict + verdictAuto) es una sola decisión: combinada campo por campo podía quedar la marca de un equipo con el `verdictAuto` del otro.
 // La puesta o sacada a mano gana a la recalculada por la app; marcada a mano en los dos, la que cambió (los dos: la de la nube). marcas-a-mano-al-combinar
-// Automática = verdictAuto CON marca. verdictAuto true sin marca solo lo deja la versión publicada al sacarla (su botón borra verdict y
-// no conoce verdictAuto): es sacada a mano. marca-sacada-en-version-vieja
-const _marcaAuto = t => !!t && t.verdictAuto === true && !!t.verdict;
-const _marcaManual = t => !!t && (t.verdictAuto === false || (!!t.verdict && !t.verdictAuto) || (t.verdictAuto === true && !t.verdict));
+// verdictAuto guarda QUÉ marca puso la app. Automática = coincide con la que tiene. La versión anterior cambia o saca verdict sin conocer
+// verdictAuto: dejan de coincidir y cuenta como hecho a mano. marca-sacada-en-version-vieja
+const _marcaAuto = t => !!t && !!t.verdict && t.verdictAuto === t.verdict;
+const _marcaManual = t => !!t && !_marcaAuto(t) && (!!t.verdict || t.verdictAuto !== undefined);
 const _marcaPar = t => JSON.stringify([t.verdict || '', t.verdictAuto ?? null]);
 function _marcasCombinar(base, local, cloud, out) {
   if (!out || !Array.isArray(out.transactions)) return out;
@@ -1747,7 +1747,7 @@ function _marcasCombinar(base, local, cloud, out) {
     const q = Object.assign({}, t);
     delete q.verdict; delete q.verdictAuto;
     if (g.verdict) q.verdict = g.verdict;
-    if (g.verdictAuto !== undefined) q.verdictAuto = !!g.verdictAuto && !!g.verdict;
+    if (g.verdictAuto !== undefined) q.verdictAuto = g.verdict ? g.verdictAuto : false;
     return q;
   });
   return cambio ? Object.assign({}, out, { transactions: txs }) : out;

@@ -5653,7 +5653,7 @@ function fillTxnCategorySelect(elId, selected) {
 // ════════════════════════════════════════════════════════
 // MARCA 👍/👎 PREDETERMINADA POR CATEGORÍA (marca-por-categoria)
 // ════════════════════════════════════════════════════════
-// t.verdict 'good'|'bad'. t.verdictAuto true = la puso la app desde la categoría. Marcada a mano: sin verdictAuto; sacada a mano: verdictAuto false.
+// t.verdict 'good'|'bad'. t.verdictAuto = la marca que puso la app desde la categoría (si coincide con verdict, es automática). Marcada a mano: sin verdictAuto; sacada a mano: verdictAuto false.
 // En una compra con tarjeta o un reparto, `verdict` ('good'|'bad'|'') = lo elegido a mano en su formulario: vale para los gastos que salgan de ahí.
 function _catMarca(cat, cats = S.txnCategories) {
   const v = (((cats || {})[cat]) || {}).verdict;
@@ -5665,7 +5665,7 @@ function marcarPorCategoria(t, origen, n) {
   if (origen && origen.marcasPend && origen.marcasPend[n] !== undefined) { _marcaAMano(t, origen.marcasPend[n]); return t; }
   if (origen && origen.verdict !== undefined) { _marcaAMano(t, origen.verdict); return t; }
   const v = _catMarca(t.category);
-  if (v) { t.verdict = v; t.verdictAuto = true; }
+  if (v) t.verdict = t.verdictAuto = v;
   return t;
 }
 function _marcaAMano(t, v) { if (v) { t.verdict = v; delete t.verdictAuto; } else { delete t.verdict; t.verdictAuto = false; } }
@@ -5673,7 +5673,7 @@ function _marcaAMano(t, v) { if (v) { t.verdict = v; delete t.verdictAuto; } els
 function _marcaRecalcular(t, cats) {
   if (!_marcaAuto(t)) return;
   const v = t.type === 'expense' ? _catMarca(t.category, cats) : '';
-  if (v) t.verdict = v; else { delete t.verdict; delete t.verdictAuto; }
+  if (v) t.verdict = t.verdictAuto = v; else { delete t.verdict; delete t.verdictAuto; }
 }
 // Antes de rehacer los gastos de una compra o un reparto, los ya cargados por posición (cuota n / parte n): el id lleva el mes y se
 // corre si cambia la fecha o el inicio. `pref` = 'cc:<id>:' o 'rp:<id>:', `meses` = su calendario.
@@ -5767,7 +5767,7 @@ function _catOfrecerMarca(id) {
   const sin = (S.transactions || []).filter(t => t.type === 'expense' && t.category === id && !t.verdict && !_marcaManual(t) && String(t.date || '').startsWith(mes));
   const n = sin.length;
   if (!n || !confirm(`¿Marcar también ${n === 1 ? '1 gasto' : `${n} gastos`} sin marcar de «${S.txnCategories[id].label}» (${_ccMonthLabel(mes).toLowerCase()}) como ${v === 'bad' ? '👎 recortable' : '👍 vale la pena'}? Lo que ya tiene marca no se toca.`)) return;
-  sin.forEach(t => { t.verdict = v; t.verdictAuto = true; });
+  sin.forEach(t => { t.verdict = t.verdictAuto = v; });
   saveState(); renderFinanzasTab();
 }
 let _catEdit = null;
@@ -6368,7 +6368,7 @@ function renderActivity() {
     badTotEl.style.display = badTot ? '' : 'none';
     _vmRec(badTotEl, badTot, gastadoArs);
   }
-  _vmSinMarca(filtered);
+  _vmSinMarca(filtered, filteredForList);
   const vmSub = document.getElementById('vmSub');
   if (vmSub) vmSub.textContent = `${_ccMonthLabel(txnActiveMonth).replace(/^./, c => c.toUpperCase())} · ${txnHistSort === 'amount' ? 'de mayor a menor monto' : 'lo más nuevo arriba'}`;
   // La entrada animada de las filas corre al abrir o al cambiar de mes/filtro; los repintados por un cambio de datos quedan quietos (sin parpadeo).
@@ -6423,6 +6423,7 @@ function _vmPrepara(host) {
     viejo.replaceWith(b);
     const s = document.createElement('button'); s.type = 'button'; s.id = 'txnSinMarca'; s.className = 'vm-sm'; s.title = 'Ver los gastos sin marca de este mes'; s.style.display = 'none';
     s.addEventListener('click', () => {
+      if (s.dataset.mes) { txnHistCatFilter = txnHistCardFilter = ''; txnHistVerdictFilter = 'none'; setTxnMonth(s.dataset.mes); if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter(); return; }   // este mes está completo: al que falta
       if (txnHistVerdictFilter !== 'none' && s.classList.contains('ok')) return;   // no falta ninguno
       if (txnHistVerdictFilter !== 'none') txnHistCatFilter = txnHistCardFilter = '';   // con otro filtro puesto quedarían sin marca escondidos
       setTxnHistVerdict(txnHistVerdictFilter === 'none' ? '' : 'none'); if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter();
@@ -6433,13 +6434,19 @@ function _vmPrepara(host) {
 }
 // Los que se marcan: ni inversión o ingresos (categorías excluidas) ni la plata que pasa a un fondo.
 const _pideMarca = t => t.type === 'expense' && !_BUDGET_EXCLUDED_CATS.includes(t.category) && !String(t.id).startsWith('pf_');
-// «Sin marca · N»: los gastos del mes a la vista que faltan marcar (los mismos que deja el filtro «Sin clasificar»).
-function _vmSinMarca(mes) {
+// «Sin marca · N»: los gastos del mes a la vista que faltan marcar. Con otro filtro puesto dice cuántos de esos se ven («2 de 4»); con el mes
+// completo, cuántos faltan en el último mes anterior que tenga, y lleva ahí. «Todo marcado» solo si no falta ninguno. sin-marca-no-miente
+function _vmSinMarca(mes, lista) {
   const b = document.getElementById('txnSinMarca'); if (!b) return;
-  const gastos = mes.filter(t => _pideMarca(t) && !t.preview), n = gastos.filter(t => !t.verdict).length, txt = n ? `Sin marca · ${n}` : '✓ Todo marcado';
-  b.style.display = gastos.length ? '' : 'none';
+  const gastos = mes.filter(t => _pideMarca(t) && !t.preview), n = gastos.filter(t => !t.verdict).length, tope = getActiveDate().slice(0, 7);
+  const otros = n ? [] : S.transactions.filter(t => t.date && !t.pending && _pideMarca(t) && !t.verdict).map(t => t.date.slice(0, 7)).filter(m => m !== txnActiveMonth && m <= tope).sort();
+  const falta = otros[otros.length - 1] || '', ver = n && txnHistVerdictFilter === 'none' ? lista.length : n;
+  const txt = falta ? `${otros.filter(m => m === falta).length === 1 ? 'Falta' : 'Faltan'} ${otros.filter(m => m === falta).length} en ${_ccMonthLabel(falta).toLowerCase()}` : !n ? '✓ Todo marcado' : ver < n ? `Sin marca · ${ver} de ${n}` : `Sin marca · ${n}`;
+  b.dataset.mes = falta;
+  b.title = falta ? 'Este mes está completo. Ver los que faltan' : 'Ver los gastos sin marca de este mes';
+  b.style.display = gastos.length || falta ? '' : 'none';
   b.setAttribute('aria-pressed', String(txnHistVerdictFilter === 'none'));
-  b.classList.toggle('ok', !n);
+  b.classList.toggle('ok', !n && !falta);
   if (b.textContent !== txt) b.textContent = txt;
 }
 // «Recortable»: monto en ARS con el medidor de cuánto pesa sobre lo gastado. Se repinta solo si cambió el dato (así el LED no vuelve a encenderse en cada repintado).
@@ -7367,7 +7374,7 @@ function cierreMesTog(inp) {   // en el lugar (sin repintar la card: el foco del
 }
 function cierreMesMarcar() {   // Movimientos del mes cerrado, filtrados en «sin clasificar»
   const M = _cmcM; if (!M) return;
-  _txnMesAlDia(); txnActiveMonth = _txnMesCierre = M.mk; txnHistVerdictFilter = 'none'; txnHistCatFilter = '';
+  _txnMesAlDia(); txnActiveMonth = _txnMesCierre = M.mk; txnHistVerdictFilter = 'none'; txnHistCatFilter = txnHistCardFilter = '';
   if (typeof openBudgetOverlay === 'function') openBudgetOverlay('historial');
   if (typeof _sfPopulateHistCatFilter === 'function') _sfPopulateHistCatFilter();
   renderActivity();
