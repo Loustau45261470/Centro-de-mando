@@ -3785,9 +3785,12 @@ function _pfHabitPct(habit, mk, upToToday) {
 function _pfIsQuarterly(fund) {
   return !!(fund.condition && fund.condition.type === 'objetivo' && fund.condition.scope === 'trimestral');
 }
+// Mes en que cierra el período del objetivo elegido ('' si el período no se puede leer).
+function _pfCierreTri(fund) { const r = _periodDateRange(String(fund.condition.periodKey)); return r ? r[1].slice(0, 7) : ''; }
 function _pfAppliesToMonth(fund, mk) {
   const c = fund.condition;
-  if (_pfIsQuarterly(fund)) return [3,6,9,12].includes(+mk.split('-')[1]);
+  // Objetivo trimestral: acredita una sola vez, al cierre del trimestre de ese objetivo y no en los siguientes. fondo-trimestral-una-vez
+  if (_pfIsQuarterly(fund)) { const fin = _pfCierreTri(fund); return fin ? mk === fin : [3,6,9,12].includes(+mk.split('-')[1]); }
   // Objetivo mensual: acredita SOLO en el mes de ese objetivo, no en los siguientes.
   if (c && c.type === 'objetivo') return mk === c.periodKey;
   return true;
@@ -3989,7 +3992,8 @@ function _pfTagInfo(fund) {
   const cur = _pfLog(fund.id)[curMK];
   if (cur && +cur.credited > 0) return { cls: 'ok', txt: 'Acreditado' };
   if (!_pfAppliesToMonth(fund, curMK)) {
-    return { cls: 'n', txt: _pfIsQuarterly(fund) ? 'Acredita al cierre del trimestre' : `Acredita en ${_pfMonthLabel(fund.condition.periodKey)}` };
+    const fin = _pfIsQuarterly(fund) ? _pfCierreTri(fund) : fund.condition.periodKey;
+    return { cls: 'n', txt: _pfIsQuarterly(fund) && !(fin && fin < curMK) ? 'Acredita al cierre del trimestre' : `Acredita en ${_pfMonthLabel(fin)}` };
   }
   if (!fund.condition) return { cls: 'n', txt: 'Sin condición' };
   if (fund.condition.type === 'diario') {

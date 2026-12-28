@@ -3284,6 +3284,13 @@
       "desc": "«Deshacer» de unir categorías reponía valores viejos sobre lo corregido después en el otro equipo",
       "file": "registros.js",
       "marker": "deshacer-union-sin-pisar"
+    },
+    {
+      "id": "fondo-trimestral-una-vez",
+      "fecha": "2026-12-27",
+      "desc": "Un fondo atado a un objetivo del trimestre volvía a acreditar al cierre de cada trimestre siguiente (y en trimestres anteriores) si el objetivo seguía hecho",
+      "file": "finanzas.js",
+      "marker": "fondo-trimestral-una-vez"
     }
   ]
 }
