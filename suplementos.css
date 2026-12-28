@@ -1,6 +1,6 @@
 /* SUPLEMENTOS (Salud) — «Matriz LED», según la maqueta aprobada. Un solo acento (color de Salud); lo apagado es azul-gris. */
 .sp {
-  --sc: var(--c-salud); --card-accent: var(--c-salud); --ent-accent: var(--c-salud);
+  --tt: #7C90A8; --sc: var(--c-salud); --card-accent: var(--c-salud); --ent-accent: var(--c-salud);
   --sc-a55: color-mix(in srgb, var(--sc) 55%, transparent); --sc-a30: color-mix(in srgb, var(--sc) 30%, transparent);
   --sc-a16: color-mix(in srgb, var(--sc) 16%, transparent); --sc-a10: color-mix(in srgb, var(--sc) 10%, transparent);
   --off: rgba(140,180,230,.13); --sp-expo: cubic-bezier(.16,1,.3,1);
