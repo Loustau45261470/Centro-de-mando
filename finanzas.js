@@ -5735,11 +5735,11 @@ function setCatVerdict(v) {
   document.getElementById('catEditVerdict').value = v;
   document.querySelectorAll('#catEditVerdictRow button').forEach(b => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
 }
-// Al elegir el predeterminado, ofrece ponérselo a lo que ya está cargado sin marca en el mes a la vista. Solo si se acepta.
+// Al elegir el predeterminado, ofrece ponérselo a lo que ya está cargado sin marca en el mes a la vista (no a lo que se dejó sin marca a mano). Solo si se acepta.
 function _catOfrecerMarca(id) {
   const v = _catMarca(id), mes = txnActiveMonth || getActiveDate().slice(0, 7);
   if (!v) return;
-  const sin = (S.transactions || []).filter(t => t.type === 'expense' && t.category === id && !t.verdict && String(t.date || '').startsWith(mes));
+  const sin = (S.transactions || []).filter(t => t.type === 'expense' && t.category === id && !t.verdict && t.verdictAuto !== false && String(t.date || '').startsWith(mes));
   const n = sin.length;
   if (!n || !confirm(`¿Marcar también ${n === 1 ? '1 gasto' : `${n} gastos`} sin marcar de «${S.txnCategories[id].label}» (${_ccMonthLabel(mes).toLowerCase()}) como ${v === 'bad' ? '👎 recortable' : '👍 vale la pena'}? Lo que ya tiene marca no se toca.`)) return;
   sin.forEach(t => { t.verdict = v; t.verdictAuto = true; });
