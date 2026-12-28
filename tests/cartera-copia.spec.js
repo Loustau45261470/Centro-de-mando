@@ -3,6 +3,7 @@
 'use strict';
 const path = require('path');
 const { test, expect, waitForBoot, completeLoginOverlay } = require('./support/fixtures');
+const { subpestana } = require('./support/tenencias-ui');
 
 test.use({ timezoneId: 'America/Argentina/Buenos_Aires' });
 
@@ -196,6 +197,7 @@ test.describe('Mis tenencias con copia local', () => {
     const soltar = ctl.frenar('/cartera');
     await abrir(page);
     await expect(marca(ten(page))).toHaveText(MARCA1);
+    await subpestana(page, 'posiciones');
     await ten(page).locator('.ten-orden-chip[data-orden="rendimiento"]').click();
     await fila(page, 'REL3').click();
     await expect(ten(page).locator('.ten-detail')).toBeVisible();
@@ -211,6 +213,28 @@ test.describe('Mis tenencias con copia local', () => {
     await expect(fila(page, 'REL3')).toHaveAttribute('aria-expanded', 'true');
     await expect(ten(page)).not.toHaveClass(/hud-lit/);
     expect(await ten(page).locator('.ten-detail-grid').evaluate(e => getComputedStyle(e).animationName)).toBe('none');
+  });
+
+  test('4b · en Posiciones, llega la corrección de IOL: sigue ahí y no vuelve a entrar; la marca se ve en las tres', async ({ cmPage: page }) => {
+    const ctl = await preparar(page);
+    await visitaBuena(page, ctl);
+    ctl.cartera = { body: NUEVA };
+    const soltar = ctl.frenar('/cartera');
+    await abrir(page);
+    for (const k of ['composicion', 'comparativa', 'posiciones']) {
+      await subpestana(page, k);
+      await expect(marca(ten(page))).toBeVisible();
+    }
+    soltar();
+    await expect(fila(page, 'TESTA')).toContainText('$130.000');
+    await expect(fila(page, 'TESTA')).toBeVisible();
+    await expect(ten(page).locator('.cm-subs [data-sub="posiciones"]')).toHaveAttribute('aria-selected', 'true');
+    const animacion = sel => ten(page).locator(sel).evaluate(e => getComputedStyle(e).animationName);
+    expect(await animacion('.bsub-pane[data-sub="posiciones"]')).toBe('none');
+    expect(await animacion('.cm-subs [data-sub="posiciones"] i')).toBe('none');
+    // tocar otra pestaña sigue animando como siempre
+    await subpestana(page, 'composicion');
+    expect(await animacion('.bsub-pane[data-sub="composicion"]')).not.toBe('none');
   });
 
   test('5 · una copia nunca mueve plata: ni saldos, ni carteraGen, ni venta a mano, ni Radar', async ({ cmPage: page }) => {
@@ -230,6 +254,7 @@ test.describe('Mis tenencias con copia local', () => {
     ctl.llamadas.length = 0;
     await abrir(page);
     await expect(marca(ten(page))).toHaveText(MARCA1);
+    await subpestana(page, 'posiciones');
     await fila(page, 'TESTA').click();
     const boton = ten(page).locator('.ten-venta-btn[data-simbolo="TESTA"]');
     await expect(boton).toBeDisabled();
@@ -384,6 +409,7 @@ test.describe('Mis tenencias con copia local', () => {
     ctl.cartera = { body: cartera(G2, VIEJA.tenencias.filter(t => t.simbolo !== 'TESTB'), 55000) };
     const soltar = ctl.frenar('/cartera');
     await abrir(page);
+    await subpestana(page, 'posiciones');
     await expect(fila(page, 'TESTB')).toBeVisible();
     soltar();
     await expect(fila(page, 'TESTB')).toHaveCount(0);
@@ -400,6 +426,7 @@ test.describe('Mis tenencias con copia local', () => {
     await page.evaluate(() => { S.accounts = [{ id: 'inv', name: 'Inversiones', type: 'invest', balance: 100000, currency: 'ARS' }, { id: 'uala', name: 'Ualá', type: 'bank', balance: 2000, currency: 'ARS' }]; });
     await abrir(page);
     await expect(marca(ten(page))).toHaveText(MARCA1);
+    await subpestana(page, 'posiciones');
     await fila(page, 'TESTA').click();
     const boton = ten(page).locator('.ten-venta-btn[data-simbolo="TESTA"]');
     await expect(boton).toBeEnabled();
@@ -424,6 +451,7 @@ test.describe('Mis tenencias con copia local', () => {
       await expect.poll(() => ctl.llamadas.filter(l => l === 'GET /cartera').length).toBeGreaterThan(antes);
       await page.evaluate((u) => { window.__yo = _auth.currentUser; _auth.currentUser = u && { ...u, getIdToken: async () => 'token' }; }, otra && { uid: otra.uid });
       soltar();
+      await subpestana(page, 'posiciones');
       await expect(fila(page, 'TESTA')).toBeVisible();
       await page.waitForTimeout(300);
       if (otra) expect(await copia(page, 'tenencias')).toBeNull();
@@ -558,6 +586,7 @@ test.describe('Rendimiento e Historial con copia local', () => {
     await generadoCopia(page, 'rendimiento').toBe(G1);
     await cerrar(page);
     await abrir(page);
+    await subpestana(page, 'posiciones');
     await expect(fila(page, 'TESTA')).toBeVisible();
     ctl.cartera = { body: rndCartera(G2, 75000) };
     const soltar = ctl.frenar('/cartera');
@@ -665,6 +694,7 @@ test.describe('Patrimonio ante una cartera vacía', () => {
   const saldos = (page) => page.evaluate(() => S.accounts.map(a => a.balance));
   async function actualizarCon(page, ctl, respuesta) {
     await abrir(page);
+    await subpestana(page, 'posiciones');
     await expect(fila(page, 'TESTA')).toBeVisible();
     ctl.cartera = respuesta;
     await ten(page).locator('.ten-act-btn').click();
@@ -769,6 +799,7 @@ test.describe('Cartera ante respuestas incompletas', () => {
     let valor = 60000;
     for (const campo of ['fecha', 'monto', 'tipo']) {
       await abrir(page);
+      await subpestana(page, 'posiciones');
       await expect(fila(page, 'TESTA')).toBeVisible();
       ctl.cartera = { body: rndCartera(G3, valor += 5000) };
       const soltar = ctl.frenar('/cartera');
@@ -805,6 +836,7 @@ test.describe('Cartera ante respuestas incompletas', () => {
     await expect(page.locator('#toast')).toHaveText('No se pudo actualizar: IOL no responde ahora.');
     await expect(ten(page).locator('.ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
     await page.route('**/cartera/serie**', r => r.abort());
+    await subpestana(page, 'posiciones');
     await fila(page, 'TESTA').click();
     await expect(ten(page).locator('.ten-precio-msg')).toContainText('No llegó la serie de precios.');
     await expect(ten(page).locator('.ten-precio-msg')).not.toContainText('fetch');
@@ -819,6 +851,7 @@ test.describe('Cartera ante respuestas incompletas', () => {
     await visitaBuena(page, ctl);
     const total = ten(page).locator('.ten-hero-num');
     await abrir(page);
+    await subpestana(page, 'posiciones');
     await expect(fila(page, 'TESTA')).toBeVisible();
     const antes = await total.textContent();
     ctl.cartera = { body: cartera(G2, VIEJA.tenencias, null) };

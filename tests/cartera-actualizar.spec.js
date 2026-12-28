@@ -143,7 +143,8 @@ test.describe('Botón Actualizar en Mis tenencias', () => {
     // Un 502 de IOL caído también deja todo como estaba y se puede reintentar.
     ctl.fresh = { status: 502, body: { error: 'iol_unavailable', message: 'No se pudo obtener la cartera desde IOL: portafolio IOL falló (HTTP 500)' } };
     await boton(page).click();
-    await expect(page.locator('#toast.show').filter({ hasText: 'portafolio IOL falló' })).toBeVisible();
+    await expect(page.locator('#toast.show')).toHaveText('No se pudo actualizar: IOL no responde ahora.');   // sin el texto técnico
+    await expect(page.locator('#cov-pane-tenencias .ten-act-err')).toHaveText('En vivo no disponible: IOL no responde ahora.');
     await expect(boton(page)).toBeEnabled();
     expect(await heroNum(page)).toBe('170000');
 
