@@ -1755,7 +1755,7 @@ function _saldosEfectos(st, anios) {
   cada(st.coverCollections, c => cada(c.applied, x => { mover(c.accountId, x.amount, -1); mover(c.toAccountId, x.amount, 1); }));
   return { suma, mal };
 }
-// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados, y el de las personas recién creadas. No muta las entradas; si el saldo ya es
+// Corrige en `out` (ya combinado) el saldo de las cuentas que están en los tres lados, el de las que borró un solo equipo y el de las personas recién creadas. No muta las entradas; si el saldo ya es
 // el que corresponde, `out` queda tal cual (sin conflicto, idéntico).
 function _saldosCombinar(base, local, cloud, out) {
   if (!local || !cloud || !Array.isArray(out.accounts)) return out;
@@ -1780,6 +1780,22 @@ function _saldosCombinar(base, local, cloud, out) {
     if (!b && l && c && l.carteraGen && (Date.parse(l.carteraGen) || 0) > (Date.parse(c.carteraGen) || 0) && (m.balance !== l.balance || m.carteraGen !== l.carteraGen)) {
       cuentas = cuentas || out.accounts.slice();
       cuentas[i] = Object.assign({}, m, { balance: l.balance, carteraGen: l.carteraGen });
+      return;
+    }
+    if (b && !l !== !c) {
+      // Borrada en un equipo y tocada en el otro: vuelve, pero con el saldo del que la conservó se contaba dos veces la plata ya pasada a otra
+      // cuenta. En el que la borró valía 0 (deleteAccount no deja borrarla con plata). cuenta-borrada-que-vuelve
+      const lado = l || c, j = l ? 1 : 2;
+      if (lado.carteraGen || /^cartera:/.test(String(lado.fuente || ''))) return;   // su saldo es el que leyó Cartera
+      if (ef.some(e => e.mal.has(m.id)) || ![b, lado, m].every(a => typeof a.balance === 'number' && isFinite(a.balance))) return;
+      const cents = (a, k) => Math.round(a.balance * 100) - (ef[k].suma.get(m.id) || 0);
+      const rb = cents(b, 0), rv = cents(lado, j), ro = cents({ balance: 0 }, 3 - j);
+      const corregida = !!lado.ajusteTs && lado.ajusteTs !== b.ajusteTs;   // el que la conservó corrigió el saldo a mano: vale lo que puso
+      // Puesta en 0 a mano antes de borrarla (sin pasar la plata): vale ese 0. Uno de los dos restos, nunca la suma: al combinar otra vez da lo mismo.
+      const saldo = (rv === rb && !corregida ? ro : rv) + (ef[3].suma.get(m.id) || 0);
+      if (saldo === Math.round(m.balance * 100)) return;
+      cuentas = cuentas || out.accounts.slice();
+      cuentas[i] = Object.assign({}, m, { balance: saldo / 100 });
       return;
     }
     if (!b || !l || !c) return;

@@ -103,6 +103,56 @@ test.describe('cierre de mes en los dos equipos', () => {
   });
 });
 
+// ── Cuenta borrada en uno y tocada en el otro ──
+// En una cuenta borrada el saldo era 0 (la app no deja borrarla con plata): el total es el de hacer las dos cosas, una después de la otra.
+test('cuenta borrada en uno y tocada en el otro: vuelve sin inventar plata', async ({ cmPage: page }) => {
+  await preparar(page, 2026, 11, 28);
+  const r = await page.evaluate(() => {
+    const F = '2026-12-28', cta = id => S.accounts.find(q => q.id === id), out = {};
+    const b = B0({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }, { id: 'x', name: 'Vieja', type: 'bank', balance: 500, currency: 'ARS' }], cards: [], purchaseFunds: [], purchaseFundLog: {}, purchaseFundSpends: [] });
+    const leer = s => ({ s: Object.fromEntries(s.accounts.map(q => [q.id, q.balance])), total: Math.round(s.accounts.reduce((n, q) => n + q.balance, 0) * 100) / 100, movs: s.moves.length + s.transactions.length });
+    const mov = (id, type, amount) => () => { S.transactions.unshift({ id, date: F, name: id, type, amount, currency: 'ARS', accountId: 'x', category: 'food' }); cta('x').balance += type === 'income' ? amount : -amount; };
+    const pasar = (f, t, n) => _moverCuentas(cta(f), cta(t), n, '');
+    const borrar = H.equipo(b, F, () => { pasar('x', 'a', 500); deleteAccount('x'); });
+    const enCero = H.equipo(b, F, () => { cta('x').balance = 0; cta('x').ajusteTs = 1; deleteAccount('x'); });   // «si ese saldo está mal, editalo a 0»
+    const con = (x, f, base = b) => TODAS(base, x, H.equipo(base, F, f), leer);
+    out.gasto = con(borrar, mov('g', 'expense', 100));
+    out.renombre = con(borrar, () => { cta('x').name = 'Vieja 2'; });
+    out.ingreso = con(borrar, mov('i', 'income', 200));
+    out.pase = con(borrar, () => pasar('a', 'x', 50));
+    out.corregida = con(borrar, () => { cta('x').balance = 530; cta('x').ajusteTs = 5; });
+    out.enCeroYGasto = con(enCero, mov('g', 'expense', 100));
+    out.sinTocar = con(borrar, () => { cta('a').name = 'Banco 2'; });
+    // En dólares y con gastos ya registrados de antes
+    const bu = clon(b); bu.accounts.forEach(q => { q.currency = 'USD'; }); bu.accounts[1].balance = 499.9; bu.transactions = [{ id: 'v', date: '2026-12-01', name: 'v', type: 'expense', amount: 0.1, currency: 'USD', accountId: 'x' }];
+    out.dolares = con(H.equipo(bu, F, () => { pasar('x', 'a', 499.9); deleteAccount('x'); }), mov('g', 'expense', 100.05), bu);
+    return out;
+  });
+  const q = (a, x, movs) => [{ s: { a, x }, total: Math.round((a + x) * 100) / 100, movs }];
+  expect.soft(r.gasto).toEqual(q(1500, -100, 2));
+  expect.soft(r.renombre).toEqual(q(1500, 0, 1));
+  expect.soft(r.ingreso).toEqual(q(1500, 200, 2));
+  expect.soft(r.pase).toEqual(q(1450, 50, 2));
+  expect.soft(r.corregida).toEqual(q(1500, 30, 1));
+  expect.soft(r.enCeroYGasto).toEqual(q(1000, -100, 1));
+  expect.soft(r.sinTocar).toEqual([{ s: { a: 1500 }, total: 1500, movs: 1 }]);
+  expect.soft(r.dolares).toEqual(q(1499.9, -100.05, 3));
+});
+
+test('cuenta borrada el 31/12 y débito de un fondo el 1/1 en el otro: el total cierra', async ({ cmPage: page }) => {
+  await preparar(page, 2027, 0, 1);
+  const r = await page.evaluate(() => {
+    const cta = id => S.accounts.find(q => q.id === id);
+    const b = B0({ accounts: [{ id: 'a', name: 'Banco', type: 'bank', balance: 1000, currency: 'ARS' }, { id: 'x', name: 'Vieja', type: 'bank', balance: 500, currency: 'ARS' }], cards: [],
+      purchaseFunds: [{ id: 'f', name: 'Fondo', emoji: '', monthlyAmount: 100, accountId: 'x', createdMonth: '2026-12', condition: null }], purchaseFundLog: {}, purchaseFundSpends: [] });
+    H.fecha('2026-12-31');
+    const A = H.equipo(b, '2026-12-31', () => { _moverCuentas(cta('x'), cta('a'), 500, ''); deleteAccount('x'); }), B = H.equipo(b, '2027-01-01', () => pfCatchUp());
+    H.fecha('2027-01-02');
+    return TODAS(b, A, B, s => ({ s: Object.fromEntries(s.accounts.map(q => [q.id, q.balance])), gastos: s.transactions.map(t => t.amount), fondo: pfAccumulated('f') }));
+  });
+  expect(r).toEqual([{ s: { a: 1500, x: -100 }, gastos: [100], fondo: 100 }]);
+});
+
 // ── Fondo borrado en uno y editado en el otro ──
 test('fondo borrado en uno y editado en el otro: vuelve con sus compras y sus meses', async ({ cmPage: page }) => {
   await preparar(page, 2026, 11, 28);
