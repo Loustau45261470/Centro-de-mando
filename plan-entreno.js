@@ -350,6 +350,10 @@ const PlanEntreno = (() => {
           const fr = libres.shift();   // sin tope: pasadas las tres franjas, la entrada lleva el id de la sesión
           u = 'ah' + g.f + g.c + (fr || 'x' + s.id);
           vista[u] = { fecha: g.f, clave: g.c, franja: fr || 'noche' };
+        } else if (!delPlan.includes(franjaOk(vista[u].franja)) && delPlan.includes(libres[0])) {
+          // Tildada y después cambiada de franja en el plan: la sesión se ve en la franja de ahora, sin contar dos.
+          const fr = libres.shift(), e = vista[u]; delete vista[u];
+          u = 'ah' + g.f + g.c + fr; vista[u] = { ...e, franja: fr };
         }
         Object.assign(vista[u], { sesion: String(s.id), duracionMin: s.min, intensidad: s.int, concentracion: s.conc * 2 }, s.prop ? { proposito: s.prop } : {});
       });

@@ -512,6 +512,22 @@ test('en el Plan lo hecho por una sesión se ve tildado y no se destilda ahí; l
   expect(consoleErrors).toEqual([]);
 });
 
+test('tildada a la mañana y pasada a la tarde en el plan: la sesión se ve en el Plan y se cuenta una vez', async ({ cmPage, consoleErrors }) => {
+  const marca = { ['ah' + HOY + 'boxeomanana']: { fecha: HOY, clave: 'boxeo', franja: 'manana' } };
+  await armar(cmPage, { planEntreno: planCon('boxeo'), actividadesHechas: marca });
+  const id = await cmPage.evaluate(() => H.nueva('boxeo', 'x', 8));
+  await irTab(cmPage, 'Plan');
+  const box = cmPage.locator('.pe-day[data-f="' + HOY + '"] .pe-act', { hasText: 'Boxeo' }).first();
+  await expect(box).toContainText('Hecha');
+  await box.locator('.pe-ck-on').click();   // no suma otra marca
+  expect(await hechasRaw(cmPage)).toEqual(marca);
+  expect(await cuenta(cmPage)).toBe(1);
+  await cmPage.evaluate(id => H.borrar(id), id);
+  expect(await hechasRaw(cmPage)).toEqual(marca);
+  expect(await cuenta(cmPage)).toBe(1);
+  expect(consoleErrors).toEqual([]);
+});
+
 test('dibujar Plan, Sesiones y Progreso con sesiones no escribe en S', async ({ cmPage, consoleErrors }) => {
   await armar(cmPage, { planEntreno: planCon('jiujitsu'), sesionesEntreno: [ses('a'), ses('b', { t: 'boxeo' })] });
   const foto = () => cmPage.evaluate(() => JSON.stringify([S.actividadesHechas, S.sesionesEntreno, S.planEntreno]));
