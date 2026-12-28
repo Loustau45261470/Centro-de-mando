@@ -3438,6 +3438,13 @@
       "desc": "Una cartera vacía sin prueba de IOL (portafolioOk) no deja en 0 las cuentas Acciones y Bonos ni pisa la copia local",
       "file": "tenencias.js",
       "marker": "vacio-no-borra-patrimonio"
-    }
-  ]
+    },
+  {
+    "id": "cartera-respuesta-incompleta",
+    "fecha": "2026-12-28",
+    "desc": "Operaciones rotas o vacias de IOL no reemplazan la copia de Rendimiento; el Worker responde 502 si IOL no manda una lista",
+    "file": "cf-worker/src/index.js",
+    "marker": "no es «sin operaciones»: falla (502)"
+  }
+]
 }
