@@ -723,7 +723,7 @@ const Tenencias = (() => {
     body.classList.toggle('cc-quieto', !!quieto);
     const meta = fuente === 'copia' ? CarteraCopia.marca(d.generado, !_errorVivo) : esc(metaFuente(d, fuente || 'estatico'));
     const err = _errorVivo ? `<div class="text-danger ten-act-err" role="status">${esc(fuente === 'copia' ? (_motivo || 'IOL no responde ahora.') + ' Ves lo último guardado.' : 'En vivo no disponible: ' + _errorVivo)}</div>` : '';
-    body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${meta}</div>${botonActualizar()}</div>${err}${header(d)}${donaHtml(d)}${tabla(d)}`;
+    body.innerHTML = `<div class="ten-act-bar"><div class="ci-meta">${meta}</div>${botonActualizar()}</div>${err}${CarteraCopia.aviso(d.deCopia)}${header(d)}${donaHtml(d)}${tabla(d)}`;
     pintarDona(body, d);
     body.querySelector('.ten-act-btn')?.addEventListener('click', () => actualizar(body));
     const toggle = sim => {
@@ -1077,7 +1077,7 @@ const Tenencias = (() => {
       CarteraCopia.guardar('tenencias', vivo, vivo.generado, cuenta);
       if (_ctx && _ctx.body === body) {
         const motivo = retener(vivo);
-        if (motivo) quedarse(body, motivo, vivo); else mostrar(body, vivo, 'live-fresh');
+        if (motivo) quedarse(body, motivo, vivo); else mostrar(body, conLoVisto(body, vivo), 'live-fresh');
       }
       // Patrimonio: las cuentas vinculadas (Acciones/Bonos) toman el total real de la cartera (finanzas.js).
       try { aplicarLectura(d, inicio); } catch (e) { console.warn('[tenencias] sync patrimonio:', e); }
@@ -1130,6 +1130,8 @@ const Tenencias = (() => {
     if (vacioDudoso(vivo) && _ctx.d.tenencias.length) return 'IOL respondió sin posiciones y no se puede confirmar.';
     return null;
   }
+  // N2: sin efectivo en la respuesta, se sostiene el que se veía (solo para mostrar; Patrimonio usa la respuesta cruda).
+  const conLoVisto = (bx, vivo) => _ctx && _ctx.body === bx ? CarteraCopia.rellenar('tenencias', _ctx.d, vivo, _ctx.d.generado) : vivo;
   function quedarse(bx, motivo, vivo) {
     _errorVivo = _motivo = motivo;
     // Una respuesta de IOL anterior a lo guardado no se muestra, pero sí sirve para vender (es lo que se usaría sin copia).
@@ -1192,7 +1194,7 @@ const Tenencias = (() => {
         }
         _errorVivo = null;
         try {
-          mostrar(bx, vivo, 'live');
+          mostrar(bx, conLoVisto(bx, vivo), 'live');
         } catch (e) {
           console.warn('[tenencias] Worker devolvió un formato inesperado:', e);
           if (!copia) return fetchEstatico(bx, estP);

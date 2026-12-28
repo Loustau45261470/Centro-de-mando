@@ -268,13 +268,14 @@ const Rendimiento = (() => {
     const mon = _moneda;
     const copia = _datos.copia;   // fecha de IOL de la copia guardada; sin ella, lo que se ve es en vivo
     const marca = !copia ? '' : `<div class="cc-barra">${CarteraCopia.marca(copia, !_aviso)}${_aviso ? `<span class="text-danger cc-aviso" role="status">${esc(_aviso)} Ves lo último guardado.</span>` : ''}</div>`;
+    const relleno = CarteraCopia.aviso(_datos.deCopia);
     const barra = `<div class="rnd-bar">
         <div class="ten-orden-chips rnd-mon" role="group" aria-label="Moneda">
           <button type="button" class="ten-orden-chip ${mon === 'ARS' ? 'on' : ''}" data-mon="ARS" aria-pressed="${mon === 'ARS'}">ARS</button>
           <button type="button" class="ten-orden-chip ${mon === 'USD' ? 'on' : ''}" data-mon="USD" aria-pressed="${mon === 'USD'}">USD MEP</button>
         </div>
         <button type="button" class="btn btn-ghost btn-sm rnd-act"${_cargando ? ' disabled' : ''}>${_cargando ? 'Actualizando…' : 'Actualizar'}</button>
-      </div>${marca}`;
+      </div>${marca}${relleno}`;
     if (falla) {
       _box.innerHTML = `<div class="rnd">${barra}${tarjetaAcumulado(_datos, mon)}${seccionAnio(_datos, mon)}<div class="empty-state rnd-error">${esc(falla)}</div>${seccionFlujos()}</div>`;
       return;
@@ -378,7 +379,7 @@ const Rendimiento = (() => {
           return;
         }
       }
-      _datos = d;
+      _datos = _datos ? CarteraCopia.rellenar('rendimiento', _datos, d, _datos.copia || _datos.cartera.generado) : d;
     } catch (e) {
       console.warn('[rendimiento]', e && e.message ? e.message : e);
       await _copiaP;

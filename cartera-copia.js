@@ -11,6 +11,15 @@ const CarteraCopia = (() => {
 
   const misma = (a, b) => a.simbolo === b.simbolo && +a.cantidad === +b.cantidad;
   const sinCambios = (v, n) => v.length === n.length && n.every(b => v.some(a => misma(a, b)));
+  // N2: datos que IOL a veces no manda. `deCopia` dice de cuándo es cada uno que se sostiene de antes, para avisarlo.
+  const falta = x => !x || (Array.isArray(x.serie || x) && !(x.serie || x).length);
+  const NOMBRES = { efectivo: 'el efectivo', spy: 'el S&P 500', mep: 'el dólar MEP', ipc: 'la inflación', cpi: 'la inflación de EE. UU.' };
+  const fecha = iso => { const d = new Date(iso), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  // Mis tenencias: el efectivo anterior solo sirve con las mismas posiciones (si no, se contaría dos veces).
+  function conEfectivo(v, n, de) {
+    if (n.efectivo || !v.efectivo || !sinCambios(v.tenencias, n.tenencias)) return n;
+    return { ...n, efectivo: v.efectivo, deCopia: { efectivo: (v.deCopia && v.deCopia.efectivo) || de } };
+  }
   // `ok`: respuesta bien formada. `vacio` sin `seguro`: no se distingue de una falla de IOL (ver guardar). `portafolioOk`: prueba de que IOL
   // contestó la lista de posiciones; el efectivo no lo prueba, viene de otro pedido.
   // `completar(vieja, nueva)`: lo nuevo manda siempre; el dato secundario que falta sale de la copia solo si sigue correspondiendo.
@@ -19,8 +28,7 @@ const CarteraCopia = (() => {
       ok: d => Array.isArray(d.tenencias) && !d.error && d.tenencias.every(t => t && typeof t === 'object'),
       vacio: d => !d.tenencias.length,
       seguro: d => d.portafolioOk === true,
-      completar: (v, n) => ({ ...n,
-        efectivo: n.efectivo || (sinCambios(v.tenencias, n.tenencias) ? v.efectivo : n.efectivo),
+      completar: (v, n, de) => ({ ...conEfectivo(v, n, de),
         tenencias: n.tenencias.map(b => {
           if (b.lotes && b.lotes.length) return b;
           const a = v.tenencias.find(x => misma(x, b));
@@ -41,21 +49,23 @@ const CarteraCopia = (() => {
       seguro: d => d.cartera.portafolioOk === true,
       // Las operaciones solo se acumulan: que desaparezcan todas (misma base) es una respuesta dudosa.
       pierde: (v, n) => v.base.fecha === n.base.fecha && !n.ops.operaciones.length && v.ops.operaciones.length > 0,
-      completar: (v, n) => {
+      completar: (v, n, de) => {
         const mismaBase = v.base.fecha === n.base.fecha;
-        const ops = { ...n.ops, efectivo: n.ops.efectivo || (sinCambios(v.cartera.tenencias, n.cartera.tenencias) ? v.ops.efectivo : n.ops.efectivo) };
+        const deCopia = {}, anotar = k => { deCopia[k] = (v.deCopia && v.deCopia[k]) || de; };
+        const ops = { ...n.ops };
+        if (!ops.efectivo && v.ops.efectivo && sinCambios(v.cartera.tenencias, n.cartera.tenencias)) { ops.efectivo = v.ops.efectivo; anotar('efectivo'); }
         const cierres = mismaBase ? { ...v.cierres, ...n.cierres } : n.cierres;
         let mercado = n.mercado;
         const errores = { ...n.errores };
         if (mismaBase && v.mercado) {
           mercado = { ...(n.mercado || {}) };
           const faltan = { ...(mercado.errores || {}) };
-          ['mep', 'spy', 'ipc', 'cpi'].forEach(k => { if (!mercado[k] && v.mercado[k]) { mercado[k] = v.mercado[k]; delete faltan[k]; } });
+          ['mep', 'spy', 'ipc', 'cpi'].forEach(k => { if (falta(mercado[k]) && !falta(v.mercado[k])) { mercado[k] = v.mercado[k]; delete faltan[k]; anotar(k); } });
           mercado.errores = faltan;
           delete errores.mercado;
         }
         if (mismaBase && n.base.posiciones.every(p => cierres[p.simbolo] != null)) delete errores.cierres;
-        return { ...n, ops, cierres, mercado, errores, iol: n.iol || v.iol };
+        return { ...n, ops, cierres, mercado, errores, iol: n.iol || v.iol, deCopia };
       },
     },
   };
@@ -113,11 +123,22 @@ const CarteraCopia = (() => {
             if (!t.vacio(vieja.datos)) return listo('dudosa');
           }
           if (vieja && t.pierde && t.pierde(vieja.datos, datos)) return listo('dudosa');
-          st.put({ v: FORMATO, generado, datos: vieja ? t.completar(vieja.datos, datos) : datos }, clave);
+          st.put({ v: FORMATO, generado, datos: vieja ? t.completar(vieja.datos, datos, vieja.generado) : datos }, clave);
           listo('guardada');
         } catch (_) { st.transaction.abort(); }
       };
     });
+  }
+
+  // Para la pantalla: lo que la respuesta no trajo sale de lo que ya se veía. En Mis tenencias solo el efectivo (los lotes de una copia
+  // nunca llegan a la venta).
+  const rellenar = (tipo, antes, n, de) => tipo === 'tenencias' ? conEfectivo(antes, n, de) : TIPOS[tipo].completar(antes, n, de);
+  function aviso(deCopia) {
+    const claves = Object.keys(deCopia || {});
+    if (!claves.length) return '';
+    const n = claves.map(k => NOMBRES[k]);
+    const lista = n.length > 1 ? n.slice(0, -1).join(', ') + ' ni ' + n[n.length - 1] : n[0];
+    return `<div class="move-warn cc-relleno" role="status">Esta vez no llegó ${lista}: se usa lo guardado del ${fecha(claves.map(k => deCopia[k]).sort()[0])}.</div>`;
   }
 
   const borrar = () => con('readwrite', st => { st.clear(); });
@@ -199,6 +220,6 @@ const CarteraCopia = (() => {
     requestAnimationFrame(() => { el.style.minHeight = ''; });
   }
 
-  return { cuenta: uid, leer, guardar, borrar, marca, sinSalto };
+  return { cuenta: uid, leer, guardar, borrar, marca, sinSalto, rellenar, aviso };
 })();
 window.CarteraCopia = CarteraCopia;
