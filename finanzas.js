@@ -3898,7 +3898,8 @@ function pfEvalMonth(fund, mk, upToToday) {
 // Con la cuenta en el id, si cada equipo debitó una cuenta distinta quedan los dos gastos: ningún débito sin su gasto.
 function _pfCredit(fund, mk, manual, amountOverride) {
   const pre = `pf_${fund.id}_${mk}_`, id = pre + (fund.accountId || ''), ya = S.transactions.find(t => String(t.id).startsWith(pre));
-  if (ya) { _pfLog(fund.id)[mk] = { credited: ya.amount, met: true, txnId: ya.id, manual: !!manual }; return; }   // el gasto ya está: no se debita de nuevo
+  const marca = manual ? { manual: true, manualTs: Date.now() } : { manual: false };   // hora de la decisión a mano: al combinar gana la más nueva
+  if (ya) { _pfLog(fund.id)[mk] = { credited: ya.amount, met: true, txnId: ya.id, ...marca }; return; }   // el gasto ya está: no se debita de nuevo
   const amount = amountOverride !== undefined ? amountOverride : _pfAmountFor(fund);
   const txn = { id, date:_pfLastDay(mk), name:`Fondo: ${fund.name}`, type:'expense', amount, currency:'ARS', accountId: fund.accountId || '' };
   if (fund.accountId) {
@@ -3906,7 +3907,7 @@ function _pfCredit(fund, mk, manual, amountOverride) {
     if (acc) { acc.balance -= amount; snapshotNW(); }
   }
   S.transactions.unshift(txn);
-  _pfLog(fund.id)[mk] = { credited:amount, met:true, txnId:txn.id, manual: !!manual };
+  _pfLog(fund.id)[mk] = { credited:amount, met:true, txnId:txn.id, ...marca };
 }
 function _pfMarkNotMet(fund, mk) { _pfLog(fund.id)[mk] = { credited:0, met:false }; }
 
@@ -3979,7 +3980,7 @@ function pfCancelCredit(fundId, mk) {
       S.transactions.splice(i, 1);
     }
   }
-  log[mk] = { credited:0, met:false, manual:true };
+  log[mk] = { credited:0, met:false, manual:true, manualTs: Date.now() };
   saveState(); renderFinanzasTab(); renderFundDetail();
   showToast('Acreditación anulada');
 }

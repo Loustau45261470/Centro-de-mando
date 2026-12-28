@@ -2477,6 +2477,56 @@ function _mergeStatesIn(base, local, cloud) {
   return _mergeStatesNucleo(base, local, cloud);
 }
 
+// Decisiones a mano cruzadas sobre el mismo fondo y mes (uno forzó y el otro anuló, cambió el monto o borró el gasto): campo por campo quedaba un
+// gasto sin su crédito (o al revés) o dos gastos. El registro del mes y su gasto salen juntos del mismo equipo, y el saldo se calcula después
+// (_saldosCombinar). Si cambió uno solo, el suyo; si cambiaron los dos: el que no deja crédito sin gasto, la hora más nueva si la tienen los dos y,
+// sin hora, el que acredita. fondo-decision-entera
+function _fondosCombinar(base, local, cloud, out) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud || !Array.isArray(out.transactions)) return out;
+  const quitados = new Set();
+  let res = out;
+  Object.entries(local.purchaseFundLog || {}).forEach(([fondo, meses]) => Object.keys(meses || {}).forEach(mes => {
+    const lados = [local, cloud], regs = lados.map(s => ((s.purchaseFundLog || {})[fondo] || {})[mes]);
+    if (!regs[0] || !regs[1] || _aniosFuera.has(mes.slice(0, 4)) || !_autoLista(res.purchaseFunds).some(f => f.id === fondo)) return;
+    if (!lados.some(s => _autoFondoAMano(s, fondo, mes))) return;   // nadie decidió a mano: como siempre
+    const pre = `pf_${fondo}_${mes}_`, ids = new Set(lados.concat(base).map(s => (((s.purchaseFundLog || {})[fondo] || {})[mes] || {}).txnId).filter(Boolean));
+    const suyo = t => !!t && (ids.has(t.id) || String(t.id).startsWith(pre));
+    const ver = s => {
+      const r = ((s.purchaseFundLog || {})[fondo] || {})[mes] || {}, t = _autoLista(s.transactions).filter(suyo);
+      const plata = t.map(q => [String(q.id), q.amount, q.accountId || '']).sort();
+      return { s, r, t, firma: JSON.stringify([+r.credited || 0, !!r.manual, r.manualTs || 0, plata]) };
+    };
+    const b = ver(base).firma, v = lados.map(ver);
+    if (v[0].firma === v[1].firma) return;
+    const cambiados = v.filter(q => q.firma !== b);
+    const orden = (p, q) => {
+      const n = x => [_autoFondoAMano(x.s, fondo, mes), (+x.r.credited > 0) === !!x.t.length];
+      const [a, c] = [n(p), n(q)];
+      return (a[0] - c[0]) || (a[1] - c[1]) || (p.r.manualTs && q.r.manualTs ? p.r.manualTs - q.r.manualTs : 0)
+        || ((+p.r.credited > 0) - (+q.r.credited > 0)) || ((+p.r.credited || 0) - (+q.r.credited || 0)) || (p.firma > q.firma ? 1 : -1);
+    };
+    const gana = cambiados.length === 1 ? cambiados[0] : orden(v[0], v[1]) > 0 ? v[0] : v[1];
+
+    const antes = ((res.purchaseFundLog || {})[fondo] || {})[mes] || {}, reg = Object.assign({}, antes);
+    ['credited', 'met', 'txnId', 'manual', 'manualTs'].forEach(k => { if (gana.r[k] === undefined) delete reg[k]; else reg[k] = gana.r[k]; });
+    // El movimiento combinado conserva lo anotado (nombre, categoría) y toma la plata del que ganó.
+    const quedan = new Map(gana.t.map(t => [t.id, t])), puestos = new Set();
+    const txs = res.transactions.filter(t => !suyo(t) || quedan.has(t.id)).map(t => {
+      if (!suyo(t)) return t;
+      puestos.add(t.id);
+      const g = quedan.get(t.id);
+      return t.amount === g.amount && t.accountId === g.accountId ? t : Object.assign({}, t, { amount: g.amount, accountId: g.accountId });
+    });
+    gana.t.filter(t => !puestos.has(t.id)).forEach(t => txs.unshift(_autoCopia(t)));
+    lados.forEach(s => _autoLista(s.transactions).filter(t => suyo(t) && !quedan.has(t.id)).forEach(t => quitados.add('transactions|' + t.id)));
+    const log = Object.assign({}, res.purchaseFundLog);
+    log[fondo] = Object.assign({}, log[fondo], { [mes]: reg });
+    res = Object.assign({}, res, { purchaseFundLog: log, transactions: txs });
+  }));
+  _bajasPrevistas([...quitados]);   // lo que se va por la decisión del otro equipo no lo repone la red de bajas
+  return res;
+}
+
 function _mergeStatesNucleo(base, local, cloud) {
   base = base || {};
   _aniosFuera = new Set([base, local, cloud].flatMap(_anualAnios).map(String));
@@ -2501,7 +2551,8 @@ function _mergeStatesNucleo(base, local, cloud) {
   try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
   // debo-una-por-cierre (foco.js): si falla, vale lo combinado sin este paso (a lo sumo una DEBO repetida).
   try { foUnirDebo(base, local, cloud, out); } catch (e) { console.warn('[sync] debo:', e && e.message); _syncEv('debo-sin-unir', {}); }
-  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _reintegroCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, out))));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
+  const enteros = _fondosCombinar(base, local, cloud, out);   // antes de los saldos: se calculan sobre los movimientos que quedaron
+  return _historialCombinar(base, local, cloud, _saldosCombinar(base, local, cloud, _reintegroCombinar(base, local, cloud, _cobrosCombinar(base, local, cloud, enteros))));   // sin ancestro (base {}) no hay cuentas en los tres lados: no toca nada
 }
 
 // Un guardado forzado (restaurar, «Aceptar» del achique) que NO se pudo escribir (sin red, o la nube cambió en el medio) se deshace en

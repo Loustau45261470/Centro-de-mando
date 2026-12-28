@@ -3291,6 +3291,13 @@
       "desc": "Un fondo atado a un objetivo del trimestre volvía a acreditar al cierre de cada trimestre siguiente (y en trimestres anteriores) si el objetivo seguía hecho",
       "file": "finanzas.js",
       "marker": "fondo-trimestral-una-vez"
+    },
+    {
+      "id": "fondo-decision-entera",
+      "fecha": "2026-12-27",
+      "desc": "Decisiones a mano opuestas sobre el mismo fondo y mes en dos equipos dejaban un gasto sin su crédito en el fondo (o al revés)",
+      "file": "app.js",
+      "marker": "fondo-decision-entera"
     }
   ]
 }
