@@ -365,6 +365,8 @@ const Suplementos = (() => {
   const marcados = caja => [...document.querySelectorAll(`#${caja} .sp-chip[aria-pressed="true"]`)].map(b => b.dataset.v);
   const leer = () => forma($('spNombre').value.trim(), marcados('spUni')[0] || '', parseCant($('spDosis').value), marcados('spMom'), marcados('spDias').map(Number));
   const chips = (lista, puestos) => lista.map(([v, txt, extra]) => `<button type="button" class="sp-chip" data-v="${v}" aria-pressed="${puestos.includes(v)}" ${extra || ''} onclick="Suplementos.chip(this)">${txt}</button>`).join('');
+  // Si al combinar quedó sin momentos, la ventana (y la foto de «lo de antes») usa el mismo que muestra el registro.
+  const momsDe = a => (a.momentos && a.momentos.length) ? a.momentos : [MOM[0].id];
   function abrir(id) {
     const a = id ? byId(id) : null;
     editId = a ? a.id : null;
@@ -373,7 +375,7 @@ const Suplementos = (() => {
     $('spDosis').value = a ? montoTxt(a.dosis) : '';
     $('spDosisU').textContent = a ? uni(a.unidad).c + ' por toma' : 'elegí la unidad';
     $('spUni').innerHTML = chips(UNI.map(u => [u.id, u.ch, `title="${u.l}"`]), a ? [a.unidad] : []);
-    $('spMom').innerHTML = chips(MOM.map(m => [m.id, m.label]), a ? a.momentos || [] : []);
+    $('spMom').innerHTML = chips(MOM.map(m => [m.id, m.label]), a ? momsDe(a) : []);
     $('spDias').innerHTML = chips(TODOS.map(i => [i, DL[i], `aria-label="${DN[i]}"`]), a ? a.dias || [] : TODOS);
     abierto = a ? { orig: deS(a), base: leer() } : null;
     openModal('modal-suplemento');
@@ -400,9 +402,9 @@ const Suplementos = (() => {
       const c = _combinarEdicion(abierto.orig, deS(a), abierto.base, v);
       if (a.unidad !== c.unidad && usado(a.id) && !confirm('Este suplemento ya tiene registros: las cantidades cargadas van a pasar a leerse en la unidad nueva. ¿Seguir?')) return;
       const momentos = enOrden(c.momentos.length ? c.momentos : v.momentos), dias = [...(c.dias.length ? c.dias : v.dias)].sort((x, y) => x - y);
-      if (a.alta < h && !(mismos(a.momentos || [], momentos) && mismos(a.dias || [], dias))) {   // lo de antes queda como estaba
+      if (a.alta < h && !(mismos(momsDe(a), momentos) && mismos(a.dias || [], dias))) {   // lo de antes queda como estaba
         const ayer = sumar(h, -1), antes = a.antes || (a.antes = {});
-        if (!antes[ayer]) antes[ayer] = { momentos: [...(a.momentos || [])], dias: [...(a.dias || [])] };
+        if (!antes[ayer]) antes[ayer] = { momentos: [...momsDe(a)], dias: [...(a.dias || [])] };
       }
       Object.assign(a, { nombre: c.nombre, unidad: c.unidad, dosis: c.dosis || v.dosis, momentos, dias });
     } else {

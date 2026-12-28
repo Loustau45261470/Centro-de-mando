@@ -263,3 +263,19 @@ test('dos equipos sacan cada uno un momento distinto: no desaparece del registro
   await expect(cmPage.locator('#sp-body .sp-row[data-id="a"]')).toHaveCount(1);
   expect(consoleErrors).toEqual([]);
 });
+
+test('sin momentos tras combinar: la ventana abre con «Al despertar», como el registro, y guardar no esconde el pasado', async ({ cmPage, consoleErrors }) => {
+  await preparar(cmPage, [sup('a', { momentos: [] })], marca(['a'], ['2026-12-21'], 'despertar'));
+  await abrirRegistro(cmPage);
+  await expect(fila(cmPage, 'a', 'despertar')).toHaveCount(1);
+  await cmPage.evaluate(() => Suplementos.abrir('a'));
+  await expect(cmPage.locator('#spMom .sp-chip[aria-pressed="true"]')).toHaveCount(1);
+  await expect(cmPage.locator('#spMom .sp-chip[data-v="despertar"]')).toHaveAttribute('aria-pressed', 'true');
+  await cmPage.locator('#modal-suplemento button:has-text("Guardar")').click();
+  await expect(cmPage.locator('#modal-suplemento')).not.toHaveClass(/open/);
+  const it = (await S_(cmPage)).items[0];
+  expect(it.momentos).toEqual(['despertar']);
+  expect(Object.values(it.antes || {}).filter(a => !a.momentos.length)).toEqual([]);
+  await irA(cmPage, HOY);
+  expect(consoleErrors).toEqual([]);
+});
