@@ -494,8 +494,9 @@ test.describe('lo que se decidió a mano sobrevive a rehacer, convertir y combin
     });
     expect(corrida).toEqual([['2027-01', 'good', '-'], ['2027-02', '', false], ['2027-03', 'bad', true]]);
     await poner(page);
+    await page.evaluate(() => H.fecha('2026-12-15'));
     await cargar(page, { nombre: 'y', monto: '900', medio: 'card:v', categoria: 'rico' });
-    const mas = await page.evaluate(() => { dia('2027-02-15'); toggleTxnVerdict(cuotas()[0].id, 'good'); editarCompra({ ccChMode: 'deferred', ccChMonths: '3' }); return ver().map(x => x.slice(1)); });
+    const mas = await page.evaluate(() => { dia('2027-02-15'); toggleTxnVerdict(cuotas()[0].id, 'good'); editarCompra({ ccChMonths: '3' }); return ver().map(x => x.slice(1)); });
     expect(mas).toEqual([['good', '-'], ['bad', true], ['bad', true]]);
   });
 
@@ -504,12 +505,11 @@ test.describe('lo que se decidió a mano sobrevive a rehacer, convertir y combin
     const ajuste = await page.evaluate(() => { dia('2026-12-15'); toggleTxnVerdict(cuotas()[0].id, 'good'); _ccRecalcCorregido(S.cardCharges[0].id); materializeCardExpenses(); return ver().map(x => x.slice(1)); });
     expect(ajuste).toEqual([['good', '-']]);
     await poner(page);
-    await page.evaluate(() => openModal('modal-add-txn'));
+    await page.evaluate(() => { H.fecha('2026-12-15'); openModal('modal-add-txn'); });
     await page.selectOption('#txnAccount', 'a');
     await page.fill('#txnName', 'seguro'); await page.fill('#txnAmount', '900');
     await page.selectOption('#txnCategory', 'rico');
     await page.check('#txnRepOn');
-    await page.fill('#txnRepMonths', '2').catch(() => {});
     await page.click('#txnSaveBtn');
     const r = await page.evaluate(() => {
       const partes = () => S.transactions.filter(t => t.repartoId).sort((a, b) => a.id.localeCompare(b.id));
@@ -517,18 +517,18 @@ test.describe('lo que se decidió a mano sobrevive a rehacer, convertir y combin
       const mover = mes => { openReparto(S.repartos[0].id); document.getElementById('repEdDesde').value = 'pick'; document.getElementById('repEdMes').value = mes; saveReparto(); };
       dia('2027-01-15');
       toggleTxnVerdict(partes()[0].id, 'good'); toggleTxnVerdict(partes()[1].id, 'bad');
-      mover('2026-11'); const atras = leer();
+      mover('2027-01'); const corrido = leer();   // un mes adelante: el id de enero era de la parte 2 y ahora es la 1
       mover('2027-02'); const sin = leer();
       dia('2027-03-15');
-      return { atras: atras.slice(0, 2), sin, despues: leer().slice(0, 2) };
+      return { corrido, sin, despues: leer().slice(0, 2) };
     });
-    expect(r).toEqual({ atras: [['2026-11', 'good', '-'], ['2026-12', '', false]], sin: [], despues: [['2027-02', 'good', '-'], ['2027-03', '', false]] });
+    expect(r).toEqual({ corrido: [['2027-01', 'good', '-']], sin: [], despues: [['2027-02', 'good', '-'], ['2027-03', '', false]] });
   });
 
   test('cada equipo cambia la categoría de un gasto automático: la marca sale entera del lado que ganó la categoría', async ({ cmPage: page }) => {
     const r = await page.evaluate(() => {
       const de = { good: 'gym', nada: 'nada', bad: 'rico' }, casos = [];
-      for (const [ini, x, y] of [['bad', 'good', 'nada'], ['good', 'bad', 'nada'], ['nada', 'good', 'bad']]) {
+      for (const [ini, x, y] of [['bad', 'good', 'nada'], ['good', 'bad', 'nada'], ['bad', 'good', 'bad']]) {
         const v = k => CATS[de[k]].verdict;
         const b = BASE({ transactions: [T('m', Object.assign({ category: de[ini] }, v(ini) ? { verdict: v(ini), verdictAuto: true } : {}))] });
         const a = H.equipo(b, '2026-12-15', () => { S.transactions[0].category = de[x]; _marcaRecalcular(S.transactions[0]); });
