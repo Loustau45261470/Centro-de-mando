@@ -116,3 +116,12 @@ test('la última marca a mano gana aunque su mes todavía no haya llegado, tambi
   });
   expect(r).toEqual({ mismo: ['bad'], otro: ['bad'], saca: ['-'] });
 });
+
+test('un nombre o una categoría puestos en el gasto, y no en la compra, no se pierden cuando el otro la mueve o la cambia', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const b = M.base({ mode: 'now1' }), nota = c => () => Object.assign(S.transactions.find(t => t.cardChargeId === 'c1'), c);
+    return ['fecha a diciembre', 'monto', 'en 2 meses'].flatMap(k => [{ category: 'ocio' }, { name: 'Regalo' }].map(c => [k, Object.keys(c)[0],
+      [...new Set(M.todos(b, H.equipo(b, M.F, M.acciones[k]), H.equipo(b, M.F, nota(c))).map(s => s.transactions.filter(t => t.cardChargeId === 'c1').sort((x, y) => (x.id < y.id ? -1 : 1))[0][Object.keys(c)[0]]))]]));
+  });
+  r.forEach(([, k, v]) => expect(v).toEqual([k === 'name' ? 'Regalo' : 'ocio']));
+});

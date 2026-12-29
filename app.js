@@ -1778,16 +1778,23 @@ function _gastosDeOrigen(base, local, cloud, out) {
       const enPos = [0, 1, 2].map(i => { const x = ori[i].get(id), m = new Map((txs[i].get(id) || []).map(t => [t.id, t])); const espera = (x && x.marcasPend) || {};   // la marca de un mes que no llegó espera en la compra
         return x ? armar(x).map((t, j) => m.get(t.id) || (espera[j] === undefined ? undefined : espera[j] ? { verdict: espera[j] } : { verdictAuto: false })) : []; });
       if (!entero) suyos.forEach((t, tid) => { if (!ids.has(tid)) fuera.add(tid); });
+      // Nombre o categoría puestos en el gasto y no en la compra: no salen de ella, se combinan aparte. gasto-con-nota-propia
+      const propio = (j, i, k) => { const x = ori[j].get(id), t = enPos[j][i], c = t && t.id && armar(x)[i]; return c && (t[k] || '') !== c[k] ? t[k] || '' : null; };
       let pend = null;
       van.forEach((t, i) => {
+        const notas = {};
+        ['name', 'category'].forEach(k => {
+          const [b, pl, pc] = [0, 1, 2].map(j => propio(j, i, k)), v = pl === b ? pc : pc === b ? pl : pc === null ? pl : pc;
+          if (v !== null) t[k] = notas[k] = v;
+        });
         const [mb, ml, mc] = enPos.map(q => q[i]), mano = _marcaElegir(mb, ml, mc), hay = suyos.get(t.id);
         if (!hay) {   // su mes no llegó: la marca puesta a mano espera en la compra, como al editarla
           if (mano && !_aniosFuera.has(t.id.slice(-7, -3))) (pend || (pend = Object.assign({}, o.marcasPend)))[i] = mano.verdict || '';
           return;
         }
-        if (entero && !mano) return;
+        if (entero && !mano) { if (Object.keys(notas).some(k => hay[k] !== notas[k])) poner.set(t.id, Object.assign({}, hay, notas)); return; }
         const deCat = [mc, ml].filter(q => q && (q.category || '') === t.category), g = mano || deCat.find(q => !mb || _marcaPar(q) !== _marcaPar(mb)) || deCat[0];
-        const n = Object.assign({}, hay, entero ? {} : t);
+        const n = Object.assign({}, hay, entero ? notas : t);
         delete n.verdict; delete n.verdictAuto;
         if (mano) _marcaAMano(n, mano.verdict);
         else if (g) { if (g.verdict) n.verdict = g.verdict; if (g.verdictAuto !== undefined) n.verdictAuto = g.verdictAuto; }
