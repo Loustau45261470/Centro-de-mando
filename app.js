@@ -1723,25 +1723,27 @@ const _marcaAuto = t => !!t && !!t.verdict && t.verdictAuto === t.verdict;
 const _marcaManual = t => !!t && !_marcaAuto(t) && (!!t.verdict || t.verdictAuto !== undefined);
 // Qué marca y quién la puso, no cómo quedó guardado: rehacer los gastos limpia el verdictAuto viejo y eso no es un cambio. marca-misma-decision
 const _marcaPar = t => (t.verdict || '') + (_marcaAuto(t) ? ' auto' : _marcaManual(t) ? ' mano' : '');
+// La marca que queda cuando alguno marcó a mano; null si no la tocó nadie.
+function _marcaElegir(b, l, c) {
+  const ml = _marcaManual(l), mc = _marcaManual(c), pb = b && _marcaPar(b);
+  if (!ml && !mc) return null;
+  if (ml && mc) return pb === _marcaPar(c) ? l : c;
+  const [m, o] = ml ? [l, c] : [c, l];
+  return b && o && _marcaPar(m) === pb && _marcaPar(o) !== pb ? o : m;   // la de a mano ya estaba y el otro la cambió a propósito (aplicar al mes)
+}
 function _marcasCombinar(base, local, cloud, out) {
   if (!out || !Array.isArray(out.transactions)) return out;
   const [mB, mL, mC] = [base, local, cloud].map(s => new Map(_autoLista(s && s.transactions).map(t => [t.id, t])));
   let cambio = false;
   const txs = out.transactions.map(t => {
     if (!t || t.type !== 'expense') return t;
-    const l = mL.get(t.id), c = mC.get(t.id), ml = _marcaManual(l), mc = _marcaManual(c);
-    const b = mB.get(t.id), pb = b && _marcaPar(b);
-    let g;
-    if (!ml && !mc) {   // nadie marcó a mano: marca y origen enteros del lado que ganó la categoría
+    const l = mL.get(t.id), c = mC.get(t.id), b = mB.get(t.id), pb = b && _marcaPar(b);
+    let g = _marcaElegir(b, l, c);
+    if (!g) {   // nadie marcó a mano: marca y origen enteros del lado que ganó la categoría
       if (!l || !c) return t;
       const deL = (l.category || '') === (t.category || ''), deC = (c.category || '') === (t.category || '');
       if (!deL && !deC) return t;
       g = deL && !deC ? l : deC && !deL ? c : pb === _marcaPar(c) ? l : c;
-    }
-    else if (ml && mc) g = pb === _marcaPar(c) ? l : c;
-    else {
-      const [m, o] = ml ? [l, c] : [c, l];
-      g = b && o && _marcaPar(m) === pb && _marcaPar(o) !== pb ? o : m;   // la de a mano ya estaba y el otro la cambió a propósito (aplicar al mes)
     }
     if (g.verdict === t.verdict && g.verdictAuto === t.verdictAuto) return t;
     cambio = true;
@@ -1754,11 +1756,60 @@ function _marcasCombinar(base, local, cloud, out) {
   return cambio ? Object.assign({}, out, { transactions: txs }) : out;
 }
 
+// Los gastos de una compra con tarjeta o de un reparto llevan el mes en el id y se combinaban sueltos: si un equipo cambiaba la fecha (o en
+// cuántos meses se cuenta) y el otro tocaba la compra, quedaban el gasto del mes viejo y el del nuevo, o montos de dos repartos distintos.
+// Si lo combinado no es tal cual lo de un equipo, los que ya están salen de la compra combinada; la marca 👍/👎 se sigue por posición
+// (cuota n), no por mes. No mueven saldos. Los que faltan los crea la app como siempre. gastos-de-la-compra-combinada
+function _gastosDeOrigen(base, local, cloud, out) {
+  if (!base || !Array.isArray(base.accounts) || !local || !cloud || !out || !Array.isArray(out.transactions)) return out;
+  if (_eq(local.transactions, cloud.transactions) && _eq(local.cardCharges, cloud.cardCharges) && _eq(local.repartos, cloud.repartos)) return out;
+  const lados = [base, local, cloud, out], res = Object.assign({}, out), poner = new Map(), fuera = new Set();
+  [['cardCharges', 'cardChargeId', gastosDeCompra], ['repartos', 'repartoId', r => (_repValid(r) ? gastosDeReparto(r) : [])]].forEach(([k, ref, armar]) => {
+    const ori = lados.map(s => new Map(_autoLista(s[k]).map(o => [o.id, o])));
+    const txs = lados.map(s => _autoLista(s.transactions).reduce((m, t) => (t[ref] && t.type === 'expense' ? m.set(t[ref], (m.get(t[ref]) || []).concat(t)) : m), new Map()));
+    ori[3].forEach((o, id) => {
+      const [, l, c, r] = lados.map((s, i) => _autoTexto([ori[i].get(id), (txs[i].get(id) || []).slice().sort((p, q) => (p.id < q.id ? -1 : 1))]));
+      if (l === c || !ori[1].has(id) || !ori[2].has(id)) return;   // los dos igual, o recién creada en uno (la marca ya la acomodó _convertidoCombinar)
+      const entero = r === l || r === c;   // quedó tal cual lo de uno: a lo sumo cambia la marca, y solo si se mudó de mes
+      if (entero && new Set([0, 1, 2].map(i => ori[i].get(id)).filter(Boolean).map(x => armar(x).map(t => t.id).join())).size < 2) return;
+      const van = armar(o);
+      if (!van.length && !o.cover && o.mode !== 'advance') return;   // dato ilegible: no se toca
+      const suyos = new Map((txs[3].get(id) || []).map(t => [t.id, t])), ids = new Set(van.map(t => t.id));
+      const enPos = [0, 1, 2].map(i => { const x = ori[i].get(id), m = new Map((txs[i].get(id) || []).map(t => [t.id, t])); return x ? armar(x).map(t => m.get(t.id)) : []; });
+      if (!entero) suyos.forEach((t, tid) => { if (!ids.has(tid)) fuera.add(tid); });
+      let pend = null;
+      van.forEach((t, i) => {
+        const [mb, ml, mc] = enPos.map(q => q[i]), mano = _marcaElegir(mb, ml, mc), hay = suyos.get(t.id);
+        if (!hay) {   // su mes no llegó: la marca puesta a mano espera en la compra, como al editarla
+          if (mano && !_aniosFuera.has(t.id.slice(-7, -3))) (pend || (pend = Object.assign({}, o.marcasPend)))[i] = mano.verdict || '';
+          return;
+        }
+        if (entero && !mano) return;
+        const deCat = [mc, ml].filter(q => q && (q.category || '') === t.category), g = mano || deCat.find(q => !mb || _marcaPar(q) !== _marcaPar(mb)) || deCat[0];
+        const n = Object.assign({}, hay, entero ? {} : t);
+        delete n.verdict; delete n.verdictAuto;
+        if (mano) _marcaAMano(n, mano.verdict);
+        else if (g) { if (g.verdict) n.verdict = g.verdict; if (g.verdictAuto !== undefined) n.verdictAuto = g.verdictAuto; }
+        else { const v = _catMarca(t.category, out.txnCategories); if (v) n.verdict = n.verdictAuto = v; }
+        if (!_autoMismo(n, hay)) poner.set(t.id, n);
+      });
+      if (pend && !_autoMismo(pend, o.marcasPend || {})) res[k] = res[k].map(x => (x === o ? Object.assign({}, o, { marcasPend: pend }) : x));
+    });
+  });
+  if (fuera.size || poner.size) res.transactions = out.transactions.filter(t => !(t && fuera.has(t.id))).map(t => (t && poner.get(t.id)) || t);
+  _bajasPrevistas([...fuera].map(id => 'transactions|' + id));   // la red de bajas no repone el del mes viejo
+  return res;
+}
+function _gastosDeOrigenSeguro(base, local, cloud, out) {
+  try { return _gastosDeOrigen(base, local, cloud, out); }
+  catch (e) { console.warn('[sync] gastos de la compra:', e && e.message); _syncEv('gastos-origen-error', { msg: String((e && e.name) || 'Error') }); return out; }
+}
+
 // Merge 3-vías del estado: por clave top-level; si ambos lados cambiaron la misma clave, en profundidad (_merge3).
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
   confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
-  try { return _marcasCombinar(base, local, cloud, _combinarDiarios(base, local, cloud, _mergeStatesIn)); }
+  try { return _gastosDeOrigenSeguro(base, local, cloud, _marcasCombinar(base, local, cloud, _combinarDiarios(base, local, cloud, _mergeStatesIn))); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro

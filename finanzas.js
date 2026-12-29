@@ -667,6 +667,16 @@ function autoPresupuesto(estado, meses, hasta) {
   } finally { S = antes; }
 }
 
+// Todos los gastos de una compra con tarjeta, uno por mes, como los arma la app (sin la marca 👍/👎). La que cubre otra persona no es gasto.
+function gastosDeCompra(ch) {
+  const sched = ch.cover ? [] : CMTarjetas.expenseSchedule(ch), base = ch.name || 'Compra con tarjeta';
+  return sched.map((e, i) => ({
+    id: `cc:${ch.id}:${e.month}`, date: e.month === ch.date.slice(0, 7) ? ch.date : `${e.month}-01`,
+    name: sched.length > 1 ? `${base} (${i + 1}/${sched.length})` : base,
+    type: 'expense', amount: e.amount, currency: 'ARS', accountId: null,
+    category: ch.category || '', cardChargeId: ch.id,
+  }));
+}
 // Crea (una por mes de gasto) las transacciones de las compras con tarjeta cuyo mes ya llegó.
 // Los meses futuros no se crean hasta que el mes llega. id = cc:<cargo>:<YYYY-MM>: si ya existe, no se toca.
 function materializeCardExpenses() {
@@ -678,20 +688,10 @@ function materializeCardExpenses() {
   const have = new Set(S.transactions.map(t => t && t.id));
   let made = 0;
   S.cardCharges.forEach(ch => {
-    if (ch.cover) return;   // la cubre otra persona: ocupa la tarjeta pero no es gasto
-    const sched = CMTarjetas.expenseSchedule(ch);
-    sched.forEach((e, i) => {
-      if (e.month > thisMonth) return;
-      const id = `cc:${ch.id}:${e.month}`;
-      if (have.has(id)) return;
-      const base = ch.name || 'Compra con tarjeta';
-      S.transactions.unshift(marcarPorCategoria({
-        id, date: e.month === ch.date.slice(0, 7) ? ch.date : `${e.month}-01`,
-        name: sched.length > 1 ? `${base} (${i + 1}/${sched.length})` : base,
-        type: 'expense', amount: e.amount, currency: 'ARS', accountId: null,
-        category: ch.category || '', cardChargeId: ch.id,
-      }, ch, i));
-      have.add(id); made++;
+    gastosDeCompra(ch).forEach((t, i) => {
+      if (t.id.slice(-7) > thisMonth || have.has(t.id)) return;
+      S.transactions.unshift(marcarPorCategoria(t, ch, i));
+      have.add(t.id); made++;
     });
   });
   if (made) saveState();

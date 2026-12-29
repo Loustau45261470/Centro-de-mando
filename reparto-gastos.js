@@ -36,6 +36,11 @@ function repartoSchedule(r) {
 }
 const _repPartName = (r, p) => (p.n > 1 ? `${r.name} (${p.i}/${p.n})` : r.name);
 
+// Todas las partes de un reparto como gastos, una por mes (sin la marca 👍/👎).
+const gastosDeReparto = r => repartoSchedule(r).map(p => ({
+  id: `rp:${r.id}:${p.month}`, date: p.month === r.date.slice(0, 7) ? r.date : `${p.month}-01`, name: _repPartName(r, p),
+  type: 'expense', amount: p.amount, currency: 'ARS', accountId: null, category: r.category || '', repartoId: r.id,
+}));
 // Crea (una por mes) las partes cuyo mes ya llegó. Los meses futuros no se crean hasta que el mes llega.
 function materializeRepartos() {
   if (!window.CMTarjetas || !Array.isArray(S.repartos) || !Array.isArray(S.transactions)) return false;
@@ -45,15 +50,10 @@ function materializeRepartos() {
   let made = 0;
   S.repartos.forEach(r => {
     if (!_repValid(r)) return;
-    repartoSchedule(r).forEach(p => {
-      if (p.month > cur) return;
-      const id = `rp:${r.id}:${p.month}`;
-      if (have.has(id)) return;
-      S.transactions.unshift(marcarPorCategoria({
-        id, date: p.month === r.date.slice(0, 7) ? r.date : `${p.month}-01`, name: _repPartName(r, p),
-        type: 'expense', amount: p.amount, currency: 'ARS', accountId: null, category: r.category || '', repartoId: r.id,
-      }, r, p.i - 1));
-      have.add(id); made++;
+    gastosDeReparto(r).forEach((t, i) => {
+      if (t.id.slice(-7) > cur || have.has(t.id)) return;
+      S.transactions.unshift(marcarPorCategoria(t, r, i));
+      have.add(t.id); made++;
     });
   });
   if (made) saveState();

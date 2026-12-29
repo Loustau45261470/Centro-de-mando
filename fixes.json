@@ -3459,6 +3459,13 @@
     "desc": "Al combinar, una marca vieja reescrita al rehacer la compra no le gana a la ultima decision a mano",
     "file": "app.js",
     "marker": "marca-misma-decision"
+  },
+  {
+    "id": "gastos-de-la-compra-combinada",
+    "fecha": "2026-12-28",
+    "desc": "Compra con tarjeta o reparto cambiado de mes en un equipo y tocado en el otro: quedaban dos gastos. Los gastos salen de la compra combinada",
+    "file": "app.js",
+    "marker": "gastos-de-la-compra-combinada"
   }
 ]
 }
