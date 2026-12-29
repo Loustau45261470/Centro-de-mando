@@ -18,6 +18,7 @@ const propias = () => {
       'fecha a diciembre': editar({ date: '2026-12-05' }), 'fecha a octubre': editar({ date: '2026-10-05' }), 'otro día del mismo mes': editar({ date: '2026-11-29' }),
       nombre: editar({ name: 'Tele living' }), monto: editar({ amount: 900 }), categoria: editar({ category: 'home' }),
       'en 3 meses': editar({ mode: 'deferred', installments: 3, consumeMonths: 3 }), 'en 2 meses': editar({ mode: 'deferred', installments: 3, consumeMonths: 2 }),
+      'cuenta desde noviembre': editar({ mode: 'deferred', installments: 3, consumeMonths: 3, consumeFrom: '2026-11' }), 'cuenta desde diciembre': editar({ mode: 'deferred', installments: 3, consumeMonths: 1, consumeFrom: '2026-12' }),
       marca: () => { const t = S.transactions.find(q => q.cardChargeId === 'c1'); t.verdict = 'bad'; delete t.verdictAuto; },
     },
     gastos: s => s.transactions.filter(t => t.cardChargeId === 'c1').map(t => [t.id, t.date, t.name, t.amount, t.category].join(' ')).sort(),
@@ -96,4 +97,22 @@ test('no toca saldos, otros gastos ni lo que un solo equipo dejó; y la red de b
   expect(r.saldos).toEqual([1000, 1000]);
   r.otros.forEach(o => expect(o).toEqual(['Pan 50', 'Vieja con otro nombre 77']));
   r.red.forEach(g => expect(g).toEqual(['cc:c1:2026-12 2026-12-05 Tele living 600 food']));
+});
+
+test('la fecha de uno con el «cuenta desde» anterior del otro: la compra sigue válida, con sus gastos y sus cuotas', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const b = M.base({ mode: 'now1' }), x = H.equipo(b, M.F, M.acciones['fecha a diciembre']), y = H.equipo(b, M.F, M.acciones['cuenta desde noviembre']);
+    return M.todos(b, x, y).map(s => [CMTarjetas.validateCharge(s.cardCharges[0]).ok, M.gastos(s).length, CMTarjetas.installmentSchedule(s.cards[0], s.cardCharges[0]).reduce((n, q) => n + q.amount, 0)]);
+  });
+  r.forEach(x => expect(x).toEqual([true, 1, 600]));
+});
+
+test('la última marca a mano gana aunque su mes todavía no haya llegado, también contra una copia vieja', async ({ cmPage: p }) => {
+  const r = await p.evaluate(() => {
+    const marcar = v => () => _marcaAMano(S.transactions.find(t => t.id === 'cc:c1:2026-12'), v), de = (...l) => s => l.reduce((q, f) => H.equipo(q, M.F, f), s);
+    const fecha = M.acciones['fecha a diciembre'], b = de(marcar('good'))(M.base({ mode: 'deferred', installments: 3, consumeMonths: 2 }));
+    const enero = (x, y) => [...new Set(M.todos(b, x, y).map(s => H.equipo(s, '2027-01-03', () => materializeCardExpenses()).transactions.filter(t => t.id === 'cc:c1:2027-01').map(t => t.verdict || '-').join()))];
+    return { mismo: enero(de(marcar('bad'), fecha)(b), de(M.acciones.nombre)(b)), otro: enero(de(marcar('bad'))(b), de(fecha)(b)), saca: enero(de(marcar(''))(b), de(fecha)(b)) };
+  });
+  expect(r).toEqual({ mismo: ['bad'], otro: ['bad'], saca: ['-'] });
 });

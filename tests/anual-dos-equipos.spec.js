@@ -595,3 +595,24 @@ for (const semilla of SEMILLAS) test('al azar ' + semilla, async ({ browser, bas
   } catch (e) { e.message = 'semilla ' + semilla + '\n' + traza.join('\n') + '\n' + e.message; throw e; }
   finally { await cerrar(...eq); }
 });
+
+// Compra del año archivado pasada a otro mes en un equipo y tocada en el otro: los gastos del año viejo también se corrigen. gastos-de-la-compra-combinada
+test('compra de un año archivado cambiada de fecha en uno y editada en el otro: un solo gasto por mes', async ({ browser, baseURL }) => {
+  const { nube, A, B } = await abrir(browser, baseURL);
+  await A.editar((S, y) => {
+    S.cards = [{ id: 'v', name: 'Visa', limit: 1e6, closeDay: 27, dueDay: 10, openingUsed: 0, payAccountId: 'acc-main', resetAt: Date.now(), resetDay: new Date().toISOString().slice(0, 10) }];
+    S.cardCharges = [['c1', 1], ['c2', 2], ['c3', 1]].map(([id, n]) => ({ id, cardId: 'v', date: y + '-11-20', amount: 600, name: id, category: 'food', mode: 'deferred', installments: 3, consumeMonths: n })); materializeCardExpenses();
+  }, Y);
+  await A.sincronizar(); await B.sincronizar();
+  expect((await A.archivar(Y)).ok).toBe(true); await B.sincronizar();
+  const editar = (S, l) => l.forEach(([id, x]) => { _mkEstado.txn = null; _txnEditChargeId = id; _saveEditedCardCharge(Object.assign(JSON.parse(JSON.stringify(S.cardCharges.find(q => q.id === id))), x)); });
+  await A.senal(false); await B.senal(false);
+  await A.editar(editar, [['c1', { date: HOY + '-01-01' }], ['c2', { date: Y + '-09-05' }]]);
+  await B.editar(editar, [['c1', { name: 'Uno' }], ['c2', { amount: 900 }]]);
+  await A.senal(true); await A.sincronizar(); await B.senal(true); await B.sincronizar(); await A.sincronizar();
+  const { a, b, c } = await igualesTodos(browser, baseURL, nube, A, B), errores = [...A.errores, ...B.errores];
+  await cerrar(A, B);
+  expect(b).toEqual(a); expect(c).toEqual(a); expect(errores).toEqual([]);
+  expect(a.tx.filter(t => t.startsWith('cc:')).map(t => t.split('|').slice(0, 3).join(' '))).toEqual(
+    ['cc:c1:' + HOY + '-01 ' + HOY + '-01-01 600', 'cc:c2:' + Y + '-09 ' + Y + '-09-05 450', 'cc:c2:' + Y + '-10 ' + Y + '-10-01 450', 'cc:c3:' + Y + '-11 ' + Y + '-11-20 600']);
+});

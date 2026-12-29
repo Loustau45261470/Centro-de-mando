@@ -1775,7 +1775,8 @@ function _gastosDeOrigen(base, local, cloud, out) {
       const van = armar(o);
       if (!van.length && !o.cover && o.mode !== 'advance') return;   // dato ilegible: no se toca
       const suyos = new Map((txs[3].get(id) || []).map(t => [t.id, t])), ids = new Set(van.map(t => t.id));
-      const enPos = [0, 1, 2].map(i => { const x = ori[i].get(id), m = new Map((txs[i].get(id) || []).map(t => [t.id, t])); return x ? armar(x).map(t => m.get(t.id)) : []; });
+      const enPos = [0, 1, 2].map(i => { const x = ori[i].get(id), m = new Map((txs[i].get(id) || []).map(t => [t.id, t])); const espera = (x && x.marcasPend) || {};   // la marca de un mes que no llegó espera en la compra
+        return x ? armar(x).map((t, j) => m.get(t.id) || (espera[j] === undefined ? undefined : espera[j] ? { verdict: espera[j] } : { verdictAuto: false })) : []; });
       if (!entero) suyos.forEach((t, tid) => { if (!ids.has(tid)) fuera.add(tid); });
       let pend = null;
       van.forEach((t, i) => {
@@ -1809,7 +1810,8 @@ function _gastosDeOrigenSeguro(base, local, cloud, out) {
 function _mergeStates(base, local, cloud) {
   const _prev = _confColl, confs = _confColl = [];
   confs.sinBase = !base;   // sin ancestro no se sabe quién cambió un texto: una copia vieja no se mezcla
-  try { return _gastosDeOrigenSeguro(base, local, cloud, _marcasCombinar(base, local, cloud, _combinarDiarios(base, local, cloud, _mergeStatesIn))); }
+  try { // Marcas y gastos de las compras van adentro: con años archivados, ahí se ven también los gastos de esos años.
+    return _combinarDiarios(base, local, cloud, (b, l, c) => _gastosDeOrigenSeguro(b, l, c, _marcasCombinar(b, l, c, _mergeStatesIn(b, l, c)))); }
   finally {
     _confColl = _prev;
     confs.slice(0, 10).forEach(c => _syncEv('conflicto', Object.assign({ clave: String(c).slice(0, 80) }, (confs.dobles || []).includes(c) ? { dos: 1 } : {})));   // solo registro
@@ -2961,6 +2963,12 @@ function _mergeStatesNucleo(base, local, cloud, enteros = [local, cloud]) {   //
     else if (localChanged && cloudChanged && k === 'activeRtnSession') { const v = _mergeSesion(base[k], local[k], cloud[k]); if (v === undefined) delete out[k]; else out[k] = v; }
     else if (localChanged && cloudChanged && k === 'pomodoroRun' && window.Pomodoro && (local?.[k]?.id || cloud?.[k]?.id)) out[k] = Object.keys(base).length ? Pomodoro.sesionQueQueda(base[k], local?.[k], cloud?.[k]) : (cloud?.[k] ?? null);   // pomodoro-sesion-al-combinar · sin ancestro no se sabe quién la cerró: queda la de la nube
     else if (localChanged && cloudChanged) { const v = (k === 'goals' || k === 'proyectos' ? _movidosCombinar : _merge3)(anc, local?.[k], cloud?.[k], k); if (v === undefined) delete out[k]; else out[k] = v; }
+  });
+  // La fecha de un equipo con el «desde qué mes cuenta» del otro puede quedar al revés: compra inválida, sin gastos ni cuotas a pagar. Cuenta
+  // desde el mes de la compra. cuenta-desde-antes-de-la-compra
+  if (Array.isArray(out.cardCharges)) out.cardCharges = out.cardCharges.map(c => {
+    if (!c || !c.consumeFrom || !(c.consumeFrom < String(c.date).slice(0, 7))) return c;
+    const n = Object.assign({}, c); delete n.consumeFrom; return n;
   });
   _sleepHorasCombinadas(local, cloud, out);
   try { _prjHechaEnSuFecha(base, local, cloud, out); } catch (e) { console.warn('[sync] prj hecha:', e && e.message); }
